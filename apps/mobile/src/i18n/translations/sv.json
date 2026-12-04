@@ -270,6 +270,7 @@
   "27c51f7ecd5a3d33": "Fäst TLS (PQ-nyckelutbyte, P-256)",
   "977394631a2dcf86": "Fäst TLS (ML-DSA-65)",
   "74c98abe36b28608": "Fäst TLS (klassisk)",
+  "2e7904864cb7d053": "Fäst TLS",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Lokal",
   "67287dc43398c14f": "Okrypterad HTTP",

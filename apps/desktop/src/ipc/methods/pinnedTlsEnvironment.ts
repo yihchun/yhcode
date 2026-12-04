@@ -9,6 +9,7 @@ import {
   DesktopPinnedTlsRedeemPairingResultSchema,
   DesktopPinnedTlsSyncReportedPinsInputSchema,
   EnvironmentId,
+  formatDesktopPinnedTlsIpcError,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -18,6 +19,9 @@ import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 import * as DesktopPinnedTlsForward from "../../tls/DesktopPinnedTlsForward.ts";
+
+const encodeIpcPinnedTlsError = (error: DesktopPinnedTlsForward.DesktopPinnedTlsError) =>
+  new Error(formatDesktopPinnedTlsIpcError(error.reason, error.message));
 
 export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PINNED_TLS_BOOTSTRAP_PAIRING_CHANNEL,
@@ -39,6 +43,7 @@ export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
           ? finish(false)
           : SshOnboardingClaims.track(renderer, document, claim, finish);
       }),
+      Effect.mapError(encodeIpcPinnedTlsError),
     );
   }),
 });
@@ -49,7 +54,7 @@ export const redeemPinnedTlsPairing = DesktopIpc.makeIpcMethod({
   result: DesktopPinnedTlsRedeemPairingResultSchema,
   handler: Effect.fn("desktop.ipc.pinnedTls.redeemPairing")(function* (input) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-    return yield* pinnedTls.redeemPairing(input);
+    return yield* pinnedTls.redeemPairing(input).pipe(Effect.mapError(encodeIpcPinnedTlsError));
   }),
 });
 
@@ -73,7 +78,7 @@ export const ensurePinnedTlsForward = DesktopIpc.makeIpcMethod({
   result: DesktopPinnedTlsEnsureForwardResultSchema,
   handler: Effect.fn("desktop.ipc.pinnedTls.ensureForward")(function* (input) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-    return yield* pinnedTls.ensureForward(input);
+    return yield* pinnedTls.ensureForward(input).pipe(Effect.mapError(encodeIpcPinnedTlsError));
   }),
 });
 

@@ -252,6 +252,7 @@
   "27c51f7ecd5a3d33": "Pinned TLS (PQ key exchange, P-256)",
   "977394631a2dcf86": "Pinned TLS (ML-DSA-65)",
   "74c98abe36b28608": "Pinned TLS (classical)",
+  "2e7904864cb7d053": "Pinned TLS",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Local",
   "67287dc43398c14f": "Unencrypted HTTP",

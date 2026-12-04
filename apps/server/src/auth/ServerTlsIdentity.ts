@@ -189,52 +189,67 @@ const loadOrCreateIdentity = Effect.fn("ServerTlsIdentity.loadOrCreateIdentity")
  * Replaces both ML-DSA-65 and P-256 TLS identity key pairs and certificates in the secret store.
  * Called during offline recovery (`t3 auth recover`).
  */
-export const rotateServerTlsIdentities = Effect.fn("ServerTlsIdentity.rotate")(function* () {
-  const secretStore = yield* ServerSecretStore.ServerSecretStore;
-  const p256 = yield* Effect.try({
-    try: () => createIdentityMaterial("p256"),
-    catch: (cause) =>
-      new ServerTlsIdentityLoadError({
-        message: "Failed to generate replacement P-256 TLS identity.",
-        cause,
-      }),
-  });
-  yield* secretStore.set(TLS_IDENTITY_P256_SECRET_NAME, encodeIdentityMaterial(p256)).pipe(
-    Effect.mapError(
-      (cause) =>
+export const rotateServerTlsIdentities = Effect.fn("ServerTlsIdentity.rotate")(
+  function* (options?: { readonly allowMlDsa?: boolean }) {
+    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const p256 = yield* Effect.try({
+      try: () => createIdentityMaterial("p256"),
+      catch: (cause) =>
         new ServerTlsIdentityLoadError({
-          message: "Failed to persist replacement P-256 TLS identity.",
+          message: "Failed to generate replacement P-256 TLS identity.",
           cause,
         }),
-    ),
-  );
+    });
+    yield* secretStore.set(TLS_IDENTITY_P256_SECRET_NAME, encodeIdentityMaterial(p256)).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ServerTlsIdentityLoadError({
+            message: "Failed to persist replacement P-256 TLS identity.",
+            cause,
+          }),
+      ),
+    );
 
-  // Keep seed-only ML-DSA-65 rotated even on BoringSSL where keygen works before TLS cert loading.
-  const mldsa = yield* Effect.try({
-    try: () => createIdentityMaterial("ml-dsa-65"),
-    catch: () => "mldsa-unavailable" as const,
-  }).pipe(Effect.option);
-  if (Option.isSome(mldsa)) {
-    yield* secretStore
-      .set(TLS_IDENTITY_MLDSA65_SECRET_NAME, encodeIdentityMaterial(mldsa.value))
-      .pipe(
+    // Keep seed-only ML-DSA-65 rotated even on BoringSSL where keygen works before TLS cert loading.
+    const mldsa =
+      options?.allowMlDsa === false
+        ? Option.none<LoadedTlsIdentity>()
+        : yield* Effect.try({
+            try: () => createIdentityMaterial("ml-dsa-65"),
+            catch: () => "mldsa-unavailable" as const,
+          }).pipe(Effect.option);
+    if (Option.isSome(mldsa)) {
+      yield* secretStore
+        .set(TLS_IDENTITY_MLDSA65_SECRET_NAME, encodeIdentityMaterial(mldsa.value))
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ServerTlsIdentityLoadError({
+                message: "Failed to persist replacement ML-DSA-65 TLS identity.",
+                cause,
+              }),
+          ),
+        );
+    } else {
+      yield* secretStore.remove(TLS_IDENTITY_MLDSA65_SECRET_NAME).pipe(
         Effect.mapError(
           (cause) =>
             new ServerTlsIdentityLoadError({
-              message: "Failed to persist replacement ML-DSA-65 TLS identity.",
+              message: "Failed to remove previous ML-DSA-65 TLS identity.",
               cause,
             }),
         ),
       );
-  } else {
-    yield* secretStore.remove(TLS_IDENTITY_MLDSA65_SECRET_NAME).pipe(Effect.ignore);
-  }
+    }
 
-  return {
-    p256Pin: p256.pin,
-    ...(Option.isSome(mldsa) ? { mlDsa65Pin: mldsa.value.pin } : {}),
-  };
-});
+    return {
+      p256Pin: p256.pin,
+      ...(Option.isSome(mldsa) ? { mlDsa65Pin: mldsa.value.pin } : {}),
+    };
+  },
+);
+
+const SERVER_TLS_HANDSHAKE_TIMEOUT_MS = 10_000;
 
 function buildServerTlsOptions(
   identities: ReadonlyArray<LoadedTlsIdentity>,
@@ -250,6 +265,7 @@ function buildServerTlsOptions(
   return {
     minVersion: "TLSv1.3",
     maxVersion: "TLSv1.3",
+    handshakeTimeout: SERVER_TLS_HANDSHAKE_TIMEOUT_MS,
     ecdhCurve,
     ciphers: PREFERRED_TLS13_CIPHERS,
     cert: identities.map((identity) => identity.certPem),
@@ -266,11 +282,11 @@ export const make = Effect.gen(function* () {
 
   // Always prepare/persist the seed-only ML-DSA-65 identity if keygen succeeds so BoringSSL hosts
   // retain a stable identity ready for future Electron upgrades, but load it on tls.Server only
-  // when the runtime supports ML-DSA TLS certificates.
+  // when the runtime supports dual-certificate `[ml-dsa-65, p256]` TLS servers (OpenSSL 3.5+).
   const mldsa = yield* loadOrCreateIdentity("ml-dsa-65").pipe(
     Effect.asSome,
     Effect.catch((error) =>
-      capabilities.supportsMlDsaTls
+      capabilities.supportsDualCertMlDsaServer
         ? Effect.fail(error)
         : Effect.logDebug("ML-DSA-65 keypair unavailable on this runtime; using P-256 only", {
             cause: error,
@@ -279,7 +295,7 @@ export const make = Effect.gen(function* () {
   );
 
   const activeIdentities: ReadonlyArray<LoadedTlsIdentity> =
-    capabilities.supportsMlDsaTls && Option.isSome(mldsa) ? [mldsa.value, p256] : [p256];
+    capabilities.supportsDualCertMlDsaServer && Option.isSome(mldsa) ? [mldsa.value, p256] : [p256];
 
   const algorithms = activeIdentities.map((identity) => identity.alg);
   const pins: ReadonlyArray<ServerTlsPinInfo> = activeIdentities.map((identity) => ({

@@ -984,6 +984,23 @@ describe("connection onboarding", () => {
         }).pipe(Effect.provide(runtimeLayer));
         expect(legacyAllowed._tag).toBe("BearerConnectionRegistration");
         expect(calls.length).toBeGreaterThan(0);
+
+        // 4. Editing a saved PinnedTlsConnectionTarget preserves its pinned TLS registration type.
+        const updatedPinned = yield* prepareBearerConnectionUpdate({
+          input: {
+            environmentId: envId,
+            label: "Renamed Pinned Box",
+            httpBaseUrl: "http://192.168.1.20:3773/",
+          },
+          entry: Option.some({
+            target: pinnedReg.target,
+            profile: Option.some(pinnedReg.profile),
+            enabled: true,
+          }),
+          credential: Option.some(pinnedReg.credential),
+        });
+        expect(updatedPinned._tag).toBe("PinnedTlsConnectionRegistration");
+        expect(updatedPinned.target.label).toBe("Renamed Pinned Box");
       }),
   );
 });

@@ -290,11 +290,15 @@ export function hasRelayRoute(
   );
 }
 
+export type ConnectionRouteTransportPosture =
+  | PeerLinkTransportPosture
+  | { readonly mode: "pinned-unknown" };
+
 /** Transport encryption posture for a single saved or learned route (for Settings → Connections). */
 export function connectionRouteTransportPosture(
   route: ConnectionRoute,
   pinnedPosture?: DesktopPinnedTlsPosture | null,
-): PeerLinkTransportPosture | null {
+): ConnectionRouteTransportPosture | null {
   switch (route.target._tag) {
     case "SshConnectionTarget":
       return null;
@@ -307,7 +311,7 @@ export function connectionRouteTransportPosture(
     case "PinnedTlsConnectionTarget":
       return pinnedPosture != null
         ? { mode: "pinned", alg: pinnedPosture.alg, pqKem: pinnedPosture.pqKem }
-        : { mode: "pinned", alg: "p256", pqKem: true };
+        : { mode: "pinned-unknown" };
     case "BearerConnectionTarget": {
       const httpBaseUrl = routeHttpBaseUrl(route);
       if (httpBaseUrl === null) return null;
@@ -459,8 +463,8 @@ export function mergeLearnedRoutes(input: {
 }
 
 // A paired token goes to a plain HTTP address outside the tailnet only when
-// it was paired that way, so a token paired over HTTPS, loopback, or the
-// tailnet keeps to the transports it was issued for.
+// it was paired that way, so a token paired over HTTPS, pinned TLS, loopback,
+// or the tailnet keeps to the transports it was issued for.
 function tokenAllowsPlainHttp(
   routes: ReadonlyArray<ConnectionRoute>,
   credentialId: string,
@@ -468,6 +472,7 @@ function tokenAllowsPlainHttp(
   const credentialRoute = routes.find((route) => connectionRouteId(route.target) === credentialId);
   return (
     credentialRoute !== undefined &&
+    credentialRoute.target._tag === "BearerConnectionTarget" &&
     routeHttpBaseUrl(credentialRoute)?.startsWith("http:") === true &&
     (connectionRouteKind(credentialRoute) === "lan" ||
       connectionRouteKind(credentialRoute) === "public")

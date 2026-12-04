@@ -390,20 +390,21 @@ export function normalizePairingCode(code: string): NormalizedPairingCode | unde
       (level) => MCP_APPROVAL_CODE_PREFIXES[level] === prefix,
     );
     const compact = prefixed[2]!.replace(/[\s-]/g, "");
+    // Random unprefixed codes can start with `READ-` or `FULL-`; fall through if the remainder is
+    // not a valid token length so valid 20/28-char random codes are not rejected.
     if (
-      access === undefined ||
-      !isAcceptedPairingCodeLength(compact.length) ||
-      !PAIRING_CODE_CHAR_PATTERN.test(compact)
+      access !== undefined &&
+      isAcceptedPairingCodeLength(compact.length) &&
+      PAIRING_CODE_CHAR_PATTERN.test(compact)
     ) {
-      return undefined;
+      const token = compact.toUpperCase();
+      return {
+        normalized: mcpApprovalCode(access, token),
+        token,
+        tokenLength: token.length as PairingCodeTokenLength,
+        access,
+      };
     }
-    const token = compact.toUpperCase();
-    return {
-      normalized: mcpApprovalCode(access, token),
-      token,
-      tokenLength: token.length as PairingCodeTokenLength,
-      access,
-    };
   }
   const compact = trimmed.replace(/[\s-]/g, "");
   if (!isAcceptedPairingCodeLength(compact.length) || !PAIRING_CODE_CHAR_PATTERN.test(compact)) {

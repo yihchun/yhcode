@@ -285,6 +285,7 @@
   "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
   "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
   "74c98abe36b28608": "Przypięty TLS (klasyczny)",
+  "2e7904864cb7d053": "Przypięty TLS",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Lokalny",
   "67287dc43398c14f": "Nieszyfrowane HTTP",

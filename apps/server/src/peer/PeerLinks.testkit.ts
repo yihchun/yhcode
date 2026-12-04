@@ -92,6 +92,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  /** Optional override for the peer's TLS identity (e.g. P-256-only server). */
+  tlsIdentityOverride?: Layer.Layer<ServerTlsIdentity.ServerTlsIdentity>,
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -105,7 +107,9 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       getDescriptor: Ref.get(descriptor),
     });
     const authContext = yield* Layer.build(
-      ServerTlsIdentity.layer.pipe(Layer.provideMerge(layerEnvironmentAuth("t3-peer-link-peer-"))),
+      (tlsIdentityOverride ?? ServerTlsIdentity.layer).pipe(
+        Layer.provideMerge(layerEnvironmentAuth("t3-peer-link-peer-")),
+      ),
     );
     const tlsIdentity = Context.get(authContext, ServerTlsIdentity.ServerTlsIdentity);
     const layerRecordBearers = HttpRouter.middleware(

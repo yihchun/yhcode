@@ -499,7 +499,21 @@ describe("learned routes", () => {
 
     expect(routeKeepsItsHost(pinnedRoute)).toBe(true);
     expect(sendsTokenInClear([pinnedRoute], pinnedRoute)).toBe(false);
-    expect(connectionRouteTransportPosture(pinnedRoute)?.mode).toBe("pinned");
+    // A plain-HTTP Bearer route must never borrow a token paired over PinnedTlsConnectionTarget.
+    const borrowedPlainRoute = learned(
+      `learned:${ENVIRONMENT_ID}:http://192.168.1.11:3773@pinned-lan`,
+      "http://192.168.1.11:3773/",
+    );
+    expect(sendsTokenInClear([pinnedRoute, borrowedPlainRoute], borrowedPlainRoute)).toBe(true);
+    expect(connectionRouteTransportPosture(pinnedRoute)?.mode).toBe("pinned-unknown");
+    expect(
+      connectionRouteTransportPosture(pinnedRoute, {
+        mode: "pinned",
+        alg: "ml-dsa-65",
+        pqKem: true,
+        pin: "sha256:test",
+      }),
+    ).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
     expect(connectionRouteTransportPosture(TAILNET)?.mode).toBe("https");
     expect(connectionRouteTransportPosture(LAN)?.mode).toBe("plaintext");
     expect(connectionRouteTransportPosture(direct("lo", "http://127.0.0.1:3773/"))?.mode).toBe(

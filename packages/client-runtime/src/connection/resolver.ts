@@ -37,17 +37,18 @@ import {
   PullRequestRoutingPermissions,
   pullRequestRoutingConnectionKey,
 } from "./pullRequestRoutingPermissions.ts";
-import type {
-  BearerConnectionTarget,
-  ConnectionTarget,
+import {
+  type BearerConnectionTarget,
+  ConnectionBlockedError,
+  type ConnectionAttemptError,
+  type ConnectionTarget,
   PinnedTlsConnectionTarget,
-  PreparedConnection,
-  PrimaryConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
+  type PreparedConnection,
+  type PrimaryConnectionTarget,
+  type RelayConnectionTarget,
+  type SshConnectionTarget,
 } from "./model.ts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
   appendOrchestrationProtocol,
@@ -178,24 +179,45 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         }),
       ),
     );
-    // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims.
+    // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims
+    // (supporting both Bearer and DPoP tokens). Once a pin is already stored for the environment,
+    // never silently fall back to plain HTTP.
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
-    if (
-      pinnedTls.isAvailable &&
-      isDirectNonLoopbackHttpUrl(profile.httpBaseUrl) &&
-      credential._tag === "BearerConnectionCredential"
-    ) {
-      const upgraded = yield* pinnedTls
-        .ensureForward({
+    let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
+    if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(profile.httpBaseUrl)) {
+      const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+      const sessionToken =
+        credential._tag === "DpopConnectionCredential" ? credential.accessToken : credential.token;
+      if (existingPosture !== null) {
+        const forward = yield* pinnedTls.ensureForward({
           environmentId: target.environmentId,
           remoteHttpBaseUrl: profile.httpBaseUrl,
-          bearerToken: credential.token,
-        })
-        .pipe(Effect.option);
-      if (Option.isSome(upgraded)) {
-        httpBaseUrl = upgraded.value.localHttpBaseUrl;
-        wsBaseUrl = upgraded.value.localWsBaseUrl;
+        });
+        httpBaseUrl = forward.localHttpBaseUrl;
+        wsBaseUrl = forward.localWsBaseUrl;
+        effectiveTarget = new PinnedTlsConnectionTarget({
+          environmentId: target.environmentId,
+          label: target.label,
+          connectionId: target.connectionId,
+        });
+      } else {
+        const upgraded = yield* pinnedTls
+          .ensureForward({
+            environmentId: target.environmentId,
+            remoteHttpBaseUrl: profile.httpBaseUrl,
+            bearerToken: sessionToken,
+          })
+          .pipe(Effect.option);
+        if (Option.isSome(upgraded)) {
+          httpBaseUrl = upgraded.value.localHttpBaseUrl;
+          wsBaseUrl = upgraded.value.localWsBaseUrl;
+          effectiveTarget = new PinnedTlsConnectionTarget({
+            environmentId: target.environmentId,
+            label: target.label,
+            connectionId: target.connectionId,
+          });
+        }
       }
     }
     const authorized =
@@ -215,7 +237,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
           });
     return {
       ...authorized,
-      target,
+      target: effectiveTarget,
     } satisfies PreparedConnection;
   });
 });

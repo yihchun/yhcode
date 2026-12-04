@@ -569,4 +569,72 @@ describe("pinnedTlsClient", () => {
       }),
     ),
   );
+
+  it.live(
+    "handles TCP reset after TLS handshake during onBeforeSendRequest and fetchAndVerifyLearnedPin without crashing",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const identity = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const secureContext = NodeTls.createSecureContext({
+            minVersion: "TLSv1.3",
+            maxVersion: "TLSv1.3",
+            ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+            cert: identity.certPem,
+            key: identity.privateKeyPem,
+          });
+          let markRstSent!: () => void;
+          const rstSent = new Promise<void>((resolve) => {
+            markRstSent = resolve;
+          });
+          const rstServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const srv = NodeNet.createServer((rawSocket) => {
+                const tlsSocket = new NodeTls.TLSSocket(rawSocket, {
+                  isServer: true,
+                  secureContext,
+                });
+                rawSocket.on("error", () => {});
+                tlsSocket.on("error", () => {});
+                tlsSocket.once("secure", () => {
+                  // Send a real TCP RST immediately after TLS handshake completes.
+                  rawSocket.resetAndDestroy();
+                  markRstSent();
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              return srv;
+            }),
+            (srv) =>
+              Effect.promise(() => new Promise<void>((resolve) => srv.close(() => resolve()))),
+          );
+          const port = (rstServer.address() as NodeNet.AddressInfo).port;
+          const baseUrl = `http://127.0.0.1:${port}`;
+
+          const bootstrapErr = yield* Effect.flip(
+            bootstrapKeyPin({
+              baseUrl,
+              credential: { kind: "pairing-code", code: "ABCDEFGHJKLMNPQRSTUV" },
+              onBeforeSendRequest: () =>
+                Effect.promise(() => rstSent).pipe(Effect.andThen(Effect.yieldNow)),
+            }),
+          );
+          expect(bootstrapErr.reason).toBe("connect_failed");
+
+          // fetchAndVerifyLearnedPin may observe the cert before RST or fail connect_failed,
+          // and in either case must NEVER crash with an unhandled socket error.
+          const learnedResult = yield* Effect.result(
+            fetchAndVerifyLearnedPin({
+              baseUrl,
+              reportedPins: [{ alg: "ml-dsa-65", pin: computeCertPin(identity.certDer) }],
+            }),
+          );
+          if (learnedResult._tag === "Success") {
+            expect(learnedResult.success.pin).toBe(computeCertPin(identity.certDer));
+          } else {
+            expect(learnedResult.failure.reason).toBe("connect_failed");
+          }
+        }),
+      ),
+  );
 });

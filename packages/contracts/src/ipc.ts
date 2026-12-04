@@ -504,6 +504,54 @@ export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   password: Schema.NullOr(Schema.String),
 });
 
+export const DesktopPinnedTlsErrorReasonSchema = Schema.Literals([
+  "invalid_url",
+  "plaintext_opt_in_required",
+  "connect_failed",
+  "rate_limited",
+  "old_server",
+  "not_direct_tls",
+  "credential_rejected",
+  "mac_mismatch",
+  "algorithm_downgrade",
+  "certificate_rejected",
+  "pq_kem_required",
+  "bootstrap_failed",
+  "code_deadline_expired",
+  "environment_mismatch",
+  "claim_invalid",
+  "redeem_failed",
+  "pin_missing",
+  "forward_failed",
+  "storage_unavailable",
+]);
+export type DesktopPinnedTlsErrorReason = typeof DesktopPinnedTlsErrorReasonSchema.Type;
+
+const DESKTOP_PINNED_TLS_IPC_ERROR_PATTERN = /\[t3-pinned-tls:([a-z_]+)\]\s*(.*)$/s;
+const isDesktopPinnedTlsErrorReason = Schema.is(DesktopPinnedTlsErrorReasonSchema);
+
+export function formatDesktopPinnedTlsIpcError(
+  reason: DesktopPinnedTlsErrorReason,
+  message: string,
+): string {
+  return `[t3-pinned-tls:${reason}] ${message}`;
+}
+
+export function parseDesktopPinnedTlsIpcError(cause: unknown): {
+  readonly reason: DesktopPinnedTlsErrorReason | undefined;
+  readonly message: string;
+} {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const match = DESKTOP_PINNED_TLS_IPC_ERROR_PATTERN.exec(raw);
+  if (match !== null && isDesktopPinnedTlsErrorReason(match[1])) {
+    return {
+      reason: match[1],
+      message: match[2]?.trim() || raw,
+    };
+  }
+  return { reason: undefined, message: raw };
+}
+
 export const DesktopPinnedTlsPostureSchema = Schema.Struct({
   mode: Schema.Literal("pinned"),
   alg: TlsIdentityAlgorithm,

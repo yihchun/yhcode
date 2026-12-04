@@ -32,6 +32,7 @@ import {
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
   type EnvironmentId,
+  parseDesktopPinnedTlsIpcError,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -202,34 +203,122 @@ function sshPreparationError(cause: unknown) {
 }
 
 function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  const lower = message.toLowerCase();
-  if (lower.includes("older pairing code") || lower.includes("plaintext_opt_in_required")) {
-    return new ConnectionBlockedError({
-      reason: "configuration",
-      failureCause: "plaintext_opt_in_required",
-      detail: message,
-    });
+  const { reason, message } = parseDesktopPinnedTlsIpcError(cause);
+  switch (reason) {
+    case "plaintext_opt_in_required":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        failureCause: "plaintext_opt_in_required",
+        detail: m(
+          msg(
+            "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+          ),
+        ),
+      });
+    case "invalid_url":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        detail: m(msg("The environment URL is invalid.")),
+      });
+    case "old_server":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        detail: m(
+          msg(
+            "This server does not support encrypted direct connections on this port. Upgrade the server or connect over HTTPS.",
+          ),
+        ),
+      });
+    case "pin_missing":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("No pinned TLS certificate is stored for this environment. Re-add it to pair again."),
+        ),
+      });
+    case "environment_mismatch":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("That address authenticated as a different machine. Add it as its own environment."),
+        ),
+      });
+    case "code_deadline_expired":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("This pairing code is more than 15 minutes past its first use. Get a new code."),
+        ),
+      });
+    case "mac_mismatch":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
+          ),
+        ),
+      });
+    case "algorithm_downgrade":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("The server attempted to downgrade its TLS identity algorithm. Refusing connection."),
+        ),
+      });
+    case "certificate_rejected":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server's TLS certificate did not match the pinned certificate. Pair again if the server was recovered.",
+          ),
+        ),
+      });
+    case "pq_kem_required":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server did not negotiate post-quantum key exchange required for this pinned environment.",
+          ),
+        ),
+      });
+    case "not_direct_tls":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "Key pinning was refused because TLS did not terminate directly on the target server.",
+          ),
+        ),
+      });
+    case "credential_rejected":
+    case "claim_invalid":
+    case "redeem_failed":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(msg`Pairing was rejected: ${{ message }}`),
+      });
+    case "rate_limited":
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(msg("Too many key-pin attempts. Wait a moment and try again.")),
+      });
+    case "storage_unavailable":
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(msg("OS secure storage is temporarily unavailable for pinned TLS credentials.")),
+      });
+    case "connect_failed":
+    case "forward_failed":
+    case "bootstrap_failed":
+    case undefined:
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(msg`Could not reach the environment over pinned TLS: ${{ message }}`),
+      });
   }
-  if (
-    lower.includes("pin") ||
-    lower.includes("certificate") ||
-    lower.includes("downgrade") ||
-    lower.includes("mismatch") ||
-    lower.includes("15 minutes") ||
-    lower.includes("revoked") ||
-    lower.includes("rejected") ||
-    lower.includes("different machine")
-  ) {
-    return new ConnectionBlockedError({
-      reason: "authentication",
-      detail: message,
-    });
-  }
-  return new ConnectionTransientError({
-    reason: "remote-unavailable",
-    detail: message,
-  });
 }
 
 // IPC keeps running after its waiter is interrupted. A retry can adopt only

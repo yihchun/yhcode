@@ -13,6 +13,8 @@ import {
   type DesktopPinnedTlsDisconnectInput,
   type DesktopPinnedTlsEnsureForwardInput,
   type DesktopPinnedTlsEnsureForwardResult,
+  type DesktopPinnedTlsErrorReason,
+  DesktopPinnedTlsErrorReasonSchema,
   type DesktopPinnedTlsPosture,
   type DesktopPinnedTlsRedeemPairingInput,
   type DesktopPinnedTlsRedeemPairingResult,
@@ -50,21 +52,60 @@ import * as DesktopPinnedTlsStore from "./DesktopPinnedTlsStore.ts";
 export class DesktopPinnedTlsError extends Schema.TaggedError<DesktopPinnedTlsError>()(
   "DesktopPinnedTlsError",
   {
-    reason: Schema.Literals([
-      "invalid_url",
-      "plaintext_opt_in_required",
-      "code_deadline_expired",
-      "pin_missing",
-      "claim_invalid",
-      "bootstrap_failed",
-      "forward_failed",
-      "redeem_failed",
-      "environment_mismatch",
-    ]),
+    reason: DesktopPinnedTlsErrorReasonSchema,
     message: Schema.String,
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
+
+const SYNC_PROBE_TIMEOUT_MS = 3_000;
+
+function mapPinnedTlsErrorReason(
+  cause: PinnedTlsError | DesktopPinnedTlsStore.DesktopPinnedTlsStoreError,
+): DesktopPinnedTlsErrorReason {
+  if (cause._tag === "DesktopPinnedTlsStoreError") {
+    return "storage_unavailable";
+  }
+  switch (cause.reason) {
+    case "connect_failed":
+      return "connect_failed";
+    case "rate_limited":
+      return "rate_limited";
+    case "old_server":
+      return "old_server";
+    case "not_direct_tls":
+      return "not_direct_tls";
+    case "credential_rejected":
+      return "credential_rejected";
+    case "mac_mismatch":
+      return "mac_mismatch";
+    case "algorithm_downgrade":
+      return "algorithm_downgrade";
+    case "certificate_rejected":
+    case "pin_mismatch":
+    case "unsupported_certificate_algorithm":
+      return "certificate_rejected";
+    case "pq_kem_required":
+    case "psk_dhe_ke_required":
+      return "pq_kem_required";
+    case "code_deadline_expired":
+      return "code_deadline_expired";
+    case "wrong_environment":
+      return "environment_mismatch";
+    default:
+      return "bootstrap_failed";
+  }
+}
+
+function mapStoreError(
+  cause: DesktopPinnedTlsStore.DesktopPinnedTlsStoreError,
+): DesktopPinnedTlsError {
+  return new DesktopPinnedTlsError({
+    reason: "storage_unavailable",
+    message: cause.message,
+    cause,
+  });
+}
 
 export interface DesktopPinnedTlsForwardOptions {
   /** Override advertised algorithms in tests (e.g. simulate Electron/BoringSSL P-256-only vs ML-DSA). */
@@ -158,6 +199,8 @@ interface PendingPairingClaim {
   readonly forward: ManagedLoopbackServer;
   readonly activatePromotedContext: () => void;
   readonly previousEntry: Option.Option<DesktopPinnedTlsStore.StoredDesktopTlsPinEntry>;
+  readonly keepClaimForCatalogSave: boolean;
+  redeeming: boolean;
   redeemed: boolean;
 }
 
@@ -259,7 +302,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     if (existing !== undefined) return existing;
     const promise = runSyncEffect(
       Effect.gen(function* () {
-        const storedOpt = yield* store.getPin(environmentId);
+        const storedOpt = yield* store
+          .getPin(environmentId)
+          .pipe(Effect.orElseSucceed(Option.none));
         if (Option.isNone(storedOpt)) return null;
         const stored = storedOpt.value;
         if (stored.pinKey === undefined || stored.sessionId === undefined) return null;
@@ -284,16 +329,20 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         }).pipe(Effect.option);
         if (Option.isNone(repinned)) return null;
 
-        const applied = yield* store.savePin({
-          environmentId,
-          entry: {
-            pin: repinned.value.pin,
-            sessionId: stored.sessionId,
-            pinKey: stored.pinKey,
-          },
-          // Abort if a trusted https:// pin replacement retired pinKey mid re-pin.
-          expectedCurrentPin: stored.pin.pin,
-        });
+        const applied = yield* store
+          .savePin({
+            environmentId,
+            entry: {
+              pin: repinned.value.pin,
+              sessionId: stored.sessionId,
+              pinKey: stored.pinKey,
+            },
+            // Abort if a trusted https:// replacement retired pinKey or another connection ratcheted PQ KEM.
+            expectedCurrentPin: stored.pin.pin,
+            expectedPinKey: stored.pinKey,
+            expectedSessionId: stored.sessionId,
+          })
+          .pipe(Effect.orElseSucceed(() => false));
         if (!applied) return null;
 
         const nextContext = buildContextForPin(environmentId, repinned.value.pin);
@@ -379,7 +428,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             }
           }
 
-          if (closed || localSocket.destroyed) {
+          if (closed || localSocket.destroyed || tlsSocket.destroyed) {
+            localSocket.destroy();
             tlsSocket.destroy();
             return;
           }
@@ -388,11 +438,19 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             localSocket.destroy();
             tlsSocket.destroy();
           });
-          tlsSocket.once("close", () => {
-            localSocket.destroy();
+          tlsSocket.once("close", (hadError) => {
+            if (hadError) {
+              localSocket.destroy();
+            } else {
+              localSocket.end();
+            }
           });
-          localSocket.once("close", () => {
-            tlsSocket.destroy();
+          localSocket.once("close", (hadError) => {
+            if (hadError) {
+              tlsSocket.destroy();
+            } else {
+              tlsSocket.end();
+            }
           });
 
           establishedSockets.add(localSocket);
@@ -528,18 +586,42 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         ? { ecdhCurveOverride: options.ecdhCurveOverride }
         : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-      onBeforeSendRequest: () => store.checkAndStartCodeDeadline(codeHash),
-      onAfterResponse: () => store.assertWithinCodeDeadline(codeHash),
+      onBeforeSendRequest: () =>
+        store.checkAndStartCodeDeadline(codeHash).pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "PinnedTlsError"
+              ? cause
+              : new PinnedTlsError({
+                  reason: "invalid_pin",
+                  message: cause.message,
+                  cause,
+                }),
+          ),
+        ),
+      onAfterResponse: () =>
+        store.assertWithinCodeDeadline(codeHash).pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "PinnedTlsError"
+              ? cause
+              : new PinnedTlsError({
+                  reason: "invalid_pin",
+                  message: cause.message,
+                  cause,
+                }),
+          ),
+        ),
     }).pipe(
       Effect.mapError(
         (cause) =>
           new DesktopPinnedTlsError({
             reason:
-              cause.reason === "wrong_environment"
-                ? "environment_mismatch"
-                : cause.reason === "code_deadline_expired"
-                  ? "code_deadline_expired"
-                  : "bootstrap_failed",
+              cause.reason === "invalid_pin" &&
+              typeof cause.cause === "object" &&
+              cause.cause !== null &&
+              "_tag" in cause.cause &&
+              cause.cause._tag === "DesktopPinnedTlsStoreError"
+                ? "storage_unavailable"
+                : mapPinnedTlsErrorReason(cause),
             message: cause.message,
             cause,
           }),
@@ -564,7 +646,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       Effect.mapError(
         (cause) =>
           new DesktopPinnedTlsError({
-            reason: "bootstrap_failed",
+            reason: "connect_failed",
             message: `Could not read environment descriptor over pinned TLS: ${cause.message}`,
             cause,
           }),
@@ -584,7 +666,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     }
 
     const claim = (yield* random.uuidV4()).replace(/-/g, "");
-    const previousEntry = yield* store.getPin(bootstrapped.environmentId);
+    const previousEntry = yield* store.getPin(bootstrapped.environmentId).pipe(
+      Effect.mapError(mapStoreError),
+      Effect.tapError(() =>
+        closeManagedForward(forward).pipe(Effect.andThen(Effect.sync(() => context.destroy()))),
+      ),
+    );
     pendingClaims.set(claim, {
       claim,
       environmentId: bootstrapped.environmentId,
@@ -596,6 +683,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         promoted = true;
       },
       previousEntry,
+      keepClaimForCatalogSave: input.claimForward !== false,
+      redeeming: false,
       redeemed: false,
     });
 
@@ -614,12 +703,13 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     "desktop.pinnedTls.redeemPairing",
   )(function* (input) {
     const pending = pendingClaims.get(input.forwardClaim);
-    if (pending === undefined || pending.redeemed) {
+    if (pending === undefined || pending.redeemed || pending.redeeming) {
       return yield* new DesktopPinnedTlsError({
         reason: "claim_invalid",
         message: "The pinned TLS pairing session is no longer active. Try pairing again.",
       });
     }
+    pending.redeeming = true;
     const parsedCode = normalizePairingCode(input.pairingCode);
     const credential = parsedCode?.normalized ?? input.pairingCode.trim();
     const access = yield* (
@@ -645,6 +735,11 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             cause,
           }),
       ),
+      Effect.onExit(() =>
+        Effect.sync(() => {
+          pending.redeeming = false;
+        }),
+      ),
     );
 
     const finalPin = pending.context.pin;
@@ -652,14 +747,23 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     // Persist pin + pinKey inside main's safeStorage; never expose pinKey to the renderer.
     yield* opLock.withPermits(1)(
       Effect.gen(function* () {
-        yield* store.savePin({
-          environmentId: pending.environmentId,
-          entry: {
-            pin: finalPin,
-            ...(sessionId !== undefined ? { sessionId } : {}),
-            ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
-          },
-        });
+        // Re-check claim validity under opLock in case finishForwardClaim(claim, false) ran in flight.
+        if (pendingClaims.get(input.forwardClaim) !== pending || pending.redeemed) {
+          return yield* new DesktopPinnedTlsError({
+            reason: "claim_invalid",
+            message: "The pinned TLS pairing session was cancelled before completion.",
+          });
+        }
+        yield* store
+          .savePin({
+            environmentId: pending.environmentId,
+            entry: {
+              pin: finalPin,
+              ...(sessionId !== undefined ? { sessionId } : {}),
+              ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
+            },
+          })
+          .pipe(Effect.mapError(mapStoreError));
         replaceContextForEnvironment(pending.environmentId, pending.context);
         pending.activatePromotedContext();
         const key = forwardMapKey(pending.environmentId, pending.remote.origin);
@@ -669,6 +773,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         }
         forwards.set(key, pending.forward);
         pending.redeemed = true;
+        if (!pending.keepClaimForCatalogSave) {
+          pendingClaims.delete(input.forwardClaim);
+        }
       }),
     );
 
@@ -701,17 +808,20 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         }
         // Catalog save failed or window closed after redemption: roll back unretained pin state.
         if (Option.isSome(pending.previousEntry)) {
-          yield* store.savePin({
-            environmentId: pending.environmentId,
-            entry: pending.previousEntry.value,
-          });
+          yield* store
+            .savePin({
+              environmentId: pending.environmentId,
+              entry: pending.previousEntry.value,
+              preservePqKemRatchet: false,
+            })
+            .pipe(Effect.ignore);
           const restored = buildContextForPin(
             pending.environmentId,
             pending.previousEntry.value.pin,
           );
           replaceContextForEnvironment(pending.environmentId, restored);
         } else {
-          yield* store.deletePin(pending.environmentId);
+          yield* store.deletePin(pending.environmentId).pipe(Effect.ignore);
           replaceContextForEnvironment(pending.environmentId, null);
         }
       }),
@@ -730,7 +840,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     }
     return yield* opLock.withPermits(1)(
       Effect.gen(function* () {
-        const storedOpt = yield* store.getPin(input.environmentId);
+        const storedOpt = yield* store
+          .getPin(input.environmentId)
+          .pipe(Effect.mapError(mapStoreError));
         let stored: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry;
         if (Option.isSome(storedOpt)) {
           stored = storedOpt.value;
@@ -756,7 +868,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             Effect.mapError(
               (cause) =>
                 new DesktopPinnedTlsError({
-                  reason: "bootstrap_failed",
+                  reason: mapPinnedTlsErrorReason(cause),
                   message: cause.message,
                   cause,
                 }),
@@ -764,10 +876,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           );
           // Token-claims upgrade never receives a pinKey.
           stored = { pin: upgraded.pin };
-          yield* store.savePin({
-            environmentId: input.environmentId,
-            entry: stored,
-          });
+          yield* store
+            .savePin({
+              environmentId: input.environmentId,
+              entry: stored,
+            })
+            .pipe(Effect.mapError(mapStoreError));
         }
         const managed = yield* ensureManagedForward(input.environmentId, remote, stored.pin);
         const ctx = envContexts.get(input.environmentId);
@@ -783,8 +897,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const syncReportedPins: DesktopPinnedTlsForward["Service"]["syncReportedPins"] = Effect.fn(
     "desktop.pinnedTls.syncReportedPins",
   )(function* (input) {
+    const readPinSafe = () =>
+      store.getPin(input.environmentId).pipe(Effect.orElseSucceed(Option.none));
     if (input.reportedPins.length === 0) {
-      const stored = yield* store.getPin(input.environmentId);
+      const stored = yield* readPinSafe();
       return Option.isSome(stored) ? postureOf(stored.value.pin) : null;
     }
     const capabilities = detectNodeTlsCapabilities();
@@ -796,7 +912,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       input.reportedPins.map((entry) => entry.alg),
     );
     if (targetAlg === undefined) {
-      const stored = yield* store.getPin(input.environmentId);
+      const stored = yield* readPinSafe();
       return Option.isSome(stored) ? postureOf(stored.value.pin) : null;
     }
     const targetReported = input.reportedPins.find((entry) => entry.alg === targetAlg);
@@ -804,8 +920,15 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       return null;
     }
 
-    const storedOpt = yield* store.getPin(input.environmentId);
+    const storedOpt = yield* readPinSafe();
     const stored = Option.getOrUndefined(storedOpt);
+    const probeTimeoutMs = Math.min(
+      options.timeoutMs ?? SYNC_PROBE_TIMEOUT_MS,
+      SYNC_PROBE_TIMEOUT_MS,
+    );
+    const parsedRemotes = input.remoteHttpBaseUrls
+      .map(parseRemoteHttpOrigin)
+      .filter((remote): remote is ParsedRemoteHttpOrigin => remote !== null);
 
     if (input.viaTrustedHttps) {
       if (
@@ -815,32 +938,49 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       ) {
         return postureOf(stored.pin);
       }
-      // Trusted https:// report: verify certificate hash on a credential-free bootstrap TLS
-      // connection, replace the pin, and retire any old pinKey.
-      for (const candidateUrl of input.remoteHttpBaseUrls) {
-        const remote = parseRemoteHttpOrigin(candidateUrl);
-        if (remote === null) continue;
-        const verified = yield* fetchAndVerifyLearnedPin({
-          baseUrl: remote.origin,
-          reportedPins: [targetReported],
-          requirePqKem: stored?.pin.pqKem === true,
-          supportedAlgorithms: [targetAlg],
-          ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-        }).pipe(Effect.option);
-        if (Option.isNone(verified)) continue;
-        return yield* opLock.withPermits(1)(
-          Effect.gen(function* () {
-            yield* store.retirePinKeyAndReplacePin({
+      if (parsedRemotes.length === 0) {
+        return stored !== undefined ? postureOf(stored.pin) : null;
+      }
+      // Trusted https:// report: probe candidates concurrently outside opLock, verify hash on a
+      // credential-free bootstrap TLS connection, then commit under opLock.
+      const verified = yield* Effect.raceAll(
+        parsedRemotes.map((remote) =>
+          fetchAndVerifyLearnedPin({
+            baseUrl: remote.origin,
+            reportedPins: [targetReported],
+            requirePqKem: stored?.pin.pqKem === true,
+            supportedAlgorithms: [targetAlg],
+            timeoutMs: probeTimeoutMs,
+          }),
+        ),
+      ).pipe(Effect.option);
+      if (Option.isNone(verified)) {
+        return stored !== undefined ? postureOf(stored.pin) : null;
+      }
+      return yield* opLock.withPermits(1)(
+        Effect.gen(function* () {
+          const latest = yield* readPinSafe();
+          // Never regress a PQ KEM ratchet that engaged concurrently while probing.
+          if (Option.isSome(latest) && latest.value.pin.pqKem && !verified.value.pqKem) {
+            return postureOf(latest.value.pin);
+          }
+          const saved = yield* store
+            .retirePinKeyAndReplacePin({
               environmentId: input.environmentId,
               pin: verified.value,
-            });
-            const nextContext = buildContextForPin(input.environmentId, verified.value);
-            replaceContextForEnvironment(input.environmentId, nextContext);
-            return postureOf(verified.value);
-          }),
-        );
-      }
-      return stored !== undefined ? postureOf(stored.pin) : null;
+            })
+            .pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+          if (!saved) {
+            return Option.isSome(latest) ? postureOf(latest.value.pin) : null;
+          }
+          const nextContext = buildContextForPin(input.environmentId, verified.value);
+          replaceContextForEnvironment(input.environmentId, nextContext);
+          return postureOf(verified.value);
+        }),
+      );
     }
 
     // Over a pinned route: never install a pin directly from reportedPins.
@@ -860,17 +1000,21 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       targetAlg !== stored.pin.alg &&
       !isAlgorithmDowngrade(stored.pin.alg, targetAlg) &&
       stored.pinKey !== undefined &&
-      stored.sessionId !== undefined
+      stored.sessionId !== undefined &&
+      parsedRemotes.length > 0
     ) {
-      for (const candidateUrl of input.remoteHttpBaseUrls) {
-        const remote = parseRemoteHttpOrigin(candidateUrl);
-        if (remote === null) continue;
-        const upgraded = yield* Effect.promise(() =>
-          repinWithPinKey(input.environmentId, remote.origin),
-        );
-        if (upgraded !== null) {
-          return postureOf(upgraded.pin);
-        }
+      const upgraded = yield* Effect.raceAll(
+        parsedRemotes.map((remote) =>
+          Effect.promise(() => repinWithPinKey(input.environmentId, remote.origin)).pipe(
+            Effect.filterOrFail(
+              (ctx): ctx is PinnedTlsContext => ctx !== null,
+              () => "no-repin" as const,
+            ),
+          ),
+        ),
+      ).pipe(Effect.option);
+      if (Option.isSome(upgraded)) {
+        return postureOf(upgraded.value.pin);
       }
     }
 
@@ -911,7 +1055,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     yield* opLock.withPermits(1)(
       Effect.gen(function* () {
         replaceContextForEnvironment(environmentId, null);
-        yield* store.deletePin(environmentId);
+        yield* store.deletePin(environmentId).pipe(Effect.ignore);
       }),
     );
   });
@@ -921,7 +1065,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   )(function* (environmentId) {
     const live = envContexts.get(environmentId);
     if (live !== undefined) return postureOf(live.pin);
-    const stored = yield* store.getPin(environmentId);
+    const stored = yield* store.getPin(environmentId).pipe(Effect.orElseSucceed(Option.none));
     return Option.isSome(stored) ? postureOf(stored.value.pin) : null;
   });
 

@@ -17,6 +17,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import {
+  BearerConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   type ConnectionProfile,
@@ -30,14 +31,15 @@ import {
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as Connectivity from "./connectivity.ts";
-import type {
-  ConnectionAttemptError,
-  ConnectionTarget,
-  NetworkStatus,
-  PersistedConnectionTarget,
-  SupervisorConnectionState,
+import {
+  type ConnectionAttemptError,
+  ConnectionBlockedError,
+  type ConnectionTarget,
+  type NetworkStatus,
+  type PersistedConnectionTarget,
+  PinnedTlsConnectionTarget,
+  type SupervisorConnectionState,
 } from "./model.ts";
-import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
@@ -62,6 +64,7 @@ import {
   type ReportedEndpoint,
 } from "./routes.ts";
 
+const isBearerConnectionProfile = Schema.is(BearerConnectionProfile);
 const isSshConnectionProfile = Schema.is(SshConnectionProfile);
 const isPinnedTlsConnectionProfile = Schema.is(PinnedTlsConnectionProfile);
 
@@ -393,6 +396,7 @@ export const make = Effect.gen(function* () {
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
+            upgradeRouteToPinnedTls: (routeId) => upgradeRouteToPinnedTls(environmentId, routeId),
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
             Effect.provideService(ConnectionDriver.ConnectionDriver, driver),
@@ -970,6 +974,46 @@ export const make = Effect.gen(function* () {
     readonly reported: ReadonlyArray<ReportedEndpoint>;
     readonly reportedPins?: ReadonlyArray<ServerTlsPinInfo>;
   }) {
+    if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
+      return Option.none<ConnectionCatalogEntry>();
+    }
+    if (!(yield* SubscriptionRef.get(entries)).has(input.environmentId)) {
+      return Option.none<ConnectionCatalogEntry>();
+    }
+    // Probe/sync pins outside the per-environment lease lock so unreachable off-LAN probes never
+    // block registry operations for this environment.
+    let hasVerifiedPin = input.activeRoute.target._tag === "PinnedTlsConnectionTarget";
+    if (
+      pinnedTls.isAvailable &&
+      input.reportedPins !== undefined &&
+      input.reportedPins.length > 0
+    ) {
+      const activeProfile = Option.getOrNull(input.activeRoute.profile);
+      const viaTrustedHttps =
+        input.activeRoute.target._tag === "RelayConnectionTarget" ||
+        (activeProfile?._tag === "BearerConnectionProfile" &&
+          activeProfile.httpBaseUrl.startsWith("https:"));
+      const remoteHttpBaseUrls = input.reported
+        .map((endpoint) => endpoint.httpBaseUrl)
+        .filter((url) => {
+          try {
+            const parsed = new URL(url);
+            return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+          } catch {
+            return false;
+          }
+        });
+      const posture = yield* pinnedTls.syncReportedPins({
+        environmentId: input.environmentId,
+        remoteHttpBaseUrls,
+        reportedPins: input.reportedPins,
+        viaTrustedHttps,
+      });
+      if (posture !== null) {
+        hasVerifiedPin = true;
+      }
+    }
+
     // Keep lock acquisition interruptible. Once locked, publish the result of a
     // catalog write even if the session closes while desktop IPC is pending.
     return yield* withLeaseLock(
@@ -980,37 +1024,6 @@ export const make = Effect.gen(function* () {
         }
         const entry = (yield* SubscriptionRef.get(entries)).get(input.environmentId);
         if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
-        let hasVerifiedPin = input.activeRoute.target._tag === "PinnedTlsConnectionTarget";
-        if (
-          pinnedTls.isAvailable &&
-          input.reportedPins !== undefined &&
-          input.reportedPins.length > 0
-        ) {
-          const activeProfile = Option.getOrNull(input.activeRoute.profile);
-          const viaTrustedHttps =
-            input.activeRoute.target._tag === "RelayConnectionTarget" ||
-            (activeProfile?._tag === "BearerConnectionProfile" &&
-              activeProfile.httpBaseUrl.startsWith("https:"));
-          const remoteHttpBaseUrls = input.reported
-            .map((endpoint) => endpoint.httpBaseUrl)
-            .filter((url) => {
-              try {
-                const parsed = new URL(url);
-                return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
-              } catch {
-                return false;
-              }
-            });
-          const posture = yield* pinnedTls.syncReportedPins({
-            environmentId: input.environmentId,
-            remoteHttpBaseUrls,
-            reportedPins: input.reportedPins,
-            viaTrustedHttps,
-          });
-          if (posture !== null) {
-            hasVerifiedPin = true;
-          }
-        }
         const routes = mergeLearnedRoutes({
           entry,
           activeRoute: input.activeRoute,
@@ -1057,6 +1070,81 @@ export const make = Effect.gen(function* () {
       ),
     );
   });
+
+  /**
+   * Migrates a legacy plain-HTTP `BearerConnectionTarget` route in-place to
+   * `PinnedTlsConnectionTarget` once its opportunistic TLS pin upgrade succeeds.
+   */
+  const upgradeRouteToPinnedTls = Effect.fn("EnvironmentRegistry.upgradeRouteToPinnedTls")(
+    function* (environmentId: EnvironmentId, routeId: string) {
+      return yield* withLeaseLock(
+        environmentId,
+        Effect.gen(function* () {
+          if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+            return Option.none<ConnectionCatalogEntry>();
+          }
+          const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+          if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
+          let upgradedProfile: PinnedTlsConnectionProfile | null = null;
+          const nextRoutes = connectionRoutes(entry).map((route): ConnectionRoute => {
+            if (
+              connectionRouteId(route.target) !== routeId ||
+              route.target._tag !== "BearerConnectionTarget" ||
+              Option.isNone(route.profile) ||
+              !isBearerConnectionProfile(route.profile.value)
+            ) {
+              return route;
+            }
+            const oldProfile = route.profile.value;
+            const profile = new PinnedTlsConnectionProfile({
+              connectionId: oldProfile.connectionId,
+              environmentId: oldProfile.environmentId,
+              label: oldProfile.label,
+              httpBaseUrl: oldProfile.httpBaseUrl,
+              wsBaseUrl: oldProfile.wsBaseUrl,
+              ...(oldProfile.learned !== undefined ? { learned: oldProfile.learned } : {}),
+              ...(oldProfile.authorization !== undefined
+                ? { authorization: oldProfile.authorization }
+                : {}),
+              ...(oldProfile.network !== undefined ? { network: oldProfile.network } : {}),
+            });
+            upgradedProfile = profile;
+            return {
+              target: new PinnedTlsConnectionTarget({
+                environmentId: route.target.environmentId,
+                label: route.target.label,
+                connectionId: route.target.connectionId,
+              }),
+              profile: Option.some(profile),
+            };
+          });
+          if (upgradedProfile === null) return Option.none<ConnectionCatalogEntry>();
+          const next = entryWithRoutes(entry, nextRoutes);
+          yield* profiles.put(upgradedProfile);
+          yield* registrations.setRoutes(environmentId, persistedRoutes(next));
+          const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+          if (lease !== undefined) {
+            yield* SubscriptionRef.update(serviceScopes, (current) =>
+              new Map(current).set(environmentId, { ...lease, entry: next }),
+            );
+          }
+          yield* SubscriptionRef.update(entries, (current) =>
+            new Map(current).set(environmentId, next),
+          );
+          return Option.some(next);
+        }).pipe(Effect.uninterruptible),
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Could not persist pinned TLS route upgrade.", {
+            environmentId,
+            routeId,
+            error,
+          }),
+        ),
+        Effect.orElseSucceed(Option.none),
+      );
+    },
+  );
 
   const removeRoute = Effect.fn("EnvironmentRegistry.removeRoute")(function* (
     environmentId: EnvironmentId,

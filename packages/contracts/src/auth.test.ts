@@ -158,6 +158,19 @@ describe("pairing code parsing and transport policy", () => {
     });
     expect(normalizePairingCode("ABCD-EFGH-JKLM-NPQR")).toBeUndefined();
     expect(normalizePairingCode("0000-1111-OOOO-IIII-2345")).toBeUndefined();
+    // Random 20/28-char unprefixed codes whose first group spells READ or FULL must still parse.
+    expect(normalizePairingCode("FULL-ABCD-EFGH-JKLM-NPQR")).toEqual({
+      normalized: "FULLABCDEFGHJKLMNPQR",
+      token: "FULLABCDEFGHJKLMNPQR",
+      tokenLength: 20,
+    });
+    expect(normalizePairingCode("READ-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ")).toEqual({
+      normalized: "READABCDEFGHJKLMNPQRSTUVWXYZ",
+      token: "READABCDEFGHJKLMNPQRSTUVWXYZ",
+      tokenLength: 28,
+    });
+    expect(classifyPairingCodePolicy("FULL-ABCD-EFGH-JKLM-NPQR")).toBe("require-pin");
+    expect(classifyPairingCodePolicy("READ-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ")).toBe("require-pin");
   });
 
   it("preserves MCP approval prefixes while stripping token dashes across 12/20/28 lengths", () => {

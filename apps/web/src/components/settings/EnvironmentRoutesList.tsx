@@ -218,7 +218,9 @@ function SortableRouteRow({
         <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
           {label}
           {postureLabel !== null &&
-          (posture?.mode === "pinned" || posture?.mode === "plaintext") ? (
+          (posture?.mode === "pinned" ||
+            posture?.mode === "pinned-unknown" ||
+            posture?.mode === "plaintext") ? (
             <Badge variant={posture.mode === "plaintext" ? "warning" : "outline"} size="sm">
               {postureLabel}
             </Badge>

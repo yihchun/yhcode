@@ -10,6 +10,7 @@ import {
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { computeCertPin, type StoredTlsPin } from "@t3tools/shared/keyPin";
+import { OPENSSL_HYBRID_PQ_ECDH_CURVE } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
 import { describe, expect, it } from "@effect/vitest";
 import { Tool, Toolkit } from "effect/ai";
@@ -33,6 +34,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as ServerConfig from "../config.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -67,7 +69,10 @@ const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box", { linkThreadStream: true });
 const other = descriptorOf("environment-other", "Other", { linkThreadStream: true });
 
-const makePeer = (descriptor: ExecutionEnvironmentDescriptor) =>
+const makePeer = (
+  descriptor: ExecutionEnvironmentDescriptor,
+  tlsIdentityOverride?: Layer.Layer<ServerTlsIdentity.ServerTlsIdentity>,
+) =>
   servePeer(
     descriptor,
     McpHttpServer.toolkitRegistration(PingToolkit, pingHandlers),
@@ -76,6 +81,7 @@ const makePeer = (descriptor: ExecutionEnvironmentDescriptor) =>
       PEER_LINK_THREAD_STREAM_ROUTE,
       Effect.succeed(HttpServerResponse.text("", { contentType: "text/event-stream" })),
     ),
+    tlsIdentityOverride,
   );
 
 const makeLaptopWith = (
@@ -438,25 +444,149 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           });
           expect(yield* callPing(aAfterRotate, b)).toEqual({ pong: true });
 
-          // 4. Trusted https:// pin replacement retires pinKey so a later cert mismatch CANNOT silently re-pin!
+          // 4. Once pinKey is retired (e.g. after trusted pin replacement), a cert mismatch MUST fail with 0 bearer bytes!
           const replacementPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"), true);
-          const replaced = yield* aAfterRotate.links.replacePinFromTrustedHttps(
-            box.environmentId,
-            replacementPin,
-          );
-          expect(replaced).toBe(true);
-          const [rowAfterHttps] = yield* aAfterRotate.sql<{ pin_key_secret_name: string | null }>`
-            SELECT pin_key_secret_name FROM peer_environment_links WHERE environment_id = ${box.environmentId}
+          yield* aAfterRotate.sql`
+            UPDATE peer_environment_links
+            SET key_pin_json = ${JSON.stringify(replacementPin)},
+                pin_key_secret_name = NULL
+            WHERE environment_id = ${box.environmentId}
           `;
-          expect(rowAfterHttps?.pin_key_secret_name).toBeNull();
-
-          // Now B's cert differs from replacementPin AND pinKey is retired -> resolve MUST fail with 0 bearer bytes!
+          const aAfterRetire = yield* makeLaptopWith(dbLayer, {}, sharedSecrets);
           yield* Ref.set(b.bearers, []);
-          const blockedAfterRetire = yield* aAfterRotate.links
+          const blockedAfterRetire = yield* aAfterRetire.links
             .resolve(box.environmentId)
             .pipe(Effect.flip);
           expect(blockedAfterRetire.reason).toBe("unreachable");
           expect(yield* Ref.get(b.bearers)).toEqual([]);
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect(
+    "handles concurrent cert-rotation single-flight re-pin, P-256 rotation on ML-DSA hosts, concurrent legacy upgrade CAS, and corrupt pin rows in list",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // 1. Concurrent resolve() during cert rotation shares single-flight re-pin so both succeed.
+          const b = yield* makePeer(box);
+          const sharedDb = yield* Sqlite.layerMemory.pipe(Layer.build);
+          const dbLayer = Layer.succeedContext(sharedDb);
+          const sharedSecrets = yield* makeSharedSecrets();
+          const a = yield* makeLaptopWith(dbLayer, {}, sharedSecrets);
+          yield* linkTo(a.links, b, "auto");
+
+          const staleMlDsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+          yield* a.sql`
+            UPDATE peer_environment_links
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(staleMlDsa, true))}
+            WHERE environment_id = ${box.environmentId}
+          `;
+          const aConcurrent = yield* makeLaptopWith(dbLayer, {}, sharedSecrets);
+          const [r1, r2] = yield* Effect.all(
+            [
+              aConcurrent.links.resolve(box.environmentId),
+              aConcurrent.links.resolve(box.environmentId),
+            ],
+            { concurrency: "unbounded" },
+          );
+          expect(r1.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
+          expect(r2.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
+
+          // 2. P-256-only peer rotates its P-256 cert while connected from an ML-DSA-capable host.
+          const p256Box = descriptorOf("environment-p256-rotate", "P256Box", {
+            linkThreadStream: true,
+          });
+          const activeP256 = generateSelfSignedTlsIdentity("p256");
+          const p256OnlyPeer = yield* makePeer(
+            p256Box,
+            Layer.succeed(ServerTlsIdentity.ServerTlsIdentity, {
+              algorithms: ["p256"],
+              pins: [{ alg: "p256", pin: computeCertPin(activeP256.certDer) }],
+              tlsOptions: {
+                minVersion: "TLSv1.3",
+                maxVersion: "TLSv1.3",
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                cert: [activeP256.certPem],
+                key: [activeP256.privateKeyPem],
+              },
+            }),
+          );
+          const dbP256Ctx = yield* Sqlite.layerMemory.pipe(Layer.build);
+          const dbP256 = Layer.succeedContext(dbP256Ctx);
+          const secretsP256 = yield* makeSharedSecrets();
+          const clientP256 = yield* makeLaptopWith(
+            dbP256,
+            { supportedAlgorithms: ["ml-dsa-65", "p256"] },
+            secretsP256,
+          );
+          const linkedP256 = yield* linkTo(clientP256.links, p256OnlyPeer, "auto");
+          expect(linkedP256.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          const oldP256 = generateSelfSignedTlsIdentity("p256");
+          yield* clientP256.sql`
+            UPDATE peer_environment_links
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldP256, true))}
+            WHERE environment_id = ${p256Box.environmentId}
+          `;
+          const freshMlDsaClient = yield* makeLaptopWith(
+            dbP256,
+            { supportedAlgorithms: ["ml-dsa-65", "p256"] },
+            secretsP256,
+          );
+          const recoveredP256 = yield* freshMlDsaClient.links.resolve(p256Box.environmentId);
+          expect(recoveredP256.link.transport).toEqual({
+            mode: "pinned",
+            alg: "p256",
+            pqKem: true,
+          });
+
+          // 3. Concurrent resolve() on a legacy unpinned peer link upgrades via CAS without plaintext fallback.
+          const dbLegacyCtx = yield* Sqlite.layerMemory.pipe(Layer.build);
+          const dbLegacy = Layer.succeedContext(dbLegacyCtx);
+          const secretsLegacy = yield* makeSharedSecrets();
+          const aLegacy = yield* makeLaptopWith(dbLegacy, {}, secretsLegacy);
+          yield* linkTo(aLegacy.links, b, "auto");
+          yield* aLegacy.sql`
+            UPDATE peer_environment_links
+            SET urls_json = ${JSON.stringify([b.url])},
+                pinned_urls_json = NULL,
+                key_pin_json = NULL,
+                pin_key_secret_name = NULL
+            WHERE environment_id = ${box.environmentId}
+          `;
+          const aLegacyFresh = yield* makeLaptopWith(dbLegacy, {}, secretsLegacy);
+          const [l1, l2] = yield* Effect.all(
+            [
+              aLegacyFresh.links.resolve(box.environmentId),
+              aLegacyFresh.links.resolve(box.environmentId),
+            ],
+            { concurrency: "unbounded" },
+          );
+          expect(l1.link.transport?.mode).toBe("pinned");
+          expect(l2.link.transport?.mode).toBe("pinned");
+
+          // 4. A corrupt key_pin_json DER in one peer row does not crash PeerLinks.list for other peers.
+          const corruptPin = {
+            certDerBase64: "not-valid-der",
+            alg: "ml-dsa-65",
+            pin: "sha256:corrupt",
+            pqKem: true,
+          };
+          yield* aLegacyFresh.sql`
+            INSERT INTO peer_environment_links (
+              environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json,
+              pin_key_secret_name, access, linked_at, expires_at
+            ) VALUES (
+              'env-corrupt-pin', 'peer-link-corrupt', 'CorruptBox', '[]',
+              ${JSON.stringify([b.url])}, ${JSON.stringify(corruptPin)}, NULL,
+              'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+            )
+          `;
+          const listed = yield* aLegacyFresh.links.list;
+          const healthyEntry = listed.find((item) => item.environmentId === box.environmentId);
+          const corruptEntry = listed.find((item) => item.environmentId === "env-corrupt-pin");
+          expect(healthyEntry?.status).toBe("reachable");
+          expect(corruptEntry?.status).toBe("unreachable");
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

@@ -150,6 +150,8 @@ const preparePairingRegistrationWithClaim = Effect.fn(
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
 
+  // Browsers (and mobile before native pinning lands) cannot pin self-signed TLS certificates, so
+  // only platforms with a pinned TLS forward enforce the code-length pinning policy on direct HTTP.
   if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(target.httpBaseUrl)) {
     const policy = classifyPairingCodePolicy(target.credential);
     if (policy !== "require-pin") {
@@ -171,7 +173,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
         ...(input.expectedEnvironmentId !== undefined
           ? { expectedEnvironmentId: input.expectedEnvironmentId }
           : {}),
-        ...(claimForward ? { claimForward: true } : {}),
+        claimForward,
       });
       const releaseIfClaimed = () =>
         bootstrapped.forwardClaim !== undefined
@@ -400,6 +402,7 @@ const reachesEnvironment = Effect.fn("clientRuntime.connection.onboarding.reache
 );
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
+const isPinnedTlsProfile = Schema.is(PinnedTlsConnectionProfile);
 
 const updateBearerConnection = Effect.fn(
   "clientRuntime.connection.onboarding.updateBearerConnection",
@@ -411,11 +414,14 @@ const updateBearerConnection = Effect.fn(
     saved === undefined
       ? undefined
       : connectionRoutes(saved).find(
-          (candidate) => candidate.target._tag === "BearerConnectionTarget",
+          (candidate) =>
+            candidate.target._tag === "BearerConnectionTarget" ||
+            candidate.target._tag === "PinnedTlsConnectionTarget",
         );
   const entry = saved === undefined || route === undefined ? saved : routeEntry(saved, route);
   const credential =
-    entry?.target._tag === "BearerConnectionTarget"
+    entry?.target._tag === "BearerConnectionTarget" ||
+    entry?.target._tag === "PinnedTlsConnectionTarget"
       ? yield* credentials.get(entry.target.connectionId)
       : Option.none();
   const registration = yield* prepareBearerConnectionUpdate({
@@ -434,13 +440,19 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   readonly credential: Option.Option<ConnectionCredential>;
 }) {
   const entry = Option.getOrNull(options.entry);
-  if (
-    entry === undefined ||
-    entry === null ||
-    entry.target._tag !== "BearerConnectionTarget" ||
-    Option.isNone(entry.profile) ||
-    !isBearerProfile(entry.profile.value)
-  ) {
+  const isEditableBearer =
+    entry !== undefined &&
+    entry !== null &&
+    entry.target._tag === "BearerConnectionTarget" &&
+    Option.isSome(entry.profile) &&
+    isBearerProfile(entry.profile.value);
+  const isEditablePinnedTls =
+    entry !== undefined &&
+    entry !== null &&
+    entry.target._tag === "PinnedTlsConnectionTarget" &&
+    Option.isSome(entry.profile) &&
+    isPinnedTlsProfile(entry.profile.value);
+  if (!isEditableBearer && !isEditablePinnedTls) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
       ...translatableDetail(msg("Only saved bearer environments can be edited.")),
@@ -473,6 +485,23 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       }),
   });
   const connectionId = entry.target.connectionId;
+  if (isEditablePinnedTls && isDirectNonLoopbackHttpUrl(httpBaseUrl)) {
+    return new PinnedTlsConnectionRegistration({
+      target: new PinnedTlsConnectionTarget({
+        environmentId: options.input.environmentId,
+        label,
+        connectionId,
+      }),
+      profile: new PinnedTlsConnectionProfile({
+        connectionId,
+        environmentId: options.input.environmentId,
+        label,
+        httpBaseUrl,
+        wsBaseUrl: deriveWsBaseUrl(httpBaseUrl),
+      }),
+      credential: credential.value,
+    });
+  }
   return new BearerConnectionRegistration({
     target: new BearerConnectionTarget({
       environmentId: options.input.environmentId,

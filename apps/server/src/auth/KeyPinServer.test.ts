@@ -1129,6 +1129,22 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
           yield* Deferred.succeed(release, undefined);
           const firstRes = yield* Fiber.join(firstCall);
           expect(firstRes._tag).toBe("Failure");
+
+          // 5. Recovery fails loudly if ML-DSA-65 is unavailable and removing the old key errors.
+          const failingRemoveStore = Layer.mock(ServerSecretStore.ServerSecretStore)({
+            set: () => Effect.void,
+            remove: () =>
+              Effect.fail(
+                new ServerSecretStore.SecretStoreRemoveError({
+                  resource: "tls-identity-mldsa65",
+                  cause: new Error("EACCES"),
+                }),
+              ),
+          });
+          const removeErr = yield* ServerTlsIdentity.rotateServerTlsIdentities({
+            allowMlDsa: false,
+          }).pipe(Effect.provide(failingRemoveStore), Effect.flip);
+          expect(removeErr._tag).toBe("ServerTlsIdentityLoadError");
         }),
       ),
   );

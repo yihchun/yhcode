@@ -56,6 +56,8 @@ const MAX_KEY_PIN_RESPONSE_BYTES = 8 * 1024;
 
 export interface NodeTlsCapabilities {
   readonly supportsMlDsaTls: boolean;
+  /** True only when `tls.Server` accepts dual `[ml-dsa-65, p256]` certs on one context (OpenSSL 3.5+, not BoringSSL). */
+  readonly supportsDualCertMlDsaServer: boolean;
   readonly supportsHybridPqKem: boolean;
   readonly supportedAlgorithms: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly ecdhCurve: string;
@@ -78,24 +80,41 @@ function supportsEcdhCurve(ecdhCurve: string): boolean {
   }
 }
 
-function probeMlDsaTlsSupport(): boolean {
+function probeMlDsaTlsSupport(): {
+  readonly supportsClient: boolean;
+  readonly supportsDualCertServer: boolean;
+} {
   try {
-    const generated = generateSelfSignedTlsIdentity("ml-dsa-65");
+    const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
     NodeTls.createSecureContext({
       minVersion: "TLSv1.3",
       maxVersion: "TLSv1.3",
-      cert: generated.certPem,
-      key: generated.privateKeyPem,
+      cert: mldsa.certPem,
+      key: mldsa.privateKeyPem,
+      sigalgs: "mldsa65:ecdsa_secp256r1_sha256",
     });
-    return true;
+    let supportsDualCertServer = false;
+    try {
+      const p256 = generateSelfSignedTlsIdentity("p256");
+      NodeTls.createSecureContext({
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        cert: [mldsa.certPem, p256.certPem],
+        key: [mldsa.privateKeyPem, p256.privateKeyPem],
+      });
+      supportsDualCertServer = true;
+    } catch {
+      supportsDualCertServer = false;
+    }
+    return { supportsClient: true, supportsDualCertServer };
   } catch {
-    return false;
+    return { supportsClient: false, supportsDualCertServer: false };
   }
 }
 
 export function detectNodeTlsCapabilities(): NodeTlsCapabilities {
   if (cachedCapabilities !== undefined) return cachedCapabilities;
-  const supportsMlDsaTls = probeMlDsaTlsSupport();
+  const mlDsa = probeMlDsaTlsSupport();
   const hasOpensslPq = supportsEcdhCurve(OPENSSL_HYBRID_PQ_ECDH_CURVE);
   const hasBoringsslPq = !hasOpensslPq && supportsEcdhCurve(BORINGSSL_HYBRID_PQ_ECDH_CURVE);
 
@@ -111,9 +130,10 @@ export function detectNodeTlsCapabilities(): NodeTlsCapabilities {
       : undefined;
 
   cachedCapabilities = {
-    supportsMlDsaTls,
+    supportsMlDsaTls: mlDsa.supportsClient,
+    supportsDualCertMlDsaServer: mlDsa.supportsDualCertServer,
     supportsHybridPqKem: hasOpensslPq || hasBoringsslPq,
-    supportedAlgorithms: supportsMlDsaTls ? ["ml-dsa-65", "p256"] : ["p256"],
+    supportedAlgorithms: mlDsa.supportsClient ? ["ml-dsa-65", "p256"] : ["p256"],
     ecdhCurve,
     strictPqEcdhCurve,
     ciphers: PREFERRED_TLS13_CIPHERS,
@@ -253,7 +273,8 @@ function sigalgsForSupportedAlgorithms(
   const canonical = canonicalizeTlsAlgorithms(supportedAlgorithms);
   const wantMlDsa = canonical.includes("ml-dsa-65") && capabilities.supportsMlDsaTls;
   const wantP256 = canonical.includes("p256");
-  if (wantMlDsa && wantP256) return undefined;
+  // BoringSSL omits `mldsa65` from its default signature_algorithms list unless explicitly named.
+  if (wantMlDsa && wantP256) return "mldsa65:ecdsa_secp256r1_sha256";
   if (wantMlDsa) return "mldsa65";
   if (wantP256) return "ecdsa_secp256r1_sha256";
   return undefined;
@@ -275,6 +296,9 @@ interface BootstrapTlsSocketResult {
   readonly pin: string;
   readonly kemGroup: string;
   readonly pqKem: boolean;
+  /** Any socket error or premature close observed after `secureConnect` before request adoption. */
+  readonly getPostHandshakeError: () => unknown;
+  readonly isPostHandshakeClosed: () => boolean;
 }
 
 function openBootstrapTlsSocket(input: {
@@ -357,7 +381,7 @@ function openBootstrapTlsSocket(input: {
       );
     }, timeoutMs);
 
-    socket.once("error", (error) => {
+    socket.on("error", (error) => {
       fail(classifyTlsConnectError(error, input.baseUrl));
     });
 
@@ -430,6 +454,19 @@ function openBootstrapTlsSocket(input: {
       clearTimeout(timer);
       socket.removeAllListeners("error");
       socket.removeAllListeners("close");
+      // Keep an error listener attached for the socket's entire lifetime so a peer TCP RST or TLS
+      // alert during async `onBeforeSendRequest` I/O or `fetchAndVerifyLearnedPin` never crashes
+      // the process with an uncaught `error` event.
+      let postHandshakeError: unknown;
+      let postHandshakeClosed = false;
+      socket.on("error", (err) => {
+        if (postHandshakeError === undefined) {
+          postHandshakeError = err;
+        }
+      });
+      socket.once("close", () => {
+        postHandshakeClosed = true;
+      });
       resume(
         Effect.succeed({
           socket,
@@ -438,6 +475,8 @@ function openBootstrapTlsSocket(input: {
           pin: computeCertPin(certDer),
           kemGroup,
           pqKem,
+          getPostHandshakeError: () => postHandshakeError,
+          isPostHandshakeClosed: () => postHandshakeClosed,
         }),
       );
     });
@@ -455,12 +494,29 @@ function openBootstrapTlsSocket(input: {
 const encodeKeyPinRequestJson = Schema.encodeSync(Schema.fromJsonString(AuthKeyPinRequest));
 
 function sendBootstrapKeyPinRequest(input: {
-  readonly socket: NodeTls.TLSSocket;
+  readonly bootstrap: BootstrapTlsSocketResult;
   readonly baseUrl: string;
   readonly body: AuthKeyPinRequest;
   readonly timeoutMs?: number;
 }): Effect.Effect<{ readonly status: number; readonly text: string }, PinnedTlsError> {
   return Effect.callback((resume) => {
+    const priorError = input.bootstrap.getPostHandshakeError();
+    if (priorError !== undefined) {
+      resume(Effect.fail(classifyTlsConnectError(priorError, input.baseUrl)));
+      return;
+    }
+    if (input.bootstrap.socket.destroyed || input.bootstrap.isPostHandshakeClosed()) {
+      resume(
+        Effect.fail(
+          new PinnedTlsError({
+            reason: "connect_failed",
+            message: `Connection to ${input.baseUrl} closed before key-pin request was sent.`,
+          }),
+        ),
+      );
+      return;
+    }
+
     const target = new URL(AUTH_KEY_PIN_PATH, input.baseUrl);
     const payload = Buffer.from(encodeKeyPinRequestJson(input.body), "utf8");
     const timeoutMs = input.timeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
@@ -468,7 +524,7 @@ function sendBootstrapKeyPinRequest(input: {
 
     const singleSocketAgent = new (class extends NodeHttp.Agent {
       override createConnection() {
-        return input.socket;
+        return input.bootstrap.socket;
       }
     })({ keepAlive: false });
 
@@ -691,7 +747,7 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
     }
 
     const response = yield* sendBootstrapKeyPinRequest({
-      socket: bootstrap.socket,
+      bootstrap,
       baseUrl: input.baseUrl,
       body: requestBody,
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
@@ -1267,6 +1323,23 @@ export function createPinnedTlsContext(
             }),
           );
           return;
+        }
+        // Self-signed certs carry CA:TRUE + keyCertSign; verify exact leaf DER pin on full handshakes.
+        if (!socket.isSessionReused()) {
+          const peerCert = socket.getPeerCertificate(true);
+          if (
+            !peerCert ||
+            !Buffer.isBuffer(peerCert.raw) ||
+            computeCertPin(Uint8Array.from(peerCert.raw)) !== initialPin.pin
+          ) {
+            fail(
+              new PinnedTlsError({
+                reason: "certificate_rejected",
+                message: `Server certificate for ${targetUrl} did not match the exact pinned certificate.`,
+              }),
+            );
+            return;
+          }
         }
         if (socket.getProtocol() !== "TLSv1.3") {
           fail(

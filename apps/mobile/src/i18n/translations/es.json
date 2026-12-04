@@ -268,6 +268,7 @@
   "27c51f7ecd5a3d33": "TLS fijado (intercambio de claves PQ, P-256)",
   "977394631a2dcf86": "TLS fijado (ML-DSA-65)",
   "74c98abe36b28608": "TLS fijado (clásico)",
+  "2e7904864cb7d053": "TLS fijado",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Local",
   "67287dc43398c14f": "HTTP sin cifrar",

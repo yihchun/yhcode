@@ -791,7 +791,7 @@ describe("DesktopPinnedTlsForward", () => {
                 pairingCode: code,
               })
               .pipe(Effect.flip);
-            expect(closedErr.reason).toBe("bootstrap_failed");
+            expect(closedErr.reason).toBe("connect_failed");
 
             // Now hit wrongBox: sends key-pin, gets 401, starts durable 15-minute deadline.
             const wrongErr = yield* forward
@@ -800,7 +800,7 @@ describe("DesktopPinnedTlsForward", () => {
                 pairingCode: code,
               })
               .pipe(Effect.flip);
-            expect(wrongErr.reason).toBe("bootstrap_failed");
+            expect(wrongErr.reason).toBe("credential_rejected");
 
             // Confirm the code deadline is still valid right now.
             yield* store.assertWithinCodeDeadline(
@@ -846,24 +846,27 @@ describe("DesktopPinnedTlsForward", () => {
             assert.isTrue(Option.isNone(yield* store.getPin(envId)));
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
 
-          // Without OS safeStorage encryption, DesktopPinnedTlsStore never writes pinKey to disk unencrypted.
+          // Without OS safeStorage encryption, DesktopPinnedTlsStore fails loudly and never writes unencrypted pinKey to disk.
           const unencryptedDir = yield* fs.makeTempDirectoryScoped({
             prefix: "t3-desktop-pinned-noenc-",
           });
           yield* Effect.gen(function* () {
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
-            yield* store.savePin({
-              environmentId: envId,
-              entry: {
-                pin: {
-                  certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
-                  alg: "ml-dsa-65",
-                  pin: computeCertPin(mldsa.certDer),
-                  pqKem: true,
+            const saveErr = yield* store
+              .savePin({
+                environmentId: envId,
+                entry: {
+                  pin: {
+                    certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
+                    alg: "ml-dsa-65",
+                    pin: computeCertPin(mldsa.certDer),
+                    pqKem: true,
+                  },
+                  pinKey: "must-not-write-unencrypted",
                 },
-                pinKey: "must-not-write-unencrypted",
-              },
-            });
+              })
+              .pipe(Effect.flip);
+            expect(saveErr.reason).toBe("storage_unavailable");
           }).pipe(
             Effect.provide(makeDesktopLayers(unencryptedDir, { encryptionAvailable: false })),
           );
@@ -873,6 +876,130 @@ describe("DesktopPinnedTlsForward", () => {
             "pinned-tls-pins.json",
           );
           expect(yield* fs.exists(unencryptedStorePath)).toBe(false);
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "preserves stored pins across transient safeStorage/decrypt failures, blocks CAS PQ/pinKey regressions, and rejects cancelled in-flight redemptions",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-pinned-store-" });
+          const envA = EnvironmentId.make("env-preserve-a");
+          const envB = EnvironmentId.make("env-preserve-b");
+          const certA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const pinA = {
+            certDerBase64: Buffer.from(certA.certDer).toString("base64"),
+            alg: "ml-dsa-65" as const,
+            pin: computeCertPin(certA.certDer),
+            pqKem: false,
+          };
+          const pinB = {
+            certDerBase64: Buffer.from(certB.certDer).toString("base64"),
+            alg: "ml-dsa-65" as const,
+            pin: computeCertPin(certB.certDer),
+            pqKem: true,
+          };
+
+          // 1. Seed envA on disk, then simulate transient safeStorage unavailability on a fresh store instance.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: { pin: pinA, sessionId: AuthSessionId.make("sess-a"), pinKey: "key-a" },
+              }),
+            ).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // Fresh store with safeStorage transiently locked: load and save MUST fail, never wiping envA.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const loadErr = yield* store.getPin(envA).pipe(Effect.flip);
+            expect(loadErr.reason).toBe("storage_unavailable");
+            const saveErr = yield* store
+              .savePin({ environmentId: envB, entry: { pin: pinB } })
+              .pipe(Effect.flip);
+            expect(saveErr.reason).toBe("storage_unavailable");
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { encryptionAvailable: false })));
+
+          // Keychain unlocked again: envA is completely intact AND CAS guards prevent pqKem / pinKey regressions.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const loadedA = Option.getOrThrow(yield* store.getPin(envA));
+            expect(loadedA.pin.pin).toBe(pinA.pin);
+            expect(loadedA.pinKey).toBe("key-a");
+
+            // Ratchet pqKem false -> true; a stale re-pin with pqKem: false MUST be rejected by CAS.
+            yield* store.markPqKemRatcheted({ environmentId: envA, expectedPin: pinA.pin });
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: {
+                  pin: { ...pinA, pqKem: false },
+                  sessionId: AuthSessionId.make("sess-a"),
+                  pinKey: "key-a",
+                },
+                expectedCurrentPin: pinA.pin,
+                expectedPinKey: "key-a",
+                expectedSessionId: AuthSessionId.make("sess-a"),
+              }),
+            ).toBe(false);
+            expect(Option.getOrThrow(yield* store.getPin(envA)).pin.pqKem).toBe(true);
+
+            // Retire pinKey for the SAME fingerprint; stale re-pin MUST NOT resurrect retired pinKey!
+            yield* store.retirePinKeyAndReplacePin({ environmentId: envA, pin: pinA });
+            const afterRetire = Option.getOrThrow(yield* store.getPin(envA));
+            expect(afterRetire.pinKey).toBeUndefined();
+            expect(afterRetire.pin.pqKem).toBe(true);
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: {
+                  pin: { ...pinA, pqKem: true },
+                  sessionId: AuthSessionId.make("sess-a"),
+                  pinKey: "key-a",
+                },
+                expectedCurrentPin: pinA.pin,
+                expectedPinKey: "key-a",
+              }),
+            ).toBe(false);
+            expect(Option.getOrThrow(yield* store.getPin(envA)).pinKey).toBeUndefined();
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 2. Cancelling finishForwardClaim(claim, false) while redeemPairing is cancelled fails claim_invalid cleanly.
+          const code = "QRSTUVWX23456789ABCD";
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB,
+                identities: [certB],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: code,
+              claimForward: true,
+            });
+            yield* forward.finishForwardClaim(bootstrapped.forwardClaim!, false);
+            const redeemErr = yield* forward
+              .redeemPairing({
+                forwardClaim: bootstrapped.forwardClaim!,
+                pairingCode: code,
+              })
+              .pipe(Effect.flip);
+            expect(redeemErr.reason).toBe("claim_invalid");
+            assert.isTrue(Option.isNone(yield* store.getPin(envB)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

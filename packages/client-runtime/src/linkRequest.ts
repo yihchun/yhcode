@@ -15,7 +15,11 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import {
+  type ConnectionRouteTransportPosture,
+  connectionRoutes,
+  routeHttpBaseUrl,
+} from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -402,7 +406,7 @@ export function isPlaintextOptInRequiredError(failure: unknown): boolean {
 
 /** Human-readable transport posture for a peer link or direct connection. */
 export function peerLinkTransportLabel(
-  transport: PeerLinkTransportPosture | undefined,
+  transport: PeerLinkTransportPosture | ConnectionRouteTransportPosture | undefined,
   resolve: M = mFallback,
 ): string | null {
   if (transport === undefined) return null;
@@ -416,6 +420,8 @@ export function peerLinkTransportLabel(
       return transport.alg === "ml-dsa-65"
         ? resolve(msg("Pinned TLS (ML-DSA-65)"))
         : resolve(msg("Pinned TLS (classical)"));
+    case "pinned-unknown":
+      return resolve(msg("Pinned TLS"));
     case "https":
       return resolve(msg("HTTPS"));
     case "loopback":

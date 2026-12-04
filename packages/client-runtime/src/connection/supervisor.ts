@@ -197,6 +197,9 @@ export interface EnvironmentSupervisorOptions {
     Option.Option<ConnectionCatalogEntry>,
     ConnectionAttemptError | ConnectionPersistenceError
   >;
+  readonly upgradeRouteToPinnedTls?: (
+    routeId: string,
+  ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>>;
 }
 
 function retryDelayMs(failureCount: number, random: number): number {
@@ -1466,9 +1469,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
 
-    const routes = yield* currentRoutes;
+    let routes = yield* currentRoutes;
     const activeRouteId = connectionRouteId(active.lease.prepared.target);
-    const activeRoute = routes.find((route) => connectionRouteId(route.target) === activeRouteId);
+    let activeRoute = routes.find((route) => connectionRouteId(route.target) === activeRouteId);
+    if (
+      activeRoute?.target._tag === "BearerConnectionTarget" &&
+      active.lease.prepared.target._tag === "PinnedTlsConnectionTarget" &&
+      options?.upgradeRouteToPinnedTls !== undefined
+    ) {
+      const upgradedEntry = yield* options.upgradeRouteToPinnedTls(activeRouteId);
+      if (Option.isSome(upgradedEntry)) {
+        yield* Ref.set(currentEntry, upgradedEntry.value);
+        routes = connectionRoutes(upgradedEntry.value);
+        activeRoute = routes.find((route) => connectionRouteId(route.target) === activeRouteId);
+      }
+    }
     const baseLease: ConnectedLease = {
       ...active.lease,
       activeRoute,
