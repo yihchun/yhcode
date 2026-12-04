@@ -1,6 +1,9 @@
-import { useGT, plural, part } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import {
+  offersLinkedEnvironments,
+  peerLinkTransportLabel,
+} from "@t3tools/client-runtime/link-request";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
@@ -20,6 +23,7 @@ export function LinkedEnvironmentsSection(props: {
   readonly environmentLabel: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
@@ -83,6 +87,7 @@ export function LinkedEnvironmentsSection(props: {
                         },
                       )}`
                     : gt`Reachable`;
+          const transportLabel = peerLinkTransportLabel(link.transport, m);
           return (
             <View key={link.environmentId} className="gap-0.5 p-4">
               <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>
@@ -96,6 +101,18 @@ export function LinkedEnvironmentsSection(props: {
               >
                 {status}
               </Text>
+              {transportLabel !== null ? (
+                <Text
+                  className={
+                    link.transport?.mode === "plaintext"
+                      ? "text-xs text-warning-foreground"
+                      : "text-xs text-foreground-muted"
+                  }
+                  numberOfLines={1}
+                >
+                  {transportLabel}
+                </Text>
+              ) : null}
             </View>
           );
         })}

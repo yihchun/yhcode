@@ -848,7 +848,13 @@ it.live("a slow machine holds up only its own card's answer", () =>
           .answer({
             threadId,
             turnItemId: slowCard.id,
-            answer: { type: "link", urls: [slowUrl], access: "auto", pairingCode: "code" },
+            answer: {
+              type: "link",
+              urls: [slowUrl],
+              access: "auto",
+              pairingCode: "code",
+              allowPlaintext: true,
+            },
           })
           .pipe(Effect.forkChild);
         yield* Deferred.await(reached);
@@ -990,6 +996,7 @@ it.live("a code the box refuses fails the request with its reason, and links not
       yield* seedThread(a);
       yield* a.call({ url: b.url });
       const card = yield* pendingCard(a);
+      const wrongCode = "2345-6789-ABCD-EFGH-JKLM";
       yield* a.requests.answer({
         threadId,
         turnItemId: card.id,
@@ -997,7 +1004,7 @@ it.live("a code the box refuses fails the request with its reason, and links not
           type: "link",
           urls: [b.url],
           access: "auto",
-          pairingCode: "not-a-real-code",
+          pairingCode: wrongCode,
         },
       });
       const failed = yield* cardOf(a);
@@ -1008,7 +1015,9 @@ it.live("a code the box refuses fails the request with its reason, and links not
       expect(messages[0]).toMatchObject({ notification: { outcome: "failed" } });
       expect(messages[0]!.text).toContain(reason);
       expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
-      expect(yield* storedText(a)).not.toContain("not-a-real-code");
+      const stored = yield* storedText(a);
+      expect(stored).not.toContain(wrongCode);
+      expect(stored).not.toContain("23456789ABCDEFGHJKLM");
     }),
   ),
 );
@@ -1399,7 +1408,12 @@ it.live("a later card's failed link leaves the older card open", () =>
       yield* a.requests.answer({
         threadId,
         turnItemId: newer.id,
-        answer: { type: "link", urls: [b.url], access: "full-access", pairingCode: "not-a-code" },
+        answer: {
+          type: "link",
+          urls: [b.url],
+          access: "full-access",
+          pairingCode: "2345-6789-ABCD-EFGH-JKLM",
+        },
       });
 
       const cards = yield* linkCards(a);
@@ -1567,4 +1581,31 @@ it.live("a card a newer link ended links nothing when answered after", () =>
         }),
     );
   }),
+);
+
+it.live(
+  "a 12-char legacy pairing code requires plaintext opt-in and leaves the card pending until confirmed",
+  () =>
+    withBoth((a, b) =>
+      Effect.gen(function* () {
+        yield* seedThread(a);
+        const card = yield* ask(a, { url: b.url, requestedAccess: "read-only" });
+        const legacyCode = "ABCD-EFGH-JKLM";
+        const err = yield* a.requests
+          .answer({
+            threadId,
+            turnItemId: card.id,
+            answer: {
+              type: "link",
+              urls: [b.url],
+              access: "read-only",
+              pairingCode: legacyCode,
+            },
+          })
+          .pipe(Effect.flip);
+        expect(err.reason).toBe("plaintext_opt_in_required");
+        // Card stays pending so the client can ask the user to confirm plain HTTP and retry.
+        expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
+      }),
+    ),
 );

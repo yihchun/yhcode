@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { type ServerTlsPinInfo, WS_METHODS } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -133,6 +133,7 @@ type ConnectedLease = ConnectionDriver.EnvironmentConnectionLease & {
   readonly generation: number;
   readonly applyReportedEndpoints?: (
     reported: ReadonlyArray<ReportedEndpoint>,
+    reportedPins?: ReadonlyArray<ServerTlsPinInfo>,
   ) => Effect.Effect<void>;
 };
 
@@ -191,6 +192,7 @@ export interface EnvironmentSupervisorOptions {
   readonly learnRoutes?: (input: {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
+    readonly reportedPins?: ReadonlyArray<ServerTlsPinInfo>;
   }) => Effect.Effect<
     Option.Option<ConnectionCatalogEntry>,
     ConnectionAttemptError | ConnectionPersistenceError
@@ -421,12 +423,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       | undefined;
     const save = Effect.fnUntraced(function* (
       reported: ReadonlyArray<ReportedEndpoint>,
+      reportedPins: ReadonlyArray<ServerTlsPinInfo> | undefined,
       fingerprint: string,
       requestUpgrade: boolean,
     ) {
-      const updated = yield* learn({ activeRoute, reported }).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      const updated = yield* learn({
+        activeRoute,
+        reported,
+        ...(reportedPins !== undefined ? { reportedPins } : {}),
+      }).pipe(Effect.orElseSucceed(() => undefined));
       handled = updated === undefined ? undefined : fingerprint;
       if (updated === undefined) return false;
       if (Option.isSome(updated)) {
@@ -440,6 +445,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     });
     const applyReport = Effect.fnUntraced(function* (
       reported: ReadonlyArray<ReportedEndpoint>,
+      reportedPins: ReadonlyArray<ServerTlsPinInfo> | undefined,
       options: {
         readonly requestUpgrade: boolean;
         readonly requestHttpOriginCheck: boolean;
@@ -456,16 +462,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         pendingRetry = undefined;
       }
       if (!(yield* isLiveLease(lease))) return;
-      const fingerprint = reported
+      const pinFingerprint = (reportedPins ?? []).map((p) => `${p.alg}\0${p.pin}`).join("\n");
+      const fingerprint = `${reported
         .map((endpoint) => `${endpoint.kind ?? ""}\0${endpoint.httpBaseUrl}`)
-        .join("\n");
+        .join("\n")}\x1e${pinFingerprint}`;
       if (fingerprint === handled) {
         if (pendingHttpOriginCheck && !options.requestHttpOriginCheck) {
           yield* retryHttpOriginCheck(lease);
         }
         return;
       }
-      if (yield* save(reported, fingerprint, retryRequestUpgrade)) {
+      if (yield* save(reported, reportedPins, fingerprint, retryRequestUpgrade)) {
         if (pendingHttpOriginCheck && !options.requestHttpOriginCheck) {
           yield* retryHttpOriginCheck(lease);
         }
@@ -478,7 +485,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         while (true) {
           const canceled = yield* Deferred.await(cancel).pipe(Effect.timeoutOption(delay));
           if (Option.isSome(canceled)) return;
-          if (yield* save(reported, fingerprint, retryRequestUpgrade)) {
+          if (yield* save(reported, reportedPins, fingerprint, retryRequestUpgrade)) {
             if (retryRequestHttpOriginCheck) {
               yield* retryHttpOriginCheck(lease);
             }
@@ -497,15 +504,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
     const subscribe = lease.session.subscribeServerConfig().pipe(
       Stream.filter((event) => event.type === "snapshot"),
-      Stream.map((event) => event.config.directEndpoints),
-      Stream.filter((reported) => reported !== undefined),
-      Stream.runForEach((reported) =>
-        applyReport(reported, { requestUpgrade: true, requestHttpOriginCheck: false }),
+      Stream.map((event) => ({
+        reported: event.config.directEndpoints,
+        reportedPins: event.config.pins,
+      })),
+      Stream.filter((report) => report.reported !== undefined || report.reportedPins !== undefined),
+      Stream.runForEach((report) =>
+        applyReport(report.reported ?? [], report.reportedPins, {
+          requestUpgrade: true,
+          requestHttpOriginCheck: false,
+        }),
       ),
       Effect.ignoreCause({ log: true }),
     );
-    const applyNow = (reported: ReadonlyArray<ReportedEndpoint>) =>
-      applyReport(reported, { requestUpgrade: false, requestHttpOriginCheck: true });
+    const applyNow = (
+      reported: ReadonlyArray<ReportedEndpoint>,
+      reportedPins?: ReadonlyArray<ServerTlsPinInfo>,
+    ) =>
+      applyReport(reported, reportedPins, { requestUpgrade: false, requestHttpOriginCheck: true });
     return { subscribe, applyNow };
   });
 
@@ -608,13 +624,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       typeof lease.session.client[WS_METHODS.serverGetConfig] === "function"
     ) {
       const refreshed = yield* lease.session.client[WS_METHODS.serverGetConfig]({}).pipe(
-        Effect.map((config) => config.directEndpoints),
+        Effect.map((config) => ({
+          directEndpoints: config.directEndpoints,
+          pins: config.pins,
+        })),
         Effect.timeoutOption(HTTP_ORIGIN_CONFIG_REFRESH_TIMEOUT),
         Effect.catchCause(() => Effect.succeedNone),
       );
       if (!(yield* isLiveLease(lease))) return;
-      if (Option.isSome(refreshed) && refreshed.value !== undefined && refreshed.value.length > 0) {
-        yield* lease.applyReportedEndpoints(refreshed.value);
+      if (
+        Option.isSome(refreshed) &&
+        ((refreshed.value.directEndpoints !== undefined &&
+          refreshed.value.directEndpoints.length > 0) ||
+          (refreshed.value.pins !== undefined && refreshed.value.pins.length > 0))
+      ) {
+        yield* lease.applyReportedEndpoints(
+          refreshed.value.directEndpoints ?? [],
+          refreshed.value.pins,
+        );
       }
     }
 

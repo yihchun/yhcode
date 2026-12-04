@@ -9,6 +9,8 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
+  PinnedTlsConnectionProfile,
+  PinnedTlsConnectionRegistration,
   RelayConnectionRegistration,
   SshConnectionProfile,
   SshConnectionRegistration,
@@ -16,6 +18,7 @@ import {
 import {
   BearerConnectionTarget,
   ConnectionTransientError,
+  PinnedTlsConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -28,6 +31,7 @@ import {
   ConnectionCatalogDocument,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   catalogRoutes,
+  decodeConnectionCatalogDocumentRecoverable,
   setRoutesInCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
@@ -36,6 +40,9 @@ import {
 } from "./storageDocument.ts";
 
 const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocument);
+const encodeCatalogDocumentSync = Schema.encodeSync(ConnectionCatalogDocument);
+const encodeCatalogDocumentEffect = Schema.encodeEffect(ConnectionCatalogDocument);
+const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const decodeCatalogDocument = Schema.decodeUnknownSync(ConnectionCatalogDocument);
@@ -407,4 +414,99 @@ describe("ConnectionCatalogDocument", () => {
       setRoutesInCatalog(document, ENVIRONMENT_ID, [BEARER_TARGET, RELAY_TARGET]).targets,
     ).toEqual([BEARER_TARGET, RELAY_TARGET, other]);
   });
+
+  it("persists PinnedTlsConnectionTarget, profile, and credential and removes them cleanly", () => {
+    const target = new PinnedTlsConnectionTarget({
+      environmentId: ENVIRONMENT_ID,
+      label: "Pinned LAN",
+      connectionId: "pinned-tls:environment-1:http://192.168.1.10:3773/",
+    });
+    const profile = new PinnedTlsConnectionProfile({
+      connectionId: target.connectionId,
+      environmentId: target.environmentId,
+      label: target.label,
+      httpBaseUrl: "http://192.168.1.10:3773/",
+      wsBaseUrl: "ws://192.168.1.10:3773/",
+    });
+    const registered = registerConnectionInCatalog(
+      EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      new PinnedTlsConnectionRegistration({
+        target,
+        profile,
+        credential: BEARER_CREDENTIAL,
+      }),
+    );
+
+    const encoded = encodeCatalogDocumentSync(registered);
+    const decoded = decodeCatalogDocument(encoded);
+    expect(decoded.targets).toEqual([target]);
+    expect(decoded.profiles).toEqual([profile]);
+    expect(decoded.credentials).toEqual([
+      { connectionId: target.connectionId, credential: BEARER_CREDENTIAL },
+    ]);
+    expect(removeConnectionFromCatalog(decoded, ENVIRONMENT_ID)).toEqual(
+      EMPTY_CONNECTION_CATALOG_DOCUMENT,
+    );
+  });
+
+  it.effect(
+    "isolates unknown future route/target tags on downgrade without discarding sibling environments",
+    () =>
+      Effect.gen(function* () {
+        const otherEnvId = EnvironmentId.make("environment-2");
+        const otherRelay = new RelayConnectionTarget({
+          environmentId: otherEnvId,
+          label: "Keep me",
+        });
+        const validDoc = registerConnectionInCatalog(
+          registerConnectionInCatalog(
+            EMPTY_CONNECTION_CATALOG_DOCUMENT,
+            new BearerConnectionRegistration({
+              target: BEARER_TARGET,
+              profile: BEARER_PROFILE,
+              credential: BEARER_CREDENTIAL,
+            }),
+          ),
+          new RelayConnectionRegistration({ target: otherRelay }),
+        );
+        const raw = yield* encodeCatalogDocumentEffect(validDoc);
+        const withFutureEntries = {
+          ...raw,
+          targets: [
+            ...raw.targets,
+            {
+              _tag: "FutureQuantumTarget",
+              environmentId: "environment-future",
+              label: "Future",
+              connectionId: "future-1",
+            },
+          ],
+          profiles: [
+            ...raw.profiles,
+            {
+              _tag: "FutureQuantumProfile",
+              connectionId: "future-1",
+              environmentId: "environment-future",
+              label: "Future",
+              httpBaseUrl: "http://10.0.0.5:3773/",
+              wsBaseUrl: "ws://10.0.0.5:3773/",
+            },
+          ],
+        };
+
+        // Strict schema still rejects unknown tags (preserving unreadable backup behavior).
+        const strictErr = yield* decodeConnectionCatalogDocument(withFutureEntries).pipe(
+          Effect.flip,
+        );
+        expect(strictErr).toBeDefined();
+
+        // Recoverable decoder drops ONLY the unknown future records and preserves every other environment.
+        const encodedJson = yield* encodeUnknownJson(withFutureEntries);
+        const recovered = yield* decodeConnectionCatalogDocumentRecoverable(encodedJson);
+        expect(recovered.droppedUnknownEntries).toBe(true);
+        expect(recovered.document.targets).toEqual([BEARER_TARGET, otherRelay]);
+        expect(recovered.document.profiles).toEqual([BEARER_PROFILE]);
+        expect(recovered.document.credentials).toEqual(validDoc.credentials);
+      }),
+  );
 });

@@ -2,6 +2,7 @@ import { pipe } from "effect/Function";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ANOTHER_ADDRESS,
+  isPlaintextOptInRequiredError,
   type LinkableMachine,
   linkRequestAnswerInput,
   linkRequestDefaultAccess,
@@ -29,6 +30,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, LinkIcon, MinusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
@@ -289,8 +291,29 @@ function LinkRequestDialog(props: {
     setBusy(true);
     setError(null);
     const input = await prepareAnswer();
-    const result =
+    let result =
       input === null ? null : await answer({ environmentId: props.environmentId, input });
+    if (
+      input !== null &&
+      input.answer.type === "link" &&
+      result?._tag === "Failure" &&
+      !isAtomCommandInterrupted(result) &&
+      isPlaintextOptInRequiredError(squashAtomCommandFailure(result))
+    ) {
+      const confirmed = await (requestConfirmDialog(
+        gt`This peer uses an older pairing code and cannot encrypt direct HTTP connections. Link over unencrypted HTTP anyway? Your pairing code and link token will be sent in clear.`,
+        { variant: "destructive" },
+      ) ?? Promise.resolve(false));
+      if (!confirmed) {
+        inFlight.current = false;
+        setBusy(false);
+        return;
+      }
+      result = await answer({
+        environmentId: props.environmentId,
+        input: { ...input, answer: { ...input.answer, allowPlaintext: true } },
+      });
+    }
     inFlight.current = false;
     setBusy(false);
     if (result === null) return;
@@ -373,7 +396,7 @@ function LinkRequestDialog(props: {
                     <Input
                       value={address}
                       onChange={(event) => setAddress(event.target.value)}
-                      placeholder="https://machine.tailnet.ts.net"
+                      placeholder="http://192.168.1.20:3773 or https://machine.tailnet.ts.net"
                       disabled={busy}
                       nativeInput
                       spellCheck={false}
@@ -383,12 +406,12 @@ function LinkRequestDialog(props: {
                         {unnamed ? (
                           <T>
                             This app has no address for a machine that another machine can reach.
-                            Enter its https or Tailscale address.
+                            Enter its address (http:// or https://).
                           </T>
                         ) : (
                           <T>
                             This app has no address for <Var>{target.label}</Var> that another
-                            machine can reach. Enter its https or Tailscale address.
+                            machine can reach. Enter its address (http:// or https://).
                           </T>
                         )}
                       </span>

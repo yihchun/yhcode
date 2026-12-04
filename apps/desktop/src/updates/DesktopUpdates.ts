@@ -40,6 +40,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import * as DesktopPinnedTlsForward from "../tls/DesktopPinnedTlsForward.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -991,6 +992,14 @@ export const make = Effect.gen(function* () {
                 { concurrency: "unbounded" },
               ),
               sshEnvironment.closeAllTunnels,
+              Effect.serviceOption(DesktopPinnedTlsForward.DesktopPinnedTlsForward).pipe(
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => Effect.void,
+                    onSome: (pinnedTls) => pinnedTls.closeAll,
+                  }),
+                ),
+              ),
             ],
             { concurrency: "unbounded" },
           );

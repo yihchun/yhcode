@@ -41,6 +41,7 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { isDirectTlsRequest } from "../tlsSniffer.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -436,7 +437,10 @@ export const layer = HttpApiBuilder.group(
                   ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
                 },
               }),
-              proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
+              {
+                ...(proof ? { proofKeyThumbprint: proof.thumbprint } : {}),
+                ...(isDirectTlsRequest(request) ? { directTls: true } : {}),
+              },
             );
           },
           traceRelayRequest,

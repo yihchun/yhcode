@@ -1,6 +1,11 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
+import {
+  classifyPairingCodePolicy,
+  type DesktopSshEnvironmentTarget,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -31,6 +36,8 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   DpopConnectionCredential,
+  PinnedTlsConnectionProfile,
+  PinnedTlsConnectionRegistration,
   SshConnectionProfile,
   SshConnectionRegistration,
 } from "./catalog.ts";
@@ -39,6 +46,7 @@ import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./erro
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
+  PinnedTlsConnectionTarget,
   SshConnectionTarget,
   type ConnectionAttemptError,
 } from "./model.ts";
@@ -52,6 +60,8 @@ export interface PairingConnectionInput {
   readonly host?: string;
   readonly pairingCode?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
+  /** Explicit user confirmation for pairing over unencrypted HTTP (12-char legacy code). */
+  readonly allowPlaintext?: boolean;
 }
 
 export interface SshConnectionInput {
@@ -111,6 +121,19 @@ function bearerConnectionId(environmentId: EnvironmentId, httpBaseUrl: string): 
   return `bearer:${environmentId}:${new URL(httpBaseUrl).origin}`;
 }
 
+function pinnedTlsConnectionId(environmentId: EnvironmentId, httpBaseUrl: string): string {
+  return `pinned-tls:${environmentId}:${new URL(httpBaseUrl).origin}`;
+}
+
+function isDirectNonLoopbackHttpUrl(httpBaseUrl: string): boolean {
+  try {
+    const parsed = new URL(httpBaseUrl);
+    return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function differentMachineError(label: string) {
   return new ConnectionBlockedError({
     reason: "configuration",
@@ -120,11 +143,112 @@ function differentMachineError(label: string) {
   });
 }
 
-export const preparePairingRegistration = Effect.fn(
-  "clientRuntime.connection.onboarding.preparePairingRegistration",
-)(function* (input: PairingConnectionInput) {
+const preparePairingRegistrationWithClaim = Effect.fn(
+  "clientRuntime.connection.onboarding.preparePairingRegistrationWithClaim",
+)(function* (input: PairingConnectionInput, claimForward: boolean) {
   const target = yield* resolvePairingTarget(input);
   const presentation = yield* ClientCapabilities.ClientPresentation;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
+
+  if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(target.httpBaseUrl)) {
+    const policy = classifyPairingCodePolicy(target.credential);
+    if (policy !== "require-pin") {
+      if (input.allowPlaintext !== true) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          failureCause: "plaintext_opt_in_required",
+          ...translatableDetail(
+            msg(
+              "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+            ),
+          ),
+        });
+      }
+    } else {
+      const bootstrapped = yield* pinnedTls.bootstrapPairing({
+        remoteHttpBaseUrl: target.httpBaseUrl,
+        pairingCode: target.credential,
+        ...(input.expectedEnvironmentId !== undefined
+          ? { expectedEnvironmentId: input.expectedEnvironmentId }
+          : {}),
+        ...(claimForward ? { claimForward: true } : {}),
+      });
+      const releaseIfClaimed = () =>
+        bootstrapped.forwardClaim !== undefined
+          ? pinnedTls.releaseForwardClaim(bootstrapped.forwardClaim)
+          : Effect.void;
+      return yield* Effect.gen(function* () {
+        const descriptor = bootstrapped.descriptor;
+        if (
+          input.expectedEnvironmentId !== undefined &&
+          descriptor.environmentId !== input.expectedEnvironmentId
+        ) {
+          return yield* differentMachineError(descriptor.label);
+        }
+        const connectionId = pinnedTlsConnectionId(descriptor.environmentId, target.httpBaseUrl);
+        const route = {
+          target: new PinnedTlsConnectionTarget({
+            environmentId: descriptor.environmentId,
+            label: descriptor.label,
+            connectionId,
+          }),
+          profile: new PinnedTlsConnectionProfile({
+            connectionId,
+            environmentId: descriptor.environmentId,
+            label: descriptor.label,
+            httpBaseUrl: target.httpBaseUrl,
+            wsBaseUrl: target.wsBaseUrl,
+          }),
+        };
+        if (input.expectedEnvironmentId === undefined) {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
+        }
+        const compatibilityError = orchestrationProtocolCompatibilityError(descriptor);
+        if (compatibilityError !== null && compatibilityError.serverUpdateRequired !== true) {
+          return yield* compatibilityError;
+        }
+        const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+        const dpopProof =
+          descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
+            ? yield* signer.value
+                .createProof({
+                  method: "POST",
+                  url: environmentEndpointUrl(bootstrapped.localHttpBaseUrl, "/oauth/token"),
+                })
+                .pipe(Effect.option)
+            : Option.none<string>();
+        const claim = bootstrapped.forwardClaim;
+        if (claim === undefined) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(msg("Could not prepare the pinned TLS pairing session.")),
+          });
+        }
+        const redeemed = yield* pinnedTls.redeemPairing({
+          forwardClaim: claim,
+          pairingCode: target.credential,
+          clientMetadata: presentation.metadata,
+          ...(Option.isSome(dpopProof) ? { dpopProof: dpopProof.value } : {}),
+        });
+        const credential: ConnectionCredential =
+          redeemed.token_type === "DPoP"
+            ? new DpopConnectionCredential({
+                accessToken: redeemed.access_token,
+                expiresAtEpochMs: (yield* Clock.currentTimeMillis) + redeemed.expires_in * 1_000,
+              })
+            : new BearerConnectionCredential({ token: redeemed.access_token });
+        return {
+          registration: new PinnedTlsConnectionRegistration({
+            ...route,
+            credential,
+          }),
+          forwardClaim: claim,
+        };
+      }).pipe(Effect.onExit((exit) => (Exit.isFailure(exit) ? releaseIfClaimed() : Effect.void)));
+    }
+  }
+
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
@@ -186,13 +310,16 @@ export const preparePairingRegistration = Effect.fn(
           : mapRemoteEnvironmentError(error),
       ),
     );
-    return new BearerConnectionRegistration({
-      ...route,
-      credential: new DpopConnectionCredential({
-        accessToken: access.access_token,
-        expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
+    return {
+      registration: new BearerConnectionRegistration({
+        ...route,
+        credential: new DpopConnectionCredential({
+          accessToken: access.access_token,
+          expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
+        }),
       }),
-    });
+      forwardClaim: undefined,
+    };
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,
@@ -200,28 +327,55 @@ export const preparePairingRegistration = Effect.fn(
     clientMetadata: presentation.metadata,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
 
-  return new BearerConnectionRegistration({
-    ...route,
-    credential: new BearerConnectionCredential({
-      token: access.access_token,
+  return {
+    registration: new BearerConnectionRegistration({
+      ...route,
+      credential: new BearerConnectionCredential({
+        token: access.access_token,
+      }),
     }),
-  });
+    forwardClaim: undefined,
+  };
 });
+
+export const preparePairingRegistration = (input: PairingConnectionInput) =>
+  preparePairingRegistrationWithClaim(input, false).pipe(
+    Effect.map(({ registration }) => registration),
+  );
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
 )(function* (input: PairingConnectionInput) {
-  const registration = yield* preparePairingRegistration(input);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  const knownAddressOnly = input.expectedEnvironmentId === undefined;
-  if (!(yield* registry.register(registration, { knownAddressOnly }))) {
-    return registration.target.environmentId;
-  }
-  yield* registry.setCompatibility(registration.target.environmentId, null);
-  yield* registry
-    .setEnabled(registration.target.environmentId, true)
-    .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
-  return registration.target.environmentId;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const { registration, forwardClaim } = yield* restore(
+        preparePairingRegistrationWithClaim(input, true),
+      );
+      const knownAddressOnly = input.expectedEnvironmentId === undefined;
+      const registered = yield* registry
+        .register(registration, {
+          knownAddressOnly,
+          ...(forwardClaim === undefined ? {} : { sshTunnelClaim: forwardClaim }),
+        })
+        .pipe(
+          Effect.onExit((exit) =>
+            forwardClaim !== undefined && !(Exit.isSuccess(exit) && exit.value)
+              ? pinnedTls.releaseForwardClaim(forwardClaim)
+              : Effect.void,
+          ),
+        );
+      if (!registered) {
+        return registration.target.environmentId;
+      }
+      yield* registry.setCompatibility(registration.target.environmentId, null);
+      yield* registry
+        .setEnabled(registration.target.environmentId, true)
+        .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+      return registration.target.environmentId;
+    }),
+  );
 });
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
@@ -412,6 +566,7 @@ export const make = Effect.gen(function* () {
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
 
   // Provisioning retains the delegated onboarding operation spans.
@@ -422,6 +577,7 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTls),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     registerSsh: Effect.fnUntraced(

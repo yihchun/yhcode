@@ -32,7 +32,11 @@ export function pullRequestRoutingConnectionKey(entry: ConnectionCatalogEntry): 
     ...(entry.alternateRoutes ?? []),
   ].filter((route) => {
     const profile = Option.getOrNull(route.profile);
-    return !(profile?._tag === "BearerConnectionProfile" && profile.learned === true);
+    return !(
+      (profile?._tag === "BearerConnectionProfile" ||
+        profile?._tag === "PinnedTlsConnectionProfile") &&
+      profile.learned === true
+    );
   });
   if (routes.length === 1) return routeConnectionKey(routes[0]!.target, routes[0]!.profile);
   const keys = routes.map((route) => routeConnectionKey(route.target, route.profile));
@@ -55,7 +59,8 @@ function routeConnectionKey(
   const baseUrls =
     target._tag === "PrimaryConnectionTarget"
       ? [target.httpBaseUrl, target.wsBaseUrl]
-      : profile?._tag === "BearerConnectionProfile"
+      : profile?._tag === "BearerConnectionProfile" ||
+          profile?._tag === "PinnedTlsConnectionProfile"
         ? [profile.httpBaseUrl, profile.wsBaseUrl]
         : null;
   if (baseUrls === null) return null;

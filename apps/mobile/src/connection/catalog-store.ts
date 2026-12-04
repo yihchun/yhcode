@@ -1,6 +1,7 @@
 import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
+  decodeConnectionCatalogDocumentRecoverable,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
 } from "@t3tools/client-runtime/platform";
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
@@ -41,13 +42,18 @@ function catalogError(operation: keyof typeof CATALOG_ERROR_MESSAGES, cause: unk
 }
 
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
-const decodeConnectionCatalogDocument = Schema.decodeEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
 
 const decodeCatalog = Effect.fn("mobile.connectionStorage.decodeCatalog")(function* (raw: string) {
-  return yield* decodeConnectionCatalogDocument(raw).pipe(
+  const decoded = yield* decodeConnectionCatalogDocumentRecoverable(raw).pipe(
     Effect.mapError((cause) => catalogError("decode", cause)),
   );
+  if (decoded.droppedUnknownEntries) {
+    yield* Effect.logWarning(
+      "Dropped undecodable connection catalog entries while preserving other saved environments.",
+    );
+  }
+  return decoded.document;
 });
 
 const encodeCatalog = Effect.fn("mobile.connectionStorage.encodeCatalog")(function* (

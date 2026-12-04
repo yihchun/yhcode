@@ -37,6 +37,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
@@ -71,6 +72,7 @@ import * as SourceControlRepositoryService from "../sourceControl/SourceControlR
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
@@ -759,9 +761,36 @@ const makeLaptop = (
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
+  /** Optional wrapper around each resolved link's HTTP client (e.g. to record MCP wire calls). */
+  tapHttpClient?: (client: HttpClient.HttpClient) => HttpClient.HttpClient,
 ) =>
   Effect.gen(function* () {
-    const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
+    const rawLinking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
+    const linking =
+      tapHttpClient === undefined
+        ? rawLinking
+        : yield* Effect.gen(function* () {
+            const baseLinks = Context.get(rawLinking, PeerLinks.PeerLinks);
+            const wrappedLinks = PeerLinks.PeerLinks.of({
+              ...baseLinks,
+              resolve: (environmentId) =>
+                baseLinks.resolve(environmentId).pipe(
+                  Effect.map((resolved) => ({
+                    ...resolved,
+                    httpClient: tapHttpClient(resolved.httpClient),
+                  })),
+                ),
+            });
+            const tappedMcp = yield* PeerMcpClient.layer.pipe(
+              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, wrappedLinks)),
+              Layer.provide(FetchHttpClient.layer),
+              Layer.build,
+            );
+            return Context.merge(
+              rawLinking,
+              Context.add(tappedMcp, PeerLinks.PeerLinks, wrappedLinks),
+            );
+          });
     const layerDatabase = Layer.succeedContext(database);
     const layerOrchestrator = Layer.mergeAll(
       layerDatabase,
@@ -1104,26 +1133,28 @@ const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, ta
       ),
     );
 
-const captureThreadReads = (nativeFetch: typeof globalThis.fetch) => {
+const captureThreadReads = () => {
   const reads: Array<OrchestratorMcpThreadReadInput> = [];
-  const fetch: typeof globalThis.fetch = (input, init) => {
-    const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : null;
-    if (body?.startsWith("{")) {
-      const rpc: {
-        method?: string;
-        params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
-      } = JSON.parse(body);
-      if (
-        rpc.method === "tools/call" &&
-        rpc.params?.name === "t3_thread_read" &&
-        rpc.params.arguments !== undefined
-      ) {
-        reads.push(rpc.params.arguments);
-      }
-    }
-    return nativeFetch(input, init);
-  };
-  return { reads, fetch };
+  const tapHttpClient = (client: HttpClient.HttpClient) =>
+    HttpClient.tapRequest(client, (request) =>
+      Effect.sync(() => {
+        if (request.body._tag !== "Uint8Array") return;
+        const body = new TextDecoder().decode(request.body.body);
+        if (!body.startsWith("{")) return;
+        const rpc: {
+          method?: string;
+          params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
+        } = JSON.parse(body);
+        if (
+          rpc.method === "tools/call" &&
+          rpc.params?.name === "t3_thread_read" &&
+          rpc.params.arguments !== undefined
+        ) {
+          reads.push(rpc.params.arguments);
+        }
+      }),
+    );
+  return { reads, tapHttpClient };
 };
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
@@ -1849,7 +1880,7 @@ it.effect.each(["tail-error", "middle-error", "reply-fallback", "cancel-refill"]
   "reads a failed task through full activity pages (%s)",
   (scenario) =>
     Effect.gen(function* () {
-      const { reads, fetch } = captureThreadReads(yield* FetchHttpClient.Fetch);
+      const { reads, tapHttpClient } = captureThreadReads();
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const thread = yield* makeBoxThread;
@@ -1858,7 +1889,7 @@ it.effect.each(["tail-error", "middle-error", "reply-fallback", "cancel-refill"]
             ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
           >([]);
           const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-          const a = yield* makeLaptop(database, offers);
+          const a = yield* makeLaptop(database, offers, undefined, Effect.void, tapHttpClient);
           yield* linkTo(a.links, b, "full-access");
           yield* seedParent(a);
           const delegated = yield* delegateToBox(a);
@@ -1923,10 +1954,7 @@ it.effect.each(["tail-error", "middle-error", "reply-fallback", "cancel-refill"]
           expect(refills[0]).toMatchObject({ itemId: "selected", textOffset: middle ? 1 : 20_000 });
           if (scenario !== "cancel-refill") expect(refills).toHaveLength(middle ? 3 : 2);
         }),
-      ).pipe(
-        Effect.provide(NodeHttpServer.layerTest),
-        Effect.provideService(FetchHttpClient.Fetch, fetch),
-      );
+      ).pipe(Effect.provide(NodeHttpServer.layerTest));
     }),
 );
 
@@ -1943,7 +1971,7 @@ it.effect.each([
   "interrupted",
 ] as const)("reads a successful task with an aligned tail probe (%s)", (scenario) =>
   Effect.gen(function* () {
-    const { reads, fetch } = captureThreadReads(yield* FetchHttpClient.Fetch);
+    const { reads, tapHttpClient } = captureThreadReads();
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const thread = yield* makeBoxThread;
@@ -1952,7 +1980,7 @@ it.effect.each([
           ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
         >([]);
         const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-        const a = yield* makeLaptop(database, offers);
+        const a = yield* makeLaptop(database, offers, undefined, Effect.void, tapHttpClient);
         yield* linkTo(a.links, b, "full-access");
         yield* seedParent(a);
         const result =
@@ -2059,10 +2087,7 @@ it.effect.each([
         if (scenario === "long")
           expect(refills.map((read) => read.textOffset)).toEqual([20_000, 40_000, 60_000, 80_000]);
       }),
-    ).pipe(
-      Effect.provide(NodeHttpServer.layerTest),
-      Effect.provideService(FetchHttpClient.Fetch, fetch),
-    );
+    ).pipe(Effect.provide(NodeHttpServer.layerTest));
   }),
 );
 
@@ -2126,7 +2151,10 @@ it.effect("fails the task when its thread there is gone, or the link here is", (
       expect(unlinked?.status).toBe("failed");
       expect(unlinked?.result).toContain("not linked to");
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(
+    Effect.provide(NodeHttpServer.layerTest),
+    Effect.provideService(RemoteDelegation.FollowRetrySchedule, Schedule.forever),
+  ),
 );
 
 it.effect("cancel ends the task here even when the link is gone", () =>

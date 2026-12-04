@@ -4,16 +4,22 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@t3tools/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
+import type {
+  DesktopPinnedTlsPosture,
+  DesktopSshEnvironmentTarget,
+  PeerLinkTransportPosture,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
 import {
   BearerConnectionProfile,
+  PinnedTlsConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
 import {
   BearerConnectionTarget,
+  PinnedTlsConnectionTarget,
   type ConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
@@ -41,6 +47,7 @@ export function connectionRouteId(target: ConnectionTarget): string {
       return RELAY_ROUTE_ID;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "PinnedTlsConnectionTarget":
       return target.connectionId;
   }
 }
@@ -83,13 +90,18 @@ export function targetWithLabel(target: ConnectionTarget, label: string): Connec
       return new RelayConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
       return new SshConnectionTarget({ ...target, label });
+    case "PinnedTlsConnectionTarget":
+      return new PinnedTlsConnectionTarget({ ...target, label });
   }
 }
 
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   if (route.target._tag === "PrimaryConnectionTarget") return route.target.httpBaseUrl;
   const profile = Option.getOrNull(route.profile);
-  return profile?._tag === "BearerConnectionProfile" ? profile.httpBaseUrl : null;
+  return profile?._tag === "BearerConnectionProfile" ||
+    profile?._tag === "PinnedTlsConnectionProfile"
+    ? profile.httpBaseUrl
+    : null;
 }
 
 function routeHostname(route: ConnectionRoute): string | null {
@@ -116,13 +128,16 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
     case "SshConnectionTarget":
       return "ssh";
     case "PrimaryConnectionTarget":
-    case "BearerConnectionTarget": {
+    case "BearerConnectionTarget":
+    case "PinnedTlsConnectionTarget": {
       const hostname = routeHostname(route);
       if (hostname === null) return "public";
       const profile = Option.getOrNull(route.profile);
       return directAddressKind(
         hostname,
-        profile?._tag === "BearerConnectionProfile" && profile.network === "tailscale",
+        (profile?._tag === "BearerConnectionProfile" ||
+          profile?._tag === "PinnedTlsConnectionProfile") &&
+          profile.network === "tailscale",
       );
     }
   }
@@ -130,11 +145,12 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
 
 /**
  * Whether the route's address reaches the same machine on every network: TLS
- * proves who answers, and loopback cannot move. Any other plain http address,
- * a tailnet one too once Tailscale is down, can belong to another machine after
+ * (CA-validated HTTPS or a pinned certificate) proves who answers, and loopback
+ * cannot move. Any other plain http address can belong to another machine after
  * a network change, so an answer from it is not kept.
  */
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
+  if (route.target._tag === "PinnedTlsConnectionTarget") return true;
   if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
   return connectionRouteKind(route) === "loopback";
 }
@@ -199,6 +215,7 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   switch (profile?._tag) {
     case "BearerConnectionProfile":
+    case "PinnedTlsConnectionProfile":
       return `bearer:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
     case "SshConnectionProfile":
       return `ssh:${sshTargetKey(profile.target)}`;
@@ -259,7 +276,11 @@ export function connectionRouteAddress(route: ConnectionRoute): string | null {
 
 /** Learned routes alone must not make relay environments manually retryable. */
 export const hasSavedBearerRoute = (entry: ConnectionCatalogEntry) =>
-  connectionRoutes(entry).some((r) => !isLearned(r) && r.target._tag === "BearerConnectionTarget");
+  connectionRoutes(entry).some(
+    (r) =>
+      !isLearned(r) &&
+      (r.target._tag === "BearerConnectionTarget" || r.target._tag === "PinnedTlsConnectionTarget"),
+  );
 
 export function hasRelayRoute(
   entry: Pick<ConnectionCatalogEntry, "target" | "alternateRoutes">,
@@ -269,30 +290,69 @@ export function hasRelayRoute(
   );
 }
 
+/** Transport encryption posture for a single saved or learned route (for Settings → Connections). */
+export function connectionRouteTransportPosture(
+  route: ConnectionRoute,
+  pinnedPosture?: DesktopPinnedTlsPosture | null,
+): PeerLinkTransportPosture | null {
+  switch (route.target._tag) {
+    case "SshConnectionTarget":
+      return null;
+    case "RelayConnectionTarget":
+      return { mode: "https" };
+    case "PrimaryConnectionTarget":
+      return route.target.httpBaseUrl.startsWith("https:")
+        ? { mode: "https" }
+        : { mode: "loopback" };
+    case "PinnedTlsConnectionTarget":
+      return pinnedPosture != null
+        ? { mode: "pinned", alg: pinnedPosture.alg, pqKem: pinnedPosture.pqKem }
+        : { mode: "pinned", alg: "p256", pqKem: true };
+    case "BearerConnectionTarget": {
+      const httpBaseUrl = routeHttpBaseUrl(route);
+      if (httpBaseUrl === null) return null;
+      if (httpBaseUrl.startsWith("https:")) return { mode: "https" };
+      return connectionRouteKind(route) === "loopback"
+        ? { mode: "loopback" }
+        : { mode: "plaintext" };
+    }
+  }
+}
+
 export function mergeLearnedRoutes(input: {
   readonly entry: ConnectionCatalogEntry;
   readonly activeRoute: ConnectionRoute;
   readonly reported: ReadonlyArray<ReportedEndpoint>;
   /** Plain HTTP routes are unusable from an HTTPS page (mixed content). */
   readonly allowInsecure: boolean;
+  /** True when the host has a verified TLS pin for this environment (direct `http://` routes pin). */
+  readonly pinnedTls?: boolean;
 }): ReadonlyArray<ConnectionRoute> | null {
   const { entry } = input;
   const active = input.activeRoute.target;
   const saved = connectionRoutes(entry);
-  if (active._tag !== "RelayConnectionTarget" && active._tag !== "BearerConnectionTarget") {
+  if (
+    active._tag !== "RelayConnectionTarget" &&
+    active._tag !== "BearerConnectionTarget" &&
+    active._tag !== "PinnedTlsConnectionTarget"
+  ) {
     return null;
   }
   const activeProfile = Option.getOrNull(input.activeRoute.profile);
   const authorization =
     active._tag === "RelayConnectionTarget" ||
-    (activeProfile?._tag === "BearerConnectionProfile" &&
+    ((activeProfile?._tag === "BearerConnectionProfile" ||
+      activeProfile?._tag === "PinnedTlsConnectionProfile") &&
       activeProfile.authorization === "t3-connect")
       ? ("t3-connect" as const)
       : undefined;
   const sharedCredential =
-    authorization === undefined && active._tag === "BearerConnectionTarget"
+    authorization === undefined &&
+    (active._tag === "BearerConnectionTarget" || active._tag === "PinnedTlsConnectionTarget")
       ? credentialConnectionId(active.connectionId)
       : undefined;
+  const usePinnedTlsForHttp =
+    input.pinnedTls === true || active._tag === "PinnedTlsConnectionTarget";
   const reported = new Map<string, URL>();
   const tailscaleOrigins = new Set<string>();
   for (const endpoint of input.reported) {
@@ -303,7 +363,7 @@ export function mergeLearnedRoutes(input: {
       continue;
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") continue;
-    if (url.protocol === "http:" && !input.allowInsecure) continue;
+    if (url.protocol === "http:" && !input.allowInsecure && !usePinnedTlsForHttp) continue;
     // A loopback address names whichever device opens it, never the server.
     if (isLocalLoopbackHost(url.hostname)) continue;
     reported.set(url.origin, url);
@@ -326,6 +386,14 @@ export function mergeLearnedRoutes(input: {
       ];
     }
     if (url === null || !reported.has(normalized(url)) || known.has(normalized(url))) return [];
+    // Upgrade an existing learned plain-HTTP route to pinned TLS once a verified pin exists.
+    if (
+      usePinnedTlsForHttp &&
+      url.startsWith("http:") &&
+      route.target._tag === "BearerConnectionTarget"
+    ) {
+      return [];
+    }
     if (sendsTokenInClear(saved, route, tailscaleOrigins.has(normalized(url)))) return [];
     known.add(normalized(url));
     return [withNetwork(route, tailscaleOrigins.has(normalized(url)))];
@@ -333,8 +401,10 @@ export function mergeLearnedRoutes(input: {
   let next: ReadonlyArray<ConnectionRoute> = kept;
   for (const url of reported.values()) {
     if (known.has(url.origin)) continue;
+    const isPinnedRoute = url.protocol === "http:" && usePinnedTlsForHttp;
     if (
       url.protocol === "http:" &&
+      !isPinnedRoute &&
       sharedCredential !== undefined &&
       !tailscaleOrigins.has(url.origin) &&
       !tokenAllowsPlainHttp(saved, sharedCredential)
@@ -347,31 +417,42 @@ export function mergeLearnedRoutes(input: {
       url.origin,
       sharedCredential,
     );
-    next = insertRoute(next, {
-      target: new BearerConnectionTarget({
-        environmentId: entry.target.environmentId,
-        label: entry.target.label,
-        connectionId,
-      }),
-      profile: Option.some(
-        new BearerConnectionProfile({
-          connectionId,
-          environmentId: entry.target.environmentId,
-          label: entry.target.label,
-          httpBaseUrl,
-          wsBaseUrl: `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}/`,
-          learned: true,
-          ...(authorization === undefined ? {} : { authorization }),
-          ...(tailscaleOrigins.has(url.origin) ? { network: "tailscale" as const } : {}),
-        }),
-      ),
-    });
+    const commonProfile = {
+      connectionId,
+      environmentId: entry.target.environmentId,
+      label: entry.target.label,
+      httpBaseUrl,
+      wsBaseUrl: `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}/`,
+      learned: true as const,
+      ...(authorization === undefined ? {} : { authorization }),
+      ...(tailscaleOrigins.has(url.origin) ? { network: "tailscale" as const } : {}),
+    };
+    next = insertRoute(
+      next,
+      isPinnedRoute
+        ? {
+            target: new PinnedTlsConnectionTarget({
+              environmentId: entry.target.environmentId,
+              label: entry.target.label,
+              connectionId,
+            }),
+            profile: Option.some(new PinnedTlsConnectionProfile(commonProfile)),
+          }
+        : {
+            target: new BearerConnectionTarget({
+              environmentId: entry.target.environmentId,
+              label: entry.target.label,
+              connectionId,
+            }),
+            profile: Option.some(new BearerConnectionProfile(commonProfile)),
+          },
+    );
   }
   const signature = (routes: ReadonlyArray<ConnectionRoute>) =>
     routes
       .map(
         (route) =>
-          `${connectionRouteId(route.target)} ${routeHttpBaseUrl(route) ?? ""} ${connectionRouteKind(route)}`,
+          `${route.target._tag} ${connectionRouteId(route.target)} ${routeHttpBaseUrl(route) ?? ""} ${connectionRouteKind(route)}`,
       )
       .join("\n");
   return signature(saved) === signature(next) ? null : next;
@@ -429,21 +510,29 @@ export interface ReportedEndpoint {
 
 function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRoute {
   const profile = Option.getOrNull(route.profile);
-  if (profile?._tag !== "BearerConnectionProfile") return route;
+  if (
+    profile?._tag !== "BearerConnectionProfile" &&
+    profile?._tag !== "PinnedTlsConnectionProfile"
+  ) {
+    return route;
+  }
   if ((profile.network === "tailscale") === tailscale) return route;
+  const fields = {
+    connectionId: profile.connectionId,
+    environmentId: profile.environmentId,
+    label: profile.label,
+    httpBaseUrl: profile.httpBaseUrl,
+    wsBaseUrl: profile.wsBaseUrl,
+    ...(profile.learned === undefined ? {} : { learned: profile.learned }),
+    ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
+    ...(tailscale ? { network: "tailscale" as const } : {}),
+  };
   return {
     target: route.target,
     profile: Option.some(
-      new BearerConnectionProfile({
-        connectionId: profile.connectionId,
-        environmentId: profile.environmentId,
-        label: profile.label,
-        httpBaseUrl: profile.httpBaseUrl,
-        wsBaseUrl: profile.wsBaseUrl,
-        ...(profile.learned === undefined ? {} : { learned: profile.learned }),
-        ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
-        ...(tailscale ? { network: "tailscale" as const } : {}),
-      }),
+      profile._tag === "PinnedTlsConnectionProfile"
+        ? new PinnedTlsConnectionProfile(fields)
+        : new BearerConnectionProfile(fields),
     ),
   };
 }
@@ -467,13 +556,18 @@ export function credentialConnectionId(connectionId: string): string {
 
 export function isLearned(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
-  return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
+  return (
+    (profile?._tag === "BearerConnectionProfile" ||
+      profile?._tag === "PinnedTlsConnectionProfile") &&
+    profile.learned === true
+  );
 }
 
 export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return (
-    profile?._tag === "BearerConnectionProfile" &&
+    (profile?._tag === "BearerConnectionProfile" ||
+      profile?._tag === "PinnedTlsConnectionProfile") &&
     profile.learned === true &&
     profile.authorization === "t3-connect"
   );

@@ -311,6 +311,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as ServerTlsIdentity from "./auth/ServerTlsIdentity.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -1593,6 +1594,7 @@ export const layerWsRpc = (
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
+      const tlsIdentity = yield* Effect.serviceOption(ServerTlsIdentity.ServerTlsIdentity);
       const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
       const review = yield* ReviewService.ReviewService;
       const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
@@ -1971,6 +1973,9 @@ export const layerWsRpc = (
           issues: keybindingsConfig.issues,
           providers,
           ...discovery,
+          ...(Option.isSome(tlsIdentity) && tlsIdentity.value.pins.length > 0
+            ? { pins: [...tlsIdentity.value.pins] }
+            : {}),
           observability: {
             logsDirectoryPath: config.logsDir,
             localTracingEnabled: true,

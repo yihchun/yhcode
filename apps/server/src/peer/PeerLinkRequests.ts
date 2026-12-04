@@ -300,7 +300,7 @@ const make = Effect.gen(function* () {
   /** Links the machine the user picked, or finds the link they chose to keep. */
   const answerOutcome = (
     answer: PeerLinkRequestAnswerInput["answer"],
-  ): Effect.Effect<LinkRequestOutcome> => {
+  ): Effect.Effect<LinkRequestOutcome, PeerLinkRequestError> => {
     switch (answer.type) {
       case "decline":
         return Effect.succeed({ linkStatus: "declined" });
@@ -335,11 +335,19 @@ const make = Effect.gen(function* () {
               ? {}
               : { expectedEnvironmentId: answer.environmentId }),
             ...(answer.label === undefined ? {} : { expectedLabel: answer.label }),
+            ...(answer.allowPlaintext === true ? { allowPlaintext: true } : {}),
           })
           .pipe(
             Effect.map(linkedOutcome),
             Effect.catch((error) =>
-              Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
+              error.reason === "plaintext_opt_in_required"
+                ? Effect.fail(
+                    new PeerLinkRequestError({ reason: "plaintext_opt_in_required", cause: error }),
+                  )
+                : Effect.succeed<LinkRequestOutcome>({
+                    linkStatus: "failed",
+                    failure: error.message,
+                  }),
             ),
           );
       }

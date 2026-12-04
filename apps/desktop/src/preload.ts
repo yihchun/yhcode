@@ -277,6 +277,23 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     transcribe: (input: { locale: string; pcm: Uint8Array }) =>
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_TRANSCRIBE_CHANNEL, input),
   },
+  pinnedTls: {
+    bootstrapPairing: (input) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_BOOTSTRAP_PAIRING_CHANNEL, input),
+    redeemPairing: (input) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_REDEEM_PAIRING_CHANNEL, input),
+    releaseForwardClaim: (claim) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_RELEASE_FORWARD_CLAIM_CHANNEL, claim),
+    ensureForward: (input) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_ENSURE_FORWARD_CHANNEL, input),
+    disconnect: (input) => ipcRenderer.invoke(IpcChannels.PINNED_TLS_DISCONNECT_CHANNEL, input),
+    forgetEnvironment: (environmentId) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_FORGET_ENVIRONMENT_CHANNEL, environmentId),
+    syncReportedPins: (input) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_SYNC_REPORTED_PINS_CHANNEL, input),
+    getPosture: (environmentId) =>
+      ipcRenderer.invoke(IpcChannels.PINNED_TLS_GET_POSTURE_CHANNEL, environmentId),
+  },
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),

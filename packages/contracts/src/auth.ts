@@ -3,6 +3,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import {
   AuthSessionId,
+  EnvironmentId,
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
@@ -247,6 +248,8 @@ export const AuthAccessTokenResult = Schema.Struct({
   token_type: Schema.Literals(["Bearer", "DPoP"]),
   expires_in: Schema.Number,
   scope: TrimmedNonEmptyString,
+  /** 256-bit base64url key issued once on direct TLS pairing to authenticate later cert changes. */
+  pinKey: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthAccessTokenResult = typeof AuthAccessTokenResult.Type;
 
@@ -289,9 +292,60 @@ export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<Auth
         ]
       : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
-/** The random part of a one-time pairing code: this many characters from this alphabet. */
+/** The random part of a one-time pairing code: characters from this 32-symbol alphabet. */
 export const PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-export const PAIRING_CODE_LENGTH = 12;
+export const LEGACY_PAIRING_CODE_LENGTH = 12;
+export const PAIRING_CODE_LENGTH = 20;
+export const LONG_LIVED_PAIRING_CODE_LENGTH = 28;
+export const PAIRING_CODE_LONG_LIVED_THRESHOLD_MS = 15 * 60 * 1000;
+export const PAIRING_CODE_MAX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PAIRING_CODE_ACCEPTED_LENGTHS = [
+  LEGACY_PAIRING_CODE_LENGTH,
+  PAIRING_CODE_LENGTH,
+  LONG_LIVED_PAIRING_CODE_LENGTH,
+] as const;
+export type PairingCodeTokenLength = (typeof PAIRING_CODE_ACCEPTED_LENGTHS)[number];
+
+export const TlsIdentityAlgorithm = Schema.Literals(["ml-dsa-65", "p256"]);
+export type TlsIdentityAlgorithm = typeof TlsIdentityAlgorithm.Type;
+export const TLS_IDENTITY_ALGORITHM_PRIORITY: ReadonlyArray<TlsIdentityAlgorithm> = [
+  "ml-dsa-65",
+  "p256",
+];
+
+export const ServerTlsPinInfo = Schema.Struct({
+  alg: TlsIdentityAlgorithm,
+  pin: TrimmedNonEmptyString,
+});
+export type ServerTlsPinInfo = typeof ServerTlsPinInfo.Type;
+
+export const AUTH_KEY_PIN_PATH = "/api/auth/key-pin" as const;
+
+export const AuthKeyPinRequest = Schema.Union([
+  Schema.Struct({
+    v: Schema.Literal(1),
+    nonce: TrimmedNonEmptyString,
+    codeId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    v: Schema.Literal(1),
+    nonce: TrimmedNonEmptyString,
+    sessionId: AuthSessionId,
+  }),
+  Schema.Struct({
+    v: Schema.Literal(1),
+    nonce: TrimmedNonEmptyString,
+    tokenClaims: TrimmedNonEmptyString,
+  }),
+]);
+export type AuthKeyPinRequest = typeof AuthKeyPinRequest.Type;
+
+export const AuthKeyPinResponse = Schema.Struct({
+  environmentId: EnvironmentId,
+  algorithms: Schema.Array(TlsIdentityAlgorithm),
+  mac: TrimmedNonEmptyString,
+});
+export type AuthKeyPinResponse = typeof AuthKeyPinResponse.Type;
 
 const MCP_APPROVAL_CODE_PREFIXES = {
   "read-only": "READ",
@@ -301,26 +355,97 @@ const MCP_APPROVAL_CODE_PREFIXES = {
   "full-access": "FULL",
 } as const satisfies Record<AuthMcpClientAccess, string>;
 
-const MCP_APPROVAL_CODE_PATTERN = new RegExp(
-  `^(${Object.values(MCP_APPROVAL_CODE_PREFIXES).join("|")})-([${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}})$`,
+const PAIRING_CODE_CHAR_PATTERN = new RegExp(`^[${PAIRING_CODE_ALPHABET}]+$`, "i");
+const MCP_APPROVAL_CODE_PREFIX_PATTERN = new RegExp(
+  `^(${Object.values(MCP_APPROVAL_CODE_PREFIXES).join("|")})-(.+)$`,
   "i",
 );
 
-/** A pairing code that approves one agent sign-in at `access`, such as `AUTO-Q8RZ3NWD5KTC`. */
+const isAcceptedPairingCodeLength = (length: number): length is PairingCodeTokenLength =>
+  length === LEGACY_PAIRING_CODE_LENGTH ||
+  length === PAIRING_CODE_LENGTH ||
+  length === LONG_LIVED_PAIRING_CODE_LENGTH;
+
+/** A pairing code that approves one agent sign-in at `access`, such as `AUTO-Q8RZ3NWD5KTC...`. */
 export const mcpApprovalCode = (access: AuthMcpClientAccess, token: string): string =>
   `${MCP_APPROVAL_CODE_PREFIXES[access]}-${token}`;
+
+export interface NormalizedPairingCode {
+  readonly normalized: string;
+  readonly token: string;
+  readonly tokenLength: PairingCodeTokenLength;
+  readonly access?: AuthMcpClientAccess;
+}
+
+/**
+ * Normalizes a 12-, 20-, or 28-character pairing code (stripping grouping dashes and spaces from
+ * the random token part, upper-casing, and preserving any `<LEVEL>-` MCP approval prefix).
+ */
+export function normalizePairingCode(code: string): NormalizedPairingCode | undefined {
+  const trimmed = code.trim();
+  const prefixed = MCP_APPROVAL_CODE_PREFIX_PATTERN.exec(trimmed);
+  if (prefixed !== null) {
+    const prefix = prefixed[1]!.toUpperCase();
+    const access = AuthMcpClientAccess.literals.find(
+      (level) => MCP_APPROVAL_CODE_PREFIXES[level] === prefix,
+    );
+    const compact = prefixed[2]!.replace(/[\s-]/g, "");
+    if (
+      access === undefined ||
+      !isAcceptedPairingCodeLength(compact.length) ||
+      !PAIRING_CODE_CHAR_PATTERN.test(compact)
+    ) {
+      return undefined;
+    }
+    const token = compact.toUpperCase();
+    return {
+      normalized: mcpApprovalCode(access, token),
+      token,
+      tokenLength: token.length as PairingCodeTokenLength,
+      access,
+    };
+  }
+  const compact = trimmed.replace(/[\s-]/g, "");
+  if (!isAcceptedPairingCodeLength(compact.length) || !PAIRING_CODE_CHAR_PATTERN.test(compact)) {
+    return undefined;
+  }
+  const token = compact.toUpperCase();
+  return {
+    normalized: token,
+    token,
+    tokenLength: token.length as PairingCodeTokenLength,
+  };
+}
+
+/** Formats a pairing code in four-character dash-separated groups for display. */
+export function formatPairingCode(code: string): string {
+  const parsed = normalizePairingCode(code);
+  if (parsed === undefined) return code;
+  const grouped = parsed.token.replace(/(.{4})(?=.)/g, "$1-");
+  return parsed.access !== undefined
+    ? `${MCP_APPROVAL_CODE_PREFIXES[parsed.access]}-${grouped}`
+    : grouped;
+}
+
+export type PairingCodeTransportPolicy = "require-pin" | "legacy-plaintext" | "other";
+
+/**
+ * Classifies what TLS transport policy a client must enforce for a pairing credential based on the
+ * length of its random token part. Only upgraded servers issue 20- and 28-character codes.
+ */
+export function classifyPairingCodePolicy(code: string): PairingCodeTransportPolicy {
+  const parsed = normalizePairingCode(code);
+  if (parsed === undefined) return "other";
+  return parsed.tokenLength === LEGACY_PAIRING_CODE_LENGTH ? "legacy-plaintext" : "require-pin";
+}
 
 /** The level a code approves and the code as issued, or undefined for any other code. */
 export function parseMcpApprovalCode(
   code: string,
 ): { readonly access: AuthMcpClientAccess; readonly code: string } | undefined {
-  const match = MCP_APPROVAL_CODE_PATTERN.exec(code.trim());
-  if (match === null) return undefined;
-  const prefix = match[1]!.toUpperCase();
-  const access = AuthMcpClientAccess.literals.find(
-    (level) => MCP_APPROVAL_CODE_PREFIXES[level] === prefix,
-  );
-  return access && { access, code: mcpApprovalCode(access, match[2]!.toUpperCase()) };
+  const parsed = normalizePairingCode(code);
+  if (parsed === undefined || parsed.access === undefined) return undefined;
+  return { access: parsed.access, code: parsed.normalized };
 }
 
 export const AuthPairingCredentialResult = Schema.Struct({
@@ -686,6 +811,8 @@ export const AuthMcpTokenResult = Schema.Struct({
   token_type: Schema.Literal("Bearer"),
   expires_in: Schema.Number,
   scope: Schema.String,
+  /** 256-bit base64url key issued once on direct TLS pairing to authenticate later cert changes. */
+  pinKey: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthMcpTokenResult = typeof AuthMcpTokenResult.Type;
 

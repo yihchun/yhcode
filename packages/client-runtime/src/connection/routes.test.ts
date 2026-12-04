@@ -4,15 +4,21 @@ import * as Option from "effect/Option";
 
 import {
   BearerConnectionProfile,
+  PinnedTlsConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  PinnedTlsConnectionTarget,
+  RelayConnectionTarget,
+} from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabel,
+  connectionRouteTransportPosture,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
@@ -471,5 +477,58 @@ describe("learned routes", () => {
     });
     expect(moved).not.toBeNull();
     expect(profileOf(moved![0]!)).toMatchObject({ httpBaseUrl: "https://desk.local:3773/" });
+  });
+
+  it("handles pinned TLS routes as host-verified, non-cleartext, and upgrades learned LAN routes when pinnedTls is enabled", () => {
+    const pinnedRoute: ConnectionRoute = {
+      target: new PinnedTlsConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId: "pinned-lan",
+      }),
+      profile: Option.some(
+        new PinnedTlsConnectionProfile({
+          connectionId: "pinned-lan",
+          environmentId: ENVIRONMENT_ID,
+          label: "Desk",
+          httpBaseUrl: "http://192.168.1.10:3773/",
+          wsBaseUrl: "ws://192.168.1.10:3773/",
+        }),
+      ),
+    };
+
+    expect(routeKeepsItsHost(pinnedRoute)).toBe(true);
+    expect(sendsTokenInClear([pinnedRoute], pinnedRoute)).toBe(false);
+    expect(connectionRouteTransportPosture(pinnedRoute)?.mode).toBe("pinned");
+    expect(connectionRouteTransportPosture(TAILNET)?.mode).toBe("https");
+    expect(connectionRouteTransportPosture(LAN)?.mode).toBe("plaintext");
+    expect(connectionRouteTransportPosture(direct("lo", "http://127.0.0.1:3773/"))?.mode).toBe(
+      "loopback",
+    );
+    expect(connectionRouteTransportPosture(RELAY)?.mode).toBe("https");
+
+    // Learning http:// routes with pinnedTls: true creates PinnedTlsConnectionTarget / Profile
+    // even when allowInsecure is false, and upgrades prior learned plaintext routes in place.
+    const existingPlainLearned = learned("old-lan", "http://192.168.1.10:3773/");
+    const entryWithOldLan: ConnectionCatalogEntry = {
+      ...relayOnly,
+      target: existingPlainLearned.target,
+      profile: existingPlainLearned.profile,
+      alternateRoutes: [RELAY],
+    };
+    const upgraded = mergeLearnedRoutes({
+      entry: entryWithOldLan,
+      activeRoute: RELAY,
+      reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
+      allowInsecure: false,
+      pinnedTls: true,
+    });
+    expect(upgraded).not.toBeNull();
+    const learnedPinned = upgraded!.find((r) => r.target._tag === "PinnedTlsConnectionTarget");
+    expect(learnedPinned).toBeDefined();
+    expect(Option.isSome(learnedPinned!.profile)).toBe(true);
+    expect(Option.getOrThrow(learnedPinned!.profile)._tag).toBe("PinnedTlsConnectionProfile");
+    // Old learned plaintext route was replaced by the pinned route.
+    expect(upgraded!.some((r) => r.target._tag === "BearerConnectionTarget")).toBe(false);
   });
 });

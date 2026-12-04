@@ -525,6 +525,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
+        readonly directTls?: boolean;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -653,6 +654,8 @@ export class EnvironmentAuth extends Context.Service<
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
       readonly client: AuthClientMetadata;
+      /** True only when the token exchange arrived on a direct TLS socket. */
+      readonly directTls?: boolean;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
        * refused when "revoke all others" has run since.
@@ -663,6 +666,7 @@ export class EnvironmentAuth extends Context.Service<
         readonly sessionId: AuthSessionId;
         readonly token: string;
         readonly expiresAt: DateTime.DateTime;
+        readonly pinKey?: string;
       },
       ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
@@ -1103,7 +1107,7 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const toAccessTokenResult = (session: SessionStore.IssuedSession) =>
+  const toAccessTokenResult = (session: SessionStore.IssuedSession, pinKey?: string) =>
     DateTime.now.pipe(
       Effect.map(
         (now) =>
@@ -1116,6 +1120,7 @@ export const make = Effect.gen(function* () {
               Math.floor((session.expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000),
             ),
             scope: encodeOAuthScope(session.scopes),
+            ...(pinKey !== undefined ? { pinKey } : {}),
           }) satisfies AuthAccessTokenResult,
       ),
     );
@@ -1196,12 +1201,18 @@ export const make = Effect.gen(function* () {
                   ),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.
-              return yield* input?.proofKeyThumbprint
+              const issuedSession = yield* input?.proofKeyThumbprint
                 ? issue
                 : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
+              // Pin keys are issued only on direct TLS sockets for real pairing grants (never dev tokens).
+              const pinKey =
+                input?.directTls === true && grant.method !== "reusable-dev-token"
+                  ? yield* sessions.derivePinKeyForIssuedSession(issuedSession.sessionId)
+                  : undefined;
+              return { session: issuedSession, pinKey } as const;
             }),
           ),
-          Effect.flatMap(toAccessTokenResult),
+          Effect.flatMap(({ session, pinKey }) => toAccessTokenResult(session, pinKey)),
           (exchange) =>
             input?.proofKeyThumbprint ? connectTrustLock.withPermits(1)(exchange) : exchange,
         );
@@ -1720,11 +1731,22 @@ export const make = Effect.gen(function* () {
         client: { ...input.client, label: input.label, deviceType: "bot" },
       })
       .pipe(
-        Effect.map((issued) => ({
-          sessionId: issued.sessionId,
-          token: issued.token,
-          expiresAt: issued.expiresAt,
-        })),
+        Effect.flatMap((issued) =>
+          input.directTls === true
+            ? sessions.derivePinKeyForIssuedSession(issued.sessionId).pipe(
+                Effect.map((pinKey) => ({
+                  sessionId: issued.sessionId,
+                  token: issued.token,
+                  expiresAt: issued.expiresAt,
+                  pinKey,
+                })),
+              )
+            : Effect.succeed({
+                sessionId: issued.sessionId,
+                token: issued.token,
+                expiresAt: issued.expiresAt,
+              }),
+        ),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
     return (

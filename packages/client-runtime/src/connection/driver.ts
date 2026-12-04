@@ -250,6 +250,10 @@ export const make = Effect.gen(function* () {
     );
 
   const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
+    // Pinned TLS routes talk strictly through main's loopback forward, never direct plain HTTP.
+    if (route.target._tag === "PinnedTlsConnectionTarget") {
+      return Effect.succeed<RouteCheck>("unchecked");
+    }
     const httpBaseUrl = routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
     return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(

@@ -2,18 +2,37 @@ import {
   AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
+  classifyPairingCodePolicy,
   EnvironmentHttpApi,
   EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   MCP_PEER_LINK_SOFTWARE_ID,
+  normalizePairingCode,
   type PeerLink,
   type PeerLinkCreateInput,
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
+  type PeerLinkTransportPosture,
+  type TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import {
+  isAlgorithmUpgrade,
+  KEY_PIN_CODE_DEADLINE_MS,
+  sessionIdFromToken,
+  StoredTlsPin,
+} from "@t3tools/shared/keyPin";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import {
+  bootstrapKeyPin,
+  createPinnedTlsContext,
+  detectNodeTlsCapabilities,
+  type PinnedTlsContext,
+  PinnedTlsError,
+} from "@t3tools/shared/pinnedTlsClient";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -35,7 +54,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -56,25 +74,36 @@ export const probeTimeout = (origin: string) =>
   isLocalLoopbackHost(new URL(origin).hostname) ? Duration.seconds(3) : Duration.seconds(10);
 /** How long a listing waits on a link's addresses; a real call still gives a waking peer `probeTimeout`. */
 const LIST_PROBE_TIMEOUT = Duration.seconds(3);
+const CODE_DEADLINE_PRUNE_AGE_MS = 24 * 60 * 60 * 1000;
+
+const isPinnedTlsError = Schema.is(PinnedTlsError);
 
 /** Node's TLS verification code in a failed request's cause chain, if any. */
 export const certificateErrorCode = (error: unknown) => {
   let current = error;
-  for (let depth = 0; depth < 6 && Predicate.isObject(current); depth++) {
+  for (let depth = 0; depth < 8 && Predicate.isObject(current); depth++) {
+    if (isPinnedTlsError(current) && current.reason === "certificate_rejected") {
+      return "PINNED_CERT_REJECTED";
+    }
     if (
       Predicate.hasProperty(current, "code") &&
       typeof current.code === "string" &&
       /CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|INVALID_(CA|PURPOSE)|PATH_LENGTH_EXCEEDED|HOSTNAME_MISMATCH/.test(
         current.code,
       )
-    )
+    ) {
       return current.code;
+    }
+    if (HttpClientError.isHttpClientError(current)) {
+      current = current.reason;
+      continue;
+    }
     current = Predicate.hasProperty(current, "cause") ? current.cause : undefined;
   }
   return undefined;
 };
 
-/** A usable link: where to reach the peer and the token to send there. */
+/** A usable link: where to reach the peer, its token, and the transport bound to its TLS pin. */
 export interface ResolvedPeerLink {
   readonly link: PeerLink;
   /** The first address that answered as this peer. */
@@ -82,6 +111,8 @@ export interface ResolvedPeerLink {
   readonly token: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
+  /** Pinned TLS client for pinned http:// routes; standard client for https://, loopback, or legacy links. */
+  readonly httpClient: HttpClient.HttpClient;
 }
 
 /** What a link's session is called in the peer's Connections, before this environment's label. */
@@ -90,11 +121,23 @@ export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 export const LINKED_ENVIRONMENTS_OFF =
   "Linked environments is off on this machine. Turn it on in Settings → Labs.";
 
+export interface PeerLinkTlsClientConfig {
+  readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+  readonly strictPqKem?: boolean;
+  readonly ecdhCurveOverride?: string;
+}
+
+/** Test hook to narrow supported TLS identity algorithms or curves on this peer client. */
+export const PeerLinkTlsConfig = Context.Reference<PeerLinkTlsClientConfig>(
+  "t3/peer/PeerLinks/TlsConfig",
+  { defaultValue: () => ({}) },
+);
+
 /**
  * Links from this environment to others. Linking signs this environment in to
  * the peer's `/mcp` as an outside agent with a pairing code from the peer, the
- * same MCP OAuth flow an outside agent uses, without a browser. The peer's
- * session token is kept in the server secret store; the table keeps the rest.
+ * same MCP OAuth flow an outside agent uses, without a browser. Direct `http://`
+ * routes authenticate and pin the peer's TLS 1.3 certificate via `/api/auth/key-pin`.
  */
 export class PeerLinks extends Context.Service<
   PeerLinks,
@@ -120,7 +163,7 @@ export class PeerLinks extends Context.Service<
     readonly unlink: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly removed: boolean; readonly endedThere: boolean }, PeerLinkError>;
-    /** An address that answers as the linked peer, with its token, ready to call. */
+    /** An address that answers as the linked peer, with its token and pinned transport, ready to call. */
     readonly resolve: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
@@ -134,6 +177,14 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
+    /**
+     * Replaces a link's pin from a trusted `https://` source and discards its stored `pinKey`
+     * (and closes old pinned sockets/tickets) so a leaked pre-recovery pinKey cannot move the pin.
+     */
+    readonly replacePinFromTrustedHttps: (
+      environmentId: EnvironmentId,
+      pin: StoredTlsPin,
+    ) => Effect.Effect<boolean, PeerLinkError>;
   }
 >()("t3/peer/PeerLinks") {}
 
@@ -148,11 +199,16 @@ interface PeerLinkRow {
   readonly last_reached_at: string | null;
   readonly last_error: string | null;
   readonly fenced: number;
+  readonly key_pin_json: string | null;
+  readonly pinned_urls_json: string | null;
+  readonly pin_key_secret_name: string | null;
 }
 
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
+const decodeStoredPin = Schema.decodeUnknownOption(Schema.fromJsonString(StoredTlsPin));
+const encodeStoredPin = (pin: StoredTlsPin) => JSON.stringify(pin);
 
 /** Fails with a fixed storage error that keeps its cause; the log gets the details. */
 const failStorage = (cause: unknown) =>
@@ -169,12 +225,8 @@ const failStorage = (cause: unknown) =>
     ),
   );
 
-/**
- * The base URL a peer is reached at, normalised to its origin. The pairing
- * code and then the link's token travel to it, so plain http is accepted only
- * where the network already encrypts: this machine, or a Tailscale address.
- */
-const peerOrigin = (url: string) => {
+/** Normalizes an http:// or https:// address to its origin. */
+const normalizePeerOrigin = (url: string) => {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
     return Effect.fail(
@@ -185,19 +237,12 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
-  if (
-    parsed.protocol === "http:" &&
-    !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname)
-  ) {
-    return Effect.fail(
-      new PeerLinkError({
-        reason: "unreachable",
-        message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
-      }),
-    );
-  }
   return Effect.succeed(parsed.origin);
+};
+
+const isDirectNonLoopbackHttp = (origin: string, isOwnLoopback: (host: string) => boolean) => {
+  const parsed = URL.parse(origin);
+  return parsed !== null && parsed.protocol === "http:" && !isOwnLoopback(parsed.hostname);
 };
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
@@ -232,6 +277,86 @@ const probeFailure = (
   });
 };
 
+function mapBootstrapPinError(origin: string, error: PinnedTlsError): PeerLinkError {
+  switch (error.reason) {
+    case "code_deadline_expired":
+      return new PeerLinkError({
+        reason: "pairing_rejected",
+        message:
+          "This pairing code's 15-minute verification window expired. Revoke it on the peer and generate a new one.",
+      });
+    case "credential_rejected":
+      return new PeerLinkError({
+        reason: "pairing_rejected",
+        message:
+          "The peer rejected the pairing code during key pinning. Check the code and try again.",
+      });
+    case "mac_mismatch":
+    case "algorithm_downgrade":
+      return new PeerLinkError({
+        reason: "pairing_rejected",
+        message:
+          "The peer failed to prove ownership of its TLS certificate. Revoke the pairing code on the peer and get a new one.",
+      });
+    case "wrong_environment":
+      return new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} answered as another environment.`,
+        ...(error.environmentId !== undefined ? { answeredAs: error.environmentId } : {}),
+      });
+    case "rate_limited":
+      return new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} rate-limited key-pin verification. Wait a moment and try again.`,
+      });
+    case "old_server":
+    case "not_direct_tls":
+    case "tls_handshake_failed":
+    case "pq_kem_required":
+    case "psk_dhe_ke_required":
+      return new PeerLinkError({
+        reason: "unreachable",
+        message: `Something blocked the encrypted TLS connection to ${origin}. Nothing was sent in clear.`,
+      });
+    case "connect_failed": {
+      const code = connectionCode(error.cause);
+      return new PeerLinkError({
+        reason: "unreachable",
+        message:
+          code === undefined ? `${origin} did not answer.` : `${origin} did not answer (${code}).`,
+      });
+    }
+    default:
+      return new PeerLinkError({
+        reason: "unreachable",
+        message: error.message,
+      });
+  }
+}
+
+function transportPostureFor(
+  urls: ReadonlyArray<string>,
+  pin: StoredTlsPin | undefined,
+  isOwnLoopback: (host: string) => boolean,
+): PeerLinkTransportPosture {
+  if (pin !== undefined) {
+    return { mode: "pinned", alg: pin.alg, pqKem: pin.pqKem };
+  }
+  if (urls.length > 0 && urls.every((url) => URL.parse(url)?.protocol === "https:")) {
+    return { mode: "https" };
+  }
+  if (
+    urls.length > 0 &&
+    urls.every((url) => {
+      const parsed = URL.parse(url);
+      return parsed !== null && isOwnLoopback(parsed.hostname);
+    })
+  ) {
+    return { mode: "loopback" };
+  }
+  return { mode: "plaintext" };
+}
+
 /** Whether a host is this machine's own loopback. Tests serve their peers there, so they narrow it. */
 export const LoopbackHost = Context.Reference<(host: string) => boolean>(
   "t3/peer/PeerLinks/LoopbackHost",
@@ -251,32 +376,115 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
+  const tlsConfig = yield* PeerLinkTlsConfig;
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
   );
 
-  /** A fresh name for one link's token; the row records it. */
-  const newSecretName = random.randomBytes(16).pipe(
-    Effect.map((bytes) => `peer-link-${Hex.encode(bytes)}`),
-    Effect.orDie,
+  /** Per-environment active TLS pin contexts; destroyed on pin change, unlink, or shutdown. */
+  const pinnedContexts = new Map<
+    EnvironmentId,
+    { readonly pinHash: string; readonly context: PinnedTlsContext }
+  >();
+  /** Environments whose P-256 -> ML-DSA-65 silent upgrade was already checked in this process. */
+  const upgradeCheckedInProcess = new Set<EnvironmentId>();
+
+  const destroyPinnedContext = (environmentId: EnvironmentId) => {
+    const existing = pinnedContexts.get(environmentId);
+    if (existing !== undefined) {
+      pinnedContexts.delete(environmentId);
+      existing.context.destroy();
+    }
+    upgradeCheckedInProcess.delete(environmentId);
+  };
+
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const entry of pinnedContexts.values()) {
+        entry.context.destroy();
+      }
+      pinnedContexts.clear();
+      upgradeCheckedInProcess.clear();
+    }),
   );
 
-  // Only the origin `peerOrigin` checked may receive a pairing code or token:
+  const persistPqKemRatchet = (
+    environmentId: EnvironmentId,
+    expectedPinHash: string,
+    updated: StoredTlsPin,
+  ) =>
+    sql<{ key_pin_json: string | null }>`
+      SELECT key_pin_json FROM peer_environment_links WHERE environment_id = ${environmentId}
+    `.pipe(
+      Effect.flatMap((rows) => {
+        const currentJson = rows[0]?.key_pin_json ?? null;
+        if (currentJson === null) return Effect.void;
+        const currentPin = Option.getOrUndefined(decodeStoredPin(currentJson));
+        if (currentPin === undefined || currentPin.pin !== expectedPinHash || currentPin.pqKem) {
+          return Effect.void;
+        }
+        return sql`
+          UPDATE peer_environment_links
+          SET key_pin_json = ${encodeStoredPin(updated)}
+          WHERE environment_id = ${environmentId} AND key_pin_json = ${currentJson}
+        `.pipe(Effect.asVoid);
+      }),
+      Effect.ignoreCause({ log: true }),
+    );
+
+  const getOrCreatePinnedContext = (
+    environmentId: EnvironmentId,
+    pin: StoredTlsPin,
+  ): PinnedTlsContext => {
+    const existing = pinnedContexts.get(environmentId);
+    if (
+      existing !== undefined &&
+      existing.pinHash === pin.pin &&
+      existing.context.pin.alg === pin.alg
+    ) {
+      return existing.context;
+    }
+    if (existing !== undefined) {
+      existing.context.destroy();
+      pinnedContexts.delete(environmentId);
+    }
+    const context = createPinnedTlsContext(pin, {
+      ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
+      ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+        : {}),
+      onPqKemRatcheted: () => {
+        runFork(persistPqKemRatchet(environmentId, pin.pin, { ...pin, pqKem: true }));
+      },
+    });
+    pinnedContexts.set(environmentId, { pinHash: pin.pin, context });
+    return context;
+  };
+
+  /** A fresh name for one link's token or pin key; the row records it. */
+  const newSecretName = (prefix: "peer-link-" | "peer-link-pin-") =>
+    random.randomBytes(16).pipe(
+      Effect.map((bytes) => `${prefix}${Hex.encode(bytes)}`),
+      Effect.orDie,
+    );
+
+  // Only the origin checked may receive a pairing code or token:
   // a redirect could forward them anywhere, including plain http.
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
     Effect.provideService(response, FetchHttpClient.RequestInit, { redirect: "manual" }),
   );
 
-  const clientFor = (origin: string) =>
+  const clientFor = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) =>
     HttpApiClient.make(PeerHttpApi, { baseUrl: origin }).pipe(
-      Effect.provideService(HttpClient.HttpClient, peerHttpClient),
+      Effect.provideService(HttpClient.HttpClient, transport),
     );
 
-  /** The environment answering at `origin`, or why nothing there answers as T3 Code. */
-  const probe = (origin: string) => {
+  const probeRaw = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) => {
     const timeout = probeTimeout(origin);
-    return clientFor(origin).pipe(
+    return clientFor(origin, transport).pipe(
       Effect.flatMap((client) => client.metadata.descriptor()),
       // A brief network drop must not list a live peer as down; the timeout still bounds both tries.
       Effect.retry({
@@ -285,25 +493,102 @@ const make = Effect.gen(function* () {
         while: (error) => certificateErrorCode(error) === undefined,
       }),
       Effect.timeout(timeout),
+    );
+  };
+
+  /** The environment answering at `origin`, or why nothing there answers as T3 Code. */
+  const probe = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) => {
+    const timeout = probeTimeout(origin);
+    return probeRaw(origin, transport).pipe(
       // No cause: a decode error can carry the response body to the client.
       Effect.mapError((error) => probeFailure(origin, error, timeout)),
     );
   };
 
+  /** Durable 15-minute code deadline starting only when the first key-pin request is sent. */
+  const codeHashFor = (normalizedCode: string) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(`t3-code-deadline-v1\0${normalizedCode}`))
+      .pipe(Effect.map(Hex.encode), Effect.orDie);
+
+  const checkAndStartCodeDeadline = Effect.fn("PeerLinks.checkAndStartCodeDeadline")(function* (
+    codeHash: string,
+  ) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const existing = yield* sql<{ deadline_ms: number }>`
+      SELECT deadline_ms FROM peer_link_code_deadlines WHERE code_hash = ${codeHash}
+    `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ deadline_ms: number }>));
+    const deadlineMs = existing[0]?.deadline_ms;
+    if (deadlineMs !== undefined) {
+      if (nowMs >= deadlineMs) {
+        return yield* new PinnedTlsError({
+          reason: "code_deadline_expired",
+          message: "The 15-minute verification deadline for this pairing code has expired.",
+        });
+      }
+      return deadlineMs;
+    }
+    const nextDeadline = nowMs + KEY_PIN_CODE_DEADLINE_MS;
+    yield* sql`
+      INSERT OR IGNORE INTO peer_link_code_deadlines (code_hash, deadline_ms)
+      VALUES (${codeHash}, ${nextDeadline})
+    `.pipe(Effect.ignore);
+    yield* sql`
+      DELETE FROM peer_link_code_deadlines WHERE deadline_ms < ${nowMs - CODE_DEADLINE_PRUNE_AGE_MS}
+    `.pipe(Effect.ignore);
+    return nextDeadline;
+  });
+
+  const assertWithinCodeDeadline = Effect.fn("PeerLinks.assertWithinCodeDeadline")(function* (
+    codeHash: string,
+  ) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const existing = yield* sql<{ deadline_ms: number }>`
+      SELECT deadline_ms FROM peer_link_code_deadlines WHERE code_hash = ${codeHash}
+    `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ deadline_ms: number }>));
+    const deadlineMs = existing[0]?.deadline_ms;
+    if (deadlineMs !== undefined && nowMs >= deadlineMs) {
+      return yield* new PinnedTlsError({
+        reason: "code_deadline_expired",
+        message:
+          "The 15-minute verification deadline for this pairing code expired before the server answered.",
+      });
+    }
+  });
+
+  const rowUrls = (row: PeerLinkRow) => decodeUrls(row.pinned_urls_json ?? row.urls_json);
+
+  const rowPin = (row: PeerLinkRow): StoredTlsPin | undefined =>
+    row.key_pin_json === null
+      ? undefined
+      : Option.getOrUndefined(decodeStoredPin(row.key_pin_json));
+
+  const transportForUrl = (
+    environmentId: EnvironmentId,
+    url: string,
+    pin: StoredTlsPin | undefined,
+  ): HttpClient.HttpClient =>
+    pin !== undefined && isDirectNonLoopbackHttp(url, isOwnLoopback)
+      ? getOrCreatePinnedContext(environmentId, pin).httpClient
+      : peerHttpClient;
+
   /** Whether `url` answers as `environmentId`, counting any failure as no. */
   const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
     url: string,
     environmentId: EnvironmentId,
+    transport: HttpClient.HttpClient = peerHttpClient,
   ) {
-    const found = yield* probe(url).pipe(Effect.option);
+    const found = yield* probe(url, transport).pipe(Effect.option);
     return Option.filter(found, (peer) => peer.environmentId === environmentId);
   });
 
   const toLink = Effect.fn("PeerLinks.toLink")(function* (row: PeerLinkRow) {
+    const urls = yield* rowUrls(row);
+    const pin = rowPin(row);
     return {
       environmentId: EnvironmentId.make(row.environment_id),
       label: row.label,
-      urls: yield* decodeUrls(row.urls_json),
+      urls,
       access: yield* decodeAccess(row.access),
       linkedAt: DateTime.makeUnsafe(row.linked_at),
       // Its token predates link fencing, so the peer would not fence its work:
@@ -311,6 +596,7 @@ const make = Effect.gen(function* () {
       expiresAt: DateTime.makeUnsafe(row.fenced === 1 ? row.expires_at : row.linked_at),
       lastReachedAt: row.last_reached_at === null ? null : DateTime.makeUnsafe(row.last_reached_at),
       lastError: row.last_error,
+      transport: transportPostureFor(urls, pin, isOwnLoopback),
     } satisfies PeerLink;
   }, Effect.catch(failStorage));
 
@@ -329,10 +615,15 @@ const make = Effect.gen(function* () {
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
-    function* (origin: string, input: PeerLinkCreateInput, clientName: string) {
-      const client = yield* clientFor(origin);
-      // Only the peer's own refusals are rejections. A dropped connection or
-      // an answer this version cannot read is classified below.
+    function* (
+      origin: string,
+      input: PeerLinkCreateInput,
+      clientName: string,
+      transport: HttpClient.HttpClient,
+    ) {
+      const client = yield* clientFor(origin, transport);
+      const wireCode =
+        normalizePairingCode(input.pairingCode)?.normalized ?? input.pairingCode.trim();
       const registered = yield* client.mcpOAuth
         .register({
           payload: {
@@ -342,7 +633,6 @@ const make = Effect.gen(function* () {
           },
         })
         .pipe(
-          // A plain Schema.Error has no tag to catch by.
           Effect.catchIf(Schema.is(AuthMcpRegistrationError), (error) =>
             Effect.fail(
               new PeerLinkError({
@@ -371,7 +661,7 @@ const make = Effect.gen(function* () {
               state: Redacted.make(state),
               resource,
             },
-            decision: { _tag: "pairing-code", access: input.access, code: input.pairingCode },
+            decision: { _tag: "pairing-code", access: input.access, code: wireCode },
           },
         })
         .pipe(
@@ -422,8 +712,6 @@ const make = Effect.gen(function* () {
     },
     (effect, origin) =>
       effect.pipe(
-        // Endpoint errors are mapped above; what is left is the transport or an
-        // answer this version cannot decode.
         Effect.catchTags({
           SchemaError: (cause) =>
             Effect.fail(
@@ -445,66 +733,119 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  interface CheckedCandidate {
+    readonly origin: string;
+    readonly descriptor: Awaited<ReturnType<typeof probe>> extends Effect.Effect<infer A, any, any>
+      ? A
+      : never;
+    readonly pin: StoredTlsPin | undefined;
+  }
+
   /**
-   * The addresses that answer as `environmentId`, in the order given, with
-   * what the first one answered. Addresses this environment would not send
-   * credentials to are skipped; when none answers as it, the failure says why
-   * for each.
+   * Checks one candidate address during linking according to the pairing-code policy:
+   * - `https://` and loopback use standard transport.
+   * - Non-loopback `http://` with a 20/28-char code MUST pin via `/api/auth/key-pin` (no fallback).
+   * - Non-loopback `http://` with a 12-char/other code requires explicit `allowPlaintext: true`.
    */
-  const answeringAs = Effect.fn("PeerLinks.answeringAs")(function* (
-    urls: ReadonlyArray<string>,
-    environmentId: EnvironmentId,
-    name: string,
-  ) {
-    const checked = yield* Effect.forEach(
-      urls,
-      (url) =>
-        Effect.gen(function* () {
-          const origin = yield* peerOrigin(url);
-          // Loopback is this machine, where anything may answer as the one picked.
-          if (isOwnLoopback(new URL(origin).hostname)) {
-            return yield* new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} is this machine, not ${name}.`,
-            });
-          }
-          const descriptor = yield* probe(origin);
-          if (descriptor.environmentId !== environmentId) {
-            return yield* new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} answered as another environment, ${descriptor.label}.`,
-              answeredAs: descriptor.label,
-            });
-          }
-          return { origin, descriptor };
-        }).pipe(Effect.result),
-      { concurrency: "unbounded" },
-    );
-    const matching = checked.flatMap((result) =>
-      Result.isSuccess(result) ? [result.success] : [],
-    );
-    const first = matching[0];
-    if (first === undefined) {
-      const failures = checked.flatMap((result) =>
-        Result.isFailure(result) ? [result.failure] : [],
-      );
-      const answeredAs = failures.find((failure) => failure.answeredAs !== undefined)?.answeredAs;
+  const checkLinkCandidate = Effect.fn("PeerLinks.checkLinkCandidate")(function* (input: {
+    readonly url: string;
+    readonly pairingCode: string;
+    readonly allowPlaintext: boolean;
+    readonly expectedEnvironmentId?: EnvironmentId;
+    readonly expectedLabel?: string;
+    readonly rejectOwnLoopback: boolean;
+    readonly codeHash?: string;
+  }) {
+    const origin = yield* normalizePeerOrigin(input.url);
+    const hostname = new URL(origin).hostname;
+    if (input.rejectOwnLoopback && isOwnLoopback(hostname)) {
       return yield* new PeerLinkError({
         reason: "unreachable",
-        message: `This environment could not reach ${name}: ${failures.map((failure) => failure.message).join(" ")}`,
-        ...(answeredAs === undefined ? {} : { answeredAs }),
+        message: `${origin} is this machine, not ${input.expectedLabel ?? input.expectedEnvironmentId ?? "the peer"}.`,
       });
     }
-    // Each address is kept once, even when two spellings share an origin.
-    const origins = [...new Set(matching.map((found) => found.origin))];
-    return { primary: first.origin, peer: first.descriptor, origins };
-  });
 
-  /** The peer at `url`, with every address checked for credentials first. */
-  const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
-    const origins = yield* Effect.forEach(urls, peerOrigin);
-    const primary = origins[0]!;
-    return { primary, peer: yield* probe(primary), origins };
+    if (!isDirectNonLoopbackHttp(origin, isOwnLoopback)) {
+      const descriptor = yield* probe(origin, peerHttpClient);
+      if (
+        input.expectedEnvironmentId !== undefined &&
+        descriptor.environmentId !== input.expectedEnvironmentId
+      ) {
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: `${origin} answered as another environment, ${descriptor.label}.`,
+          answeredAs: descriptor.label,
+        });
+      }
+      return { origin, descriptor, pin: undefined };
+    }
+
+    // Non-loopback http:// — the code length decides whether TLS pinning is required.
+    const policy = classifyPairingCodePolicy(input.pairingCode);
+    if (policy !== "require-pin") {
+      if (!input.allowPlaintext) {
+        return yield* new PeerLinkError({
+          reason: "plaintext_opt_in_required",
+          message: `${origin} uses a legacy pairing code and cannot encrypt direct HTTP connections. Pass --allow-plaintext (or confirm in Settings) to allow an unencrypted link, or upgrade the peer.`,
+        });
+      }
+      const descriptor = yield* probe(origin, peerHttpClient);
+      if (
+        input.expectedEnvironmentId !== undefined &&
+        descriptor.environmentId !== input.expectedEnvironmentId
+      ) {
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: `${origin} answered as another environment, ${descriptor.label}.`,
+          answeredAs: descriptor.label,
+        });
+      }
+      return { origin, descriptor, pin: undefined };
+    }
+
+    // 20- or 28-character code: MUST pin via direct TLS 1.3; never fall back to plain HTTP.
+    const bootstrapped = yield* bootstrapKeyPin({
+      baseUrl: origin,
+      credential: { kind: "pairing-code", code: input.pairingCode },
+      ...(input.expectedEnvironmentId !== undefined
+        ? { expectedEnvironmentId: input.expectedEnvironmentId }
+        : {}),
+      ...(tlsConfig.supportedAlgorithms !== undefined
+        ? { supportedAlgorithms: tlsConfig.supportedAlgorithms }
+        : {}),
+      ...(tlsConfig.strictPqKem === true ? { requirePqKem: true } : {}),
+      ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+        : {}),
+      ...(input.codeHash !== undefined
+        ? {
+            onBeforeSendRequest: () =>
+              checkAndStartCodeDeadline(input.codeHash!).pipe(Effect.asVoid),
+            onAfterResponse: () => assertWithinCodeDeadline(input.codeHash!),
+          }
+        : {}),
+    }).pipe(Effect.mapError((error) => mapBootstrapPinError(origin, error)));
+
+    const tempContext = createPinnedTlsContext(bootstrapped.pin, {
+      ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
+      ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+        : {}),
+    });
+    const descriptor = yield* probe(origin, tempContext.httpClient).pipe(
+      Effect.ensuring(Effect.sync(() => tempContext.destroy())),
+    );
+    if (descriptor.environmentId !== bootstrapped.environmentId) {
+      return yield* new PeerLinkError({
+        reason: "pairing_rejected",
+        message: `${origin} reported a different environment id than it authenticated during key pinning.`,
+      });
+    }
+    return {
+      origin,
+      descriptor,
+      pin: tempContext.pin,
+    };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
@@ -515,16 +856,89 @@ const make = Effect.gen(function* () {
       return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
     }
     const urls = [input.url, ...(input.alternateUrls ?? [])];
-    // The user picked a machine: link through the addresses that answer as
-    // it, so one that now answers as another never receives the pairing code.
-    const { primary, peer, origins } =
-      input.expectedEnvironmentId === undefined
-        ? yield* answeringAt(urls)
-        : yield* answeringAs(
-            urls,
-            input.expectedEnvironmentId,
-            input.expectedLabel ?? input.expectedEnvironmentId,
-          );
+    const normalizedCode = normalizePairingCode(input.pairingCode);
+    const codeHash =
+      normalizedCode !== undefined && classifyPairingCodePolicy(input.pairingCode) === "require-pin"
+        ? yield* codeHashFor(normalizedCode.normalized)
+        : undefined;
+    const allowPlaintext = input.allowPlaintext === true;
+
+    let primary: string;
+    let peer: CheckedCandidate["descriptor"];
+    let origins: ReadonlyArray<string>;
+    let chosenPin: StoredTlsPin | undefined;
+
+    if (input.expectedEnvironmentId === undefined) {
+      const checkedPrimary = yield* checkLinkCandidate({
+        url: urls[0]!,
+        pairingCode: input.pairingCode,
+        allowPlaintext,
+        rejectOwnLoopback: false,
+        ...(codeHash !== undefined ? { codeHash } : {}),
+      });
+      primary = checkedPrimary.origin;
+      peer = checkedPrimary.descriptor;
+      chosenPin = checkedPrimary.pin;
+
+      // Normalize any alternate URLs and ensure none violate policy.
+      const extraOrigins: string[] = [];
+      for (const altUrl of urls.slice(1)) {
+        const altOrigin = yield* normalizePeerOrigin(altUrl);
+        if (
+          isDirectNonLoopbackHttp(altOrigin, isOwnLoopback) &&
+          chosenPin === undefined &&
+          !allowPlaintext
+        ) {
+          return yield* new PeerLinkError({
+            reason: "plaintext_opt_in_required",
+            message: `${altOrigin} uses plain HTTP and requires TLS pinning or --allow-plaintext.`,
+          });
+        }
+        extraOrigins.push(altOrigin);
+      }
+      origins = [...new Set([primary, ...extraOrigins])];
+    } else {
+      const name = input.expectedLabel ?? input.expectedEnvironmentId;
+      const checked = yield* Effect.forEach(
+        urls,
+        (url) =>
+          checkLinkCandidate({
+            url,
+            pairingCode: input.pairingCode,
+            allowPlaintext,
+            expectedEnvironmentId: input.expectedEnvironmentId!,
+            expectedLabel: name,
+            rejectOwnLoopback: true,
+            ...(codeHash !== undefined ? { codeHash } : {}),
+          }).pipe(Effect.result),
+        { concurrency: "unbounded" },
+      );
+      const matching = checked.flatMap((result) =>
+        Result.isSuccess(result) ? [result.success] : [],
+      );
+      const first = matching[0];
+      if (first === undefined) {
+        const failures = checked.flatMap((result) =>
+          Result.isFailure(result) ? [result.failure] : [],
+        );
+        // Surface structured policy refusals (plaintext opt-in or code rejection) cleanly.
+        const plaintextFailure = failures.find((f) => f.reason === "plaintext_opt_in_required");
+        if (plaintextFailure !== undefined) return yield* plaintextFailure;
+        const pairingFailure = failures.find((f) => f.reason === "pairing_rejected");
+        if (pairingFailure !== undefined) return yield* pairingFailure;
+        const answeredAs = failures.find((failure) => failure.answeredAs !== undefined)?.answeredAs;
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: `This environment could not reach ${name}: ${failures.map((failure) => failure.message).join(" ")}`,
+          ...(answeredAs === undefined ? {} : { answeredAs }),
+        });
+      }
+      primary = first.origin;
+      peer = first.descriptor;
+      chosenPin = matching.find((item) => item.pin !== undefined)?.pin;
+      origins = [...new Set(matching.map((found) => found.origin))];
+    }
+
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -532,8 +946,6 @@ const make = Effect.gen(function* () {
         ? stored
         : undefined;
     if (keepLinked && current !== undefined) return { link: current, alreadyLinked: true };
-    // Anything can answer as a linked machine, so an address alone renews its
-    // link only where the link already reaches it, and never moves it.
     if (
       input.expectedEnvironmentId === undefined &&
       current !== undefined &&
@@ -557,7 +969,26 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a T3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+
+    const signInPinnedContext =
+      chosenPin !== undefined && isDirectNonLoopbackHttp(primary, isOwnLoopback)
+        ? createPinnedTlsContext(chosenPin, {
+            ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
+            ...(tlsConfig.ecdhCurveOverride !== undefined
+              ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+              : {}),
+          })
+        : undefined;
+
+    const issued = yield* signIn(
+      primary,
+      input,
+      `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
+      signInPinnedContext !== undefined ? signInPinnedContext.httpClient : peerHttpClient,
+    ).pipe(Effect.ensuring(Effect.sync(() => signInPinnedContext?.destroy())));
+
+    const effectivePin = signInPinnedContext !== undefined ? signInPinnedContext.pin : chosenPin;
+
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
@@ -568,25 +999,41 @@ const make = Effect.gen(function* () {
       expiresAt: DateTime.add(now, { seconds: issued.expires_in }),
       lastReachedAt: now,
       lastError: null,
+      transport: transportPostureFor(origins, effectivePin, isOwnLoopback),
     };
-    // The token goes under a name of its own before the row points at it,
-    // so the row and its token are replaced together.
-    const secretName = yield* newSecretName;
+
+    const secretName = yield* newSecretName("peer-link-");
     yield* secrets
       .set(secretName, new TextEncoder().encode(issued.access_token))
       .pipe(Effect.catch(failStorage));
-    // A token no row names could never be removed.
+
+    const pinKeySecretName =
+      effectivePin !== undefined && issued.pinKey !== undefined
+        ? yield* newSecretName("peer-link-pin-")
+        : null;
+    if (pinKeySecretName !== null && issued.pinKey !== undefined) {
+      yield* secrets.set(pinKeySecretName, new TextEncoder().encode(issued.pinKey)).pipe(
+        Effect.catch(failStorage),
+        Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)),
+      );
+    }
+
+    // Downgrade-safe storage: pinned links write `[]` into `urls_json` and keep addresses in
+    // `pinned_urls_json`, so an older server never sends the token over plain HTTP.
     const previous = yield* Effect.gen(function* () {
-      const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
+      const encodedOrigins = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
+      const urlsJson = effectivePin !== undefined ? "[]" : encodedOrigins;
+      const pinnedUrlsJson = effectivePin !== undefined ? encodedOrigins : null;
+      const keyPinJson = effectivePin !== undefined ? encodeStoredPin(effectivePin) : null;
       const previous = yield* readRow(peer.environmentId);
       yield* sql`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
-          last_reached_at, last_error, fenced
+          last_reached_at, last_error, fenced, key_pin_json, pinned_urls_json, pin_key_secret_name
         ) VALUES (
           ${linked.environmentId}, ${secretName}, ${linked.label}, ${urlsJson}, ${linked.access},
           ${DateTime.formatIso(linked.linkedAt)}, ${DateTime.formatIso(linked.expiresAt)},
-          ${DateTime.formatIso(now)}, NULL, 1
+          ${DateTime.formatIso(now)}, NULL, 1, ${keyPinJson}, ${pinnedUrlsJson}, ${pinKeySecretName}
         )
         ON CONFLICT (environment_id) DO UPDATE SET
           secret_name = excluded.secret_name,
@@ -597,15 +1044,40 @@ const make = Effect.gen(function* () {
           linked_at = excluded.linked_at,
           expires_at = excluded.expires_at,
           last_reached_at = excluded.last_reached_at,
-          last_error = NULL
+          last_error = NULL,
+          key_pin_json = excluded.key_pin_json,
+          pinned_urls_json = excluded.pinned_urls_json,
+          pin_key_secret_name = excluded.pin_key_secret_name
       `.pipe(Effect.catch(failStorage));
       return previous;
-    }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
-    // Linking again replaces the old token. A racing link may leave its own
-    // behind; it is unused either way.
-    if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
-      yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+    }).pipe(
+      Effect.onError(() =>
+        Effect.all(
+          [
+            secrets.remove(secretName).pipe(Effect.ignore),
+            ...(pinKeySecretName !== null
+              ? [secrets.remove(pinKeySecretName).pipe(Effect.ignore)]
+              : []),
+          ],
+          { discard: true },
+        ),
+      ),
+    );
+
+    // Discard any old pinned TLS context (closing old sockets and session tickets).
+    destroyPinnedContext(peer.environmentId);
+    if (Option.isSome(previous)) {
+      if (previous.value.secret_name !== secretName) {
+        yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+      }
+      if (
+        previous.value.pin_key_secret_name !== null &&
+        previous.value.pin_key_secret_name !== pinKeySecretName
+      ) {
+        yield* secrets.remove(previous.value.pin_key_secret_name).pipe(Effect.ignore);
+      }
     }
+
     return { link: linked, alreadyLinked: false };
   });
 
@@ -624,15 +1096,18 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
+    row: PeerLinkRow,
     link: PeerLink,
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
-    // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
+    const pin = rowPin(row);
     const answered = yield* Effect.raceAll(
       link.urls.map((url) =>
-        answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
+        answersAs(url, link.environmentId, transportForUrl(link.environmentId, url, pin)).pipe(
+          Effect.flatMap(Effect.fromOption),
+        ),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
@@ -640,9 +1115,12 @@ const make = Effect.gen(function* () {
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
+    const links = yield* Effect.forEach(rows, (row) =>
+      toLink(row).pipe(Effect.map((link) => ({ row, link }))),
+    );
     const now = yield* DateTime.now;
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(links, ({ row, link }) => statusOf(row, link, now), {
       concurrency: "unbounded",
     });
   });
@@ -669,25 +1147,41 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
-      const urls = yield* decodeUrls(urlsJson);
-      // A race over no addresses never settles.
+    function* (
+      environmentId: EnvironmentId,
+      urls: ReadonlyArray<string>,
+      token: string,
+      pin: StoredTlsPin | undefined,
+    ) {
       if (urls.length === 0) return false;
-      yield* Effect.raceAll(
-        urls.map((url) =>
-          // An address can change hands after linking; only the linked peer may see the token.
-          answersAs(url, environmentId).pipe(
+      const tempContext =
+        pin !== undefined
+          ? createPinnedTlsContext(pin, {
+              ...(tlsConfig.strictPqKem !== undefined
+                ? { strictPqKem: tlsConfig.strictPqKem }
+                : {}),
+              ...(tlsConfig.ecdhCurveOverride !== undefined
+                ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+                : {}),
+            })
+          : undefined;
+      return yield* Effect.raceAll(
+        urls.map((url) => {
+          const transport =
+            tempContext !== undefined && isDirectNonLoopbackHttp(url, isOwnLoopback)
+              ? tempContext.httpClient
+              : peerHttpClient;
+          return answersAs(url, environmentId, transport).pipe(
             Effect.flatMap(Effect.fromOption),
-            Effect.andThen(clientFor(url)),
+            Effect.andThen(clientFor(url, transport)),
             Effect.flatMap((client) =>
               client.mcpOAuth
                 .revoke({ payload: { token: Redacted.make(token) } })
                 .pipe(Effect.timeout(probeTimeout(url))),
             ),
-          ),
-        ),
-      );
-      return true;
+          );
+        }),
+      ).pipe(Effect.as(true), Effect.ensuring(Effect.sync(() => tempContext?.destroy())));
     },
     Effect.catchCause((cause) =>
       Effect.logDebug("The unlinked peer did not revoke the link's session", { cause }).pipe(
@@ -698,13 +1192,19 @@ const make = Effect.gen(function* () {
 
   const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
-      const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
+      const deleted = yield* sql<{
+        secret_name: string;
+        urls_json: string;
+        pinned_urls_json: string | null;
+        key_pin_json: string | null;
+        pin_key_secret_name: string | null;
+      }>`
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
-        RETURNING secret_name, urls_json
+        RETURNING secret_name, urls_json, pinned_urls_json, key_pin_json, pin_key_secret_name
       `.pipe(Effect.catch(failStorage));
+      destroyPinnedContext(environmentId);
       let endedThere = false;
       for (const row of deleted) {
-        // Unreadable only skips the revocation; the secret is still removed below.
         const token = yield* secrets
           .get(row.secret_name)
           .pipe(
@@ -715,17 +1215,209 @@ const make = Effect.gen(function* () {
             ),
           );
         yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
+        if (row.pin_key_secret_name !== null) {
+          yield* secrets.remove(row.pin_key_secret_name).pipe(Effect.ignore);
+        }
         if (Option.isSome(token)) {
+          const urls = yield* decodeUrls(row.pinned_urls_json ?? row.urls_json).pipe(
+            Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+          );
+          const pin =
+            row.key_pin_json === null
+              ? undefined
+              : Option.getOrUndefined(decodeStoredPin(row.key_pin_json));
           endedThere = yield* revokeAtPeer(
             environmentId,
-            row.urls_json,
+            urls,
             new TextDecoder().decode(token.value),
+            pin,
           );
         }
       }
       return { removed: deleted.length > 0, endedThere };
     },
   );
+
+  /**
+   * Attempts silent re-pin (for cert rotation or p256 -> ml-dsa-65 upgrade) using the stored pinKey.
+   * Compare-and-swaps the pin row so a concurrent replacement or trusted https:// pin is never overwritten.
+   */
+  const tryRepinWithPinKey = Effect.fn("PeerLinks.tryRepinWithPinKey")(function* (input: {
+    readonly row: PeerLinkRow;
+    readonly url: string;
+    readonly token: string;
+    readonly currentPin: StoredTlsPin;
+    readonly targetSupportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+  }) {
+    if (input.row.pin_key_secret_name === null) return Option.none<StoredTlsPin>();
+    const sessionId = sessionIdFromToken(input.token);
+    if (sessionId === undefined) return Option.none<StoredTlsPin>();
+    const pinKeyBytes = yield* secrets
+      .get(input.row.pin_key_secret_name)
+      .pipe(Effect.orElseSucceed(Option.none));
+    if (Option.isNone(pinKeyBytes)) return Option.none<StoredTlsPin>();
+    const pinKey = new TextDecoder().decode(pinKeyBytes.value);
+
+    const repinned = yield* bootstrapKeyPin({
+      baseUrl: input.url,
+      credential: { kind: "pin-key", sessionId, pinKey },
+      expectedEnvironmentId: EnvironmentId.make(input.row.environment_id),
+      previousAlg: input.currentPin.alg,
+      requirePqKem: input.currentPin.pqKem || tlsConfig.strictPqKem === true,
+      ...(input.targetSupportedAlgorithms !== undefined
+        ? { supportedAlgorithms: input.targetSupportedAlgorithms }
+        : tlsConfig.supportedAlgorithms !== undefined
+          ? { supportedAlgorithms: tlsConfig.supportedAlgorithms }
+          : {}),
+      ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+        : {}),
+    }).pipe(Effect.option);
+    if (Option.isNone(repinned)) return Option.none<StoredTlsPin>();
+
+    const nextPin = repinned.value.pin;
+    const expectedCurrentJson = input.row.key_pin_json;
+    const expectedPinKeySecret = input.row.pin_key_secret_name;
+    // CAS: apply only if neither the pin nor the pinKey secret was replaced concurrently.
+    const updatedRows = yield* sql<{ environment_id: string }>`
+      UPDATE peer_environment_links
+      SET key_pin_json = ${encodeStoredPin(nextPin)}
+      WHERE environment_id = ${input.row.environment_id}
+        AND key_pin_json = ${expectedCurrentJson}
+        AND pin_key_secret_name = ${expectedPinKeySecret}
+      RETURNING environment_id
+    `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ environment_id: string }>));
+    if (updatedRows.length === 0) return Option.none<StoredTlsPin>();
+
+    destroyPinnedContext(EnvironmentId.make(input.row.environment_id));
+    return Option.some(nextPin);
+  });
+
+  /** Upgrades a pre-existing unpinned http:// link on first connect via tokenClaims (no pinKey). */
+  const tryUpgradeLegacyLink = Effect.fn("PeerLinks.tryUpgradeLegacyLink")(function* (input: {
+    readonly row: PeerLinkRow;
+    readonly url: string;
+    readonly token: string;
+    readonly urls: ReadonlyArray<string>;
+  }) {
+    const bootstrapped = yield* bootstrapKeyPin({
+      baseUrl: input.url,
+      credential: { kind: "token-claims", sessionToken: input.token },
+      expectedEnvironmentId: EnvironmentId.make(input.row.environment_id),
+      ...(tlsConfig.supportedAlgorithms !== undefined
+        ? { supportedAlgorithms: tlsConfig.supportedAlgorithms }
+        : {}),
+      ...(tlsConfig.strictPqKem === true ? { requirePqKem: true } : {}),
+      ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
+        : {}),
+    }).pipe(Effect.option);
+    if (Option.isNone(bootstrapped)) return Option.none<StoredTlsPin>();
+
+    const pin = bootstrapped.value.pin;
+    const encodedOrigins = yield* encodeUrls(input.urls).pipe(
+      Effect.orElseSucceed(() => input.row.urls_json),
+    );
+    // CAS: only upgrade if still unpinned; set urls_json = '[]' and keep URLs in pinned_urls_json.
+    const updated = yield* sql<{ environment_id: string }>`
+      UPDATE peer_environment_links
+      SET key_pin_json = ${encodeStoredPin(pin)},
+          pinned_urls_json = ${encodedOrigins},
+          urls_json = '[]'
+      WHERE environment_id = ${input.row.environment_id}
+        AND key_pin_json IS NULL
+      RETURNING environment_id
+    `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ environment_id: string }>));
+    if (updated.length === 0) return Option.none<StoredTlsPin>();
+    return Option.some(pin);
+  });
+
+  const resolveUrlForLink = Effect.fn("PeerLinks.resolveUrlForLink")(function* (input: {
+    readonly row: PeerLinkRow;
+    readonly environmentId: EnvironmentId;
+    readonly url: string;
+    readonly token: string;
+    readonly urls: ReadonlyArray<string>;
+    readonly initialPin: StoredTlsPin | undefined;
+  }) {
+    let activePin = input.initialPin;
+    const directHttp = isDirectNonLoopbackHttp(input.url, isOwnLoopback);
+
+    // 1. Pre-upgrade unpinned http:// link: attempt silent upgrade via tokenClaims (never cached as "no TLS").
+    if (activePin === undefined && directHttp) {
+      const upgraded = yield* tryUpgradeLegacyLink({
+        row: input.row,
+        url: input.url,
+        token: input.token,
+        urls: input.urls,
+      });
+      if (Option.isSome(upgraded)) {
+        activePin = upgraded.value;
+      }
+    }
+
+    // 2. Silent p256 -> ml-dsa-65 upgrade when this runtime supports ML-DSA and we hold a pinKey.
+    if (
+      activePin !== undefined &&
+      directHttp &&
+      input.row.pin_key_secret_name !== null &&
+      !upgradeCheckedInProcess.has(input.environmentId)
+    ) {
+      const supported =
+        tlsConfig.supportedAlgorithms ?? detectNodeTlsCapabilities().supportedAlgorithms;
+      if (supported.some((alg) => isAlgorithmUpgrade(activePin!.alg, alg))) {
+        upgradeCheckedInProcess.add(input.environmentId);
+        const upgraded = yield* tryRepinWithPinKey({
+          row: input.row,
+          url: input.url,
+          token: input.token,
+          currentPin: activePin,
+          targetSupportedAlgorithms: supported,
+        });
+        if (Option.isSome(upgraded) && isAlgorithmUpgrade(activePin.alg, upgraded.value.alg)) {
+          activePin = upgraded.value;
+        }
+      }
+    }
+
+    const transport = transportForUrl(input.environmentId, input.url, activePin);
+    const probed = yield* probeRaw(input.url, transport).pipe(Effect.result);
+    if (Result.isSuccess(probed)) {
+      if (probed.success.environmentId !== input.environmentId) {
+        return Option.none();
+      }
+      return Option.some({ url: input.url, peer: probed.success, transport, pin: activePin });
+    }
+
+    // 3. Certificate changed on a pinned route: attempt silent re-pin via pinKey (never via token!).
+    if (
+      activePin !== undefined &&
+      directHttp &&
+      input.row.pin_key_secret_name !== null &&
+      certificateErrorCode(probed.failure) !== undefined
+    ) {
+      const repinned = yield* tryRepinWithPinKey({
+        row: input.row,
+        url: input.url,
+        token: input.token,
+        currentPin: activePin,
+      });
+      if (Option.isSome(repinned)) {
+        const nextTransport = transportForUrl(input.environmentId, input.url, repinned.value);
+        const retryPeer = yield* answersAs(input.url, input.environmentId, nextTransport);
+        if (Option.isSome(retryPeer)) {
+          return Option.some({
+            url: input.url,
+            peer: retryPeer.value,
+            transport: nextTransport,
+            pin: repinned.value,
+          });
+        }
+      }
+    }
+
+    return Option.none();
+  });
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
@@ -744,25 +1436,28 @@ const make = Effect.gen(function* () {
       }
       const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
-        // An unlink between the two reads removes the row before its secret.
         if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
         return yield* new PeerLinkError({
           reason: "unknown_link",
           message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
-      // The token goes only to an address that still answers as this peer,
-      // so one that now answers as another machine never receives it. The
-      // addresses race, so a silent one never delays one that answers.
+      const token = new TextDecoder().decode(stored.value);
+      const initialPin = rowPin(row.value);
+
       const answered =
         link.urls.length === 0
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
-                answersAs(url, environmentId).pipe(
-                  Effect.flatMap(Effect.fromOption),
-                  Effect.map((peer) => ({ url, peer })),
-                ),
+                resolveUrlForLink({
+                  row: row.value,
+                  environmentId,
+                  url,
+                  token,
+                  urls: link.urls,
+                  initialPin,
+                }).pipe(Effect.flatMap(Effect.fromOption)),
               ),
             ).pipe(Effect.option);
       if (Option.isNone(answered)) {
@@ -771,23 +1466,50 @@ const make = Effect.gen(function* () {
           message: `${link.label} did not answer at ${link.urls.join(", ")}.`,
         });
       }
-      const { url, peer } = answered.value;
-      // A link made before the peer had to fence linked work, or a peer moved
-      // back to such a version, would carry work past those limits.
+      const { url, peer, transport, pin: resolvedPin } = answered.value;
       if (!linkLimitsHold(peer)) {
         return yield* new PeerLinkError({
           reason: "incompatible",
           message: `${link.label} runs a T3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
         });
       }
+      const updatedLink = {
+        ...(yield* withLabel(link, peer.label)),
+        transport: transportPostureFor(link.urls, resolvedPin, isOwnLoopback),
+      };
       return {
-        link: yield* withLabel(link, peer.label),
+        link: updatedLink,
         url,
-        token: new TextDecoder().decode(stored.value),
+        token,
         capabilities: peer.capabilities,
+        httpClient: transport,
       };
     },
   );
+
+  const replacePinFromTrustedHttps: PeerLinks["Service"]["replacePinFromTrustedHttps"] = Effect.fn(
+    "PeerLinks.replacePinFromTrustedHttps",
+  )(function* (environmentId, pin) {
+    const existing = yield* readRow(environmentId);
+    if (Option.isNone(existing)) return false;
+    const urls = yield* rowUrls(existing.value).pipe(Effect.catch(failStorage));
+    const encodedUrls = yield* encodeUrls(urls).pipe(Effect.catch(failStorage));
+    // Replacing a pin from a trusted https:// report MUST retire any old pinKey so a stolen
+    // pre-recovery pinKey cannot move the client to an attacker certificate.
+    yield* sql`
+      UPDATE peer_environment_links
+      SET key_pin_json = ${encodeStoredPin(pin)},
+          pinned_urls_json = ${encodedUrls},
+          urls_json = '[]',
+          pin_key_secret_name = NULL
+      WHERE environment_id = ${environmentId}
+    `.pipe(Effect.catch(failStorage));
+    destroyPinnedContext(environmentId);
+    if (existing.value.pin_key_secret_name !== null) {
+      yield* secrets.remove(existing.value.pin_key_secret_name).pipe(Effect.ignore);
+    }
+    return true;
+  });
 
   const recordOutcome: PeerLinks["Service"]["recordOutcome"] = (environmentId, outcome) =>
     DateTime.now.pipe(
@@ -824,6 +1546,7 @@ const make = Effect.gen(function* () {
     resolve,
     recordOutcome,
     recordExpiry,
+    replacePinFromTrustedHttps,
   });
 });
 

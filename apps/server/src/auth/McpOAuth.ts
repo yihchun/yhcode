@@ -47,6 +47,7 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { isDirectTlsRequest } from "../tlsSniffer.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -573,6 +574,7 @@ const make = Effect.gen(function* () {
           access: pending.access,
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
+          ...(isDirectTlsRequest(request) ? { directTls: true } : {}),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
         .pipe(
@@ -591,6 +593,7 @@ const make = Effect.gen(function* () {
         token_type: "Bearer",
         expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000)),
         scope: encodeOAuthScope(mcpClientScopes(pending.access)),
+        ...(issued.pinKey !== undefined ? { pinKey: issued.pinKey } : {}),
       };
     },
   );

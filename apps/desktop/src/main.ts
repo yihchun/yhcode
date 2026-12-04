@@ -63,6 +63,8 @@ import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
 import * as DesktopSshEnvironment from "./ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
+import * as DesktopPinnedTlsForward from "./tls/DesktopPinnedTlsForward.ts";
+import * as DesktopPinnedTlsStore from "./tls/DesktopPinnedTlsStore.ts";
 import * as DesktopState from "./app/DesktopState.ts";
 import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
@@ -164,6 +166,11 @@ const layerDesktopSsh = layerDesktopSshEnvironment.pipe(
   Layer.provideMerge(DesktopSshPasswordPrompts.layer()),
 );
 
+const layerDesktopPinnedTls = DesktopPinnedTlsForward.layer().pipe(
+  Layer.provideMerge(DesktopPinnedTlsStore.layer),
+  Layer.provideMerge(layerDesktopFoundation),
+);
+
 const layerDesktopServerExposure = DesktopServerExposure.layer.pipe(
   Layer.provideMerge(DesktopNetworkInterfaces.layer),
   Layer.provideMerge(layerDesktopFoundation),
@@ -226,8 +233,9 @@ const layerDesktopApplication = Layer.mergeAll(
       Layer.provide(DesktopManagedPolicy.layer),
     ),
   ),
-  // Updates closes the same tunnels the SSH IPC opens before quitAndInstall.
+  // Updates closes the same tunnels and TLS forwards the IPC opens before quitAndInstall.
   Layer.provideMerge(layerDesktopSsh),
+  Layer.provideMerge(layerDesktopPinnedTls),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),
 );

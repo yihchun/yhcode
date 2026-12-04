@@ -9,6 +9,7 @@ import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import {
   ANOTHER_ADDRESS,
+  isPlaintextOptInRequiredError,
   linkableMachines,
   linkedEnvironmentNames,
   linkRequestAnswerInput,
@@ -17,6 +18,7 @@ import {
   linkRequestInitialMachine,
   linkRequestTarget,
   linkRequestTargetName,
+  peerLinkTransportLabel,
   rankMachinesByHint,
 } from "./linkRequest.ts";
 
@@ -483,5 +485,67 @@ describe("linkRequestFailureMessage", () => {
     expect(linkRequestFailureMessage({ _tag: "SchemaError", message: "code=abc" })).toBe(
       "Could not answer the request. Try again.",
     );
+  });
+});
+
+describe("plaintext opt-in and transport posture helpers", () => {
+  it("forwards allowPlaintext only when explicitly opted in", () => {
+    expect(
+      linkRequestAnswerInput(item, {
+        type: "link",
+        target: { url: "http://192.168.1.20:3773" },
+        access: "read-only",
+        pairingCode: "ABCD-EFGH-JKLM",
+        allowPlaintext: true,
+      }),
+    ).toMatchObject({
+      answer: {
+        type: "link",
+        urls: ["http://192.168.1.20:3773"],
+        allowPlaintext: true,
+      },
+    });
+    expect(
+      linkRequestAnswerInput(item, {
+        type: "link",
+        target: { url: "http://192.168.1.20:3773" },
+        access: "read-only",
+        pairingCode: "ABCD-EFGH-JKLM",
+      }),
+    ).not.toMatchObject({ answer: { allowPlaintext: true } });
+  });
+
+  it("detects plaintext_opt_in_required on both PeerLinkError and PeerLinkRequestError", () => {
+    expect(
+      isPlaintextOptInRequiredError({
+        _tag: "PeerLinkError",
+        reason: "plaintext_opt_in_required",
+      }),
+    ).toBe(true);
+    expect(
+      isPlaintextOptInRequiredError({
+        _tag: "PeerLinkRequestError",
+        reason: "plaintext_opt_in_required",
+      }),
+    ).toBe(true);
+    expect(isPlaintextOptInRequiredError({ _tag: "PeerLinkError", reason: "unreachable" })).toBe(
+      false,
+    );
+  });
+
+  it("formats transport posture labels clearly", () => {
+    expect(peerLinkTransportLabel(undefined)).toBeNull();
+    expect(peerLinkTransportLabel({ mode: "pinned", alg: "ml-dsa-65", pqKem: true })).toBe(
+      "Pinned TLS (PQC)",
+    );
+    expect(peerLinkTransportLabel({ mode: "pinned", alg: "p256", pqKem: true })).toBe(
+      "Pinned TLS (PQ key exchange, P-256)",
+    );
+    expect(peerLinkTransportLabel({ mode: "pinned", alg: "p256", pqKem: false })).toBe(
+      "Pinned TLS (classical)",
+    );
+    expect(peerLinkTransportLabel({ mode: "https" })).toBe("HTTPS");
+    expect(peerLinkTransportLabel({ mode: "loopback" })).toBe("Local");
+    expect(peerLinkTransportLabel({ mode: "plaintext" })).toBe("Unencrypted HTTP");
   });
 });

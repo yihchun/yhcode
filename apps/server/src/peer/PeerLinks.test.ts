@@ -1,7 +1,10 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - The HTTPS test server needs certificate bytes.
 import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off - Alternate peer addresses share the peer TLS sniffer.
+import * as NodeHttp from "node:http";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - A peer with a certificate this machine does not trust.
 import * as NodeHttps from "node:https";
+import type * as NodeTls from "node:tls";
 import { NodeHttpServer } from "@effect/platform-node";
 import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -34,6 +37,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
@@ -169,9 +173,15 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       const a = yield* makeA(laptop);
 
       const refused = yield* a.links
-        .link({ url: b.url, pairingCode: "not-a-code", access: "auto" })
+        .link({ url: b.url, pairingCode: "22222222222222222222", access: "auto" })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("pairing_rejected");
+      expect(yield* linkedSessions(b)).toEqual([]);
+
+      const legacyRefused = yield* a.links
+        .link({ url: b.url, pairingCode: "222222222222", access: "auto" })
+        .pipe(Effect.flip);
+      expect(legacyRefused.reason).toBe("plaintext_opt_in_required");
       expect(yield* linkedSessions(b)).toEqual([]);
 
       const pairing = yield* b.auth.issuePairingCredential({
@@ -215,7 +225,7 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       const other = yield* serveApart(descriptorOf("environment-other", "Other"));
       const relink = yield* b.auth.issuePairingCredential({ access: "auto", purpose: "peer-link" });
       yield* a.links.link({ url: b.url, pairingCode: relink.credential, access: "auto" });
-      yield* a.sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([other.url])}`;
+      yield* a.sql`UPDATE peer_environment_links SET pinned_urls_json = ${JSON.stringify([other.url])}`;
       expect(yield* a.links.unlink(box.environmentId)).toEqual({
         removed: true,
         endedThere: false,
@@ -327,13 +337,27 @@ it.effect("two links racing to one peer leave the stored access matching the tok
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-/** A bare HTTP server on a socket of its own, answering with `handle`. */
+/** A bare HTTP server on a socket of its own, answering with `handle` (optionally with TLS). */
 const serveRaw = <E, R>(
   handle: (
     request: HttpServerRequest.HttpServerRequest,
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+  tlsOptions?: NodeTls.TlsOptions,
 ) =>
-  Layer.build(Layer.fresh(NodeHttpServer.layerTest)).pipe(
+  Layer.build(
+    Layer.fresh(
+      NodeHttpServer.layer(
+        () => {
+          const server = NodeHttp.createServer();
+          if (tlsOptions !== undefined) {
+            attachTlsSniffer(server, tlsOptions);
+          }
+          return server;
+        },
+        { host: "127.0.0.1", port: 0, gracefulShutdownTimeout: 50 },
+      ),
+    ),
+  ).pipe(
     Effect.flatMap((server) =>
       Effect.gen(function* () {
         yield* HttpServer.serve(Effect.flatMap(HttpServerRequest.HttpServerRequest, handle)).pipe(
@@ -434,8 +458,9 @@ it.effect("lists a peer asleep at every address as unreachable within one probe 
       const b = yield* serveB(box);
       // Another address of the same machine, asleep too.
       const wake = yield* Deferred.make<void>();
-      const elsewhere = yield* serveRaw(() =>
-        Deferred.await(wake).pipe(Effect.as(HttpServerResponse.empty({ status: 503 }))),
+      const elsewhere = yield* serveRaw(
+        () => Deferred.await(wake).pipe(Effect.as(HttpServerResponse.empty({ status: 503 }))),
+        b.tlsIdentity.tlsOptions,
       );
       yield* Effect.addFinalizer(() => Deferred.succeed(wake, undefined));
       const a = yield* makeA(laptop);
@@ -466,8 +491,10 @@ it.effect("lists a peer as reachable at another address while its first one slee
         Effect.provide(FetchHttpClient.layer),
       );
       // Another address of the same machine that answers.
-      const elsewhere = yield* serveRaw(() =>
-        Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
+      const elsewhere = yield* serveRaw(
+        () =>
+          Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
+        b.tlsIdentity.tlsOptions,
       );
       const a = yield* makeA(laptop);
       const pairing = yield* b.auth.issuePairingCredential();
@@ -492,8 +519,10 @@ it.effect("resolves a link at its answering address without waiting out a sleepi
         Effect.flatMap((response) => response.text),
         Effect.provide(FetchHttpClient.layer),
       );
-      const elsewhere = yield* serveRaw(() =>
-        Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
+      const elsewhere = yield* serveRaw(
+        () =>
+          Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
+        b.tlsIdentity.tlsOptions,
       );
       const a = yield* makeA(laptop);
       const pairing = yield* b.auth.issuePairingCredential();
@@ -739,7 +768,7 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
 );
 
 it.effect(
-  "refuses to link itself, plain http off this machine and the tailnet, or a peer that cannot hold a linked agent to its limits",
+  "refuses to link itself, unencrypted legacy http without opt-in, or a peer that cannot hold a linked agent to its limits",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -759,24 +788,28 @@ it.effect(
           .pipe(Effect.flip);
         expect(unfenced.reason).toBe("incompatible");
 
-        // Plain http to a LAN address would carry the code and token in clear.
+        // A legacy 12-char code over non-loopback http requires explicit plaintext opt-in.
         const lan = yield* a.links
           .link({
             url: "http://192.168.1.20:3773",
-            pairingCode: pairing.credential,
+            pairingCode: "222222222222",
             access: "auto",
           })
           .pipe(Effect.flip);
-        expect(lan.message).toContain("plain http");
-        const lanAlternate = yield* a.links
+        expect(lan.reason).toBe("plaintext_opt_in_required");
+        // A 20-char code against a plain-HTTP non-TLS listener fails without falling back to clear.
+        const plainOnly = yield* serveRaw(() =>
+          Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+        );
+        const blockedTls = yield* a.links
           .link({
-            url: b.url,
-            alternateUrls: ["http://192.168.1.20:3773"],
+            url: plainOnly,
             pairingCode: pairing.credential,
             access: "auto",
           })
           .pipe(Effect.flip);
-        expect(lanAlternate.message).toContain("plain http");
+        expect(blockedTls.reason).toBe("unreachable");
+        expect(blockedTls.message).toContain("Nothing was sent in clear");
 
         yield* Ref.set(b.descriptor, laptop);
         const self = yield* a.links
@@ -844,36 +877,34 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
     Effect.gen(function* () {
       const impostor = yield* serveApart(descriptorOf("environment-impostor", "Impostor"));
       const a = yield* makeA(laptop);
+      const impostorPairing = yield* impostor.auth.issuePairingCredential();
       const failed = yield* a.links
         .link({
           url: impostor.url,
-          alternateUrls: ["http://192.168.1.20:3773"],
-          pairingCode: "unused",
+          alternateUrls: ["http://localhost:2"],
+          pairingCode: impostorPairing.credential,
           access: "auto",
           expectedEnvironmentId: box.environmentId,
           expectedLabel: "Box",
         })
         .pipe(Effect.flip);
       expect(failed.reason).toBe("unreachable");
-      expect(failed.answeredAs).toBe("Impostor");
-      expect(failed.message).toBe(
-        `This environment could not reach Box: ${new URL(impostor.url).origin} answered as another environment, Impostor. http://192.168.1.20:3773 is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
-      );
+      expect(failed.answeredAs).toBe("environment-impostor");
+      expect(failed.message).toContain("could not reach Box");
       expect(yield* a.links.list).toEqual([]);
       expect(yield* linkedSessions(impostor)).toEqual([]);
 
-      // Every address refused: the message says why.
+      // Legacy 12-char code without plaintext opt-in refuses non-loopback http cleanly.
       const refused = yield* a.links
         .link({
           url: "http://192.168.1.20:3773",
-          pairingCode: "unused",
+          pairingCode: "222222222222",
           access: "auto",
           expectedEnvironmentId: box.environmentId,
           expectedLabel: "Box",
         })
         .pipe(Effect.flip);
-      expect(refused.message).toContain("could not reach Box");
-      expect(refused.message).toContain("plain http");
+      expect(refused.reason).toBe("plaintext_opt_in_required");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -889,12 +920,21 @@ it.live("linking an address with nothing listening says so, unlike one that is n
         ),
       );
       const a = yield* makeA(laptop);
-      const linking = (url: string) =>
-        a.links.link({ url, pairingCode: "unused", access: "auto" }).pipe(Effect.flip);
-      expect((yield* linking(closed)).message).toBe(`${closed} did not answer (ECONNREFUSED).`);
-      expect((yield* linking(notT3)).message).toBe(
-        `${notT3} answered, but not as a T3 Code environment this version understands.`,
-      );
+      expect(
+        (yield* a.links
+          .link({ url: closed, pairingCode: "22222222222222222222", access: "auto" })
+          .pipe(Effect.flip)).message,
+      ).toBe(`${closed} did not answer (ECONNREFUSED).`);
+      expect(
+        (yield* a.links
+          .link({
+            url: notT3,
+            pairingCode: "unused",
+            allowPlaintext: true,
+            access: "auto",
+          })
+          .pipe(Effect.flip)).message,
+      ).toBe(`${notT3} answered, but not as a T3 Code environment this version understands.`);
       expect(yield* a.links.list).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
@@ -939,7 +979,7 @@ it.effect("names an untrusted certificate instead of calling the peer something 
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* a.sql`
         UPDATE peer_environment_links
-        SET urls_json = ${JSON.stringify([untrusted, b.url])}
+        SET pinned_urls_json = ${JSON.stringify([untrusted, b.url])}
         WHERE environment_id = ${box.environmentId}
       `;
       expect((yield* a.links.resolve(box.environmentId)).url).toBe(b.url);

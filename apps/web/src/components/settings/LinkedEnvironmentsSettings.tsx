@@ -4,11 +4,17 @@ import {
   linkBatchFailureLabel,
   linkWithMintedCode,
 } from "@t3tools/client-runtime/link-batch";
-import { ANOTHER_ADDRESS, linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
+import {
+  ANOTHER_ADDRESS,
+  isPlaintextOptInRequiredError,
+  linkRequestFailureMessage,
+  peerLinkTransportLabel,
+} from "@t3tools/client-runtime/link-request";
 import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
+  type PeerLinkCreateInput,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
 import {
@@ -38,6 +44,7 @@ import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -153,11 +160,12 @@ function LinkedEnvironmentRow({
   const canUnlink = useAtomValue(peerLinkEnvironment.unlink.permissionAtom(environmentId));
   const { busy, forget } = useForgetPeerLink(environmentId, link);
   const status = peerLinkStatusText(health, gt);
+  const transportLabel = peerLinkTransportLabel(link.transport, m);
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-h-5 items-center gap-1.5">
+          <div className="flex min-h-5 flex-wrap items-center gap-1.5">
             <ConnectionStatusDot
               tooltipText={status}
               dotClassName={
@@ -172,6 +180,14 @@ function LinkedEnvironmentRow({
               pingClassName={null}
             />
             <h3 className="text-sm font-medium text-foreground">{link.label}</h3>
+            {transportLabel !== null ? (
+              <Badge
+                variant={link.transport?.mode === "plaintext" ? "warning" : "outline"}
+                size="sm"
+              >
+                {transportLabel}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
             {m(accessConfig[link.access].label)} · {status}
@@ -408,26 +424,44 @@ export function LinkEnvironmentDialog({
     setBusy(true);
     const throughInput = through === null ? null : await resolveThrough(through);
     const code = through === null ? await resolvePairingCode() : null;
-    const result =
+    const linkInput: PeerLinkCreateInput | null =
       through !== null
         ? throughInput === null
           ? null
-          : await link({ environmentId, input: { ...throughInput, access } })
+          : { ...throughInput, access }
         : code === null
           ? null
-          : await link({
-              environmentId,
-              input: {
-                url,
-                ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
-                // A typed address links alone: only this app's own addresses name a machine.
-                ...(machine === null || needsAddress
-                  ? {}
-                  : { expectedEnvironmentId: machine.environmentId, expectedLabel: machine.label }),
-                pairingCode: code,
-                access,
-              },
-            });
+          : {
+              url,
+              ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
+              // A typed address links alone: only this app's own addresses name a machine.
+              ...(machine === null || needsAddress
+                ? {}
+                : { expectedEnvironmentId: machine.environmentId, expectedLabel: machine.label }),
+              pairingCode: code,
+              access,
+            };
+    let result = linkInput === null ? null : await link({ environmentId, input: linkInput });
+    if (
+      linkInput !== null &&
+      result?._tag === "Failure" &&
+      !isAtomCommandInterrupted(result) &&
+      isPlaintextOptInRequiredError(squashAtomCommandFailure(result))
+    ) {
+      const confirmed = await (requestConfirmDialog(
+        gt`This peer uses an older pairing code and cannot encrypt direct HTTP connections. Link over unencrypted HTTP anyway? Your pairing code and link token will be sent in clear.`,
+        { variant: "destructive" },
+      ) ?? Promise.resolve(false));
+      if (!confirmed) {
+        inFlight.current = false;
+        setBusy(false);
+        return;
+      }
+      result = await link({
+        environmentId,
+        input: { ...linkInput, allowPlaintext: true },
+      });
+    }
     // The link back is its own link, made on the other machine: it never undoes this one.
     const back =
       result?._tag === "Success" &&
@@ -545,7 +579,7 @@ export function LinkEnvironmentDialog({
                     // Machines found after typing began must not hide the address being typed.
                     if (choice === null) setChoice(ANOTHER_ADDRESS);
                   }}
-                  placeholder="https://box.example.ts.net"
+                  placeholder="http://192.168.1.20:3773 or https://box.example.ts.net"
                   disabled={busy}
                   autoFocus={machines.length === 0}
                   nativeInput
@@ -555,7 +589,7 @@ export function LinkEnvironmentDialog({
                   <span className="block text-xs text-muted-foreground">
                     <T>
                       This app has no address for <Var>{machine.label}</Var> that another machine
-                      can reach. Enter its https or Tailscale address.
+                      can reach. Enter its address (http:// or https://).
                     </T>
                   </span>
                 ) : null}

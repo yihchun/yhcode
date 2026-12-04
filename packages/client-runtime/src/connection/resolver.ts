@@ -23,6 +23,7 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
+  PinnedTlsConnectionProfile,
   SshConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
@@ -39,11 +40,13 @@ import {
 import type {
   BearerConnectionTarget,
   ConnectionTarget,
+  PinnedTlsConnectionTarget,
   PreparedConnection,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
@@ -75,7 +78,17 @@ export class ConnectionResolver extends Context.Service<
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
 const isSshProfile = Schema.is(SshConnectionProfile);
+const isPinnedTlsProfile = Schema.is(PinnedTlsConnectionProfile);
 const isBearerCredential = Schema.is(BearerConnectionCredential);
+
+const isDirectNonLoopbackHttpUrl = (httpBaseUrl: string): boolean => {
+  try {
+    const parsed = new URL(httpBaseUrl);
+    return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+};
 
 function primarySocketUrl(
   target: PrimaryConnectionTarget,
@@ -127,6 +140,7 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
 const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* () {
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
 
   return Effect.fn("clientRuntime.connection.broker.bearer")(function* (
     entry: ConnectionCatalogEntry & { readonly target: BearerConnectionTarget },
@@ -164,18 +178,38 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         }),
       ),
     );
+    // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims.
+    let httpBaseUrl = profile.httpBaseUrl;
+    let wsBaseUrl = profile.wsBaseUrl;
+    if (
+      pinnedTls.isAvailable &&
+      isDirectNonLoopbackHttpUrl(profile.httpBaseUrl) &&
+      credential._tag === "BearerConnectionCredential"
+    ) {
+      const upgraded = yield* pinnedTls
+        .ensureForward({
+          environmentId: target.environmentId,
+          remoteHttpBaseUrl: profile.httpBaseUrl,
+          bearerToken: credential.token,
+        })
+        .pipe(Effect.option);
+      if (Option.isSome(upgraded)) {
+        httpBaseUrl = upgraded.value.localHttpBaseUrl;
+        wsBaseUrl = upgraded.value.localWsBaseUrl;
+      }
+    }
     const authorized =
       credential._tag === "DpopConnectionCredential"
         ? yield* remote.authorizeDirectDpop({
             expectedEnvironmentId: target.environmentId,
             connectionId: credentialConnectionId(target.connectionId),
-            httpBaseUrl: profile.httpBaseUrl,
-            wsBaseUrl: profile.wsBaseUrl,
+            httpBaseUrl,
+            wsBaseUrl,
           })
         : yield* remote.authorizeBearer({
             expectedEnvironmentId: target.environmentId,
-            httpBaseUrl: profile.httpBaseUrl,
-            wsBaseUrl: profile.wsBaseUrl,
+            httpBaseUrl,
+            wsBaseUrl,
             bearerToken: credential.token,
             connectionMethod: "direct",
           });
@@ -185,6 +219,86 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     } satisfies PreparedConnection;
   });
 });
+
+const makePinnedTlsBroker = Effect.fn("clientRuntime.connection.broker.makePinnedTls")(
+  function* () {
+    const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+    const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+    const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
+
+    return Effect.fn("clientRuntime.connection.broker.pinnedTls")(function* (
+      entry: ConnectionCatalogEntry & { readonly target: PinnedTlsConnectionTarget },
+    ) {
+      const target = entry.target;
+      const profile = yield* Effect.fromOption(entry.profile, () =>
+        profileMissingError(target.connectionId),
+      );
+      if (!isPinnedTlsProfile(profile)) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg`Connection profile ${{ connectionId: target.connectionId }} is not a pinned TLS connection.`,
+          ),
+        });
+      }
+      if (profile.environmentId !== target.environmentId) {
+        return yield* environmentMismatchError({
+          expected: target.environmentId,
+          actual: profile.environmentId,
+        });
+      }
+      if (!pinnedTls.isAvailable) {
+        return yield* new ConnectionBlockedError({
+          reason: "unsupported",
+          ...translatableDetail(
+            msg("This pinned direct connection requires the desktop app's TLS forward."),
+          ),
+        });
+      }
+      const forward = yield* pinnedTls.ensureForward({
+        environmentId: target.environmentId,
+        remoteHttpBaseUrl: profile.httpBaseUrl,
+      });
+      if (profile.authorization === "t3-connect") {
+        const authorized = yield* remote.authorizeDpop({
+          expectedEnvironmentId: target.environmentId,
+          directEndpoint: {
+            httpBaseUrl: forward.localHttpBaseUrl,
+            wsBaseUrl: forward.localWsBaseUrl,
+          },
+        });
+        return { ...authorized, target } satisfies PreparedConnection;
+      }
+      const credential = yield* credentials.get(credentialConnectionId(target.connectionId)).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(credentialMissingError(target.connectionId)),
+            onSome: Effect.succeed,
+          }),
+        ),
+      );
+      const authorized =
+        credential._tag === "DpopConnectionCredential"
+          ? yield* remote.authorizeDirectDpop({
+              expectedEnvironmentId: target.environmentId,
+              connectionId: credentialConnectionId(target.connectionId),
+              httpBaseUrl: forward.localHttpBaseUrl,
+              wsBaseUrl: forward.localWsBaseUrl,
+            })
+          : yield* remote.authorizeBearer({
+              expectedEnvironmentId: target.environmentId,
+              httpBaseUrl: forward.localHttpBaseUrl,
+              wsBaseUrl: forward.localWsBaseUrl,
+              bearerToken: credential.token,
+              connectionMethod: "direct",
+            });
+      return {
+        ...authorized,
+        target,
+      } satisfies PreparedConnection;
+    });
+  },
+);
 
 const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(function* () {
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
@@ -278,6 +392,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
+  const pinnedTls = yield* makePinnedTlsBroker();
   const relay = yield* makeRelayBroker();
   const ssh = yield* makeSshBroker();
   const httpClient = yield* HttpClient.HttpClient;
@@ -298,6 +413,8 @@ export const make = Effect.gen(function* () {
           return primary(target);
         case "BearerConnectionTarget":
           return bearer({ ...entry, target });
+        case "PinnedTlsConnectionTarget":
+          return pinnedTls({ ...entry, target });
         case "RelayConnectionTarget":
           return relay(target);
         case "SshConnectionTarget":

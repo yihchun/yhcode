@@ -4,6 +4,7 @@ import {
   AuthSessionId,
   AuthStandardClientScopes,
 } from "@t3tools/contracts";
+import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerRecovery from "../auth/ServerRecovery.ts";
 
 import {
   formatConnectDeviceList,
@@ -380,7 +382,44 @@ const sessionCommand = Command.make("session").pipe(
   Command.withSubcommands([sessionIssueCommand, sessionListCommand, sessionRevokeCommand]),
 );
 
+const encodePrettyJson = Schema.encodeSync(fromJsonStringPretty(Schema.Unknown));
+
+const recoverCommand = Command.make("recover", {
+  ...authLocationFlags,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Offline compromise recovery: while the server is stopped, revoke all pairing codes and rotate the signing secret and TLS identity keys without unlinking T3 Connect.",
+  ),
+  Command.withHandler((flags) =>
+    runWithEnvironmentAuth(
+      flags,
+      () =>
+        Effect.gen(function* () {
+          const result = yield* ServerRecovery.recoverOffline();
+          if (flags.json) {
+            yield* Console.log(encodePrettyJson(result));
+            return;
+          }
+          const lines = [
+            "Recovery complete.",
+            `  Revoked pairing codes: ${result.revokedPairingLinks}`,
+            "  Signing secret: rotated (all existing session tokens and pin keys are now invalid)",
+            ...(result.mlDsa65Pin ? [`  New ML-DSA-65 TLS pin: ${result.mlDsa65Pin}`] : []),
+            `  New P-256 TLS pin: ${result.p256Pin}`,
+            "  T3 Connect link: preserved",
+            "",
+            "Restart the server to pick up the new keys. If the desktop app manages this server, quit the desktop app completely before relaunching so its bootstrap secret rotates too.",
+            "",
+          ];
+          yield* Console.log(lines.join("\n"));
+        }),
+      { quietLogs: flags.json },
+    ),
+  ),
+);
+
 export const authCommand = Command.make("auth").pipe(
   Command.withDescription("Manage the local auth control plane for headless deployments."),
-  Command.withSubcommands([pairingCommand, sessionCommand, connectDeviceCommand]),
+  Command.withSubcommands([pairingCommand, sessionCommand, connectDeviceCommand, recoverCommand]),
 );

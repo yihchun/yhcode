@@ -6,10 +6,14 @@ import {
   type AuthEnvironmentScope,
   type AuthMcpClientAccess,
   type AuthPairingLink,
+  LEGACY_PAIRING_CODE_LENGTH,
+  LONG_LIVED_PAIRING_CODE_LENGTH,
   mcpApprovalCode,
+  normalizePairingCode,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_LENGTH,
-  parseMcpApprovalCode,
+  PAIRING_CODE_LONG_LIVED_THRESHOLD_MS,
+  PAIRING_CODE_MAX_TTL_MS,
   type ServerAuthBootstrapMethod,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts";
@@ -192,6 +196,18 @@ export class ConnectDevicesError extends Schema.TaggedError<ConnectDevicesError>
   }
 }
 
+export class PairingCredentialTtlExceededError extends Schema.TaggedError<PairingCredentialTtlExceededError>()(
+  "PairingCredentialTtlExceededError",
+  {
+    requestedMs: Schema.Number,
+    maxMs: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Pairing code lifetime cannot exceed ${Math.floor(this.maxMs / (24 * 60 * 60 * 1000))} days.`;
+  }
+}
+
 export class BootstrapCredentialLookupError extends Schema.TaggedError<BootstrapCredentialLookupError>()(
   "BootstrapCredentialLookupError",
   {
@@ -208,6 +224,7 @@ export const BootstrapCredentialInternalError = Schema.Union([
   PairingLinkRevokeError,
   PairingCredentialIssueError,
   PairingCredentialRandomGenerationError,
+  PairingCredentialTtlExceededError,
   BootstrapCredentialConsumeError,
   BootstrapCredentialConsumeAvailableError,
   BootstrapCredentialLookupError,
@@ -293,6 +310,13 @@ export class PairingGrantStore extends Context.Service<
       ReadonlyArray<AuthPairingLink>,
       BootstrapCredentialInternalError
     >;
+    /** Active normalized 20- and 28-character pairing credentials eligible for TLS key-pinning. */
+    readonly listActivePinCredentials: () => Effect.Effect<
+      ReadonlyArray<string>,
+      BootstrapCredentialInternalError
+    >;
+    /** Revokes every outstanding pairing code, including startup, approval, and Connect links. */
+    readonly revokeAllActive: () => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
     readonly revoke: (id: string) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
     readonly consume: (
@@ -346,11 +370,6 @@ const DEV_STARTUP_TTL_HOURS = Duration.hours(24);
 const PAIRING_TOKEN_REJECTION_LIMIT =
   Math.floor(256 / PAIRING_CODE_ALPHABET.length) * PAIRING_CODE_ALPHABET.length;
 
-const PAIRING_TOKEN_PATTERN = new RegExp(
-  `^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`,
-  "i",
-);
-
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
@@ -358,11 +377,13 @@ const make = Effect.gen(function* () {
   const connectDevices = yield* AuthConnectDevices.AuthConnectDeviceRepository;
   const seededGrantsRef = yield* Ref.make(new Map<string, StoredBootstrapGrant>());
   const changesPubSub = yield* PubSub.unbounded<BootstrapCredentialChange>();
-  const generatePairingToken = Effect.gen(function* () {
+  const generatePairingToken = Effect.fn("PairingGrantStore.generatePairingToken")(function* (
+    length: number,
+  ) {
     let credential = "";
-    while (credential.length < PAIRING_CODE_LENGTH) {
+    while (credential.length < length) {
       const bytes = yield* random
-        .randomBytes(PAIRING_CODE_LENGTH)
+        .randomBytes(length)
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -374,7 +395,7 @@ const make = Effect.gen(function* () {
           continue;
         }
         credential += PAIRING_CODE_ALPHABET[byte % PAIRING_CODE_ALPHABET.length]!;
-        if (credential.length === PAIRING_CODE_LENGTH) {
+        if (credential.length === length) {
           return credential;
         }
       }
@@ -458,6 +479,17 @@ const make = Effect.gen(function* () {
   const issueOneTimeToken: PairingGrantStore["Service"]["issueOneTimeToken"] = Effect.fn(
     "PairingGrantStore.issueOneTimeToken",
   )(function* (input) {
+    const isDevStartupToken = config.devUrl !== undefined && input?.purpose === "startup";
+    const ttl =
+      input?.ttl ??
+      (isDevStartupToken ? DEV_STARTUP_TTL_HOURS : DEFAULT_ONE_TIME_TOKEN_TTL_MINUTES);
+    const ttlMs = Duration.toMillis(ttl);
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0 || ttlMs > PAIRING_CODE_MAX_TTL_MS) {
+      return yield* new PairingCredentialTtlExceededError({
+        requestedMs: ttlMs,
+        maxMs: PAIRING_CODE_MAX_TTL_MS,
+      });
+    }
     const id = yield* random
       .uuidV4()
       .pipe(
@@ -466,15 +498,16 @@ const make = Effect.gen(function* () {
             new PairingCredentialRandomGenerationError({ operation: "generate-id", cause }),
         ),
       );
-    const token = yield* generatePairingToken;
+    // A server issues 20- and 28-character codes only if it serves TLS.
+    const tokenLength =
+      ttlMs > PAIRING_CODE_LONG_LIVED_THRESHOLD_MS
+        ? LONG_LIVED_PAIRING_CODE_LENGTH
+        : PAIRING_CODE_LENGTH;
+    const token = yield* generatePairingToken(tokenLength);
     const mcpApproval = input?.mcpApproval;
     const credential = mcpApproval ? mcpApprovalCode(mcpApproval, token) : token;
-    const isDevStartupToken = config.devUrl !== undefined && input?.purpose === "startup";
-    const ttl =
-      input?.ttl ??
-      (isDevStartupToken ? DEV_STARTUP_TTL_HOURS : DEFAULT_ONE_TIME_TOKEN_TTL_MINUTES);
     const now = yield* DateTime.now;
-    const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(ttl) });
+    const expiresAt = DateTime.add(now, { milliseconds: ttlMs });
     const issued: IssuedBootstrapCredential = {
       id,
       credential,
@@ -636,12 +669,9 @@ const make = Effect.gen(function* () {
         return yield* seededResult.error;
       }
 
-      // Only credentials in the issued pairing-code formats are case-insensitive.
-      // People type codes in groups such as XXXX-XXXX-XXXX.
-      const compactCredential = credential.replace(/[\s-]/g, "");
-      const pairingCredential = PAIRING_TOKEN_PATTERN.test(compactCredential)
-        ? compactCredential.toUpperCase()
-        : (parseMcpApprovalCode(credential)?.code ?? credential);
+      // Only credentials in the issued pairing-code formats (12, 20, or 28 chars) are
+      // case-insensitive and dash-tolerant (for grouped entry such as XXXX-XXXX-XXXX-XXXX-XXXX).
+      const pairingCredential = normalizePairingCode(credential)?.normalized ?? credential;
 
       // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
       const consumed = yield* pairingLinks
@@ -855,6 +885,41 @@ const make = Effect.gen(function* () {
       return removed;
     });
 
+  const listActivePinCredentials: PairingGrantStore["Service"]["listActivePinCredentials"] =
+    Effect.fn("PairingGrantStore.listActivePinCredentials")(
+      function* () {
+        const now = yield* DateTime.now;
+        const rows = yield* pairingLinks.listActive({ now });
+        const credentials: string[] = [];
+        for (const row of rows) {
+          const parsed = normalizePairingCode(row.credential);
+          // 12-character codes are excluded from key-pin: at 60 bits they are open to offline search.
+          if (parsed !== undefined && parsed.tokenLength !== LEGACY_PAIRING_CODE_LENGTH) {
+            credentials.push(parsed.normalized);
+          }
+        }
+        return credentials;
+      },
+      Effect.mapError((cause) => new ActivePairingLinksLoadError({ cause })),
+    );
+
+  const revokeAllActive: PairingGrantStore["Service"]["revokeAllActive"] = Effect.fn(
+    "PairingGrantStore.revokeAllActive",
+  )(function* () {
+    const revokedAt = yield* DateTime.now;
+    yield* Ref.set(seededGrantsRef, new Map<string, StoredBootstrapGrant>());
+    const ids = yield* pairingLinks
+      .revokeUnspentByProofKey({
+        proofKeyThumbprint: null,
+        keepProofKeyThumbprint: null,
+        includeUnbound: true,
+        revokedAt,
+      })
+      .pipe(Effect.mapError((cause) => new PairingLinkRevokeError({ pairingLinkId: "*", cause })));
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    return ids.length;
+  });
+
   return PairingGrantStore.of({
     issueOneTimeToken,
     findPendingConnect,
@@ -866,6 +931,8 @@ const make = Effect.gen(function* () {
     revokeConnectDevice,
     revokeConnectDevicesExcept,
     listActive,
+    listActivePinCredentials,
+    revokeAllActive,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

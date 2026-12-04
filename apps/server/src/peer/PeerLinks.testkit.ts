@@ -1,5 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - Peer testkit binds a real Node HTTP server with the TLS sniffer.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttp from "node:http";
 import {
   EnvironmentHttpApi,
   EnvironmentId,
@@ -21,10 +24,13 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as AuthHttp from "../auth/http.ts";
+import * as KeyPinHttp from "../auth/keyPinHttp.ts";
+import * as KeyPinService from "../auth/KeyPinService.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../auth/mcpOAuthHttp.ts";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -32,6 +38,7 @@ import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -97,7 +104,10 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       getEnvironmentId: Ref.get(descriptor).pipe(Effect.map((current) => current.environmentId)),
       getDescriptor: Ref.get(descriptor),
     });
-    const authContext = yield* Layer.build(layerEnvironmentAuth("t3-peer-link-peer-"));
+    const authContext = yield* Layer.build(
+      ServerTlsIdentity.layer.pipe(Layer.provideMerge(layerEnvironmentAuth("t3-peer-link-peer-"))),
+    );
+    const tlsIdentity = Context.get(authContext, ServerTlsIdentity.ServerTlsIdentity);
     const layerRecordBearers = HttpRouter.middleware(
       (httpEffect) =>
         Effect.gen(function* () {
@@ -141,6 +151,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),
       ),
+      KeyPinHttp.layer.pipe(Layer.provide(KeyPinService.layer)),
       McpHttpServer.layerMcpTransport(tools).pipe(
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -155,22 +166,35 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       Layer.provide(layerEnvironment),
       Layer.provide(Layer.succeedContext(authContext)),
     );
+    const layerPeerHttpServer = NodeHttpServer.layer(
+      () => {
+        const server = NodeHttp.createServer();
+        attachTlsSniffer(server, tlsIdentity.tlsOptions);
+        return server;
+      },
+      { host: "127.0.0.1", port: 0, gracefulShutdownTimeout: 50 },
+    );
     // Fresh, so the peer never shares a toolkit or MCP server with the
     // environment that links to it in the same test.
-    yield* HttpRouter.serve(layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+    const serverContext = yield* HttpRouter.serve(layerRoutes, {
+      disableListenLog: true,
+      disableLogger: true,
+    }).pipe(
+      Layer.provideMerge(layerPeerHttpServer),
       Layer.provide(Layer.succeedContext(authContext)),
       Layer.fresh,
       Layer.build,
     );
     // An unanswered request would hold the server open past the test.
     yield* Effect.addFinalizer(() => Deferred.succeed(wake, undefined));
-    const address = (yield* HttpServer.HttpServer).address;
+    const address = Context.get(serverContext, HttpServer.HttpServer).address;
     if (address._tag === "UnixPathAddress") return yield* Effect.die("expected a TCP address");
     const url = `http://127.0.0.1:${address.port}`;
     const auth = Context.get(authContext, EnvironmentAuth.EnvironmentAuth);
     return {
       url,
       auth,
+      tlsIdentity,
       /** Its settings, as for turning its Linked environments beta off. */
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       descriptor,

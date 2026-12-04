@@ -7,6 +7,7 @@ import {
   type PeerLinkRequestAnswerInput,
   type PeerLinkName,
   type PeerLinkSummary,
+  type PeerLinkTransportPosture,
   resolveEnvironmentMachineKind,
   type ServerConfig,
 } from "@t3tools/contracts";
@@ -352,6 +353,7 @@ export function linkRequestAnswerInput(
           | { readonly url: string };
         readonly access: AuthMcpClientAccess;
         readonly pairingCode: string;
+        readonly allowPlaintext?: boolean;
       }
     | { readonly type: "use-existing"; readonly environmentId: EnvironmentId }
     | { readonly type: "decline" },
@@ -360,11 +362,15 @@ export function linkRequestAnswerInput(
   if (answer.type !== "link") return { ...base, answer };
   const pairingCode = answer.pairingCode.trim();
   if (pairingCode.length === 0) return null;
+  const allowPlaintext = answer.allowPlaintext === true ? { allowPlaintext: true } : {};
   const { target } = answer;
   if ("url" in target) {
     const url = target.url.trim();
     if (url.length === 0) return null;
-    return { ...base, answer: { type: "link", urls: [url], access: answer.access, pairingCode } };
+    return {
+      ...base,
+      answer: { type: "link", urls: [url], access: answer.access, pairingCode, ...allowPlaintext },
+    };
   }
   const [first, ...rest] = target.urls;
   if (first === undefined) return null;
@@ -377,8 +383,46 @@ export function linkRequestAnswerInput(
       urls: [first, ...rest],
       access: answer.access,
       pairingCode,
+      ...allowPlaintext,
     },
   };
+}
+
+/** Whether a link failure asks for an explicit user opt-in to unencrypted HTTP (12-char legacy code). */
+export function isPlaintextOptInRequiredError(failure: unknown): boolean {
+  return (
+    typeof failure === "object" &&
+    failure !== null &&
+    "_tag" in failure &&
+    (failure._tag === "PeerLinkError" || failure._tag === "PeerLinkRequestError") &&
+    "reason" in failure &&
+    failure.reason === "plaintext_opt_in_required"
+  );
+}
+
+/** Human-readable transport posture for a peer link or direct connection. */
+export function peerLinkTransportLabel(
+  transport: PeerLinkTransportPosture | undefined,
+  resolve: M = mFallback,
+): string | null {
+  if (transport === undefined) return null;
+  switch (transport.mode) {
+    case "pinned":
+      if (transport.pqKem) {
+        return transport.alg === "ml-dsa-65"
+          ? resolve(msg("Pinned TLS (PQC)"))
+          : resolve(msg("Pinned TLS (PQ key exchange, P-256)"));
+      }
+      return transport.alg === "ml-dsa-65"
+        ? resolve(msg("Pinned TLS (ML-DSA-65)"))
+        : resolve(msg("Pinned TLS (classical)"));
+    case "https":
+      return resolve(msg("HTTPS"));
+    case "loopback":
+      return resolve(msg("Local"));
+    case "plaintext":
+      return resolve(msg("Unencrypted HTTP"));
+  }
 }
 
 /** Failures whose message is written for the user and never echoes the request payload. */

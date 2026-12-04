@@ -90,7 +90,21 @@ const serveBox = Effect.gen(function* () {
 const makeLaptop = Effect.gen(function* () {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const answered = yield* Queue.unbounded<number>();
+  const baseLinks = Context.get(linking, PeerLinks.PeerLinks);
+  const tappedLinks = Layer.succeed(PeerLinks.PeerLinks, {
+    ...baseLinks,
+    resolve: (environmentId) =>
+      baseLinks.resolve(environmentId).pipe(
+        Effect.map((resolved) => ({
+          ...resolved,
+          httpClient: HttpClient.tap(resolved.httpClient, (response) =>
+            Queue.offer(answered, response.status),
+          ),
+        })),
+      ),
+  });
   const relay = yield* PeerThreadRelay.layer.pipe(
+    Layer.provide(tappedLinks),
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(
       Layer.effect(
@@ -104,7 +118,7 @@ const makeLaptop = Effect.gen(function* () {
     Layer.build,
   );
   return {
-    links: Context.get(linking, PeerLinks.PeerLinks),
+    links: baseLinks,
     settings: Context.get(linking, ServerSettings.ServerSettingsService),
     relay: Context.get(relay, PeerThreadRelay.PeerThreadRelay),
     /** The status of each answer the relay got, once its headers arrived. */
