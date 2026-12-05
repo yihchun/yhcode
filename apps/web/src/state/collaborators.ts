@@ -1,4 +1,5 @@
 import { createCollaboratorEnvironmentAtoms } from "@t3tools/client-runtime/state/collaborators";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -75,3 +76,20 @@ export const ownsCollaboratorSharingAtom = Atom.make((get) => {
   }
   return false;
 }).pipe(Atom.withLabel("collaborators:owns-sharing"));
+
+/** Who this client acts as on each environment it knows; owners map to null. */
+export const collaboratorViewersAtom = Atom.make((get) => {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  return new Map(
+    [...catalog.entries.keys()].map(
+      (environmentId) =>
+        [environmentId, get(collaboratorEnvironment.viewer(environmentId))] as const,
+    ),
+  );
+}).pipe(Atom.withLabel("collaborators:viewers"));
+
+/** Every enabled environment is one this client only collaborates on, so it owns no projects. */
+export const onlyCollaboratorEnvironmentsAtom = Atom.make((get) => {
+  const ids = [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))];
+  return ids.length > 0 && ids.every((id) => get(collaboratorEnvironment.viewer(id)) !== null);
+}).pipe(Atom.withLabel("collaborators:only-collaborator"));

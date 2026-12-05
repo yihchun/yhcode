@@ -828,6 +828,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const canTriageThread =
     !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
     lifecycleAllowed;
+  const settlementSupported = props.settlementSupported && lifecycleAllowed;
+  const snoozeSupported = props.snoozeSupported && lifecycleAllowed;
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1141,7 +1143,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     setSnoozeGateClock({ thread, now: new Date(snoozeGateOpensAt).toISOString() });
   }
   const showSnoozeButton =
-    canTriageThread && props.snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
+    canTriageThread && snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
@@ -1907,7 +1909,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 </span>
                 {variantAction === "unsnooze" ? (
-                  !props.snoozeSupported ? null : (
+                  !snoozeSupported ? null : (
                     <button
                       type="button"
                       aria-label={gt`Wake thread now`}
@@ -1921,7 +1923,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockOffIcon className="mb-px size-3" />
                     </button>
                   )
-                ) : !props.settlementSupported &&
+                ) : !settlementSupported &&
                   (variantAction === "unsettle" || !showSnoozeButton) ? null : variantAction ===
                   "unsettle" ? (
                   <SharedTooltipTrigger
@@ -1964,7 +1966,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         environmentId={thread.environmentId}
                       />
                     ) : null}
-                    {props.settlementSupported ? (
+                    {settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
                         render={
@@ -2099,7 +2101,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>
-                {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
+                {settlementSupported || showSnoozeButton || hasUnsentDraft ? (
                   <span
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
@@ -2136,7 +2138,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         environmentId={thread.environmentId}
                       />
                     ) : null}
-                    {props.settlementSupported ? (
+                    {settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
                         render={

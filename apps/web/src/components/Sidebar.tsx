@@ -138,6 +138,10 @@ import {
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
+import {
+  readThreadMenuCollaboration,
+  useThreadCollaborationActions,
+} from "../hooks/useThreadActionMenu";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -983,6 +987,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     archiveThread,
     deleteThread,
   } = useThreadActions();
+  const runCollaborationAction = useThreadCollaborationActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -2824,6 +2829,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const collaboration = readThreadMenuCollaboration(thread);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
@@ -2869,6 +2875,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 titleRegeneration: configLoaded,
               },
               snoozePresets,
+              ...(collaboration === undefined ? {} : { collaboration }),
             }),
             position,
             source,
@@ -2990,6 +2997,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
+            return;
+          case "share-collaborators":
+          case "collaboration-kind:borrowed":
+          case "collaboration-kind:collaboration":
+          case "leave-thread":
+            await runCollaborationAction(clicked.value, threadRef, thread);
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");

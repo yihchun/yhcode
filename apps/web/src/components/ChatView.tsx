@@ -388,6 +388,8 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/Compos
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { CollaboratorComposerGate } from "./chat/CollaboratorComposerGate";
+import { threadCapabilities } from "@t3tools/client-runtime/collaboration";
+import { collaboratorEnvironment } from "../state/collaborators";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -1207,6 +1209,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
+  const collaboratorViewer = useAtomValue(collaboratorEnvironment.viewer(environmentId));
+  // Owners always pass; a collaborator's shell carries the level the server will hold them to.
+  const viewerCapabilities =
+    collaboratorViewer === null ? null : threadCapabilities(serverThread ?? {}, collaboratorViewer);
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (activeThreadShell?.latestRun ?? null)
@@ -2071,6 +2077,7 @@ export default function ChatView(props: ChatViewProps) {
         );
   const showComposerContextStrip =
     !embedded &&
+    viewerCapabilities?.readOnly !== true &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
@@ -3912,7 +3919,9 @@ export default function ChatView(props: ChatViewProps) {
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
-                  onReplyToResponse={replyToResponseStable}
+                  {...(viewerCapabilities?.canWriteContent === false
+                    ? {}
+                    : { onReplyToResponse: replyToResponseStable })}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
@@ -3976,7 +3985,9 @@ export default function ChatView(props: ChatViewProps) {
                   announceTurnStatus={!isProviderSubagent}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
                   // A fork would promote the side chat.
-                  {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
+                  {...(embedded || viewerCapabilities?.canFork === false
+                    ? {}
+                    : { onForkFromRun: onForkFromRunStable })}
                   onOpenThread={onOpenRelatedThreadStable}
                   parentThreadLink={parentThreadLink}
                   workflowOpening={workflowOpening}

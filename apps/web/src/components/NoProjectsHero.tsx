@@ -1,13 +1,13 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
-import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { MessageSquareDashedIcon, PlusIcon, UsersIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
@@ -54,6 +54,38 @@ export function NoProjectsHero() {
                   </Button>
                 )}
               </div>
+            </EmptyHeader>
+          </div>
+        </Empty>
+      </div>
+    </SidebarInset>
+  );
+}
+
+/** Home for a client that only collaborates: it has no projects of its own to start in. */
+export function SharedThreadsHero() {
+  const gt = useGT();
+  const contentArea = workspaceAreaProps("home", 1, gt`Home`);
+  return (
+    <SidebarInset
+      {...contentArea}
+      role="main"
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+        {isElectron ? <WorkspacePageHeader electron /> : null}
+        <Empty size="hero" className="flex-1">
+          <div className="w-full max-w-lg px-8 py-12">
+            <EmptyHeader className="max-w-none">
+              <EmptyMedia variant="icon">
+                <UsersIcon />
+              </EmptyMedia>
+              <EmptyTitle>
+                <T>Threads shared with you</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>You see only the threads others share with you. Open one from the sidebar.</T>
+              </EmptyDescription>
             </EmptyHeader>
           </div>
         </Empty>

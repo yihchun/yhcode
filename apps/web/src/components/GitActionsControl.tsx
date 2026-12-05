@@ -159,6 +159,8 @@ export interface GitActionsBranchFollower {
 interface GitActionsViewProps {
   compact?: boolean;
   showActions?: boolean;
+  /** Publishing creates a repository on the owner's account, so collaborators never may. */
+  canPublish?: boolean;
   showChanges?: boolean;
   onOpenChanges?: () => void;
   workspaceMutationId?: string | null;
@@ -1009,6 +1011,7 @@ function CheckoutGitActionsControl({
   changesBaseRef = null,
   compact = false,
   showActions = true,
+  canPublish = true,
   showChanges = true,
   onOpenChanges,
   workspaceMutationId = null,
@@ -1458,7 +1461,11 @@ function CheckoutGitActionsControl({
   };
 
   const canPublishRepository =
-    canWriteSourceControl && isRepo && gitStatusForActions !== null && !hasPrimaryRemote;
+    canPublish &&
+    canWriteSourceControl &&
+    isRepo &&
+    gitStatusForActions !== null &&
+    !hasPrimaryRemote;
   const isDetachedHead = gitStatusForActions?.refName === null;
   const isCleanAndBehind =
     gitStatusForActions !== null &&

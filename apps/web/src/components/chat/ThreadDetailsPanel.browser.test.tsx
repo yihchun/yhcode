@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
+  viewer: null as string | null,
+  threadAccess: undefined as string | undefined,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -79,6 +81,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           branch: null,
           runtime: null,
           pullRequests: state.pullRequests,
+          ...(state.threadAccess === undefined ? {} : { threadAccess: state.threadAccess }),
         };
   return {
     ...(await importOriginal()),
@@ -94,6 +97,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           }) as never,
     useProjects: (() => []) as never,
     useQuietThreadShell: threadShell as never,
+    useThreadShell: threadShell as never,
     readThreadShell: threadShell as never,
     useServerConfigs: (() =>
       new Map(
@@ -130,6 +134,16 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
     environmentSession: {
       ...actual.environmentSession,
       sessionStateAtom: (() => session) as never,
+    },
+  };
+});
+vi.mock(import("~/state/collaborators"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    collaboratorEnvironment: {
+      ...actual.collaboratorEnvironment,
+      viewer: (() => Atom.make(state.viewer)) as never,
     },
   };
 });
@@ -203,7 +217,11 @@ function setup(input: {
   hasServerThread?: boolean;
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   draftId?: DraftId;
+  /** Views the thread as this collaborator, at this level. */
+  collaborator?: { readonly id: string; readonly access: string };
 }) {
+  state.viewer = input.collaborator?.id ?? null;
+  state.threadAccess = input.collaborator?.access;
   state.configLoaded = input.configLoaded ?? true;
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
@@ -382,6 +400,25 @@ it("shows a linked pull request in a folder that is not a git repository", async
   await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
   await expect.element(page.getByText("#27513")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
+});
+
+it("shows a read-only collaborator none of the owner's workspace controls", async () => {
+  const owner = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  {
+    await using _screen = await render(<Panel fixture={owner} withScripts />);
+    await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
+    await expect.element(page.getByText("Add project script")).toBeVisible();
+  }
+  owner[Symbol.dispose]();
+  using fixture = setup({
+    workspaceRoot: "/work/plain",
+    folder: "/work/plain",
+    collaborator: { id: "collab:alice", access: "read" },
+  });
+  await using _screen = await render(<Panel fixture={fixture} withScripts />);
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  expect(page.getByRole("button", { name: "Initialize Git" }).query()).toBeNull();
+  expect(page.getByText("Add project script").query()).toBeNull();
 });
 
 it("offers no Initialize Git before the server config says where No project lives", async () => {

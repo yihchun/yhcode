@@ -41,7 +41,10 @@ import {
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { useProject, useServerConfigs, useThreadShell } from "../../state/entities";
+import { collaboratorEnvironment } from "../../state/collaborators";
+import { threadCapabilities } from "@t3tools/client-runtime/collaboration";
+import { useAtomValue } from "@effect/atom-react";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -111,6 +114,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const serverConfig = useServerConfigs().get(props.environmentId);
+  const viewer = useAtomValue(collaboratorEnvironment.viewer(props.environmentId));
+  const isCollaborator = viewer !== null;
+  const threadShell = useThreadShell(props.isServerThread ? activeThreadRef : null);
+  // Scripts, automations and publishing are the owner's; a shared thread's checkout is changed
+  // only by collaborators who may send on it. A collaborator's own draft has no level yet.
+  const canChangeCheckout =
+    threadShell === null || threadCapabilities(threadShell, viewer).canWriteContent;
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -190,8 +200,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         const show = {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
-          scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          branch: offersGit && folderIsRepo && visible.branch,
+          scripts: visible.scripts && props.activeProjectScripts !== undefined && !isCollaborator,
+          branch: offersGit && folderIsRepo && visible.branch && canChangeCheckout,
           // Without a branch selector, linked pull requests still need somewhere to show.
           pullRequests: !(offersGit && folderIsRepo) && visible.branch,
           // A plain folder that tracks repositories is not asked to become one itself.
@@ -199,9 +209,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             offersGit &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (visible.gitActions || (visible.changes && folderIsRepo)),
+            ((visible.gitActions && canChangeCheckout) || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
-          repositories: offersGit && density !== "essential" && visible.gitActions,
+          repositories:
+            offersGit && density !== "essential" && visible.gitActions && canChangeCheckout,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
@@ -263,8 +274,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.git && props.gitCwd ? (
               <GitActionsControl
                 compact={density !== "full"}
-                showActions={visible.gitActions}
+                showActions={visible.gitActions && canChangeCheckout}
                 showChanges={visible.changes}
+                canPublish={!isCollaborator}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}
@@ -292,7 +304,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:
-            density === "full" && !props.draftId && visible.automations ? (
+            density === "full" && !props.draftId && visible.automations && !isCollaborator ? (
               <ThreadAutomationsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}

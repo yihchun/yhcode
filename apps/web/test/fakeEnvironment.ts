@@ -3,7 +3,9 @@
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
 import {
   type AssetCreateUrlResult,
+  AuthCollaboratorWorkspaceScopes,
   AuthStandardClientScopes,
+  type CollaboratorSessionSummary,
   EnvironmentId,
   EventId,
   ExecutionEnvironmentDescriptor,
@@ -252,6 +254,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** The level a collaborator session holds on it; owners never receive one. */
+  readonly threadAccess?: OrchestrationV2ThreadShell["threadAccess"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -367,6 +371,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...(thread.threadAccess === undefined ? {} : { threadAccess: thread.threadAccess }),
   };
 }
 
@@ -645,8 +650,14 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly holdConfig?: boolean;
+    /**
+     * Signs the page in as this collaborator instead of the owner. The page remembers who its
+     * session acts as, so reset its auth bootstrap around a test that sets this.
+     */
+    readonly collaborator?: CollaboratorSessionSummary;
   },
 ): Disposable {
+  const collaborator = options?.collaborator;
   threads = fixtures;
   configGate = options?.holdConfig === true ? Deferred.makeUnsafe<void>() : null;
   baseServerConfig = {
@@ -676,7 +687,9 @@ export function installFakeEnvironment(
       return json({
         authenticated: true,
         auth,
-        scopes: AuthStandardClientScopes,
+        scopes:
+          collaborator === undefined ? AuthStandardClientScopes : AuthCollaboratorWorkspaceScopes,
+        ...(collaborator === undefined ? {} : { collaborator }),
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });

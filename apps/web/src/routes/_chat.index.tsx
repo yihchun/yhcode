@@ -6,7 +6,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { NoProjectsHero } from "../components/NoProjectsHero";
+import { NoProjectsHero, SharedThreadsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
@@ -21,6 +21,9 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { useAtomValue } from "@effect/atom-react";
+import { canLaunchInProject } from "@t3tools/client-runtime/collaboration";
+import { collaboratorViewersAtom, onlyCollaboratorEnvironmentsAtom } from "../state/collaborators";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -37,6 +40,8 @@ function ChatIndexRouteView() {
 function IndexDraftLanding() {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
+  const viewers = useAtomValue(collaboratorViewersAtom);
+  const onlyCollaborator = useAtomValue(onlyCollaboratorEnvironmentsAtom);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
@@ -47,7 +52,12 @@ function IndexDraftLanding() {
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
-      projects.filter((project) => project.archivedAt == null),
+      // A collaborator sees projects only through shared threads; most cannot start one there.
+      projects.filter(
+        (project) =>
+          project.archivedAt == null &&
+          canLaunchInProject(project, threads, viewers.get(project.environmentId) ?? null),
+      ),
       threads,
       "updated_at",
     )[0] ?? null;
@@ -88,7 +98,8 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  if (!bootstrapped) return null;
+  return onlyCollaborator ? <SharedThreadsHero /> : <NoProjectsHero />;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

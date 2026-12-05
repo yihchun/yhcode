@@ -2768,6 +2768,7 @@
   "7ce5c72d71db3d27": "Erro",
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
+  "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": [
@@ -2777,7 +2778,6 @@
     ["expected"],
     "). Remova esta conexão e adicione-a novamente."
   ],
-  "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "0a923bdf389555ac": "A credencial do ambiente não concede o acesso necessário.",
   "b554ce38015db36b": "O ambiente rejeitou a solicitação de autenticação.",
   "db50d2b507e02eee": "Não foi possível encontrar o endpoint do ambiente.",
@@ -7311,6 +7311,8 @@
   "c5b11890aa7f406f": "No que vamos trabalhar?",
   "01059eb93804de5a": "Adicionar projeto",
   "dd2ac2de2ccbf08b": "Começar sem projeto",
+  "3f8752c793272101": "Threads compartilhadas com você",
+  "b31763ddec813cd7": "Você vê apenas as threads que outras pessoas compartilham com você. Abra uma pela barra lateral.",
   "b811b5f23bd8c714": ["As permissões de ", ["label"], " mudaram"],
   "84e3d9146dd3e79f": "Esta conexão ainda usa as permissões antigas, então algumas ações podem não estar mais disponíveis. Pareie novamente usando um novo link com as permissões de que você precisa.",
   "0456cc6a5159b7f9": "Abrir Compartilhamento e acesso",

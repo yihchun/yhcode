@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  canLaunchInProject,
   causeIsCollaboratorAccessRefusal,
   holdsDirectShare,
   isCollaboratorAccessRefusal,
@@ -52,6 +53,27 @@ describe("threadCapabilities", () => {
   it("fails closed to read when a collaborator's shell lacks or garbles its level", () => {
     expect(threadCapabilities({}, ALICE).access).toBe("read");
     expect(threadCapabilities({ threadAccess: "admin" as never }, ALICE).access).toBe("read");
+  });
+});
+
+describe("canLaunchInProject", () => {
+  const project = { environmentId: "host", id: "web" };
+  const thread = (threadAccess?: "read" | "read_fork", archivedAt: string | null = null) => ({
+    environmentId: "host",
+    projectId: "web",
+    archivedAt,
+    ...(threadAccess === undefined ? {} : { threadAccess }),
+  });
+
+  it("lets owners start anywhere", () => {
+    expect(canLaunchInProject(project, [], null)).toBe(true);
+  });
+
+  it("needs a thread the collaborator can fork in that project", () => {
+    expect(canLaunchInProject(project, [thread("read")], ALICE)).toBe(false);
+    expect(canLaunchInProject(project, [thread("read_fork", "2026-01-01")], ALICE)).toBe(false);
+    expect(canLaunchInProject({ ...project, id: "api" }, [thread("read_fork")], ALICE)).toBe(false);
+    expect(canLaunchInProject(project, [thread("read"), thread("read_fork")], ALICE)).toBe(true);
   });
 });
 

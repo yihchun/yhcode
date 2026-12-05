@@ -18,6 +18,7 @@ import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  CollaboratorId,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
@@ -29,7 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -64,6 +65,7 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
+import { canShareWithCollaboratorsAtom, readCollaboratorViewer } from "../state/collaborators";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -84,6 +86,7 @@ vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
+vi.mock("../state/collaborators", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -845,6 +848,113 @@ describe("sidebar thread menu", () => {
     await userEvent.click(row, { button: "right" });
     await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
     expect(show.mock.lastCall?.[2]).toBe("mouse");
+  });
+});
+
+describe("sidebar thread menu sharing", () => {
+  async function openRowMenu(thread: EnvironmentThreadShell) {
+    const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+    const show = vi.fn().mockResolvedValue(null);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([project("active")]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: thread.environmentId, projectId: thread.projectId },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    const screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await userEvent.click(screen.getByText(thread.title).first(), { button: "right" });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    const items: ReadonlyArray<{ readonly id: string }> = show.mock.lastCall?.[0] ?? [];
+    const ids = items.map((item) => item.id);
+    return { screen, ids };
+  }
+
+  it("offers Share with… to an owner with sharing on, as the header menu does", async () => {
+    using stack = new DisposableStack();
+    stack.defer(() => vi.mocked(canShareWithCollaboratorsAtom).mockReset());
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+    vi.mocked(canShareWithCollaboratorsAtom).mockReturnValue(Atom.make(true));
+    const { screen, ids } = await openRowMenu(threadShell(ProjectId.make("active"), 0));
+    await using _screen = screen;
+    expect(ids).toContain("share-collaborators");
+    expect(ids).toContain("archive");
+  });
+
+  it("offers a read-only collaborator none of the lifecycle the server refuses", async () => {
+    using stack = new DisposableStack();
+    stack.defer(() => vi.mocked(readCollaboratorViewer).mockReset());
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+    vi.mocked(readCollaboratorViewer).mockReturnValue(CollaboratorId.make("collab:bob"));
+    const { screen, ids } = await openRowMenu({
+      ...threadShell(ProjectId.make("active"), 0),
+      threadAccess: "read",
+    });
+    await using _screen = screen;
+    for (const refused of ["settle", "snooze", "pin", "archive", "delete", "rename"]) {
+      expect(ids).not.toContain(refused);
+    }
+    expect(ids).not.toContain("share-collaborators");
+  });
+});
+
+describe("sidebar row lifecycle buttons", () => {
+  it("shows Settle and Snooze to the owner but not to a read-only collaborator", async () => {
+    using stack = new DisposableStack();
+    const activeProject = project("active");
+    const owned = threadShell(activeProject.id, 0);
+    const shared = { ...threadShell(activeProject.id, 1), threadAccess: "read" as const };
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([owned, shared]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useThreadRouteTarget).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(useServerConfigs).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const row = (thread: EnvironmentThreadShell) =>
+      page.elementLocator(
+        screen.container.querySelector(
+          `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}"]`,
+        )!,
+      );
+    await expect
+      .element(row(owned).getByRole("button", { name: "Settle thread", exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(row(owned).getByRole("button", { name: "Snooze thread" }))
+      .toBeInTheDocument();
+    expect(
+      row(shared).getByRole("button", { name: "Settle thread", exact: true }).query(),
+    ).toBeNull();
+    expect(row(shared).getByRole("button", { name: "Snooze thread" }).query()).toBeNull();
   });
 });
 

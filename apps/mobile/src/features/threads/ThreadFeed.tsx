@@ -316,6 +316,8 @@ import {
   useThreadChipIcons,
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
+import { useThreadShell } from "../../state/entities";
+import { useCollaboratorThreadCapabilities } from "../collaboration/CollaboratorReadOnlyBar";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -511,8 +513,17 @@ function AssistantForkButton(props: {
     capabilities: support.providerSession?.capabilities,
   });
   const runId = props.projectedItem.item.runId;
+  const sourceShell = useThreadShell(
+    scopeThreadRef(props.environmentId, props.projectedItem.sourceThreadId),
+  );
+  // A Read only collaborator may not fork; the server would refuse it.
+  const collaborator = useCollaboratorThreadCapabilities(
+    props.environmentId,
+    sourceShell ?? {},
+    false,
+  );
 
-  if (!canFork || runId === null) return null;
+  if (!canFork || runId === null || collaborator?.canFork === false) return null;
 
   return (
     <Pressable

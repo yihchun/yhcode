@@ -63,6 +63,32 @@ export const threadLifecycleAllowed = (thread: {
   readonly threadAccess?: ThreadAccess | undefined;
 }): boolean => thread.threadAccess === undefined || canManageThreadLifecycle(thread.threadAccess);
 
+/**
+ * Whether the viewer may start a thread in a project. Owners always may; a collaborator needs a
+ * thread there they can fork, as the server requires for `thread.create`.
+ */
+export function canLaunchInProject(
+  project: { readonly environmentId: string; readonly id: string },
+  threads: ReadonlyArray<{
+    readonly environmentId: string;
+    readonly projectId: string;
+    readonly archivedAt?: string | null | undefined;
+    readonly threadAccess?: ThreadAccess | undefined;
+  }>,
+  viewer: CollaboratorViewer,
+): boolean {
+  return (
+    viewer === null ||
+    threads.some(
+      (thread) =>
+        thread.environmentId === project.environmentId &&
+        thread.projectId === project.id &&
+        thread.archivedAt == null &&
+        threadCapabilities(thread, viewer).canFork,
+    )
+  );
+}
+
 /** Pills shown beside a thread before the rest collapse into `+N`. */
 const VISIBLE_PARTICIPANT_PILLS = 2;
 
