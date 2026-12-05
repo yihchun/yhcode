@@ -1,4 +1,5 @@
 import {
+  AuthSessionId,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadStreamItem,
@@ -19,6 +20,8 @@ import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import { isRelayedRequest } from "../auth/utils.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -26,7 +29,7 @@ import { rawRouteThreadAccess } from "../collaboration/collaboratorHttp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
-/** How soon an open stream ends after its link is revoked here or the beta is turned off. */
+/** How often an open stream renews its link's session; revocation and settings end it at once. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -36,6 +39,25 @@ const encodeStreamItem = Schema.encodeEffect(
 );
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+
+/**
+ * Completes once settings stop admitting the link: Linked environments turned off, or, for a
+ * collaborator's link through T3 Connect, relayed collaborator Peer Links turned off.
+ */
+export const linkSettingsTurnedOff = (
+  settings: Pick<ServerSettings.ServerSettingsService["Service"], "streamChanges">,
+  relayedCollaborator: boolean,
+) =>
+  settings.streamChanges.pipe(
+    Stream.filter(
+      (current) =>
+        !current.linkedEnvironmentsEnabled ||
+        (relayedCollaborator && !current.collaboratorRelayedPeerLinksEnabled),
+    ),
+    Stream.runHead,
+    // A stream that ends without turning either off revokes nothing.
+    Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: () => Effect.void })),
+  );
 
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
@@ -71,12 +93,18 @@ const admitLink = Effect.gen(function* () {
   // A collaborator's link reads only what is shared with them; a thread it cannot read is missing.
   const access = yield* rawRouteThreadAccess(client.value.collaboratorId, shell.value.id, "read");
   if (Option.isNone(access)) return refusal(404, "thread_not_found");
+  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const sessionEnded = Option.match(sessions, {
+    onNone: () => Effect.never,
+    onSome: (store) =>
+      store.awaitInvalidation(AuthSessionId.make(client.value.sessionId)).pipe(Effect.ignore),
+  });
   return {
     threadId: shell.value.id,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
     /** Completes once the link's session, the beta, or a collaborator's share no longer admits it. */
-    revoked: Effect.raceFirst(
+    revoked: Effect.raceAll([
       Effect.all([verify, linksEnabled]).pipe(
         Effect.repeat({
           schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
@@ -84,8 +112,13 @@ const admitLink = Effect.gen(function* () {
         }),
         Effect.asVoid,
       ),
+      sessionEnded,
+      linkSettingsTurnedOff(
+        settings,
+        client.value.collaboratorId !== undefined && isRelayedRequest(request),
+      ),
       access.value,
-    ),
+    ]),
   };
 });
 
