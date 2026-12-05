@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -7,7 +7,7 @@ import {
 import type { EnvironmentId, T3ExportResult, T3ImportStatus } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural, T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { m } from "../../i18n/messages";
@@ -234,7 +234,9 @@ function T3ImportSettingsRow({
   readonly multiMachine: boolean;
   readonly primaryRow: boolean;
 }) {
-  const statusResult = useAtomValue(serverEnvironment.t3ImportStatus({ environmentId, input: {} }));
+  const statusAtom = serverEnvironment.t3ImportStatus({ environmentId, input: {} });
+  const statusResult = useAtomValue(statusAtom);
+  const refreshStatus = useAtomRefresh(statusAtom);
   if (
     !AsyncResult.isSuccess(statusResult) ||
     (!statusResult.value.available && statusResult.value.incompatibleReason === undefined)
@@ -246,6 +248,7 @@ function T3ImportSettingsRow({
       environmentId={environmentId}
       label={label}
       status={statusResult.value}
+      onReconnect={refreshStatus}
       multiMachine={multiMachine}
       primaryRow={primaryRow}
     />
@@ -258,12 +261,14 @@ function T3ImportAvailableRow({
   environmentId,
   label,
   status,
+  onReconnect,
   multiMachine,
   primaryRow,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly status: T3ImportStatus;
+  readonly onReconnect: () => void;
   readonly multiMachine: boolean;
   readonly primaryRow: boolean;
 }) {
@@ -273,7 +278,9 @@ function T3ImportAvailableRow({
   const connectedIds = useConnectedEnvironmentIds();
   const isConnected = connectedIds.includes(environmentId);
   const [confirming, setConfirming] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [restartPhase, setRestartPhase] = useState<ImportRestartPhase>("idle");
+  const [reconnectSeq, setReconnectSeq] = useState(0);
   const { copyToClipboard } = useCopyToClipboard({
     target: {
       target: "command",
@@ -286,9 +293,20 @@ function T3ImportAvailableRow({
     setRestartPhase("reconnecting");
   } else if (restartPhase === "reconnecting" && isConnected) {
     setRestartPhase("idle");
+    setReconnectSeq((seq) => seq + 1);
   }
 
-  const restarting = restartPhase !== "idle" && status.lastFailure === undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes post-restart migration status once the restarted server reconnects
+  useEffect(() => {
+    if (reconnectSeq > 0) {
+      onReconnect();
+    }
+  }, [onReconnect, reconnectSeq]);
+
+  const restarting =
+    submitting ||
+    ((restartPhase === "waiting-disconnect" || restartPhase === "reconnecting") &&
+      status.lastFailure === undefined);
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -307,12 +325,14 @@ function T3ImportAvailableRow({
 
   const startImport = async () => {
     setConfirming(false);
-    setRestartPhase("waiting-disconnect");
+    setSubmitting(true);
     const result = await importFromT3({
       environmentId,
       input: { overwrite: true },
     });
+    setSubmitting(false);
     if (result._tag === "Success") {
+      setRestartPhase("waiting-disconnect");
       toastManager.add({
         type: "success",
         title: multiMachine
@@ -322,7 +342,6 @@ function T3ImportAvailableRow({
       });
       return;
     }
-    setRestartPhase("idle");
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add({

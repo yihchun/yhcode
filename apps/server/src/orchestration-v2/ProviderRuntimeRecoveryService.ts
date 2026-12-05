@@ -18,11 +18,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { SKIP_STARTUP_CONTINUATION_METADATA_KEY } from "../persistence/OrchestrationEventStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   restartContinuationBlocked,
@@ -179,6 +181,7 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const maybeSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -1112,7 +1115,22 @@ export const make = Effect.gen(function* () {
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
   ) {
-    const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    // Suppresses auto-continuation and unattended resends once after importing another install's DB.
+    const skipImportedStartupContinuation =
+      trigger === "startup" && Option.isSome(maybeSql)
+        ? yield* maybeSql.value<{ readonly projection_name: string }>`
+            SELECT projection_name
+            FROM orchestration_v2_projection_metadata
+            WHERE projection_name = ${SKIP_STARTUP_CONTINUATION_METADATA_KEY}
+            LIMIT 1
+          `.pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+    const continueAfterRestart = skipImportedStartupContinuation
+      ? null
+      : yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
       .pipe(
@@ -1186,6 +1204,12 @@ export const make = Effect.gen(function* () {
             (cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
           ),
         );
+    }
+    if (skipImportedStartupContinuation && Option.isSome(maybeSql)) {
+      yield* maybeSql.value`
+        DELETE FROM orchestration_v2_projection_metadata
+        WHERE projection_name = ${SKIP_STARTUP_CONTINUATION_METADATA_KEY}
+      `.pipe(Effect.ignore);
     }
     return {
       terminalizedRuns,

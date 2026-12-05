@@ -37,6 +37,10 @@ import {
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
 export const EVENT_LOG_PRUNED_THROUGH = "event-log-pruned-through";
 export const EVENT_LOG_PRUNE_MARK = "event-log-prune-mark";
+/** Minimum application high-water set after importing a foreign DB so equal pre-import cursors reload. */
+export const EVENT_LOG_IMPORT_WATERMARK = "event-log-import-watermark";
+/** One-shot marker telling startup recovery not to auto-continue or resend runs imported from another install. */
+export const SKIP_STARTUP_CONTINUATION_METADATA_KEY = "t3-migration-skip-startup-continuation";
 
 export type UnsequencedProjectEvent = ApplicationProjectEvent extends infer Event
   ? Event extends ApplicationProjectEvent
@@ -683,9 +687,16 @@ const makeEventStore = Effect.gen(function* () {
   // The OR planner otherwise scans every V2 event instead of seeking the final sequence.
   const latestApplicationSequence = sql<{ readonly sequence: number | null }>`
     SELECT MAX(sequence) AS sequence
-    FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
-    WHERE aggregate_kind = 'project'
-      OR (application_event_version = 2 AND aggregate_kind = 'thread')
+    FROM (
+      SELECT MAX(sequence) AS sequence
+      FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
+      WHERE aggregate_kind = 'project'
+        OR (application_event_version = 2 AND aggregate_kind = 'thread')
+      UNION ALL
+      SELECT last_sequence AS sequence
+      FROM orchestration_v2_projection_metadata
+      WHERE projection_name = ${EVENT_LOG_IMPORT_WATERMARK}
+    )
   `.pipe(
     NodeSqliteClient.readOnly,
     Effect.map((rows) => rows[0]?.sequence ?? 0),

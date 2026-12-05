@@ -1091,6 +1091,49 @@ it.effect("requires orchestration and settings scopes for T3 Code migration RPCs
       requiredPermission: AuthSettingsWriteScope,
     });
 
+    const partialImportClient = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([
+            AuthEnvironmentMaintainScope,
+            AuthSettingsWriteScope,
+            AuthOrchestrationOperateScope,
+          ]),
+        ),
+      ),
+    );
+    expect(
+      yield* partialImportClient[WS_METHODS.serverImportFromT3]({ overwrite: false }).pipe(
+        Effect.flip,
+      ),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthProvidersManageScope,
+    });
+
+    const missingAccessImportClient = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([
+            AuthEnvironmentMaintainScope,
+            AuthSettingsWriteScope,
+            AuthOrchestrationOperateScope,
+            AuthProvidersManageScope,
+          ]),
+        ),
+      ),
+    );
+    expect(
+      yield* missingAccessImportClient[WS_METHODS.serverImportFromT3]({ overwrite: false }).pipe(
+        Effect.flip,
+      ),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthAccessWriteScope,
+    });
+
     const importClient = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(
         Layer.merge(
@@ -1099,6 +1142,8 @@ it.effect("requires orchestration and settings scopes for T3 Code migration RPCs
             AuthEnvironmentMaintainScope,
             AuthSettingsWriteScope,
             AuthOrchestrationOperateScope,
+            AuthProvidersManageScope,
+            AuthAccessWriteScope,
           ]),
         ),
       ),

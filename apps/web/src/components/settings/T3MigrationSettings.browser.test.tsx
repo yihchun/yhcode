@@ -5,7 +5,7 @@ import {
   type T3ImportResult,
   type T3ImportStatus,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -48,31 +48,35 @@ vi.mock(import("../../state/environments"), async (original) => {
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
+  const Effect = await import("effect/Effect");
+  const { Atom: At } = await import("effect/reactivity");
+  const statusAtom = At.make(
+    Effect.suspend(() =>
+      state.importStatus === null ? Effect.never : Effect.succeed(state.importStatus),
+    ),
+  );
+  const configAtom = At.make(() => ({
+    environment: {
+      capabilities: {
+        t3Migration: state.t3Migration,
+      },
+    },
+  }));
+  const exportPermAtom = At.make(() => state.canExport);
+  const importPermAtom = At.make(() => state.canImport);
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
-      configValueAtom: (() =>
-        Atom.make(() => ({
-          environment: {
-            capabilities: {
-              t3Migration: state.t3Migration,
-            },
-          },
-        }))) as never,
-      t3ImportStatus: (() =>
-        Atom.make(() =>
-          state.importStatus === null
-            ? AsyncResult.initial<T3ImportStatus, Error>()
-            : AsyncResult.success<T3ImportStatus, Error>(state.importStatus),
-        )) as never,
+      configValueAtom: (() => configAtom) as never,
+      t3ImportStatus: (() => statusAtom) as never,
       exportToT3: {
         ...actual.serverEnvironment.exportToT3,
-        permissionAtom: () => Atom.make(() => state.canExport),
+        permissionAtom: () => exportPermAtom,
       },
       importFromT3: {
         ...actual.serverEnvironment.importFromT3,
-        permissionAtom: () => Atom.make(() => state.canImport),
+        permissionAtom: () => importPermAtom,
       },
     },
   };
@@ -262,20 +266,18 @@ it("hides migration settings when capability or permissions are absent", async (
   expect(screen2.container.textContent).toBe("");
 });
 
-it("offers first-run T3 Code migration with overwrite: false and invokes onMigrated only after reconnect", async () => {
+it("offers first-run T3 Code migration with overwrite: false and completes onboarding only after verified apply on reconnect", async () => {
   resetState();
   const registry = AtomRegistry.make();
   const connectedAtom = state.connectedIds as Atom.Writable<ReadonlyArray<EnvironmentId>>;
   registry.set(connectedAtom, [envId]);
-  state.importFromT3.mockResolvedValue({
-    _tag: "Success",
-    value: {
-      restarting: true,
-      projectCount: 3,
-      threadCount: 11,
-      copiedItems: ["statev2.sqlite"],
-    },
-  });
+  let resolveImport!: (value: { _tag: "Success"; value: T3ImportResult }) => void;
+  state.importFromT3.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveImport = resolve;
+      }),
+  );
 
   const onMigrated = vi.fn();
   await using screen = await render(
@@ -292,20 +294,79 @@ it("offers first-run T3 Code migration with overwrite: false and invokes onMigra
   await expect.element(page.getByText("Migrate from T3 Code?")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
 
-  expect(state.importFromT3).toHaveBeenCalledWith({
-    environmentId: envId,
-    input: { overwrite: false },
-  });
-  // Does not navigate away mid-shutdown before the server disconnects & reconnects.
-  expect(onMigrated).not.toHaveBeenCalled();
-
+  // Transient disconnect while staging RPC is still in flight must NOT trigger onMigrated or completeOnboarding.
   await act(() => {
     registry.set(connectedAtom, []);
   });
   await act(() => {
     registry.set(connectedAtom, [envId]);
   });
-  expect(onMigrated).toHaveBeenCalledTimes(1);
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  expect(onMigrated).not.toHaveBeenCalled();
+
+  await act(async () => {
+    resolveImport({
+      _tag: "Success",
+      value: {
+        restarting: true,
+        projectCount: 3,
+        threadCount: 11,
+        copiedItems: ["statev2.sqlite"],
+      },
+    });
+  });
+
+  expect(state.importFromT3).toHaveBeenCalledWith({
+    environmentId: envId,
+    input: { overwrite: false },
+  });
+  // Staging RPC success alone must NOT mark onboarding complete before restart applies.
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  expect(onMigrated).not.toHaveBeenCalled();
+
+  // First simulate a failed apply reported after restart: stays on WelcomePage without dismissing onboarding.
+  state.importStatus = {
+    ...state.importStatus!,
+    targetHasData: false,
+    lastFailure: "Simulated apply failure on restart",
+  };
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
+  });
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  expect(onMigrated).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
+
+  // Now retry and verify post-reconnect success (targetHasData: true, no lastFailure) finalizes onboarding.
+  state.importFromT3.mockResolvedValue({
+    _tag: "Success",
+    value: {
+      restarting: true,
+      projectCount: 3,
+      threadCount: 11,
+      copiedItems: ["statev2.sqlite"],
+    },
+  });
+  await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
+  await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
+  const { lastFailure: _omitFailure, ...clearedStatus } = state.importStatus!;
+  state.importStatus = {
+    ...clearedStatus,
+    targetHasData: true,
+  };
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
+  });
+  await vi.waitFor(() => {
+    expect(state.completeOnboarding).toHaveBeenCalledTimes(1);
+    expect(onMigrated).toHaveBeenCalledTimes(1);
+  });
   registry.dispose();
 });
 

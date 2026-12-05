@@ -188,7 +188,13 @@ describe("command permissions", () => {
     },
     {
       method: WS_METHODS.serverImportFromT3,
-      scopes: [AuthEnvironmentMaintainScope, AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+      scopes: [
+        AuthEnvironmentMaintainScope,
+        AuthSettingsWriteScope,
+        AuthOrchestrationOperateScope,
+        AuthProvidersManageScope,
+        AuthAccessWriteScope,
+      ],
     },
     {
       method: WS_METHODS.serverExportToT3,

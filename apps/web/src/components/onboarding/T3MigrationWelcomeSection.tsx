@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -47,6 +47,8 @@ export function T3MigrationWelcomeSection({
   return <T3MigrationWelcomeContent environmentId={environmentId} onMigrated={onMigrated} />;
 }
 
+type RestartPhase = "idle" | "waiting-disconnect" | "reconnecting" | "verifying" | "done";
+
 function T3MigrationWelcomeContent({
   environmentId,
   onMigrated,
@@ -54,48 +56,131 @@ function T3MigrationWelcomeContent({
   readonly environmentId: EnvironmentId;
   readonly onMigrated?: (() => void) | undefined;
 }) {
-  const statusResult = useAtomValue(serverEnvironment.t3ImportStatus({ environmentId, input: {} }));
+  const gt = useGT();
+  const statusAtom = serverEnvironment.t3ImportStatus({ environmentId, input: {} });
+  const statusResult = useAtomValue(statusAtom);
+  const refreshStatus = useAtomRefresh(statusAtom);
+  const connectedIds = useConnectedEnvironmentIds();
+  const isConnected = connectedIds.includes(environmentId);
   const [dismissed, setDismissed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [restartPhase, setRestartPhase] = useState<RestartPhase>("idle");
+  const [statusBeforeRestart, setStatusBeforeRestart] = useState<typeof statusResult | null>(null);
+  const [lastVisibleStatus, setLastVisibleStatus] = useState<T3ImportStatus | null>(null);
+  const [failedNotice, setFailedNotice] = useState<{
+    readonly seq: number;
+    readonly message: string;
+  } | null>(null);
+
+  const liveStatus = AsyncResult.isSuccess(statusResult) ? statusResult.value : null;
+  if (liveStatus !== null && liveStatus !== lastVisibleStatus) {
+    setLastVisibleStatus(liveStatus);
+  }
+
+  if (restartPhase === "waiting-disconnect" && !isConnected) {
+    setRestartPhase("reconnecting");
+  } else if (restartPhase === "reconnecting" && isConnected) {
+    setRestartPhase("verifying");
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes post-restart migration status once the server reconnects
+  useEffect(() => {
+    if (restartPhase === "verifying") {
+      refreshStatus();
+    }
+  }, [refreshStatus, restartPhase]);
 
   if (
-    dismissed ||
-    !AsyncResult.isSuccess(statusResult) ||
-    !statusResult.value.available ||
-    statusResult.value.targetHasData ||
-    (statusResult.value.projectCount === 0 && statusResult.value.threadCount === 0)
+    restartPhase === "verifying" &&
+    statusResult !== statusBeforeRestart &&
+    AsyncResult.isSuccess(statusResult) &&
+    !statusResult.waiting
+  ) {
+    if (statusResult.value.lastFailure !== undefined) {
+      setRestartPhase("idle");
+      setStatusBeforeRestart(null);
+      setFailedNotice((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        message: statusResult.value.lastFailure!,
+      }));
+    } else if (statusResult.value.targetHasData) {
+      setRestartPhase("done");
+      setStatusBeforeRestart(null);
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows toast when post-restart apply reports a failure
+  useEffect(() => {
+    if (failedNotice === null) return;
+    toastManager.add({
+      type: "error",
+      title: gt`Could not migrate from T3 Code`,
+      description: failedNotice.message,
+    });
+  }, [failedNotice, gt]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finalizes onboarding only after post-restart apply is verified
+  useEffect(() => {
+    if (restartPhase !== "done") return;
+    void completeOnboarding()
+      .catch(() => undefined)
+      .finally(() => {
+        onMigrated?.();
+      });
+  }, [onMigrated, restartPhase]);
+
+  const status = liveStatus ?? lastVisibleStatus;
+  if (restartPhase === "done") return null;
+  if (
+    restartPhase === "idle" &&
+    !submitting &&
+    (dismissed ||
+      status === null ||
+      !status.available ||
+      status.targetHasData ||
+      (status.projectCount === 0 && status.threadCount === 0))
   ) {
     return null;
   }
+  if (status === null) return null;
 
   return (
     <T3MigrationWelcomeCard
       environmentId={environmentId}
-      status={statusResult.value}
+      status={status}
+      restarting={submitting || restartPhase !== "idle"}
+      onSubmitStart={() => setSubmitting(true)}
+      onSubmitSuccess={() => {
+        setSubmitting(false);
+        setStatusBeforeRestart(statusResult);
+        setRestartPhase("waiting-disconnect");
+      }}
+      onSubmitFailed={() => setSubmitting(false)}
       onDismiss={() => setDismissed(true)}
-      onMigrated={onMigrated}
     />
   );
 }
 
-type RestartPhase = "idle" | "waiting-disconnect" | "reconnecting" | "reconnected";
-
 function T3MigrationWelcomeCard({
   environmentId,
   status,
+  restarting,
+  onSubmitStart,
+  onSubmitSuccess,
+  onSubmitFailed,
   onDismiss,
-  onMigrated,
 }: {
   readonly environmentId: EnvironmentId;
   readonly status: T3ImportStatus;
+  readonly restarting: boolean;
+  readonly onSubmitStart: () => void;
+  readonly onSubmitSuccess: () => void;
+  readonly onSubmitFailed: () => void;
   readonly onDismiss: () => void;
-  readonly onMigrated?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
-  const connectedIds = useConnectedEnvironmentIds();
-  const isConnected = connectedIds.includes(environmentId);
   const [confirming, setConfirming] = useState(false);
-  const [restartPhase, setRestartPhase] = useState<RestartPhase>("idle");
   const { copyToClipboard } = useCopyToClipboard({
     target: {
       target: "command",
@@ -103,21 +188,6 @@ function T3MigrationWelcomeCard({
       failureMessage: msg("Failed to copy command to the clipboard."),
     },
   });
-
-  if (restartPhase === "waiting-disconnect" && !isConnected) {
-    setRestartPhase("reconnecting");
-  } else if (restartPhase === "reconnecting" && isConnected) {
-    setRestartPhase("reconnected");
-  }
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves onboarding once the restarted server reconnects after migration
-  useEffect(() => {
-    if (restartPhase === "reconnected") {
-      onMigrated?.();
-    }
-  }, [onMigrated, restartPhase]);
-
-  const restarting = restartPhase !== "idle";
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -136,13 +206,13 @@ function T3MigrationWelcomeCard({
 
   const startImport = async () => {
     setConfirming(false);
-    setRestartPhase("waiting-disconnect");
+    onSubmitStart();
     const result = await importFromT3({
       environmentId,
       input: { overwrite: false },
     });
     if (result._tag === "Success") {
-      void completeOnboarding().catch(() => undefined);
+      onSubmitSuccess();
       toastManager.add({
         type: "success",
         title: gt`Migrating from T3 Code`,
@@ -150,7 +220,7 @@ function T3MigrationWelcomeCard({
       });
       return;
     }
-    setRestartPhase("idle");
+    onSubmitFailed();
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add({

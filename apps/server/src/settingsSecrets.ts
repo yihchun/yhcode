@@ -406,8 +406,10 @@ const blankRawEnvArray = (variables: unknown): unknown => {
   return variables.map((entry) => {
     if (!Predicate.isObject(entry) || Array.isArray(entry)) return entry;
     const variable = entry as Record<string, unknown>;
-    if (variable.sensitive === false) return variable;
-    const { valueRedacted: _omit, ...rest } = variable;
+    const hasSecretRef =
+      ("secret" in variable && variable.secret !== undefined) || isSecretReference(variable.value);
+    if (variable.sensitive === false && !hasSecretRef) return variable;
+    const { valueRedacted: _omitRedacted, secret: _omitSecret, ...rest } = variable;
     return { ...rest, value: "" };
   });
 };
@@ -425,14 +427,21 @@ const blankRawMcpServers = (servers: unknown): unknown => {
         if (Predicate.isObject(transport.oauth) && !Array.isArray(transport.oauth)) {
           const oauth = { ...(transport.oauth as Record<string, unknown>) };
           if ("clientSecret" in oauth) {
-            oauth.clientSecret =
-              Predicate.isObject(oauth.clientSecret) && !Array.isArray(oauth.clientSecret)
-                ? {
-                    ...(oauth.clientSecret as Record<string, unknown>),
-                    value: "",
-                    valueRedacted: undefined,
-                  }
-                : "";
+            if (isSecretReference(oauth.clientSecret)) {
+              oauth.clientSecret = "";
+            } else if (
+              Predicate.isObject(oauth.clientSecret) &&
+              !Array.isArray(oauth.clientSecret)
+            ) {
+              const {
+                valueRedacted: _omitRedacted,
+                secret: _omitSecret,
+                ...restSecret
+              } = oauth.clientSecret as Record<string, unknown>;
+              oauth.clientSecret = { ...restSecret, value: "" };
+            } else {
+              oauth.clientSecret = "";
+            }
           }
           transport.oauth = oauth;
         }

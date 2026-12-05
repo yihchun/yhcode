@@ -175,9 +175,15 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
-  // Importing replaces the database and settings, and restarts the server.
+  // Importing replaces the database and whole settings.json (including access/provider fields) and restarts.
   if (method === WS_METHODS.serverImportFromT3) {
-    return [AuthEnvironmentMaintainScope, AuthSettingsWriteScope, AuthOrchestrationOperateScope];
+    return [
+      AuthEnvironmentMaintainScope,
+      AuthSettingsWriteScope,
+      AuthOrchestrationOperateScope,
+      AuthProvidersManageScope,
+      AuthAccessWriteScope,
+    ];
   }
   // Exporting writes a snapshot of all project/thread data under `<baseDir>/exports/`.
   if (method === WS_METHODS.serverExportToT3) {
