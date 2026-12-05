@@ -1,0 +1,98 @@
+# Thread collaborators
+
+Collaborators are named people the owner shares single threads with. Each pairs as their own
+principal over a direct route and reaches only what their shares allow. Only `read` is a security
+boundary; see [YHSECURITY.md](../../YHSECURITY.md#collaborators) for the threat boundary and the
+enforcement map, and [environment auth](./04_environment-auth.md) for the session model this
+builds on.
+
+## Principal and enforcement
+
+- **Collaborators are a principal, not a set of scopes.** A collaborator's session holds scopes
+  capped by its pairing profile, but what it reaches is decided per thread: `COLLABORATOR_RPC_POLICY`
+  for every socket method ([`CollaboratorRpcPolicy.ts`](../../apps/server/src/auth/CollaboratorRpcPolicy.ts)),
+  an endpoint allowlist in the authenticated HTTP middleware ([`auth/http.ts`](../../apps/server/src/auth/http.ts)),
+  checks on raw routes, and [`McpCollaboratorAccess`](../../apps/server/src/mcp/McpCollaboratorAccess.ts)
+  on `/mcp`. Each refuses by default, so a new method, endpoint or tool stays owner-only until
+  someone scopes it. The HTTP allowlist keys on the group's and endpoint's `identifier`: an
+  `HttpApiEndpoint`'s `name` is its constructor's, the same for every endpoint.
+- **The principal is bound end to end, never inferred.** Every `SessionStore` issuance names the
+  owner or a collaborator. The collaborator id is signed into session claims and WebSocket tickets
+  and stored on the session row; verify, renew, ticket checks and `awaitInvalidation` compare it,
+  so a renewal never moves a client to another principal. Session reads join `collaborators`, so a
+  revoke takes effect before its cascade finishes. Pairing links and MCP OAuth codes carry the
+  principal beside their subject, not in it: a direct collaborator link keeps `one-time-token`
+  (so DPoP renewal and managed policy still apply) and a Peer Link code keeps
+  `mcp-approval:peer-link:<access>`, without `settings:write`. The MCP token exchange checks the
+  collaborator is still live and that no collaborator was signed out since approval, and
+  `authenticateMcpClient` applies their current runtime-mode ceiling on every call.
+- **Refuse a collaborator's code before spending it.** Redemption fails without consuming the code
+  when the client lacks `collaborator-access-v1` (it would show a collaborator the owner's
+  controls), when the collaborator is revoked, or when a direct link is redeemed at the MCP
+  approval page. The WebSocket upgrade checks the capability again.
+- **A server without collaborators must not spend their codes.** Collaborator codes store
+  `COLLABORATOR_LINK_PROOF_KEY` as their proof key, which no JWK thumbprint matches, so a rolled-back
+  server that ignores `collaborator_id` refuses them instead of signing in an owner. Read it back as
+  unbound, never as a real key.
+- **Turning collaborator sharing off signs collaborators out.** It runs every active collaborator's
+  revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
+  shares, so turning it back on revives no credential: devices pair again. A server that starts
+  with sharing off runs the same cascade, in case the setting changed while it was down.
+- **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
+  for a collaborator who was revoked or signed out by turning sharing off, is answered with
+  `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their
+  client says their access ended instead of "offline". Any other refused credential, including a
+  forged one, gets the generic `invalid_credential`.
+- **The linking side never reuses a collaborator's link.** A link that acts as a peer's
+  collaborator records `peer_collaborator_id` and is replaced by each new code, which may act as
+  someone else. Peer-link client pairing refuses any collaborator caller.
+
+## Files and assets
+
+`filesystem:read` normally covers the whole OS account
+([filesystem boundary](./04_environment-auth.md#the-environment-is-the-filesystem-boundary)). A
+collaborator's reads stay inside the roots of the threads shared with them. Signed asset URLs are
+normally checked only at mint time; a URL minted for a collaborator carries their grant and is
+checked again on every use.
+
+## Peer links
+
+- **A collaborator's link acts as that collaborator.** A Peer Link code minted for a collaborator
+  links their environment as them. Every `/mcp` call on it resolves through their shares and the
+  tool allowlist in [`McpCollaboratorAccess`](../../apps/server/src/mcp/McpCollaboratorAccess.ts),
+  whatever access the link was approved at: unlike `linkOrigin`, full access does not unfence it.
+  It never forwards to this environment's own linked environments and gets no milestone events.
+  Unless `collaboratorRelayedPeerLinksEnabled` is on, it is refused over T3 Connect at the approval
+  page (leaving the code unspent) and on every `/mcp` and linked-thread request. A request counts
+  as relayed when it carries `cf-ray`, which Cloudflare's edge sets on all tunnel traffic; a
+  spoofed one only gets a direct caller refused
+  ([`isRelayedRequest`](../../apps/server/src/auth/utils.ts)).
+- **Shared threads keep a sticky MCP fence.** Sharing a thread fences what its agents reach over
+  T3 Code's MCP tools: a thread one collaborator borrowed sees what that collaborator sees, and any
+  other share limits the thread to itself and its subagents. The fence lives in the thread's
+  collaboration state, passes to subagents and to the owner's forks, and survives unsharing and
+  revoking, because the agent's context still holds what collaborators wrote. Only an owner's
+  fresh-context start with nobody shared clears it
+  ([`ThreadCollaboration.ts`](../../apps/server/src/orchestration-v2/ThreadCollaboration.ts)).
+
+## Collaborators and guest links
+
+Both share one thread with another person, and they stay separate. A
+[guest link](../../apps/server/src/guest/GuestShareService.ts) is an HMAC token served only through
+T3 Connect: never a session, it reads one thread and proposes messages the owner approves.
+Collaborators are named principals with their own sessions. They pair over direct routes (LAN,
+tailnet, VPN or an HTTPS proxy) and need no T3 Connect; what they reach is decided per thread
+([non-standard principals](./04_environment-auth.md#non-standard-principals)). Guest links did not
+change for collaborators.
+
+## Client connection runtime
+
+A connection acts as the host's owner or as one of its collaborators, and its target records which
+(`collaboratorId`) so the answer is known before the first hydration. The registry gives every
+environment-scoped reader (`run`, `runStream`, `followStream`) a
+[cache view](../../packages/client-runtime/src/connection/actor.ts) partitioned by that principal;
+the owner's view is the bare store. Read `EnvironmentCacheStore` inside that scope: a reader outside
+it sees only the owner's rows. Pairing as another principal replaces the old routes rather than
+adding a route beside them. When the host ends a collaborator's access, the connection blocks with
+`failureCause: "access_ended"` and the shell state drops its rows and clears that principal's
+cache, so a revoked collaborator does not keep browsing stale threads.

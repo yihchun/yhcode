@@ -126,45 +126,6 @@ model.
   there is and is taken as the person's answer.
   What those files go on to run, such as a package script or a file they source, is not part of
   the digest, so an approval is for the named files and not for everything the push executes.
-- **Collaborators are a principal, not a set of scopes.** A collaborator's session holds scopes
-  capped by its pairing profile, but what it reaches is decided per thread: `COLLABORATOR_RPC_POLICY`
-  for every socket method ([`CollaboratorRpcPolicy.ts`](../../apps/server/src/auth/CollaboratorRpcPolicy.ts)),
-  an endpoint allowlist in the authenticated HTTP middleware ([`auth/http.ts`](../../apps/server/src/auth/http.ts)),
-  checks on raw routes, and [`McpCollaboratorAccess`](../../apps/server/src/mcp/McpCollaboratorAccess.ts)
-  on `/mcp`. Each refuses by default, so a new method, endpoint or tool stays owner-only until
-  someone scopes it. The HTTP allowlist keys on the group's and endpoint's `identifier`: an
-  `HttpApiEndpoint`'s `name` is its constructor's, the same for every endpoint. Only `read` is a
-  security boundary; see [SECURITY.md](../../YHSECURITY.md#collaborators).
-- **The principal is bound end to end, never inferred.** Every `SessionStore` issuance names the
-  owner or a collaborator. The collaborator id is signed into session claims and WebSocket tickets
-  and stored on the session row; verify, renew, ticket checks and `awaitInvalidation` compare it,
-  so a renewal never moves a client to another principal. Session reads join `collaborators`, so a
-  revoke takes effect before its cascade finishes. Pairing links and MCP OAuth codes carry the
-  principal beside their subject, not in it: a direct collaborator link keeps `one-time-token`
-  (so DPoP renewal and managed policy still apply) and a Peer Link code keeps
-  `mcp-approval:peer-link:<access>`, without `settings:write`. The MCP token exchange checks the
-  collaborator is still live and that no collaborator was signed out since approval, and `authenticateMcpClient` applies their current runtime-mode
-  ceiling on every call.
-- **Refuse a collaborator's code before spending it.** Redemption fails without consuming the code
-  when the client lacks `collaborator-access-v1` (it would show a collaborator the owner's
-  controls), when the collaborator is revoked, or when a direct link is redeemed at the MCP
-  approval page. The WebSocket upgrade checks the capability again.
-- **A server without collaborators must not spend their codes.** Collaborator codes store
-  `COLLABORATOR_LINK_PROOF_KEY` as their proof key, which no JWK thumbprint matches, so a rolled-back
-  server that ignores `collaborator_id` refuses them instead of signing in an owner. Read it back as
-  unbound, never as a real key.
-- **Turning collaborator sharing off signs collaborators out.** It runs every active collaborator's
-  revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
-  shares, so turning it back on revives no credential: devices pair again. A server that starts
-  with sharing off runs the same cascade, in case the setting changed while it was down.
-- **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
-  for a collaborator who was revoked or signed out by turning sharing off, is answered with
-  `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their
-  client says their access ended instead of "offline". Any other refused credential, including a
-  forged one, gets the generic `invalid_credential`.
-- **The linking side never reuses a collaborator's link.** A link that acts as a peer's
-  collaborator records `peer_collaborator_id` and is replaced by each new code, which may act as
-  someone else. Peer-link client pairing refuses any collaborator caller.
 - **Peer-link client pairing.** Only a full-access peer link may mint a one-time client pairing on
   the linked environment (since full-access agents can already run `t3 auth pairing create`). The
   linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
@@ -185,8 +146,7 @@ credential never falls back to the reusable dev credential.
 
 Projects are organizational boundaries, not filesystem sandboxes. `filesystem:read` permits reading
 any file the server's OS user can read (for example, artifacts an agent writes in a temp directory,
-or a folder a worktree links in from outside it). A collaborator's reads stay inside the roots of
-the threads shared with them. Writes stay inside the workspace root, symlinks
+or a folder a worktree links in from outside it). Writes stay inside the workspace root, symlinks
 included; see [`WorkspaceFileSystem.ts`](../../apps/server/src/workspace/WorkspaceFileSystem.ts).
 
 Signed asset URLs are bearer credentials for a single canonical file, rechecked by device/inode
@@ -195,5 +155,4 @@ grant access to sibling files, with one exception: the URL of an HTML page opene
 also serves the files that page loads (styles, scripts, images, media, fonts and other pages) from
 the page's own folder and the folders below it. It serves no hidden file, and no file that a link
 in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
-issued URL remains valid until it expires even if the session or grant is revoked. A URL minted
-for a collaborator carries their grant and is checked again on every use.
+issued URL remains valid until it expires even if the session or grant is revoked.

@@ -38,7 +38,8 @@ numbered docs (`00_`–`17_`+).
   single threads with, who pairs with a pairing link or Peer Link code bound to
   them. They reach only threads shared with them, and what each share's level
   allows. `read` runs nothing on the host; every higher level drives the host's
-  agents. See [Collaborators](#collaborators).
+  agents. See [Collaborators](#collaborators) and
+  [Thread collaborators](./docs/internals/_-02_collaborators.md).
 - **Signed asset URLs (amends finding 5 in `SECURITY.md`).** Signed asset URLs
   last until they expire, except those minted for a collaborator, which are
   checked again on every use.
@@ -177,3 +178,4 @@ a real finding in YHcode crosses one of these:
 
 - [_-01 · Pinned post-quantum TLS](./docs/internals/_-01_pinned-tls.md)
   ([Tamarin models](./docs/internals/_-01_pinned-tls/))
+- [_-02 · Thread collaborators](./docs/internals/_-02_collaborators.md)
