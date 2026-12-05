@@ -1,12 +1,15 @@
 import type { AssetResource, AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 
 import type { AssetCollaboratorGrant } from "../assets/AssetAccess.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { collaboratorAccessLost } from "./collaboratorHttp.ts";
-import { type ThreadAccessError, ThreadAccessService } from "./ThreadAccessService.ts";
+import {
+  collaboratorFileTarget,
+  type ThreadAccessError,
+  ThreadAccessService,
+} from "./ThreadAccessService.ts";
 
 const collaboratorActor = (collaboratorId: CollaboratorId) =>
   ({ kind: "collaborator", collaboratorId, via: "client" }) as const;
@@ -20,13 +23,8 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
   sessionId: AuthSessionId,
   resource: AssetResource,
   workspaceRoot: string | undefined,
-): Effect.fn.Return<
-  Option.Option<AssetCollaboratorGrant>,
-  ThreadAccessError,
-  ThreadAccessService | Path.Path
-> {
+): Effect.fn.Return<Option.Option<AssetCollaboratorGrant>, ThreadAccessError, ThreadAccessService> {
   const access = yield* ThreadAccessService;
-  const path = yield* Path.Path;
   const actor = collaboratorActor(collaboratorId);
   const none = Option.none<AssetCollaboratorGrant>();
   const grantFor = (target: AssetCollaboratorGrant["target"]) =>
@@ -60,12 +58,10 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
     case "media-file": {
       if (!(yield* access.allows(actor, resource.threadId, "read"))) return none;
       if (workspaceRoot === undefined) return none;
-      // Only paths inside the thread's workspace: no absolute or home paths, no symlink out.
-      if (path.isAbsolute(resource.path) || resource.path.startsWith("~")) return none;
-      const root = yield* access.visibleRootFor(
-        collaboratorId,
-        path.resolve(workspaceRoot, resource.path),
-      );
+      // Only paths inside the thread's workspace: no absolute, home or drive paths, no symlink out.
+      const target = collaboratorFileTarget(workspaceRoot, resource.path);
+      if (target === undefined) return none;
+      const root = yield* access.visibleRootFor(collaboratorId, target);
       return Option.flatMap(root, ({ rootPath }) => grantFor({ kind: "project_root", rootPath }));
     }
   }

@@ -7,6 +7,8 @@ import {
   AssetAccessError,
   AssetCreateUrlInput,
   AssetPreviewTypeValidationError,
+  AuthSessionId,
+  CollaboratorId,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
@@ -1555,6 +1557,38 @@ describe("AssetAccess", () => {
       );
       expect((yield* mint("b.html")).fileRevision).toBeUndefined();
       expect((yield* mint("a.html")).fileRevision).toBe(overlapping[0]?.fileRevision);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("signs a collaborator's file only when it lands inside their shared folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-collaborator-" }),
+      );
+      const root = path.join(directory, "workspace");
+      yield* fs.makeDirectory(root);
+      yield* fs.writeFileString(path.join(root, "inside.png"), "media");
+      yield* fs.writeFileString(path.join(directory, "outside.png"), "media");
+      const collaborator = {
+        collaboratorId: CollaboratorId.make("collab:bob"),
+        sessionId: AuthSessionId.make("session:bob"),
+        target: { kind: "project_root" as const, rootPath: root },
+      };
+      const issue = (mediaPath: string) =>
+        issueAssetUrl({
+          resource: { _tag: "media-file", threadId: ThreadId.make("thread-1"), path: mediaPath },
+          workspaceRoot: root,
+          collaborator,
+        });
+      yield* issue("inside.png");
+      // A drive mapping or link can land the file outside the folder the grant was checked on.
+      const error = yield* issue("../outside.png").pipe(Effect.flip);
+      expect(error._tag).toBe("AssetWorkspaceContextNotFoundError");
+      expect((yield* issue(path.join(directory, "outside.png")).pipe(Effect.flip))._tag).toBe(
+        "AssetWorkspaceContextNotFoundError",
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

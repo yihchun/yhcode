@@ -1,4 +1,5 @@
 import { AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -7,7 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as SessionStore from "../auth/SessionStore.ts";
-import { assetGrantHolds, assetGrantLost } from "./CollaboratorAssets.ts";
+import { assetGrantHolds, assetGrantLost, collaboratorAssetGrant } from "./CollaboratorAssets.ts";
 import { CollaboratorService } from "./CollaboratorService.ts";
 import { uploadTargetAllowed, uploadTargetLost } from "./CollaboratorUploads.ts";
 import { ThreadAccessService } from "./ThreadAccessService.ts";
@@ -72,4 +73,39 @@ it.effect("revoking the minting session stops a collaborator's open download and
       yield* Fiber.join(upload);
     }).pipe(Effect.provide(layer(Deferred.await(revoked))));
   }),
+);
+
+it.effect("never grants a collaborator a home, absolute or drive path in a shared thread", () =>
+  Effect.gen(function* () {
+    const grant = (filePath: string, tag: "media-file" | "workspace-file" = "media-file") =>
+      collaboratorAssetGrant(
+        bob,
+        liveSession,
+        { _tag: tag, threadId: thread, path: filePath },
+        "/work/shared",
+      ).pipe(Effect.map(Option.isSome));
+    expect(yield* grant("src/a.png")).toBe(true);
+    for (const filePath of [
+      "C:\\Users\\owner\\.ssh\\id_rsa",
+      "c:/Users/owner/.ssh/id_rsa",
+      "\\\\server\\share\\a.png",
+      "~/.ssh/id_rsa",
+      "/etc/passwd",
+    ]) {
+      expect(yield* grant(filePath)).toBe(false);
+      expect(yield* grant(filePath, "workspace-file")).toBe(false);
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.mock(ThreadAccessService)({
+        allows: () => Effect.succeed(true),
+        visibleRootFor: (_id, target) =>
+          Effect.succeed(
+            target.startsWith("/work/shared/")
+              ? Option.some({ projectId: "project:shared" as never, rootPath: "/work/shared" })
+              : Option.none(),
+          ),
+      }),
+    ),
+  ),
 );

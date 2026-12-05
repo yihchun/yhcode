@@ -248,6 +248,27 @@ const AssetClaimsSchema = Schema.Union([
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
 const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
+
+/**
+ * Whether what a claim serves stays inside a collaborator's shared folder. The grant was checked
+ * on the requested path; a drive or home mapping, or a link, can land the signed file elsewhere.
+ */
+const claimWithinGrant = (path: Path.Path, claims: AssetClaims, grant: AssetCollaboratorGrant) => {
+  if (grant.target.kind !== "project_root") return true;
+  const root = grant.target.rootPath;
+  switch (claims.kind) {
+    case "media-file-exact":
+      return isWithinRoot(path, claims.filePath, root);
+    case "workspace-file":
+      return isWithinRoot(path, claims.workspaceRoot, root);
+    case "workspace-file-exact":
+      return isWithinRoot(path, path.join(claims.workspaceRoot, claims.relativePath), root);
+    case "project-favicon":
+      return isWithinRoot(path, path.join(claims.workspaceRoot, claims.relativePath ?? ""), root);
+    default:
+      return false;
+  }
+};
 const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
 const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
 
@@ -1036,7 +1057,10 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     claims = { ...claims, expiresAt };
   }
   if (input.collaborator !== undefined) {
-    if (COLLABORATOR_DENIED_CLAIMS.has(claims.kind)) {
+    if (
+      COLLABORATOR_DENIED_CLAIMS.has(claims.kind) ||
+      !claimWithinGrant(path, claims, input.collaborator)
+    ) {
       return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
     }
     claims = { ...claims, collaborator: input.collaborator };
