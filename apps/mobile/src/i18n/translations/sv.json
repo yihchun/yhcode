@@ -6957,7 +6957,7 @@
   "a74cb03733de05dd": "T3 Connect returnerade ett fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
   "57dea97fc7fb406f": ["T3 Connect är inte aktiverat för ", ["host"]],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": ["Din åtkomst till ", ["host"], " har upphört"],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
   "ff7dd3aab2eb7853": ["Tunneln fungerar, men T3 Code på ", ["host"], " svarade inte"],
   "d5e292bd317ce0f5": ["T3 Code på ", ["host"], " skickade ett oväntat svar"],
@@ -7015,9 +7015,9 @@
   "da20a85d67fc4a71": "Vänta några minuter. T3 Code försöker igen av sig själv.",
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
   "c132d996a2747dda": [
-    "The owner of ",
+    "Ägaren till ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    " har tagit bort dig eller stängt av delningen. Be om en ny parkopplingslänk för att komma in igen."
   ],
   "22c061bbf746d551": ["Se till att ", ["host"], " är vaken och att T3 Code körs på den."],
   "39eb7a38b5f05efa": [
@@ -7067,7 +7067,7 @@
     ["connectionId"],
     " är inte tillgänglig."
   ],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "Din åtkomst till den här miljön har upphört.",
   "14c3786a3f156c23": [
     "Den här adressen kör nu en annan T3 Code-installation (",
     ["actual"],
@@ -7124,7 +7124,7 @@
   "783fe8721ae775b4": ["Anslutningen misslyckades. Orsak: ", ["error"]],
   "9dbe8b76006179c9": "Anslutningen misslyckades",
   "d6cc08524015978e": "Väntar på godkännande",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "Åtkomst upphörd",
   "1519e7e4a83d00bb": "Det gick inte att ansluta. Återansluter...",
   "279a88b41264b2ee": "Inställningar för routning av pull requests är inte tillgängliga i den här klienten.",
   "6321741d2a855181": "Den här miljön har ingen sparad anslutningsslutpunkt.",
@@ -10853,8 +10853,8 @@
   "dccedc8ceff1d6ca": "Initialer",
   "0453cfe8fef26bcb": "Delningsnivåer",
   "aa682d8c1e05da67": "Nivåerna som Dela erbjuder. En nivå som redan finns på en delning visas fortfarande där.",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
+  "b6e422a44870b738": "Av: en medarbetares Peer Link fungerar bara över en direkt väg. Att stänga av den bryter länkar som använder T3 Connect.",
+  "24b164d50feb89e6": "Peer Links via T3 Connect",
   "46cec08fc67fa384": "Lägg till medarbetare",
   "ce98bac5837c9151": ["Upp till ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " inloggade"],
@@ -10940,7 +10940,7 @@
   "5aecefdf7630f733": "Tryck för att skanna",
   "230a7de3117292db": "Eller använd det hanterade reläet",
   "5883004554464d02": "Stäng miljöer",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": ["Din åtkomst till ", ["environment"], " har upphört"],
   "83a931e05f64c696": ["Länka flera datorer till ", ["environment"], "…"],
   "613383a88d730855": "Länka flera miljöer",
   "9a39c49efb0558f8": [
@@ -11986,7 +11986,7 @@
   "7a9aecbb0df4bf6b": ["Flytta ", ["item"], " till ", ["line"]],
   "2c1b72057929c0eb": ["Ta bort ", ["item"]],
   "82a4527547df986a": "Delning med medarbetare",
-  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
+  "13fc9c5b60f3de80": "Dela enskilda trådar med kollegor som ansluter direkt. Lägg till dem under Medarbetare för varje miljö. Nivåer över ”Endast läsa” kör agenter som du. Av loggar ut medarbetare; de måste parkoppla igen.",
   "c8c52fccfab3ed12": "Inaktiva dagar",
   "bd1801b4c1402c9f": "Standardvärdena för automatisk markering som klar skiljer sig åt",
   "a39859173ceced06": "Fäll in arbetande och övervakande trådar i avsnittet Arbetar. De återvänder överst i listan när de behöver dig. När detta är på sorteras aktiva trådar efter tid och kan inte flyttas.",

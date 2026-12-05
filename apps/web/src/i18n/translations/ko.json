@@ -2358,7 +2358,7 @@
   "a74cb03733de05dd": "T3 Connect에서 오류를 반환했습니다",
   "9cb566bb725d2984": [["host"], "의 터널을 아직 설정하는 중입니다"],
   "57dea97fc7fb406f": [["host"], "에서 T3 Connect가 켜져 있지 않습니다"],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": [["host"], "에 대한 액세스가 종료되었습니다"],
   "ec84381209552a7a": [["host"], "의 터널이 오프라인입니다"],
   "ff7dd3aab2eb7853": ["터널은 작동하지만 ", ["host"], "의 T3 Code가 응답하지 않았습니다"],
   "d5e292bd317ce0f5": [["host"], "의 T3 Code가 예상치 못한 응답을 보냈습니다"],
@@ -2409,9 +2409,8 @@
   "da20a85d67fc4a71": "몇 분 기다리세요. T3 Code가 자동으로 다시 시도합니다.",
   "e3f82d69d5f4af68": "계속 실패하면 진단 정보를 복사하여 보고하세요.",
   "c132d996a2747dda": [
-    "The owner of ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    "의 소유자가 나를 제거했거나 공유를 껐습니다. 다시 들어가려면 새 페어링 링크를 요청하세요."
   ],
   "22c061bbf746d551": [["host"], "이(가) 깨어 있고 T3 Code가 실행 중인지 확인하세요."],
   "39eb7a38b5f05efa": [
@@ -2453,7 +2452,7 @@
   "6a7eefcdebd51956": "환경 자격 증명이 올바르지 않습니다.",
   "f5ab5f07f6647836": ["연결 프로필 ", ["connectionId"], "을(를) 사용할 수 없습니다."],
   "1b71a62f4551088c": ["연결 자격 증명 ", ["connectionId"], "을(를) 사용할 수 없습니다."],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "이 환경에 대한 액세스가 종료되었습니다.",
   "14c3786a3f156c23": [
     "이 주소에서 이제 다른 T3 Code 설치가 실행 중입니다(",
     ["expected"],
@@ -2500,7 +2499,7 @@
   "783fe8721ae775b4": ["연결에 실패했습니다. 이유: ", ["error"]],
   "9dbe8b76006179c9": "연결 실패",
   "d6cc08524015978e": "승인 대기 중",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "액세스 종료됨",
   "1519e7e4a83d00bb": "연결하지 못했습니다. 다시 연결하는 중...",
   "279a88b41264b2ee": "이 클라이언트에서는 풀 리퀘스트 라우팅 기본 설정을 사용할 수 없습니다.",
   "6321741d2a855181": "이 환경에는 저장된 연결 엔드포인트가 없습니다.",
@@ -6559,7 +6558,7 @@
     ]
   ],
   "c81b748d11429657": "저장소 게시",
-  "3541623f8ef198bc": "No changes to commit.",
+  "3541623f8ef198bc": "커밋할 변경 사항이 없습니다.",
   "7f15d170cbbd82d3": [
     "푸시 및 ",
     [
@@ -10885,11 +10884,11 @@
   "bc57fdef2cf44507": [["environment"], " 서버"],
   "b83f5703f97a76a1": "서버",
   "d64269d2c1506700": "이 서버의 스레드를 숨깁니다. 환경에서 다시 켤 수 있습니다.",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": [["environment"], "에 대한 액세스가 종료되었습니다"],
   "b06850d51cab5711": [["environment"], "에서 이 기기의 승인을 기다리는 중입니다"],
   "a6528cf818473317": [["environment"], "에 다시 연결하는 중입니다"],
   "03f60bfa49fac05f": [["environment"], "이(가) 오프라인입니다"],
-  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
+  "9d34a23e813e610e": "소유자가 나를 제거했거나 공유를 껐습니다. 다시 들어가려면 새 페어링 링크를 요청하세요.",
   "231ebd12f91c2ba1": "지금 다시 시도",
   "79be67c8885af022": "다시 연결",
   "48ce6c77a1a4c1a7": [["environment"], " 서버를 업데이트할 수 없습니다"],
@@ -15362,8 +15361,8 @@
   "dccedc8ceff1d6ca": "이니셜",
   "50909281242e8901": "공유 대화상자 수준",
   "aa682d8c1e05da67": "공유에서 제공하는 수준입니다. 이미 공유에 지정된 수준은 계속 표시됩니다.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
+  "24b164d50feb89e6": "T3 Connect를 통한 Peer Link",
+  "b6e422a44870b738": "끄면 공동 작업자의 Peer Link는 직접 경로로만 작동합니다. 끄는 즉시 T3 Connect를 사용하는 링크가 끊깁니다.",
   "ce98bac5837c9151": [["mode"], "까지"],
   "1cc5cde41a380c13": [["count"], "개 로그인됨"],
   "d456e15cdef65f34": "공동 작업자를 저장하지 못했습니다.",
@@ -16512,14 +16511,14 @@
     "에서 연결하세요. 꺼져 있으면 링크를 통해 새 작업이 시작되지 않으며, 실행 중인 작업은 끝까지 진행됩니다."
   ],
   "6aa996486d10da8d": [
-    "Share single threads with teammates who connect directly. Add them in",
+    "직접 연결하는 팀원과 개별 스레드를 공유합니다.",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Sharing & access"
+      "c": "공유 및 액세스"
     },
-    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
+    "에서 추가하세요. 읽기 전용보다 높은 수준은 나로서 에이전트를 실행합니다. 끄면 공동 작업자가 로그아웃되며 다시 페어링해야 합니다."
   ],
   "ce6a3933a976ac7e": [
     "기기 패널이",
@@ -19904,7 +19903,7 @@
   "88a0f175a2ee5030": "베타 공유 게스트 초대 링크 팀원 지켜보기 T3 Connect 터널",
   "5100b41c18d510a4": "베타 다른 머신 연결 vps 피어 에이전트 원격 작업 위임",
   "6c3a192d6ffa515e": "베타 공유 스레드 팀원 공동 작업자 읽기 전용 포크 빌린 사람 beta share collaborator",
-  "bfc160849af198ce": "share thread teammate people pairing peer link initials access level revoke owner name t3 connect relay",
+  "bfc160849af198ce": "공유 스레드 팀원 사람 페어링 Peer Link 이니셜 액세스 수준 취소 소유자 이름 share collaborator T3 Connect 릴레이",
   "250a9fc4b7e8bbda": "베타 워크플로 workflow 지속 실행 자동화 단계 일정 webhook 폴더",
   "ad9c3407cab83d7a": "워크플로 기록 보관 삭제 오래된 건너뛴 실행 webhook workflow history retention skipped runs",
   "7e4e0b984dd8e00d": "베타 탭 자동 완성 다음 메시지 예측 Claude Codex 고스트 텍스트",

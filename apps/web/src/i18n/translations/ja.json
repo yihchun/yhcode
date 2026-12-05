@@ -2403,7 +2403,7 @@
   "a74cb03733de05dd": "T3 Connect がエラーを返しました",
   "9cb566bb725d2984": [["host"], " のトンネルはまだ設定中です"],
   "57dea97fc7fb406f": [["host"], " で T3 Connect が有効になっていません"],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": [["host"], " へのアクセスは終了しました"],
   "ec84381209552a7a": [["host"], " のトンネルはオフラインです"],
   "ff7dd3aab2eb7853": [
     "トンネルは動作していますが、",
@@ -2461,9 +2461,8 @@
   "da20a85d67fc4a71": "数分お待ちください。T3 Code は自動的に再試行します。",
   "e3f82d69d5f4af68": "失敗が続く場合は、診断情報をコピーして報告してください。",
   "c132d996a2747dda": [
-    "The owner of ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    " の所有者があなたを削除したか、共有をオフにしました。再び参加するには、新しいペアリングリンクを依頼してください。"
   ],
   "22c061bbf746d551": [
     ["host"],
@@ -2512,7 +2511,7 @@
   "6a7eefcdebd51956": "環境の資格情報が無効です。",
   "f5ab5f07f6647836": ["接続プロファイル ", ["connectionId"], " は利用できません。"],
   "1b71a62f4551088c": ["接続の資格情報 ", ["connectionId"], " は利用できません。"],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "この環境へのアクセスは終了しました。",
   "14c3786a3f156c23": [
     "このアドレスでは別の T3 Code が動作しています（",
     ["expected"],
@@ -2553,7 +2552,7 @@
   "783fe8721ae775b4": ["接続に失敗しました。理由: ", ["error"]],
   "9dbe8b76006179c9": "接続に失敗しました",
   "d6cc08524015978e": "承認を待っています",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "アクセス終了",
   "1519e7e4a83d00bb": "接続に失敗しました。再接続しています...",
   "279a88b41264b2ee": "このクライアントではプルリクエストのルーティング設定を利用できません。",
   "6321741d2a855181": "この環境には保存された接続エンドポイントがありません。",
@@ -6664,7 +6663,7 @@
     ]
   ],
   "c81b748d11429657": "リポジトリを公開",
-  "3541623f8ef198bc": "No changes to commit.",
+  "3541623f8ef198bc": "コミットする変更はありません。",
   "7f15d170cbbd82d3": [
     [
       "term",
@@ -11034,11 +11033,11 @@
   "bc57fdef2cf44507": [["environment"], " サーバー"],
   "b83f5703f97a76a1": "サーバー",
   "d64269d2c1506700": "このサーバーのスレッドを非表示にします。[環境] で再びオンにできます。",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": [["environment"], " へのアクセスは終了しました"],
   "b06850d51cab5711": [["environment"], " はこのデバイスの承認を待っています"],
   "a6528cf818473317": [["environment"], " に再接続しています"],
   "03f60bfa49fac05f": [["environment"], " はオフラインです"],
-  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
+  "9d34a23e813e610e": "所有者があなたを削除したか、共有をオフにしました。再び参加するには、新しいペアリングリンクを依頼してください。",
   "231ebd12f91c2ba1": "今すぐ再試行",
   "79be67c8885af022": "再接続",
   "48ce6c77a1a4c1a7": [["environment"], " サーバーを更新できませんでした"],
@@ -15443,8 +15442,8 @@
   "dccedc8ceff1d6ca": "イニシャル",
   "50909281242e8901": "共有ダイアログのレベル",
   "aa682d8c1e05da67": "「共有」で選べるレベルです。すでに共有に設定されているレベルは引き続き表示されます。",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
+  "24b164d50feb89e6": "T3 Connect 経由の Peer Link",
+  "b6e422a44870b738": "オフの場合、共同作業者の Peer Link は直接ルートでのみ使えます。オフにすると、T3 Connect を使うリンクは切断されます。",
   "ce98bac5837c9151": [["mode"], " まで"],
   "1cc5cde41a380c13": [["count"], " 件サインイン中"],
   "d456e15cdef65f34": "共同作業者を保存できませんでした。",
@@ -16608,14 +16607,14 @@
     " でリンクしてください。オフの間はリンク経由で新しい処理は開始されませんが、実行中のタスクは完了します。"
   ],
   "6aa996486d10da8d": [
-    "Share single threads with teammates who connect directly. Add them in",
+    "直接接続するチームメイトと、個々のスレッドを共有します。",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Sharing & access"
+      "c": "共有とアクセス"
     },
-    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
+    " で追加してください。「閲覧のみ」より上のレベルでは、あなたとしてエージェントが実行されます。オフにすると共同作業者はサインアウトされ、再ペアリングが必要です。"
   ],
   "ce6a3933a976ac7e": [
     "デバイスパネルが、",
@@ -20039,7 +20038,7 @@
   "88a0f175a2ee5030": "ベータ 共有 ゲスト 招待 リンク チームメイト 閲覧 T3 Connect トンネル beta share guest",
   "5100b41c18d510a4": "ベータ リンク 別のマシン VPS ピア エージェント そこで作業 委任 beta link machine",
   "6c3a192d6ffa515e": "ベータ 共有 スレッド チームメイト 共同作業者 閲覧のみ フォーク 借用 ユーザー beta share collaborator",
-  "bfc160849af198ce": "share thread teammate people pairing peer link initials access level revoke owner name t3 connect relay",
+  "bfc160849af198ce": "共有 スレッド チームメイト ユーザー ペアリング Peer Link イニシャル アクセスレベル 取り消し 所有者 名前 share collaborator T3 Connect リレー",
   "250a9fc4b7e8bbda": "ベータ ワークフロー 永続 実行 自動化 ステップ スケジュール webhook フォルダー beta workflow",
   "ad9c3407cab83d7a": "ワークフロー 履歴 保持 削除 古い スキップ 実行 webhook workflow history retention skipped runs",
   "7e4e0b984dd8e00d": "ベータ Tab 補完 次のメッセージを予測 Claude Codex ゴーストテキスト autocomplete",

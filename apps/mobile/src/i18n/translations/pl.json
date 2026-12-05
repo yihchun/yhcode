@@ -7682,7 +7682,7 @@
   "a74cb03733de05dd": "T3 Connect zwrócił błąd",
   "9cb566bb725d2984": ["Tunel ", ["host"], " jest nadal konfigurowany"],
   "57dea97fc7fb406f": ["T3 Connect nie jest włączony dla ", ["host"]],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": ["Twój dostęp do ", ["host"], " się zakończył"],
   "ec84381209552a7a": ["Tunel ", ["host"], " jest offline"],
   "ff7dd3aab2eb7853": ["Tunel działa, ale T3 Code na ", ["host"], " nie odpowiedział"],
   "d5e292bd317ce0f5": ["T3 Code na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
@@ -7740,9 +7740,9 @@
   "da20a85d67fc4a71": "Odczekaj kilka minut. T3 Code ponowi próbę sam.",
   "e3f82d69d5f4af68": "Jeśli problem się powtarza, skopiuj diagnostykę i zgłoś to.",
   "c132d996a2747dda": [
-    "The owner of ",
+    "Właściciel ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    " usunął cię lub wyłączył udostępnianie. Poproś go o nowy link parowania, aby wrócić."
   ],
   "22c061bbf746d551": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim T3 Code."],
   "39eb7a38b5f05efa": [
@@ -7788,7 +7788,7 @@
   "6a7eefcdebd51956": "Poświadczenie środowiska jest nieprawidłowe.",
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "Twój dostęp do tego środowiska się zakończył.",
   "14c3786a3f156c23": [
     "Ten adres prowadzi teraz do innej instalacji T3 Code (",
     ["actual"],
@@ -7847,7 +7847,7 @@
   "783fe8721ae775b4": ["Połączenie nie powiodło się. Powód: ", ["error"]],
   "9dbe8b76006179c9": "Połączenie nie powiodło się",
   "d6cc08524015978e": "Oczekiwanie na zatwierdzenie",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "Dostęp zakończony",
   "1519e7e4a83d00bb": "Nie udało się połączyć. Łączenie ponownie...",
   "279a88b41264b2ee": "Preferencje routingu pull requestów są niedostępne na tym kliencie.",
   "6321741d2a855181": "To środowisko nie ma zapisanego punktu końcowego połączenia.",
@@ -11878,8 +11878,8 @@
   "dccedc8ceff1d6ca": "Inicjały",
   "0453cfe8fef26bcb": "Poziomy udostępniania",
   "aa682d8c1e05da67": "Poziomy, które oferuje Udostępnij. Poziom przypisany już do udostępnienia nadal się tam wyświetla.",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
+  "b6e422a44870b738": "Gdy wyłączone, Peer Link współpracownika działa tylko przez bezpośrednią trasę. Wyłączenie zrywa linki korzystające z T3 Connect.",
+  "24b164d50feb89e6": "Peer Linki przez T3 Connect",
   "46cec08fc67fa384": "Dodaj współpracownika",
   "ce98bac5837c9151": ["Do: ", ["mode"]],
   "1cc5cde41a380c13": ["Zalogowani: ", ["count"]],
@@ -11961,7 +11961,7 @@
   "5aecefdf7630f733": "Dotknij, aby zeskanować",
   "230a7de3117292db": "Albo skorzystaj z zarządzanego Relay",
   "5883004554464d02": "Zamknij środowiska",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": ["Twój dostęp do ", ["environment"], " się zakończył"],
   "83a931e05f64c696": ["Połącz kilka maszyn z ", ["environment"], "…"],
   "613383a88d730855": "Połącz kilka środowisk",
   "9a39c49efb0558f8": [
@@ -13064,7 +13064,7 @@
   "7a9aecbb0df4bf6b": ["Przenieś ", ["item"], " do: ", ["line"]],
   "2c1b72057929c0eb": ["Usuń: ", ["item"]],
   "82a4527547df986a": "Udostępnianie współpracownikom",
-  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
+  "13fc9c5b60f3de80": "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji Współpracownicy danego środowiska. Poziomy powyżej „Tylko odczyt” uruchamiają agentów jako Ty. Wyłączenie wylogowuje współpracowników; muszą sparować się ponownie.",
   "c8c52fccfab3ed12": "Dni bezczynności",
   "bd1801b4c1402c9f": "Domyślne automatyczne dokańczanie różni się",
   "a39859173ceced06": "Składaj wątki robocze i monitorujące do Sekcji roboczej. Wracają na górę listy, gdy Cię potrzebują. Gdy to jest włączone, aktywne wątki są uporządkowane według czasu i nie można ich przenosić.",

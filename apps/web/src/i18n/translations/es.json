@@ -2676,7 +2676,7 @@
   "a74cb03733de05dd": "T3 Connect devolvió un error",
   "9cb566bb725d2984": ["El túnel de ", ["host"], " aún se está configurando"],
   "57dea97fc7fb406f": ["T3 Connect no está activado en ", ["host"]],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": ["Tu acceso a ", ["host"], " ha terminado"],
   "ec84381209552a7a": ["El túnel de ", ["host"], " no tiene conexión"],
   "ff7dd3aab2eb7853": ["El túnel funciona, pero T3 Code en ", ["host"], " no respondió"],
   "d5e292bd317ce0f5": ["T3 Code en ", ["host"], " envió una respuesta inesperada"],
@@ -2730,9 +2730,9 @@
   "da20a85d67fc4a71": "Espera unos minutos. T3 Code lo reintenta solo.",
   "e3f82d69d5f4af68": "Si sigue fallando, copia el diagnóstico e infórmalo.",
   "c132d996a2747dda": [
-    "The owner of ",
+    "El propietario de ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    " te ha quitado o ha desactivado el uso compartido. Pídele un nuevo enlace de emparejamiento para volver a entrar."
   ],
   "22c061bbf746d551": [
     "Asegúrate de que ",
@@ -2783,7 +2783,7 @@
   "6a7eefcdebd51956": "La credencial del entorno no es válida.",
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "Tu acceso a este entorno ha terminado.",
   "14c3786a3f156c23": [
     "Esta dirección ahora ejecuta otra instalación de T3 Code (",
     ["actual"],
@@ -2841,7 +2841,7 @@
   "783fe8721ae775b4": ["Falló la conexión. Motivo: ", ["error"]],
   "9dbe8b76006179c9": "Falló la conexión",
   "d6cc08524015978e": "Esperando aprobación",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "Acceso terminado",
   "1519e7e4a83d00bb": "No se pudo conectar. Reconectando...",
   "279a88b41264b2ee": "Las preferencias de enrutamiento de pull requests no están disponibles en este cliente.",
   "6321741d2a855181": "Este entorno no tiene un endpoint de conexión guardado.",
@@ -7020,7 +7020,7 @@
     ]
   ],
   "c81b748d11429657": "Publicar repositorio",
-  "3541623f8ef198bc": "No changes to commit.",
+  "3541623f8ef198bc": "No hay cambios para confirmar.",
   "7f15d170cbbd82d3": [
     "Push y crear ",
     [
@@ -11545,11 +11545,11 @@
   "bc57fdef2cf44507": ["Servidor ", ["environment"]],
   "b83f5703f97a76a1": "servidor",
   "d64269d2c1506700": "Oculta los hilos de este servidor. Vuelve a activarlo en Entornos.",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": ["Tu acceso a ", ["environment"], " ha terminado"],
   "b06850d51cab5711": [["environment"], " está esperando para aprobar este dispositivo"],
   "a6528cf818473317": [["environment"], " se está reconectando"],
   "03f60bfa49fac05f": [["environment"], " no tiene conexión"],
-  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
+  "9d34a23e813e610e": "El propietario te ha quitado o ha desactivado el uso compartido. Pídele un nuevo enlace de emparejamiento para volver a entrar.",
   "231ebd12f91c2ba1": "Reintentar ahora",
   "79be67c8885af022": "Volver a conectar",
   "48ce6c77a1a4c1a7": ["No se pudo actualizar el servidor ", ["environment"]],
@@ -16263,8 +16263,8 @@
   "dccedc8ceff1d6ca": "Iniciales",
   "50909281242e8901": "Niveles del diálogo Compartir",
   "aa682d8c1e05da67": "Los niveles que ofrece Compartir. Un nivel que ya tiene un uso compartido se sigue mostrando ahí.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
+  "24b164d50feb89e6": "Peer Links a través de T3 Connect",
+  "b6e422a44870b738": "Desactivado, el Peer Link de un colaborador solo funciona por una ruta directa. Al desactivarlo se cortan los enlaces que usan T3 Connect.",
   "ce98bac5837c9151": ["Hasta ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " con sesión iniciada"],
   "d456e15cdef65f34": "No se pudo guardar el colaborador.",
@@ -17442,14 +17442,14 @@
     ". Mientras esté desactivado, no se inicia nada nuevo a través de un vínculo; las tareas en curso terminan."
   ],
   "6aa996486d10da8d": [
-    "Share single threads with teammates who connect directly. Add them in",
+    "Comparte hilos concretos con compañeros que se conectan directamente. Añádelos en",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Sharing & access"
+      "c": "Compartir y acceso"
     },
-    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
+    ". Los niveles por encima de Solo lectura ejecutan agentes como tú. Al desactivarlo se cierra la sesión de los colaboradores; deberán emparejarse de nuevo."
   ],
   "ce6a3933a976ac7e": [
     "Permite que el panel Dispositivo alquile simuladores y emuladores de tu propio",
@@ -20924,7 +20924,7 @@
   "88a0f175a2ee5030": "beta compartir invitado invitar enlace compañero ver t3 connect túnel",
   "5100b41c18d510a4": "beta vincular otra máquina vps agentes pares trabajar allí delegar",
   "6c3a192d6ffa515e": "beta compartir hilo compañero colaborador solo lectura bifurcar prestado personas",
-  "bfc160849af198ce": "share thread teammate people pairing peer link initials access level revoke owner name t3 connect relay",
+  "bfc160849af198ce": "compartir hilo compañero personas emparejamiento peer link iniciales nivel de acceso revocar propietario nombre t3 connect relay",
   "250a9fc4b7e8bbda": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
   "ad9c3407cab83d7a": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "7e4e0b984dd8e00d": "beta tab autocompletar predecir siguiente mensaje claude codex texto fantasma",

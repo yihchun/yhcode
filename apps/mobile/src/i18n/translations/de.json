@@ -6980,7 +6980,7 @@
   "a74cb03733de05dd": "T3 Connect hat einen Fehler zurückgegeben",
   "9cb566bb725d2984": ["Der Tunnel von ", ["host"], " wird noch eingerichtet"],
   "57dea97fc7fb406f": ["T3 Connect ist für ", ["host"], " nicht aktiviert"],
-  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
+  "f219784d5331d4e5": ["Dein Zugriff auf ", ["host"], " wurde beendet"],
   "ec84381209552a7a": ["Der Tunnel von ", ["host"], " ist offline"],
   "ff7dd3aab2eb7853": [
     "Der Tunnel funktioniert, aber T3 Code auf ",
@@ -7042,9 +7042,9 @@
   "da20a85d67fc4a71": "Warte ein paar Minuten. T3 Code versucht es von selbst erneut.",
   "e3f82d69d5f4af68": "Wenn es weiter fehlschlägt, kopiere die Diagnosedaten und melde den Fehler.",
   "c132d996a2747dda": [
-    "The owner of ",
+    "Der Besitzer von ",
     ["host"],
-    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+    " hat dich entfernt oder die Freigabe ausgeschaltet. Bitte um einen neuen Kopplungslink, um wieder Zugriff zu bekommen."
   ],
   "22c061bbf746d551": ["Stelle sicher, dass ", ["host"], " wach ist und T3 Code darauf läuft."],
   "39eb7a38b5f05efa": [
@@ -7090,7 +7090,7 @@
   "6a7eefcdebd51956": "Die Zugangsdaten der Umgebung sind ungültig.",
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
-  "0c6351625399f2eb": "Your access to this environment ended.",
+  "0c6351625399f2eb": "Dein Zugriff auf diese Umgebung wurde beendet.",
   "14c3786a3f156c23": [
     "Unter dieser Adresse läuft jetzt eine andere T3 Code-Installation (",
     ["actual"],
@@ -7150,7 +7150,7 @@
   "783fe8721ae775b4": ["Verbindung fehlgeschlagen. Grund: ", ["error"]],
   "9dbe8b76006179c9": "Verbindung fehlgeschlagen",
   "d6cc08524015978e": "Wartet auf Genehmigung",
-  "9547d15a5f00f09d": "Access ended",
+  "9547d15a5f00f09d": "Zugriff beendet",
   "1519e7e4a83d00bb": "Verbindung fehlgeschlagen. Verbinde neu...",
   "279a88b41264b2ee": "Einstellungen für das Pull-Request-Routing sind auf diesem Client nicht verfügbar.",
   "6321741d2a855181": "Diese Umgebung hat keinen gespeicherten Verbindungsendpunkt.",
@@ -10964,8 +10964,8 @@
   "dccedc8ceff1d6ca": "Initialen",
   "0453cfe8fef26bcb": "Freigabestufen",
   "aa682d8c1e05da67": "Die Stufen, die „Teilen“ anbietet. Eine Stufe, die eine Freigabe schon hat, wird dort weiter angezeigt.",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
+  "b6e422a44870b738": "Aus: Der Peer Link eines Mitwirkenden funktioniert nur über eine direkte Route. Ausschalten trennt Links, die T3 Connect nutzen.",
+  "24b164d50feb89e6": "Peer Links über T3 Connect",
   "46cec08fc67fa384": "Mitwirkende Person hinzufügen",
   "ce98bac5837c9151": ["Bis ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " angemeldet"],
@@ -11051,7 +11051,7 @@
   "5aecefdf7630f733": "Zum Scannen tippen",
   "230a7de3117292db": "Oder das verwaltete Relay verwenden",
   "5883004554464d02": "Umgebungen schließen",
-  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
+  "0b85e906f5622cd5": ["Dein Zugriff auf ", ["environment"], " wurde beendet"],
   "83a931e05f64c696": ["Mehrere Rechner mit ", ["environment"], " verknüpfen…"],
   "613383a88d730855": "Mehrere Umgebungen verknüpfen",
   "9a39c49efb0558f8": [
@@ -12106,7 +12106,7 @@
   "7a9aecbb0df4bf6b": [["item"], " nach ", ["line"], " verschieben"],
   "2c1b72057929c0eb": [["item"], " entfernen"],
   "82a4527547df986a": "Freigabe für Mitwirkende",
-  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
+  "13fc9c5b60f3de80": "Teile einzelne Threads mit Teammitgliedern, die sich direkt verbinden. Füge sie unter „Mitwirkende“ der jeweiligen Umgebung hinzu. Stufen über „Nur lesen“ lassen Agenten als dich laufen. Aus meldet Mitwirkende ab; sie müssen neu koppeln.",
   "c8c52fccfab3ed12": "Inaktive Tage",
   "bd1801b4c1402c9f": "Standards für automatisches Erledigen unterscheiden sich",
   "a39859173ceced06": "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken in der Liste wieder nach oben, sobald sie dich brauchen. Solange das aktiv ist, werden aktive Threads nach Zeit sortiert und können nicht verschoben werden.",
