@@ -10918,8 +10918,6 @@
   "dccedc8ceff1d6ca": "Iniciais",
   "0453cfe8fef26bcb": "Níveis de compartilhamento",
   "aa682d8c1e05da67": "Os níveis que Compartilhar oferece. Um nível que já está em um compartilhamento continua aparecendo lá.",
-  "b6e422a44870b738": "Desativado, o Peer Link de um colaborador só funciona por uma rota direta. Desativar corta os links que usam o T3 Connect.",
-  "24b164d50feb89e6": "Peer Links pelo T3 Connect",
   "46cec08fc67fa384": "Adicionar colaborador",
   "ce98bac5837c9151": ["Até ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " conectado(s)"],

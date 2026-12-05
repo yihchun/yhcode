@@ -10989,8 +10989,6 @@
   "dccedc8ceff1d6ca": "Initiales",
   "0453cfe8fef26bcb": "Niveaux de partage",
   "aa682d8c1e05da67": "Les niveaux que propose Partager. Un niveau déjà attribué à un partage y reste affiché.",
-  "b6e422a44870b738": "Désactivé, le Peer Link d’un collaborateur ne fonctionne que par une route directe. Le désactiver coupe les liens qui passent par T3 Connect.",
-  "24b164d50feb89e6": "Peer Links via T3 Connect",
   "46cec08fc67fa384": "Ajouter un collaborateur",
   "ce98bac5837c9151": ["Jusqu’à ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " connecté(s)"],

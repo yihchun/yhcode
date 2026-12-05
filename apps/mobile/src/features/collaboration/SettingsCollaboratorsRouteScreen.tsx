@@ -96,7 +96,6 @@ export function SettingsCollaboratorsRouteScreen({
             ownerDisplayName={settings.ownerDisplayName}
             ownerInitials={settings.ownerInitials}
             enabledShareAccessLevels={settings.enabledShareAccessLevels}
-            relayedPeerLinksEnabled={settings.collaboratorRelayedPeerLinksEnabled}
           />
         ) : (
           <Text className="px-2 text-sm text-foreground-muted">
@@ -113,7 +112,6 @@ function CollaboratorsContent(props: {
   readonly ownerDisplayName: string | null;
   readonly ownerInitials: string | null;
   readonly enabledShareAccessLevels: ReadonlyArray<CollaboratorAccessLevel>;
-  readonly relayedPeerLinksEnabled: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -142,7 +140,6 @@ function CollaboratorsContent(props: {
       CollaboratorAccessLevel,
       ...CollaboratorAccessLevel[],
     ];
-    readonly collaboratorRelayedPeerLinksEnabled?: boolean;
   }) => void updateSettings({ environmentId, input: { patch } });
 
   const issueInvite = async (collaborator: Collaborator, profile: CollaboratorPairingProfile) => {
@@ -279,17 +276,6 @@ function CollaboratorsContent(props: {
             />
           );
         })}
-      </ListSection>
-
-      <ListSection
-        footer={gt`Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.`}
-      >
-        <SettingsSwitchRow
-          label={gt`Peer Links over T3 Connect`}
-          value={props.relayedPeerLinksEnabled}
-          disabled={!canWrite}
-          onValueChange={(next) => saveSettings({ collaboratorRelayedPeerLinksEnabled: next })}
-        />
       </ListSection>
 
       <ListSection title={gt`Collaborators`}>

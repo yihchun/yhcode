@@ -975,27 +975,15 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
 
-const layerCollaboratorOAuthWith = (collaboratorRelayedPeerLinksEnabled: boolean) =>
-  McpOAuth.layer.pipe(
-    Layer.provideMerge(layerEnvironmentAuth),
-    Layer.provide(
-      ServerSettings.layerTest({
-        linkedEnvironmentsEnabled: true,
-        collaboratorSharingEnabled: true,
-        collaboratorRelayedPeerLinksEnabled,
-      }),
-    ),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  );
-const layerCollaboratorOAuth = layerCollaboratorOAuthWith(false);
+const layerCollaboratorOAuth = McpOAuth.layer.pipe(
+  Layer.provideMerge(layerEnvironmentAuth),
+  Layer.provide(
+    ServerSettings.layerTest({ linkedEnvironmentsEnabled: true, collaboratorSharingEnabled: true }),
+  ),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
-// Cloudflare's edge sets this on every request it forwards through the T3 Connect tunnel.
-const RELAYED = { headers: { "cf-ray": "8f00000000000000-IAD" } };
-
-const signInWithCollaboratorCode = (
-  beforeExchange: Effect.Effect<void>,
-  options?: { readonly relayed?: boolean; readonly code?: string },
-) =>
+const signInWithCollaboratorCode = (beforeExchange: Effect.Effect<void>) =>
   Effect.gen(function* () {
     const oauth = yield* McpOAuth.McpOAuth;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -1007,17 +995,12 @@ const signInWithCollaboratorCode = (
       defaultAccess: "write_full",
       createdAt: "2026-12-01T00:00:00.000Z",
     });
-    const code =
-      options?.code === undefined
-        ? yield* auth.issuePairingCredential({
-            collaboratorId: CollaboratorId.make("collab:bob"),
-            access: "full-access",
-            purpose: "peer-link",
-          })
-        : { credential: options.code };
-    const request = HttpServerRequest.fromWeb(
-      at("/oauth/mcp/token", options?.relayed === true ? RELAYED : undefined),
-    );
+    const code = yield* auth.issuePairingCredential({
+      collaboratorId: CollaboratorId.make("collab:bob"),
+      access: "full-access",
+      purpose: "peer-link",
+    });
+    const request = HttpServerRequest.fromWeb(at("/oauth/mcp/token"));
     const urls = McpOAuth.requestUrls(request);
     const client = yield* oauth.register({
       client_name: "T3 Code · Bob's laptop",
@@ -1087,50 +1070,4 @@ it.effect("refuses the exchange when a collaborator is signed out after approval
     );
     expect(refused).toMatchObject({ error: "invalid_grant" });
   }).pipe(Effect.provide(layerCollaboratorOAuth)),
-);
-
-const mcpRequest = (token: string, init?: { readonly headers: Record<string, string> }) =>
-  HttpServerRequest.fromWeb(
-    at("/mcp", { headers: { authorization: `Bearer ${token}`, ...init?.headers } }),
-  );
-
-it.effect("keeps a collaborator's Peer Link off T3 Connect by default", () =>
-  Effect.gen(function* () {
-    const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const collaborators = yield* Collaborators.CollaboratorRepository;
-    yield* collaborators.create({
-      id: CollaboratorId.make("collab:bob"),
-      name: "Bob",
-      initials: "B",
-      defaultAccess: "write_full",
-      createdAt: "2026-12-01T00:00:00.000Z",
-    });
-    const code = yield* auth.issuePairingCredential({
-      collaboratorId: CollaboratorId.make("collab:bob"),
-      access: "full-access",
-      purpose: "peer-link",
-    });
-    const refused = yield* Effect.flip(
-      signInWithCollaboratorCode(Effect.void, { relayed: true, code: code.credential }),
-    );
-    expect(refused).toMatchObject({ reason: "collaborator_direct_only" });
-    // Refused before it was spent: the same code still links over a direct route.
-    const token = yield* signInWithCollaboratorCode(Effect.void, { code: code.credential });
-    const direct = yield* auth.authenticateMcpClient(mcpRequest(token.access_token));
-    expect(direct.collaboratorId).toBe("collab:bob");
-    const relayed = yield* Effect.flip(
-      auth.authenticateMcpClient(mcpRequest(token.access_token, RELAYED)),
-    );
-    expect(relayed._tag).toBe("ServerAuthInvalidCredentialError");
-  }).pipe(Effect.provide(layerCollaboratorOAuth)),
-);
-
-it.effect("lets a collaborator's Peer Link use T3 Connect when the owner allows it", () =>
-  Effect.gen(function* () {
-    const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const token = yield* signInWithCollaboratorCode(Effect.void, { relayed: true });
-    expect(token.collaborator_id).toBe("collab:bob");
-    const relayed = yield* auth.authenticateMcpClient(mcpRequest(token.access_token, RELAYED));
-    expect(relayed.collaboratorId).toBe("collab:bob");
-  }).pipe(Effect.provide(layerCollaboratorOAuthWith(true))),
 );

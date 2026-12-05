@@ -37,10 +37,11 @@ import {
   clientRpcRequiredScopes,
 } from "./clientRpcPermissions.ts";
 import { COLLABORATOR_WS_METHODS, CollaboratorWsRpcGroup } from "./rpc.ts";
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsPatch } from "./settings.ts";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings, ServerSettingsPatch } from "./settings.ts";
 
 const bob = CollaboratorId.make("collab:bob");
 const carol = CollaboratorId.make("collab:carol");
+const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const succeeds = (schema: Schema.Top, value: unknown) =>
   Exit.isSuccess(Schema.decodeUnknownExit(schema as Schema.Codec<unknown, unknown>)(value));
 
@@ -171,7 +172,6 @@ describe("collaborator RPCs", () => {
 describe("collaborator settings", () => {
   it("keeps sharing off with every Share dialog level enabled by default", () => {
     expect(DEFAULT_SERVER_SETTINGS.collaboratorSharingEnabled).toBe(false);
-    expect(DEFAULT_SERVER_SETTINGS.collaboratorRelayedPeerLinksEnabled).toBe(false);
     expect(DEFAULT_SERVER_SETTINGS.enabledShareAccessLevels).toEqual([
       "read",
       "read_fork",
@@ -182,6 +182,15 @@ describe("collaborator settings", () => {
     expect(succeeds(ServerSettingsPatch, { enabledShareAccessLevels: [] })).toBe(false);
     expect(succeeds(ServerSettingsPatch, { ownerInitials: "abc" })).toBe(false);
     expect(succeeds(ServerSettingsPatch, { ownerInitials: null })).toBe(true);
+  });
+
+  it("still reads a settings file saved with the removed relayed Peer Links switch", () => {
+    const settings = decodeServerSettings({
+      collaboratorSharingEnabled: true,
+      collaboratorRelayedPeerLinksEnabled: true,
+    });
+    expect(settings.collaboratorSharingEnabled).toBe(true);
+    expect(settings).not.toHaveProperty("collaboratorRelayedPeerLinksEnabled");
   });
 });
 

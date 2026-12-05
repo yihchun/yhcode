@@ -10738,8 +10738,6 @@
   "dccedc8ceff1d6ca": "Initials",
   "0453cfe8fef26bcb": "Share levels",
   "aa682d8c1e05da67": "The levels Share offers. A level already on a share keeps showing there.",
-  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
-  "24b164d50feb89e6": "Peer Links over T3 Connect",
   "46cec08fc67fa384": "Add collaborator",
   "ce98bac5837c9151": ["Up to ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " signed in"],

@@ -21,7 +21,6 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { isRelayedRequest } from "../auth/utils.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -40,22 +39,14 @@ const encodeStreamItem = Schema.encodeEffect(
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 
-/**
- * Completes once settings stop admitting the link: Linked environments turned off, or, for a
- * collaborator's link through T3 Connect, relayed collaborator Peer Links turned off.
- */
+/** Completes once Linked environments is turned off. */
 export const linkSettingsTurnedOff = (
   settings: Pick<ServerSettings.ServerSettingsService["Service"], "streamChanges">,
-  relayedCollaborator: boolean,
 ) =>
   settings.streamChanges.pipe(
-    Stream.filter(
-      (current) =>
-        !current.linkedEnvironmentsEnabled ||
-        (relayedCollaborator && !current.collaboratorRelayedPeerLinksEnabled),
-    ),
+    Stream.filter((current) => !current.linkedEnvironmentsEnabled),
     Stream.runHead,
-    // A stream that ends without turning either off revokes nothing.
+    // A stream that ends without turning it off revokes nothing.
     Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: () => Effect.void })),
   );
 
@@ -113,10 +104,7 @@ const admitLink = Effect.gen(function* () {
         Effect.asVoid,
       ),
       sessionEnded,
-      linkSettingsTurnedOff(
-        settings,
-        client.value.collaboratorId !== undefined && isRelayedRequest(request),
-      ),
+      linkSettingsTurnedOff(settings),
       access.value,
     ]),
   };

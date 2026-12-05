@@ -52,7 +52,6 @@ import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
-import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -91,7 +90,6 @@ export function CollaboratorsSettings({
       ownerDisplayName={settings.ownerDisplayName}
       ownerInitials={settings.ownerInitials}
       enabledShareAccessLevels={settings.enabledShareAccessLevels}
-      relayedPeerLinksEnabled={settings.collaboratorRelayedPeerLinksEnabled}
       linkedEnvironmentsEnabled={settings.linkedEnvironmentsEnabled}
     />
   );
@@ -104,7 +102,6 @@ function CollaboratorsSection({
   ownerDisplayName,
   ownerInitials,
   enabledShareAccessLevels,
-  relayedPeerLinksEnabled,
   linkedEnvironmentsEnabled,
 }: {
   readonly environmentId: EnvironmentId;
@@ -113,7 +110,6 @@ function CollaboratorsSection({
   readonly ownerDisplayName: string | null;
   readonly ownerInitials: string | null;
   readonly enabledShareAccessLevels: ReadonlyArray<CollaboratorAccessLevel>;
-  readonly relayedPeerLinksEnabled: boolean;
   readonly linkedEnvironmentsEnabled: boolean;
 }) {
   const gt = useGT();
@@ -136,7 +132,6 @@ function CollaboratorsSection({
       CollaboratorAccessLevel,
       ...CollaboratorAccessLevel[],
     ];
-    readonly collaboratorRelayedPeerLinksEnabled?: boolean;
   }) => void updateSettings({ environmentId, input: { patch } });
 
   const issuePairingLink = async (
@@ -281,20 +276,6 @@ function CollaboratorsSection({
           })}
         </div>
       </SettingsRow>
-      <SettingsRow
-        title={gt`Peer Links over T3 Connect`}
-        description={gt`Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.`}
-        control={
-          <Switch
-            checked={relayedPeerLinksEnabled}
-            disabled={!canWriteAccess}
-            onCheckedChange={(checked) =>
-              saveSettings({ collaboratorRelayedPeerLinksEnabled: Boolean(checked) })
-            }
-            aria-label={gt`Peer Links over T3 Connect`}
-          />
-        }
-      />
       {list.error !== null ? (
         <p role="alert" className="px-4 py-3 text-destructive text-xs sm:px-5">
           {list.error}

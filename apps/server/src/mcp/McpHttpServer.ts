@@ -33,7 +33,6 @@ import {
 
 import packageJson from "../../package.json" with { type: "json" };
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
-import { isRelayedRequest } from "../auth/utils.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -335,21 +334,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const body = response.body;
     if (client === undefined || Option.isNone(sessions) || body._tag !== "Stream") return response;
     if (request.headers["mcp-method"] === "events/stream") return response;
-    const sessionEnded = sessions.value
+    const invalidated = sessions.value
       .awaitInvalidation(AuthSessionId.make(client.sessionId))
       .pipe(Effect.ignore);
-    // A collaborator's relayed call was admitted while relayed Peer Links were on; it ends with them.
-    const invalidated =
-      client.collaboratorId !== undefined && isRelayedRequest(request)
-        ? Effect.raceFirst(
-            sessionEnded,
-            serverSettings.streamChanges.pipe(
-              Stream.filter((settings) => !settings.collaboratorRelayedPeerLinksEnabled),
-              Stream.runHead,
-              Effect.asVoid,
-            ),
-          )
-        : sessionEnded;
     return HttpServerResponse.setBody(
       response,
       HttpBody.stream(

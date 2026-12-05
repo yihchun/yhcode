@@ -10964,8 +10964,6 @@
   "dccedc8ceff1d6ca": "Initialen",
   "0453cfe8fef26bcb": "Freigabestufen",
   "aa682d8c1e05da67": "Die Stufen, die „Teilen“ anbietet. Eine Stufe, die eine Freigabe schon hat, wird dort weiter angezeigt.",
-  "b6e422a44870b738": "Aus: Der Peer Link eines Mitwirkenden funktioniert nur über eine direkte Route. Ausschalten trennt Links, die T3 Connect nutzen.",
-  "24b164d50feb89e6": "Peer Links über T3 Connect",
   "46cec08fc67fa384": "Mitwirkende Person hinzufügen",
   "ce98bac5837c9151": ["Bis ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " angemeldet"],

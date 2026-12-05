@@ -62,11 +62,6 @@ checked again on every use.
   tool allowlist in [`McpCollaboratorAccess`](../../apps/server/src/mcp/McpCollaboratorAccess.ts),
   whatever access the link was approved at: unlike `linkOrigin`, full access does not unfence it.
   It never forwards to this environment's own linked environments and gets no milestone events.
-  Unless `collaboratorRelayedPeerLinksEnabled` is on, it is refused over T3 Connect at the approval
-  page (leaving the code unspent) and on every `/mcp` and linked-thread request. A request counts
-  as relayed when it carries `cf-ray`, which Cloudflare's edge sets on all tunnel traffic; a
-  spoofed one only gets a direct caller refused
-  ([`isRelayedRequest`](../../apps/server/src/auth/utils.ts)).
 - **Shared threads keep a sticky MCP fence.** Sharing a thread fences what its agents reach over
   T3 Code's MCP tools: a thread one collaborator borrowed sees what that collaborator sees, and any
   other share limits the thread to itself and its subagents. The fence lives in the thread's

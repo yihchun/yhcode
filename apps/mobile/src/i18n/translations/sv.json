@@ -10853,8 +10853,6 @@
   "dccedc8ceff1d6ca": "Initialer",
   "0453cfe8fef26bcb": "Delningsnivåer",
   "aa682d8c1e05da67": "Nivåerna som Dela erbjuder. En nivå som redan finns på en delning visas fortfarande där.",
-  "b6e422a44870b738": "Av: en medarbetares Peer Link fungerar bara över en direkt väg. Att stänga av den bryter länkar som använder T3 Connect.",
-  "24b164d50feb89e6": "Peer Links via T3 Connect",
   "46cec08fc67fa384": "Lägg till medarbetare",
   "ce98bac5837c9151": ["Upp till ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " inloggade"],

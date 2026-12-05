@@ -196,12 +196,3 @@ export function deriveAuthClientMetadata(input: {
     ...(browser ? { browser } : {}),
   };
 }
-
-/**
- * Whether the request came through T3 Connect. Cloudflare's edge sets `cf-ray` on every request it
- * forwards through the managed tunnel and a client cannot remove it; a direct client that sends one
- * is only treated as relayed. A direct route the owner fronts with Cloudflare counts as relayed too.
- */
-export function isRelayedRequest(request: HttpServerRequest.HttpServerRequest): boolean {
-  return request.headers["cf-ray"] !== undefined;
-}
