@@ -1,5 +1,6 @@
 import {
   type ApplicationProjectEvent,
+  type CollaboratorId,
   CommandId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
@@ -38,6 +39,7 @@ import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
 import * as CollaboratorService from "../collaboration/CollaboratorService.ts";
+import { MAX_INHERITANCE_DEPTH } from "../collaboration/ThreadAccessService.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -368,7 +370,7 @@ const layerBase: Layer.Layer<
      * commits. One that rolls back is announced with its thread's next commit, which only
      * makes its sharers' checks look again.
      */
-    const movedSharedThreads = new Set<ThreadId>();
+    const movedSharedThreads = new Map<ThreadId, ReadonlyArray<CollaboratorId>>();
     // Subscribers filter by the share cache, so it moves before they hear of the commit.
     const syncShareCache = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
       Option.match(collaborators, {
@@ -382,8 +384,12 @@ const layerBase: Layer.Layer<
                 collaboration === undefined
                   ? Effect.void
                   : service.applyThreadCollaboration(event.threadId, collaboration);
-              if (!movedSharedThreads.delete(event.threadId)) return applied;
-              return applied.pipe(Effect.andThen(service.announceThreadMoved(event.threadId)));
+              const inheritedBy = movedSharedThreads.get(event.threadId);
+              if (inheritedBy === undefined) return applied;
+              movedSharedThreads.delete(event.threadId);
+              return applied.pipe(
+                Effect.andThen(service.announceThreadMoved(event.threadId, inheritedBy)),
+              );
             },
             { discard: true },
           ),
@@ -567,6 +573,23 @@ const layerBase: Layer.Layer<
     };
 
     /**
+     * Collaborators a subagent with no share of its own inherits one from: whoever holds a share
+     * of an ancestor it is a subagent of, within the inheritance limit.
+     */
+    const inheritedSharers = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+      const sharers = new Set<CollaboratorId>();
+      let lineage = thread.lineage;
+      for (let depth = 1; depth <= MAX_INHERITANCE_DEPTH; depth++) {
+        if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) break;
+        const parent = yield* projectionStore.findThread(lineage.parentThreadId);
+        if (parent === null || parent.deletedAt !== null) break;
+        for (const share of parent.collaboration?.shares ?? []) sharers.add(share.collaboratorId);
+        lineage = parent.lineage;
+      }
+      return [...sharers];
+    });
+
+    /**
      * Keeps projection_thread_shares and each affected collaborator's visibility watermark in the
      * commit's transaction. Threads never shared skip every query.
      */
@@ -589,13 +612,14 @@ const layerBase: Layer.Layer<
       }
       if (!carriesThread(event)) return;
       const shares = event.payload.collaboration?.shares ?? [];
-      if (shares.length === 0) return;
+      const inheritedBy = shares.length > 0 ? [] : yield* inheritedSharers(event.payload);
+      if (shares.length === 0 && inheritedBy.length === 0) return;
       const before = yield* projectionStore.findThread(event.threadId);
       if (before === null) return;
       // A move changes which project the shared row shows under.
       if (before.projectId !== event.payload.projectId) {
         yield* shareIndex.advanceVisibilityWatermarks({
-          collaboratorIds: shares.map((share) => share.collaboratorId),
+          collaboratorIds: [...shares.map((share) => share.collaboratorId), ...inheritedBy],
           sequence,
         });
       }
@@ -603,7 +627,7 @@ const layerBase: Layer.Layer<
         before.projectId !== event.payload.projectId ||
         before.worktreePath !== event.payload.worktreePath
       ) {
-        movedSharedThreads.add(event.threadId);
+        movedSharedThreads.set(event.threadId, inheritedBy);
       }
     });
 

@@ -282,7 +282,11 @@ import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
-import { collaboratorAccessEnded, makeCollaboratorRpcGate } from "./auth/CollaboratorRpcPolicy.ts";
+import {
+  collaboratorAccessEnded,
+  makeCollaboratorRpcGate,
+  type StoredTerminalLookup,
+} from "./auth/CollaboratorRpcPolicy.ts";
 import * as CollaboratorService from "./collaboration/CollaboratorService.ts";
 import {
   type IngressDecision,
@@ -4745,6 +4749,17 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const terminalManager = yield* TerminalManager.TerminalManager;
+    const storedTerminal: StoredTerminalLookup = (threadId, terminalId) =>
+      terminalManager.listMetadata.pipe(
+        Effect.map((terminals) =>
+          Option.fromNullishOr(
+            terminals.find(
+              (terminal) => terminal.threadId === threadId && terminal.terminalId === terminalId,
+            ),
+          ),
+        ),
+      );
     const collaborationServices = Option.all([
       yield* Effect.serviceOption(ThreadAccessService.ThreadAccessService),
       yield* Effect.serviceOption(CollaboratorService.CollaboratorService),
@@ -4795,7 +4810,7 @@ export const layer = Layer.unwrap(
                     rpcAuthorizationError(RpcAuthorization.requiredScopeForRpcMethod(method)),
                   ),
                 onSome: ([access, collaborators]) =>
-                  makeCollaboratorRpcGate(collaboratorId, access, collaborators),
+                  makeCollaboratorRpcGate(collaboratorId, access, collaborators, storedTerminal),
               });
         // Revocation ends the session, and so the socket; turning sharing off ends it here.
         const accessEnded =

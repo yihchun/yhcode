@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CollaboratorId,
   CommandId,
   EventId,
   ProjectId,
@@ -14,7 +15,9 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 
+import * as CollaboratorService from "../collaboration/CollaboratorService.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EventSink from "./EventSink.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -249,4 +252,70 @@ it.effect("gives a subagent its parent's MCP fence and indexes only shared threa
     // A fence with nobody shared adds no share rows.
     assert.deepEqual(yield* sql`SELECT * FROM projection_thread_shares`, []);
   }).pipe(Effect.provide(layerWithStores)),
+);
+
+it.effect("tells sharers a subagent inherits from when its worktree moves", () =>
+  Effect.gen(function* () {
+    const announced = yield* Ref.make<ReadonlyArray<readonly [ThreadId, ReadonlyArray<string>]>>(
+      [],
+    );
+    const bob = CollaboratorId.make("collab:bob");
+    const collaborators = Layer.mock(CollaboratorService.CollaboratorService)({
+      applyThreadCollaboration: () => Effect.void,
+      announceThreadMoved: (threadId, inheritedBy = []) =>
+        Ref.update(announced, (moves) => [...moves, [threadId, inheritedBy] as const]),
+    });
+    yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const iso = DateTime.formatIso(now);
+      const write = (
+        type: "thread.created" | "thread.metadata-updated",
+        thread: OrchestrationV2AppThread,
+      ) =>
+        sink.write({
+          events: [
+            {
+              id: EventId.make(`${thread.id}-${type}-${thread.worktreePath ?? "none"}`),
+              type,
+              threadId: thread.id,
+              occurredAt: now,
+              payload: thread,
+            },
+          ],
+        });
+      const parent = appThread("shared-parent", now, {
+        collaboration: {
+          kind: "collaboration",
+          shares: [{ collaboratorId: bob, access: "read", grantedAt: iso, updatedAt: iso }],
+        },
+      });
+      const child = appThread("inheriting-child", now, {
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent",
+        },
+      });
+      yield* write("thread.created", parent);
+      yield* write("thread.created", child);
+      yield* Ref.set(announced, []);
+      yield* write("thread.metadata-updated", { ...child, worktreePath: "/work/elsewhere" });
+      assert.deepEqual(yield* Ref.get(announced), [[child.id, [bob]]]);
+    }).pipe(
+      Effect.provide(
+        EventSink.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              EventStore.layer,
+              CommandReceiptStore.layer,
+              ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+            ),
+          ),
+          Layer.provide(collaborators),
+          Layer.provideMerge(Sqlite.layerMemory),
+        ),
+      ),
+    );
+  }),
 );

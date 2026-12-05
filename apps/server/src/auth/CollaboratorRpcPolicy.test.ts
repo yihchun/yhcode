@@ -43,6 +43,8 @@ const makeHarness = Effect.gen(function* () {
   const writable = yield* Ref.make(false);
   // The shared thread's workspace, which the owner may move.
   const workspace = yield* Ref.make(sharedRoot);
+  // Where the shared thread's running terminal started, if it has one.
+  const terminal = yield* Ref.make<StoredTerminal>(Option.none());
   const changes = yield* PubSub.unbounded<CollaboratorChange>();
   const subscribed = yield* Deferred.make<void>();
   // Whether Bob is let in at all: sharing on, no sign-out pending, not revoked.
@@ -99,14 +101,19 @@ const makeHarness = Effect.gen(function* () {
       ),
     }),
   );
-  return { level, writable, workspace, changes, subscribed, active, layer };
+  return { level, writable, workspace, terminal, changes, subscribed, active, layer };
 });
 
-const gateFor = Effect.gen(function* () {
-  const access = yield* ThreadAccessService;
-  const collaborators = yield* CollaboratorService;
-  return makeCollaboratorRpcGate(bob, access, collaborators);
-});
+type StoredTerminal = Option.Option<{ readonly cwd: string; readonly worktreePath: string | null }>;
+
+const gateFor = (terminal?: Ref.Ref<StoredTerminal>) =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService;
+    const collaborators = yield* CollaboratorService;
+    return makeCollaboratorRpcGate(bob, access, collaborators, () =>
+      terminal === undefined ? Effect.succeedNone : Ref.get(terminal),
+    );
+  });
 
 /** A payload that names Bob's shared thread and folder in every field a rule reads. */
 const probePayload = {
@@ -131,7 +138,7 @@ it("covers every socket method, so a new one is refused until someone decides", 
 it.effect("refuses a read-only collaborator everything that changes the host", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const allowed: Array<string> = [];
     for (const [method, value] of Object.entries(COLLABORATOR_RPC_POLICY)) {
       const rule = value as CollaboratorRpcRule<never>;
@@ -164,7 +171,7 @@ it.effect("refuses a read-only collaborator everything that changes the host", (
 it.effect("refuses even unscoped calls once the collaborator is no longer let in", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const unscoped = Object.entries(COLLABORATOR_RPC_POLICY)
       .filter(([, rule]) => rule === "open" || rule === "scoped")
       .map(([method]) => method);
@@ -214,7 +221,7 @@ it.effect("closes a socket whose collaborator was signed out before it listened"
 it.effect("answers an unshared thread exactly as a missing one", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const exit = yield* Effect.exit(
       gate("orchestration.subscribeThread", { threadId: ThreadId.make("thread:x") }, Effect.void),
     );
@@ -226,7 +233,7 @@ const holdsThreadOpen = Effect.fn(function* (
   end: (harness: Effect.Success<typeof makeHarness>) => Effect.Effect<void>,
 ) {
   const harness = yield* makeHarness;
-  const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+  const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
   const fiber = yield* Effect.forkChild(
     gate("orchestration.subscribeThread", { threadId: sharedThread }, Effect.never),
   );
@@ -277,7 +284,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness;
-      const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+      const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
       const fiber = yield* Effect.forkChild(
         gate("orchestration.subscribeThread", { threadId: sharedThread }, Effect.never),
       );
@@ -302,7 +309,7 @@ it.effect(
 it.effect("keeps a collaborator's file reads and listings inside the shared folder", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const allowed = (method: string, payload: object) =>
       gate(method, payload, Effect.void).pipe(Effect.exit, Effect.map(Exit.isSuccess));
     const read = (relativePath: string) =>
@@ -331,7 +338,7 @@ it.effect(
       const harness = yield* makeHarness;
       yield* Ref.set(harness.level, "write_full");
       yield* Ref.set(harness.writable, true);
-      const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+      const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
       const allowed = (method: string, payload: object) =>
         gate(method, payload, Effect.void).pipe(Effect.exit, Effect.map(Exit.isSuccess));
       const stacked = (threadId: ThreadId | undefined) =>
@@ -351,7 +358,7 @@ it.effect("starts a collaborator's terminal only inside its thread's workspace",
   Effect.gen(function* () {
     const harness = yield* makeHarness;
     yield* Ref.set(harness.level, "write_content");
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const open = (payload: { cwd: string; worktreePath?: string | null }) =>
       gate(
         "terminal.open",
@@ -367,11 +374,68 @@ it.effect("starts a collaborator's terminal only inside its thread's workspace",
   }),
 );
 
+it.effect("reaches a running terminal only while it still runs in the thread's workspace", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.level, "write_content");
+    const gate = yield* gateFor(harness.terminal).pipe(Effect.provide(harness.layer));
+    const call = (method: string, effect: Effect.Effect<void> = Effect.void) =>
+      gate(method, { threadId: sharedThread, terminalId: "t", data: "x" }, effect);
+    const allowed = (method: string) => call(method).pipe(Effect.exit, Effect.map(Exit.isSuccess));
+    // No cwd in the payload: the PTY's own folder decides.
+    yield* Ref.set(harness.terminal, Option.some({ cwd: `${sharedRoot}/src`, worktreePath: null }));
+    for (const method of [
+      "terminal.attach",
+      "terminal.write",
+      "terminal.resize",
+      "terminal.clear",
+    ]) {
+      expect(yield* allowed(method)).toBe(true);
+    }
+    // Started in a workspace the thread has since left.
+    yield* Ref.set(harness.terminal, Option.some({ cwd: "/work/old", worktreePath: "/work/old" }));
+    for (const method of [
+      "terminal.attach",
+      "terminal.write",
+      "terminal.resize",
+      "terminal.clear",
+    ]) {
+      expect(yield* allowed(method)).toBe(false);
+    }
+    yield* Ref.set(
+      harness.terminal,
+      Option.some({ cwd: `${sharedRoot}/src`, worktreePath: "/work/old" }),
+    );
+    expect(yield* allowed("terminal.attach")).toBe(false);
+  }),
+);
+
+it.effect("ends an attached terminal named only by id when its thread's workspace moves", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.level, "write_content");
+    yield* Ref.set(harness.terminal, Option.some({ cwd: sharedRoot, worktreePath: sharedRoot }));
+    const gate = yield* gateFor(harness.terminal).pipe(Effect.provide(harness.layer));
+    const fiber = yield* Effect.forkChild(
+      gate("terminal.attach", { threadId: sharedThread, terminalId: "t" }, Effect.never),
+    );
+    yield* Deferred.await(harness.subscribed);
+    // The thread moved; its terminal still runs in the old checkout.
+    yield* Ref.set(harness.workspace, "/work/moved");
+    yield* PubSub.publish(harness.changes, {
+      type: "shares.updated",
+      threadId: sharedThread,
+      collaboratorIds: [bob],
+    });
+    expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+  }),
+);
+
 it.effect("ends an attached terminal when its thread's workspace moves", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
     yield* Ref.set(harness.level, "write_content");
-    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const gate = yield* gateFor().pipe(Effect.provide(harness.layer));
     const fiber = yield* Effect.forkChild(
       gate(
         "terminal.attach",

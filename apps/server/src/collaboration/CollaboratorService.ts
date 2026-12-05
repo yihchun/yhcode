@@ -130,7 +130,11 @@ export class CollaboratorService extends Context.Service<
      * A shared thread moved project or worktree: its sharers' open folder and terminal checks
      * look again. EventSink calls this in its publish lane, like `applyThreadCollaboration`.
      */
-    readonly announceThreadMoved: (threadId: ThreadId) => Effect.Effect<void>;
+    readonly announceThreadMoved: (
+      threadId: ThreadId,
+      /** Sharers of the ancestors a subagent inherits from, which hold no share of it. */
+      inheritedBy?: ReadonlyArray<CollaboratorId>,
+    ) => Effect.Effect<void>;
     /** For directory changes outside the collaborators table, such as the owner's name. */
     readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorError>;
     readonly changes: Stream.Stream<CollaboratorChange>;
@@ -459,13 +463,19 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     );
 
-  const announceThreadMoved: CollaboratorService["Service"]["announceThreadMoved"] = (threadId) =>
+  const announceThreadMoved: CollaboratorService["Service"]["announceThreadMoved"] = (
+    threadId,
+    inheritedBy = [],
+  ) =>
     Ref.get(directory).pipe(
-      Effect.map((current) =>
-        [...current.sharesByCollaborator]
-          .filter(([, shares]) => shares.has(threadId))
-          .map(([collaboratorId]) => collaboratorId),
-      ),
+      Effect.map((current) => [
+        ...new Set([
+          ...[...current.sharesByCollaborator]
+            .filter(([, shares]) => shares.has(threadId))
+            .map(([collaboratorId]) => collaboratorId),
+          ...inheritedBy,
+        ]),
+      ]),
       Effect.flatMap((collaboratorIds) =>
         collaboratorIds.length === 0
           ? Effect.void

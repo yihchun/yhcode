@@ -54,6 +54,11 @@ export type CollaboratorRpcRule<P> =
       readonly cwd?: (payload: P) => string | null | undefined;
       /** A folder the call runs in, which must resolve inside the thread's own workspace. */
       readonly within?: (payload: P) => string | undefined;
+      /**
+       * A terminal the call reaches. One already running keeps the folder it started in, which
+       * the payload need not name, so that folder must still be the thread's workspace too.
+       */
+      readonly terminalId?: (payload: P) => string;
     }
   | {
       /** `read` needs a visible root; `write` needs `cwd` to be a `write_content` thread's workspace. */
@@ -197,15 +202,17 @@ export const COLLABORATOR_RPC_POLICY = {
     ...writeContent(),
     cwd: (payload) => payload.worktreePath ?? payload.cwd,
     within: (payload) => payload.cwd,
+    terminalId: (payload) => payload.terminalId,
   },
   [WS_METHODS.terminalAttach]: {
     ...writeContent(),
     cwd: (payload) => payload.worktreePath ?? payload.cwd,
     within: (payload) => payload.cwd,
+    terminalId: (payload) => payload.terminalId,
   },
-  [WS_METHODS.terminalWrite]: writeContent(),
-  [WS_METHODS.terminalResize]: writeContent(),
-  [WS_METHODS.terminalClear]: writeContent(),
+  [WS_METHODS.terminalWrite]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
+  [WS_METHODS.terminalResize]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
+  [WS_METHODS.terminalClear]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
   [WS_METHODS.terminalClose]: writeContent(),
   [WS_METHODS.subscribeTerminalMetadata]: "owner_only",
 
@@ -465,10 +472,17 @@ export const collaboratorAccessEnded = (
  * folder-scoped call, streams included, then ends as soon as an unshare or revocation takes that
  * access away.
  */
+/** Where a thread's terminal runs, if it has one by that id. */
+export type StoredTerminalLookup = (
+  threadId: string,
+  terminalId: string,
+) => Effect.Effect<Option.Option<{ readonly cwd: string; readonly worktreePath: string | null }>>;
+
 export const makeCollaboratorRpcGate = (
   collaboratorId: CollaboratorId,
   access: ThreadAccessService["Service"],
   collaborators: CollaboratorService["Service"],
+  storedTerminal: StoredTerminalLookup,
 ): CollaboratorRpcGate => {
   const actor = { kind: "collaborator", collaboratorId, via: "client" } as const;
   const ownerOnly = (method: string) =>
@@ -500,13 +514,33 @@ export const makeCollaboratorRpcGate = (
         within === undefined
           ? Effect.succeed(true)
           : access.threadWorkspaceContains(threadId, within);
-      if (!(yield* isWorkspace) || !(yield* isWithin)) {
+      const terminalId = rule.terminalId?.(input);
+      const terminalInWorkspace =
+        terminalId === undefined
+          ? Effect.succeed(true)
+          : storedTerminal(threadId, terminalId).pipe(
+              Effect.flatMap((stored) =>
+                Option.isNone(stored)
+                  ? Effect.succeed(true)
+                  : Effect.zipWith(
+                      access.threadWorkspaceContains(threadId, stored.value.cwd),
+                      stored.value.worktreePath === null
+                        ? Effect.succeed(true)
+                        : access.isThreadWorkspace(threadId, stored.value.worktreePath),
+                      (inside, checkout) => inside && checkout,
+                    ),
+              ),
+            );
+      if (!(yield* isWorkspace) || !(yield* isWithin) || !(yield* terminalInWorkspace)) {
         return yield* refusal(method, "That folder is not this thread's workspace.");
       }
       // Moving the thread's workspace takes its folders away as surely as an unshare.
-      return Effect.all([access.allows(actor, threadId, rule.thread), isWorkspace, isWithin]).pipe(
-        Effect.map((checks) => checks.every(Boolean)),
-      );
+      return Effect.all([
+        access.allows(actor, threadId, rule.thread),
+        isWorkspace,
+        isWithin,
+        terminalInWorkspace,
+      ]).pipe(Effect.map((checks) => checks.every(Boolean)));
     }
     const cwd = rule.cwd(input);
     if (rule.path === "read") {
