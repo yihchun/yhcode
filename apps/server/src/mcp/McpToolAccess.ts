@@ -25,6 +25,7 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import { restrictedMcpActor, runRestrictedMcpCall } from "./McpCollaboratorAccess.ts";
 import * as ToolFailures from "./ToolFailures.ts";
@@ -241,6 +242,9 @@ export const writesThreads = <P, A, E, R>(
     (params: P) =>
       Effect.gen(function* () {
         const caller = yield* writingCaller;
+        // A collaborator's threads are shared by grant, not started by its link; the orchestrator
+        // checks that grant, so only the link's mode limits apply here.
+        const collaborator = (yield* CommandAccessActor).kind === "collaborator";
         for (const threadId of threads(params)) {
           if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
           const target = yield* caller.threads
@@ -248,7 +252,7 @@ export const writesThreads = <P, A, E, R>(
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
             yield* assertTargetWithinLimits(caller.limits, target);
-            yield* assertSameLink(caller, target);
+            if (!collaborator) yield* assertSameLink(caller, target);
           }
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  CollaboratorId,
   EnvironmentId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -17,6 +18,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -348,6 +350,33 @@ it.effect.each([
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),
+    Effect.provide(
+      probeServer(
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+        }),
+      ),
+    ),
+  ),
+);
+
+it.effect("lets a collaborator's link change threads shared with it, within its mode limits", () =>
+  Effect.gen(function* () {
+    const asCollaborator = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(CommandAccessActor, {
+          kind: "collaborator",
+          collaboratorId: CollaboratorId.make("collab:bob"),
+          via: "peer_link",
+        }),
+      );
+    const send = (threadId: ThreadId) => call("writes_threads", linkedClient, { threadId });
+    // The owner's thread was not started by this link, which fences an ordinary link below full access.
+    expect(yield* send(supervisedThreadId)).toBe("capability_denied");
+    // A collaborator reaches it by its grant, which the orchestrator checks.
+    expect(yield* asCollaborator(send(supervisedThreadId))).toBe("ran");
+    expect(yield* asCollaborator(send(fullAccessThreadId))).toBe("runtime_mode_escalation_denied");
+  }).pipe(
     Effect.provide(
       probeServer(
         Layer.mock(ThreadManagement.ThreadManagementService)({
