@@ -1,4 +1,8 @@
-import type { AttachmentCreateUploadUrlRequest, CollaboratorId } from "@t3tools/contracts";
+import type {
+  AttachmentCreateUploadUrlRequest,
+  AuthSessionId,
+  CollaboratorId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,11 +11,12 @@ import {
   type AttachmentUploadCollaborator,
   issueAttachmentUploadUrl,
 } from "../assets/AttachmentUpload.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
+import { collaboratorAccessLost } from "./collaboratorHttp.ts";
 import { ThreadAccessService } from "./ThreadAccessService.ts";
 
-/** Whether a collaborator may still upload for this thread, or for a draft in this project. */
-export const uploadTargetAllowed = Effect.fn("CollaboratorUploads.uploadTargetAllowed")(function* (
+const targetAllowed = Effect.fn("CollaboratorUploads.targetAllowed")(function* (
   target: AttachmentUploadCollaborator,
 ) {
   const access = yield* ThreadAccessService;
@@ -29,17 +34,43 @@ export const uploadTargetAllowed = Effect.fn("CollaboratorUploads.uploadTargetAl
 });
 
 /**
+ * Whether a collaborator may still upload for this thread, or for a draft in this project, from
+ * the session that asked for the URL.
+ */
+export const uploadTargetAllowed = Effect.fn("CollaboratorUploads.uploadTargetAllowed")(function* (
+  target: AttachmentUploadCollaborator,
+) {
+  const sessions = yield* SessionStore.SessionStore;
+  return (yield* sessions.isActive(target.sessionId)) && (yield* targetAllowed(target));
+});
+
+/** Completes once the upload's target is no longer allowed or its session ends. */
+export const uploadTargetLost = (target: AttachmentUploadCollaborator) =>
+  SessionStore.SessionStore.pipe(
+    Effect.flatMap((sessions) =>
+      Effect.raceFirst(
+        collaboratorAccessLost(target.collaboratorId, targetAllowed(target)),
+        sessions.awaitInvalidation(target.sessionId).pipe(Effect.ignore),
+      ),
+    ),
+  );
+
+/**
  * A collaborator's upload URL names the thread or project it is for, and the server records who
  * made it, so only they can send or delete it there. None when that target is not theirs.
  */
 export const issueCollaboratorUploadUrl = Effect.fn("CollaboratorUploads.issueUploadUrl")(
-  function* (collaboratorId: CollaboratorId, input: AttachmentCreateUploadUrlRequest) {
+  function* (
+    collaboratorId: CollaboratorId,
+    sessionId: AuthSessionId,
+    input: AttachmentCreateUploadUrlRequest,
+  ) {
     const target: AttachmentUploadCollaborator =
       input.threadId !== undefined
-        ? { collaboratorId, threadId: input.threadId }
+        ? { collaboratorId, sessionId, threadId: input.threadId }
         : input.projectId !== undefined
-          ? { collaboratorId, projectId: input.projectId }
-          : { collaboratorId };
+          ? { collaboratorId, sessionId, projectId: input.projectId }
+          : { collaboratorId, sessionId };
     if (!(yield* uploadTargetAllowed(target))) return Option.none();
     const issued = yield* issueAttachmentUploadUrl(input, target);
     const uploads = yield* AttachmentUploadRepository;

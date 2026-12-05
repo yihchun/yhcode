@@ -5,6 +5,7 @@ import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
   type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
+  AuthSessionId,
   CollaboratorId,
   ProjectId,
   ThreadId,
@@ -43,6 +44,8 @@ const lastPendingSweepByDirectory = new Map<string, number>();
 
 const AttachmentUploadCollaborator = Schema.Struct({
   collaboratorId: CollaboratorId,
+  /** The session that asked for it: revoking that session or signing out ends it. */
+  sessionId: AuthSessionId,
   threadId: Schema.optionalKey(ThreadId),
   projectId: Schema.optionalKey(ProjectId),
 });
@@ -164,6 +167,11 @@ export type StoreAttachmentUploadResult =
 export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(function* (
   claims: AttachmentUploadClaims,
   body: Uint8Array | HttpServerRequest.HttpServerRequest["stream"],
+  /** For a collaborator's upload: the body stops once `lost` completes, and nothing publishes unless `stillAllowed`. */
+  access?: {
+    readonly lost: Effect.Effect<void>;
+    readonly stillAllowed: Effect.Effect<boolean>;
+  },
 ) {
   if (body instanceof Uint8Array && body.byteLength !== claims.sizeBytes) {
     return {
@@ -205,9 +213,17 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
           receivedBytes += chunk.byteLength;
           return receivedBytes <= claims.sizeBytes;
         }),
+        access === undefined ? (stream) => stream : Stream.interruptWhen(access.lost),
       ),
       fileSystem.sink(partPath),
     );
+    if (access !== undefined && !(yield* access.stillAllowed)) {
+      return {
+        ok: false,
+        status: 404,
+        detail: "Not Found",
+      } satisfies StoreAttachmentUploadResult;
+    }
     if (receivedBytes !== claims.sizeBytes) {
       return {
         ok: false,

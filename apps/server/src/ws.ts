@@ -2623,7 +2623,7 @@ export const layerWsRpc = (
             ? yield* threadWorkspaceRoot(resource.threadId)
             : undefined;
         const grant = yield* withCollaboration(
-          collaboratorAssetGrant(collaboratorId, resource, workspaceRoot),
+          collaboratorAssetGrant(collaboratorId, currentSessionId, resource, workspaceRoot),
         ).pipe(Effect.orElseSucceed(() => Option.none<AssetCollaboratorGrant>()));
         if (Option.isNone(grant))
           return yield* new AssetWorkspaceContextNotFoundError({ resource });
@@ -3903,7 +3903,9 @@ export const layerWsRpc = (
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) =>
           viewerCollaboratorId === undefined
             ? issueAttachmentUploadUrl(input)
-            : withCollaboration(issueCollaboratorUploadUrl(viewerCollaboratorId, input)).pipe(
+            : withCollaboration(
+                issueCollaboratorUploadUrl(viewerCollaboratorId, currentSessionId, input),
+              ).pipe(
                 Effect.catchTags({
                   ThreadAccessError: () => Effect.succeedNone,
                   PersistenceSqlError: () => Effect.succeedNone,

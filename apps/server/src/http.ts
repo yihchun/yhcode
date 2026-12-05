@@ -53,7 +53,7 @@ import {
   resolveAsset,
 } from "./assets/AssetAccess.ts";
 import { assetGrantHolds, assetGrantLost } from "./collaboration/CollaboratorAssets.ts";
-import { uploadTargetAllowed } from "./collaboration/CollaboratorUploads.ts";
+import { uploadTargetAllowed, uploadTargetLost } from "./collaboration/CollaboratorUploads.ts";
 import {
   bindCollaborationServices,
   interruptResponseWhen,
@@ -68,6 +68,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as SessionStore from "./auth/SessionStore.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
   annotateEnvironmentRequest,
@@ -535,6 +536,16 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     ),
   );
 
+/** A collaborator's URL ends with its session, so a host without sessions honors none. */
+const withSessions = <A, E, R>(
+  sessions: Option.Option<SessionStore.SessionStore["Service"]>,
+  effect: Effect.Effect<A, E, R>,
+  orElse: A,
+): Effect.Effect<A, E, Exclude<R, SessionStore.SessionStore>> =>
+  Option.isNone(sessions)
+    ? Effect.succeed(orElse)
+    : Effect.provideService(effect, SessionStore.SessionStore, sessions.value);
+
 export const layerAssetRoute = HttpRouter.add(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
@@ -554,11 +565,14 @@ export const layerAssetRoute = HttpRouter.add(
     const token = suffix.slice(0, separatorIndex);
     // A collaborator's URL is checked against their live access; the owner's skip every lookup.
     const grant = peekAssetCollaboratorGrant(token);
+    const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
     if (
       isDeniedCollaboratorAssetToken(token) ||
       (grant !== undefined &&
         !(yield* withCollaborationServices(
-          assetGrantHolds(grant).pipe(Effect.orElseSucceed(() => false)),
+          withSessions(sessions, assetGrantHolds(grant), false).pipe(
+            Effect.orElseSucceed(() => false),
+          ),
           () => false,
         )))
     ) {
@@ -566,7 +580,10 @@ export const layerAssetRoute = HttpRouter.add(
     }
     const response = yield* serveAsset(request, token, suffix.slice(separatorIndex + 1));
     if (grant === undefined) return response;
-    const lost = yield* bindCollaborationServices(assetGrantLost(grant), Effect.void);
+    const lost = yield* bindCollaborationServices(
+      withSessions(sessions, assetGrantLost(grant), undefined),
+      Effect.void,
+    );
     return interruptResponseWhen(response, lost);
   }),
   SIGNED_URL_ROUTE_OPTIONS,
@@ -634,13 +651,18 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
     // Checked before the body is read: the collaborator must still be able to send there.
-    if (
-      claims.collaborator !== undefined &&
-      !(yield* withCollaborationServices(
-        uploadTargetAllowed(claims.collaborator).pipe(Effect.orElseSucceed(() => false)),
-        () => false,
-      ))
-    ) {
+    const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+    const collaborator = claims.collaborator;
+    const stillAllowed =
+      collaborator === undefined
+        ? Effect.succeed(true)
+        : withCollaborationServices(
+            withSessions(sessions, uploadTargetAllowed(collaborator), false).pipe(
+              Effect.orElseSucceed(() => false),
+            ),
+            () => false,
+          );
+    if (!(yield* stillAllowed)) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
@@ -657,7 +679,19 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
 
     // Keep the request stream in the route scope until the response is sent.
     const bodyPull = yield* Stream.toPull(request.stream);
-    const stored = yield* storeAttachmentUpload(claims, Stream.fromPull(Effect.succeed(bodyPull)));
+    const stored = yield* storeAttachmentUpload(
+      claims,
+      Stream.fromPull(Effect.succeed(bodyPull)),
+      collaborator === undefined
+        ? undefined
+        : {
+            lost: yield* bindCollaborationServices(
+              withSessions(sessions, uploadTargetLost(collaborator), undefined),
+              Effect.void,
+            ),
+            stillAllowed,
+          },
+    );
     return stored.ok
       ? HttpServerResponse.empty({ status: 204 })
       : HttpServerResponse.text(stored.detail, { status: stored.status });

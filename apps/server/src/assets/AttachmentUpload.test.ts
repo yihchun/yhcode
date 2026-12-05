@@ -319,6 +319,59 @@ describe("AttachmentUpload", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "stops a collaborator's upload mid-body once their access ends, publishing nothing",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const issued = yield* issueAttachmentUploadUrl(uploadInput);
+        const token = issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length);
+        const claims = yield* validateAttachmentUploadToken(token);
+        if (!claims) {
+          throw new Error("Expected valid upload claims.");
+        }
+
+        const nextChunkRequested = yield* Deferred.make<void>();
+        const accessLost = yield* Deferred.make<void>();
+        let allowed = true;
+        const body = Stream.make(new Uint8Array([1, 2, 3])).pipe(
+          Stream.concat(
+            Stream.fromEffect(
+              Deferred.succeed(nextChunkRequested, undefined).pipe(Effect.andThen(Effect.never)),
+            ),
+          ),
+        );
+        const upload = yield* storeAttachmentUpload(claims, body, {
+          lost: Deferred.await(accessLost),
+          stillAllowed: Effect.sync(() => allowed),
+        }).pipe(Effect.forkScoped);
+
+        yield* Deferred.await(nextChunkRequested);
+        allowed = false;
+        yield* Deferred.succeed(accessLost, undefined);
+        expect(yield* Fiber.join(upload)).toMatchObject({ ok: false, status: 404 });
+        expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("publishes nothing when access ends after the whole body arrived", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const issued = yield* issueAttachmentUploadUrl(uploadInput);
+      const token = issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length);
+      const claims = yield* validateAttachmentUploadToken(token);
+      if (!claims) {
+        throw new Error("Expected valid upload claims.");
+      }
+      const stored = yield* storeAttachmentUpload(claims, new Uint8Array(6), {
+        lost: Effect.never,
+        stillAllowed: Effect.succeed(false),
+      });
+      expect(stored).toMatchObject({ ok: false, status: 404 });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("deletes pending uploads without deleting thread-owned copies", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

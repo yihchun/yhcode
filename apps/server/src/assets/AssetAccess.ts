@@ -15,6 +15,7 @@ import {
   AssetWorkspaceRootNormalizationError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
+  AuthSessionId,
   CollaboratorId,
   NativeAppIconReference,
   TurnItemId,
@@ -138,6 +139,8 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
  */
 export const AssetCollaboratorGrant = Schema.Struct({
   collaboratorId: CollaboratorId,
+  /** The session that minted it: revoking that session or signing the collaborator out ends it. */
+  sessionId: AuthSessionId,
   target: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
     Schema.Struct({ kind: Schema.Literal("project_root"), rootPath: Schema.String }),

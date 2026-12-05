@@ -508,6 +508,8 @@ export class SessionStore extends Context.Service<
       sessionId: AuthSessionId,
       proofKeyThumbprint?: string,
     ) => Effect.Effect<void, SessionCredentialVerificationError>;
+    /** Whether a session is unrevoked (its collaborator's revoke included) and unexpired. */
+    readonly isActive: (sessionId: AuthSessionId) => Effect.Effect<boolean>;
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
@@ -1358,6 +1360,17 @@ const make = Effect.gen(function* () {
     return revokedSessionIds.length;
   });
 
+  const isActive: SessionStore["Service"]["isActive"] = (sessionId) =>
+    Effect.all([authSessions.getById({ sessionId }), DateTime.now]).pipe(
+      Effect.map(
+        ([row, now]) =>
+          Option.isSome(row) &&
+          row.value.revokedAt === null &&
+          row.value.expiresAt.epochMilliseconds > now.epochMilliseconds,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+
   const awaitInvalidation = Effect.fn(function* (
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
@@ -1534,6 +1547,7 @@ const make = Effect.gen(function* () {
     verifyWebSocketToken,
     listActive,
     awaitInvalidation,
+    isActive,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

@@ -1,9 +1,10 @@
-import type { AssetResource, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import type { AssetResource, AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import type { AssetCollaboratorGrant } from "../assets/AssetAccess.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { collaboratorAccessLost } from "./collaboratorHttp.ts";
 import { type ThreadAccessError, ThreadAccessService } from "./ThreadAccessService.ts";
 
@@ -16,6 +17,7 @@ const collaboratorActor = (collaboratorId: CollaboratorId) =>
  */
 export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(function* (
   collaboratorId: CollaboratorId,
+  sessionId: AuthSessionId,
   resource: AssetResource,
   workspaceRoot: string | undefined,
 ): Effect.fn.Return<
@@ -27,16 +29,15 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
   const path = yield* Path.Path;
   const actor = collaboratorActor(collaboratorId);
   const none = Option.none<AssetCollaboratorGrant>();
-  const forThread = (threadId: ThreadId) =>
-    Option.some<AssetCollaboratorGrant>({ collaboratorId, target: { kind: "thread", threadId } });
+  const grantFor = (target: AssetCollaboratorGrant["target"]) =>
+    Option.some<AssetCollaboratorGrant>({ collaboratorId, sessionId, target });
+  const forThread = (threadId: ThreadId) => grantFor({ kind: "thread", threadId });
   switch (resource._tag) {
     case "environment-theme-background":
-      return Option.some<AssetCollaboratorGrant>({ collaboratorId, target: { kind: "open" } });
+      return grantFor({ kind: "open" });
     case "native-app-icon":
       // An app path names any file on the host; a tool's app reference names only an icon.
-      return resource.app._tag === "app-path"
-        ? none
-        : Option.some<AssetCollaboratorGrant>({ collaboratorId, target: { kind: "open" } });
+      return resource.app._tag === "app-path" ? none : grantFor({ kind: "open" });
     case "draft-workspace-file":
     case "github-media":
       return none;
@@ -53,10 +54,7 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
     }
     case "project-favicon": {
       const root = yield* access.visibleRootFor(collaboratorId, resource.cwd);
-      return Option.map(root, ({ rootPath }): AssetCollaboratorGrant => ({
-        collaboratorId,
-        target: { kind: "project_root", rootPath },
-      }));
+      return Option.flatMap(root, ({ rootPath }) => grantFor({ kind: "project_root", rootPath }));
     }
     case "workspace-file":
     case "media-file": {
@@ -68,16 +66,13 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
         collaboratorId,
         path.resolve(workspaceRoot, resource.path),
       );
-      return Option.map(root, ({ rootPath }): AssetCollaboratorGrant => ({
-        collaboratorId,
-        target: { kind: "project_root", rootPath },
-      }));
+      return Option.flatMap(root, ({ rootPath }) => grantFor({ kind: "project_root", rootPath }));
     }
   }
 });
 
 /** Whether a collaborator still holds what their asset URL was minted for. */
-export const assetGrantHolds = Effect.fn("CollaboratorAssets.grantHolds")(function* (
+const grantTargetHolds = Effect.fn("CollaboratorAssets.grantTargetHolds")(function* (
   grant: AssetCollaboratorGrant,
 ) {
   const access = yield* ThreadAccessService;
@@ -94,6 +89,21 @@ export const assetGrantHolds = Effect.fn("CollaboratorAssets.grantHolds")(functi
   }
 });
 
-/** Completes once the grant stops holding. */
+/** Whether the URL still works: its session is live and the collaborator still holds its target. */
+export const assetGrantHolds = Effect.fn("CollaboratorAssets.grantHolds")(function* (
+  grant: AssetCollaboratorGrant,
+) {
+  const sessions = yield* SessionStore.SessionStore;
+  return (yield* sessions.isActive(grant.sessionId)) && (yield* grantTargetHolds(grant));
+});
+
+/** Completes once the grant stops holding or its session ends. */
 export const assetGrantLost = (grant: AssetCollaboratorGrant) =>
-  collaboratorAccessLost(grant.collaboratorId, assetGrantHolds(grant));
+  SessionStore.SessionStore.pipe(
+    Effect.flatMap((sessions) =>
+      Effect.raceFirst(
+        collaboratorAccessLost(grant.collaboratorId, grantTargetHolds(grant)),
+        sessions.awaitInvalidation(grant.sessionId).pipe(Effect.ignore),
+      ),
+    ),
+  );
