@@ -148,6 +148,7 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 auth pairing create",
   "t3 auth pairing list",
   "t3 auth pairing revoke",
+  "t3 auth recover",
   "t3 auth session",
   "t3 auth session issue",
   "t3 auth session list",
@@ -244,6 +245,8 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
  */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
-  if (T3_CLI_COMMANDS.includes(subject)) return subject;
+  // YHcode installs the same CLI as `yhcode`; a report names its command either way.
+  const command = subject.replace(/^yhcode(?=\s|$)/u, "t3");
+  if (T3_CLI_COMMANDS.includes(command)) return command;
   return resolveT3ToolName(subject, toolNames) ?? "general";
 };

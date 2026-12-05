@@ -18,7 +18,11 @@ import { vi } from "vite-plus/test";
 
 import { makeCli } from "../binCli.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { FEEDBACK_OFF_MESSAGE, T3_CLI_COMMANDS } from "../feedback/FeedbackReport.ts";
+import {
+  FEEDBACK_OFF_MESSAGE,
+  resolveFeedbackSubject,
+  T3_CLI_COMMANDS,
+} from "../feedback/FeedbackReport.ts";
 import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
@@ -56,6 +60,12 @@ it("feedback subjects name every listed t3 command", () => {
   expect([...T3_CLI_COMMANDS].sort()).toEqual(
     [...listedPaths(makeCli({ cloudEnabled: true }), "t3")].sort(),
   );
+});
+
+it("files a yhcode command under the same t3 command", () => {
+  expect(resolveFeedbackSubject("yhcode thread show", [])).toBe("t3 thread show");
+  expect(resolveFeedbackSubject("yhcode", [])).toBe("t3");
+  expect(resolveFeedbackSubject("yhcodex thread show", [])).toBe("general");
 });
 
 const hidden = (tool: string) =>
