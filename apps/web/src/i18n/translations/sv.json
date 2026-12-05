@@ -17348,15 +17348,15 @@
     },
     ". När det är av startar inget nytt via en länk; pågående uppgifter slutförs."
   ],
-  "6917897d4300404c": [
-    "Dela enskilda trådar med kollegor som ansluter direkt. Lägg till dem under",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Delning och åtkomst"
+      "c": "Sharing & access"
     },
-    ". Nivåer över Endast läsa kör agenter som du. Av loggar ut medarbetare."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Låt enhetspanelen hyra simulatorer och emulatorer från din egen",

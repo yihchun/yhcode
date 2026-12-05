@@ -704,6 +704,8 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     /** How many times "revoke all others" has run since this server started. */
     readonly otherSessionRevocationCount: Effect.Effect<number>;
+    /** How many times any collaborator was signed out since this server started. */
+    readonly collaboratorRevocationCount: Effect.Effect<number>;
     readonly issueMcpClientSession: (input: {
       readonly principal: SessionStore.SessionPrincipal;
       readonly label: string;
@@ -717,6 +719,11 @@ export class EnvironmentAuth extends Context.Service<
        * refused when "revoke all others" has run since.
        */
       readonly approvedAtRevocationCount?: number;
+      /**
+       * `collaboratorRevocationCount` read before the sign-in was approved. A collaborator's
+       * session is refused when any collaborator was signed out since.
+       */
+      readonly approvedAtCollaboratorRevocationCount?: number;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -1088,6 +1095,9 @@ export const make = Effect.gen(function* () {
   // Counts "revoke all others" runs. An exchange or sign-in approval that began before a run
   // issues its session here, under the lock the run holds, so it cannot leave a session behind.
   const otherSessionRevocations = yield* Ref.make(0);
+  // Counts collaborator sign-outs. An MCP code approved for a collaborator before one is refused
+  // at exchange; counting all of them keeps the check free of a per-collaborator map.
+  const collaboratorRevocations = yield* Ref.make(0);
   const issueUnlessOthersRevokedSince = <A, E>(since: number, issue: Effect.Effect<A, E>) =>
     Ref.get(otherSessionRevocations).pipe(
       Effect.flatMap((count): Effect.Effect<A, E | ServerAuthInvalidCredentialError> =>
@@ -1942,14 +1952,19 @@ export const make = Effect.gen(function* () {
     const collaboratorId =
       input.principal.kind === "collaborator" ? input.principal.collaboratorId : undefined;
     const issue = Effect.gen(function* () {
-      // A collaborator revoked between approval and exchange gets nothing.
-      if (
-        collaboratorId !== undefined &&
-        Option.isNone(yield* activeCollaborator(collaboratorId))
-      ) {
-        return yield* new ServerAuthInvalidCredentialError({
-          diagnostic: "The collaborator was revoked before the sign-in finished.",
-        });
+      if (collaboratorId !== undefined) {
+        yield* refuseWhileSharingOff({ collaboratorId });
+        // A collaborator revoked or signed out between approval and exchange gets nothing.
+        if (
+          Option.isNone(yield* activeCollaborator(collaboratorId)) ||
+          (input.approvedAtCollaboratorRevocationCount !== undefined &&
+            input.approvedAtCollaboratorRevocationCount !==
+              (yield* Ref.get(collaboratorRevocations)))
+        ) {
+          return yield* new ServerAuthInvalidCredentialError({
+            diagnostic: "The collaborator was signed out before the sign-in finished.",
+          });
+        }
       }
       const issued = yield* sessions
         .issue({
@@ -2014,6 +2029,7 @@ export const make = Effect.gen(function* () {
   const revokeByCollaboratorId: EnvironmentAuth["Service"]["revokeByCollaboratorId"] = Effect.fn(
     "EnvironmentAuth.revokeByCollaboratorId",
   )(function* (collaboratorId) {
+    yield* Ref.update(collaboratorRevocations, (count) => count + 1);
     const pairingLinks = yield* bootstrapCredentials
       .revokeByCollaborator(collaboratorId)
       .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
@@ -2061,6 +2077,7 @@ export const make = Effect.gen(function* () {
     authenticateMcpClient,
     revokeMcpClientToken,
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
+    collaboratorRevocationCount: Ref.get(collaboratorRevocations),
     issueMcpClientSession,
     consumeMcpApprovalCode,
     revokeByCollaboratorId,

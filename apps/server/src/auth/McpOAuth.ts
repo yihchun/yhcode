@@ -202,6 +202,7 @@ interface PendingCode {
   /** Who the session acts as; a collaborator's Peer Link code makes it that collaborator. */
   readonly principal: SessionStore.SessionPrincipal;
   readonly approvedAtRevocationCount: number;
+  readonly approvedAtCollaboratorRevocationCount: number;
   readonly expiresAtMs: number;
 }
 
@@ -452,6 +453,7 @@ const make = Effect.gen(function* () {
     access: AuthMcpClientAccess,
     principal: SessionStore.SessionPrincipal,
     approvedAtRevocationCount: number,
+    approvedAtCollaboratorRevocationCount: number,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -467,6 +469,7 @@ const make = Effect.gen(function* () {
         access,
         principal,
         approvedAtRevocationCount,
+        approvedAtCollaboratorRevocationCount,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
       return next;
@@ -479,6 +482,8 @@ const make = Effect.gen(function* () {
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
+    const approvedAtCollaboratorRevocationCount =
+      yield* environmentAuth.collaboratorRevocationCount;
     let access = decision.access;
     let principal = SessionStore.OWNER_PRINCIPAL;
     if (decision._tag === "pairing-code") {
@@ -517,7 +522,13 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    const code = yield* mintCode(input.authorization, access, principal, approvedAtRevocationCount);
+    const code = yield* mintCode(
+      input.authorization,
+      access,
+      principal,
+      approvedAtRevocationCount,
+      approvedAtCollaboratorRevocationCount,
+    );
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
       access,
@@ -585,6 +596,7 @@ const make = Effect.gen(function* () {
           client: deriveAuthClientMetadata({ request }),
           ...(isDirectTlsRequest(request) ? { directTls: true } : {}),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
+          approvedAtCollaboratorRevocationCount: pending.approvedAtCollaboratorRevocationCount,
         })
         .pipe(
           Effect.catch((cause) =>

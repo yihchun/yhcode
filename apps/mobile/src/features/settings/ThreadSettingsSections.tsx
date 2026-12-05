@@ -59,7 +59,7 @@ export function SettingsLabsRouteScreen() {
           icon="person.2"
           capability={null}
           setting="collaboratorSharingEnabled"
-          description={gt`Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out.`}
+          description={gt`Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.`}
         />
         <MachineBetaSection
           title={gt`Fast worktree checkout`}

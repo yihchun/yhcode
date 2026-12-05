@@ -7779,6 +7779,7 @@
   "7ce5c72d71db3d27": "Błąd",
   "66185fb44d236449": "Identyfikator trace'a",
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
+  "6a7eefcdebd51956": "Poświadczenie środowiska jest nieprawidłowe.",
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
   "14c3786a3f156c23": [
@@ -7788,7 +7789,6 @@
     ["expected"],
     "). Usuń to połączenie i dodaj je ponownie."
   ],
-  "6a7eefcdebd51956": "Poświadczenie środowiska jest nieprawidłowe.",
   "0a923bdf389555ac": "Poświadczenie środowiska nie przyznaje wymaganego dostępu.",
   "b554ce38015db36b": "Środowisko odrzuciło żądanie uwierzytelnienia.",
   "db50d2b507e02eee": "Nie udało się znaleźć punktu końcowego środowiska.",
@@ -13053,7 +13053,7 @@
   "7a9aecbb0df4bf6b": ["Przenieś ", ["item"], " do: ", ["line"]],
   "2c1b72057929c0eb": ["Usuń: ", ["item"]],
   "82a4527547df986a": "Udostępnianie współpracownikom",
-  "342b5b5350ca27ff": "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji Współpracownicy danego środowiska. Poziomy powyżej „Tylko odczyt” uruchamiają agentów jako Ty. Wyłączenie wylogowuje współpracowników.",
+  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
   "c8c52fccfab3ed12": "Dni bezczynności",
   "bd1801b4c1402c9f": "Domyślne automatyczne dokańczanie różni się",
   "a39859173ceced06": "Składaj wątki robocze i monitorujące do Sekcji roboczej. Wracają na górę listy, gdy Cię potrzebują. Gdy to jest włączone, aktywne wątki są uporządkowane według czasu i nie można ich przenosić.",

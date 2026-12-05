@@ -220,7 +220,8 @@ function CollaboratorSharingRow() {
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
-          . Levels above Read only run agents as you. Off signs collaborators out.
+          . Levels above Read only run agents as you. Off signs collaborators out; they must pair
+          again.
         </T>
       }
       control={

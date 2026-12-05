@@ -7089,6 +7089,7 @@
   "7ce5c72d71db3d27": "Error",
   "66185fb44d236449": "ID de traza",
   "1a0b465bc6ae14a6": [["host"], " no respondió en ninguna de las rutas guardadas."],
+  "6a7eefcdebd51956": "La credencial del entorno no es válida.",
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "14c3786a3f156c23": [
@@ -7098,7 +7099,6 @@
     ["expected"],
     "). Elimina esta conexión y vuelve a añadirla."
   ],
-  "6a7eefcdebd51956": "La credencial del entorno no es válida.",
   "0a923bdf389555ac": "La credencial del entorno no concede el acceso necesario.",
   "b554ce38015db36b": "El entorno rechazó la solicitud de autenticación.",
   "db50d2b507e02eee": "No se encontró el endpoint del entorno.",
@@ -12075,7 +12075,7 @@
   "7a9aecbb0df4bf6b": ["Mover ", ["item"], " a ", ["line"]],
   "2c1b72057929c0eb": ["Quitar ", ["item"]],
   "82a4527547df986a": "Compartir con colaboradores",
-  "342b5b5350ca27ff": "Comparte hilos sueltos con compañeros que se conectan directamente. Añádelos en Colaboradores de cada entorno. Los niveles por encima de «Solo lectura» ejecutan agentes como tú. Desactivarlo cierra la sesión de los colaboradores.",
+  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
   "c8c52fccfab3ed12": "Días de inactividad",
   "bd1801b4c1402c9f": "Los valores predeterminados de resolución automática difieren",
   "a39859173ceced06": "Agrupa los hilos activos y en seguimiento en la sección En curso. Vuelven arriba de la lista cuando te necesitan. Mientras esté activado, los hilos activos se ordenan por tiempo y no se pueden mover.",

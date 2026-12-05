@@ -17224,7 +17224,7 @@
     },
     ". While off, nothing new starts over a link; running tasks finish."
   ],
-  "6917897d4300404c": [
+  "6aa996486d10da8d": [
     "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
@@ -17232,7 +17232,7 @@
       "i": 1,
       "c": "Sharing & access"
     },
-    ". Levels above Read only run agents as you. Off signs collaborators out."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Let the Device panel lease simulators and emulators from your own",

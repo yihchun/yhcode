@@ -17428,15 +17428,15 @@
     },
     ". Mientras esté desactivado, no se inicia nada nuevo a través de un vínculo; las tareas en curso terminan."
   ],
-  "6917897d4300404c": [
-    "Comparte hilos concretos con compañeros que se conectan directamente. Añádelos en",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Compartir y acceso"
+      "c": "Sharing & access"
     },
-    ". Los niveles por encima de Solo lectura ejecutan agentes como tú. Al desactivarlo se cierra la sesión de los colaboradores."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Permite que el panel Dispositivo alquile simuladores y emuladores de tu propio",

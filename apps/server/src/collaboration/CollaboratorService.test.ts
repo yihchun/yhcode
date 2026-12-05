@@ -1,11 +1,17 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { COLLABORATOR_ACCESS_CAPABILITY, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import {
+  COLLABORATOR_ACCESS_CAPABILITY,
+  CollaboratorId,
+  type ServerSettings as ServerSettingsValue,
+  ThreadId,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -19,10 +25,27 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CollaboratorService from "./CollaboratorService.ts";
 
+// The test settings publish no changes; the service watches them, so this one does.
+const settingsLayer = (collaboratorSharingEnabled: boolean) =>
+  Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.gen(function* () {
+      const base = yield* ServerSettings.ServerSettingsService;
+      const changes = yield* PubSub.unbounded<ServerSettingsValue>();
+      return {
+        ...base,
+        updateSettings: (patch: Parameters<typeof base.updateSettings>[0]) =>
+          base.updateSettings(patch).pipe(Effect.tap((next) => PubSub.publish(changes, next))),
+        streamChanges: Stream.fromPubSub(changes),
+        subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
+      };
+    }),
+  ).pipe(Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled })));
+
 const layerFor = (collaboratorSharingEnabled: boolean) =>
   CollaboratorService.layer.pipe(
     Layer.provideMerge(EnvironmentAuth.layer),
-    Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled })),
+    Layer.provideMerge(settingsLayer(collaboratorSharingEnabled)),
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(ServerSecretStore.layer),
@@ -152,6 +175,54 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           service.revoke({ collaboratorId: CollaboratorId.make("collab:nobody") }),
         );
         expect(missing.reason).toBe("not_found");
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("turning sharing off signs every collaborator out for good", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "write_full" });
+        const used = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          used.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect((yield* sessions.verify(session.sessionToken)).collaboratorId).toBe(bob.id);
+        const version = yield* service.directoryVersion;
+        const signedOut = yield* service.changes.pipe(
+          Stream.filter((change) => change.type === "sharing.disabled"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+        yield* Fiber.join(signedOut);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        expect(yield* auth.listPairingLinks()).toEqual([]);
+        expect(yield* service.directoryVersion).toBe(version + 1);
+
+        const reenabled = yield* settings.streamChanges.pipe(
+          Stream.filter((current) => current.collaboratorSharingEnabled),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* Fiber.join(reenabled);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        // The person stays; only their devices pair again.
+        expect(Option.getOrUndefined(yield* service.get(bob.id))?.revokedAt).toBeUndefined();
+        const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        expect(fresh.credential).toBeTruthy();
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
 

@@ -11,7 +11,7 @@ Share single threads with teammates who connect to your machine with their own T
 
 ## Add a collaborator
 
-1. Turn on **Settings → Labs → Collaborator sharing**. Turning it off later signs every collaborator out.
+1. Turn on **Settings → Labs → Collaborator sharing**. Turning it off later signs every collaborator out. Your collaborators and what you shared with them stay, but when you turn it back on, each of their devices needs a new pairing link.
 2. In **Settings → Sharing & access → Collaborators**, choose **Add collaborator**. Set their name, initials, default access, and optionally a **Highest agent permission** for their agents.
 3. Choose **Invite → Pairing link** (or **Read-only pairing link**) and send them the link from **Authorized clients**. It works once. They need a direct route to your machine, such as your LAN, a tailnet, or an HTTPS address, as in [Pair over a LAN or private network](./remote-access.md#pair-over-a-lan-or-private-network). T3 Connect is not used.
 

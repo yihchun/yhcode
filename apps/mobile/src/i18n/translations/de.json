@@ -7081,6 +7081,7 @@
   "7ce5c72d71db3d27": "Fehler",
   "66185fb44d236449": "Trace-ID",
   "1a0b465bc6ae14a6": [["host"], " hat auf keiner gespeicherten Route geantwortet."],
+  "6a7eefcdebd51956": "Die Zugangsdaten der Umgebung sind ungültig.",
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
   "14c3786a3f156c23": [
@@ -7090,7 +7091,6 @@
     ["expected"],
     "). Entferne diese Verbindung und füge sie erneut hinzu."
   ],
-  "6a7eefcdebd51956": "Die Zugangsdaten der Umgebung sind ungültig.",
   "0a923bdf389555ac": "Die Zugangsdaten der Umgebung gewähren nicht den erforderlichen Zugriff.",
   "b554ce38015db36b": "Die Umgebung hat die Authentifizierungsanfrage abgelehnt.",
   "db50d2b507e02eee": "Der Endpunkt der Umgebung wurde nicht gefunden.",
@@ -12095,7 +12095,7 @@
   "7a9aecbb0df4bf6b": [["item"], " nach ", ["line"], " verschieben"],
   "2c1b72057929c0eb": [["item"], " entfernen"],
   "82a4527547df986a": "Freigabe für Mitwirkende",
-  "342b5b5350ca27ff": "Teile einzelne Threads mit Teammitgliedern, die sich direkt verbinden. Füge sie unter „Mitwirkende“ der jeweiligen Umgebung hinzu. Stufen über „Nur lesen“ lassen Agenten als dich laufen. Aus meldet Mitwirkende ab.",
+  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
   "c8c52fccfab3ed12": "Inaktive Tage",
   "bd1801b4c1402c9f": "Standards für automatisches Erledigen unterscheiden sich",
   "a39859173ceced06": "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken in der Liste wieder nach oben, sobald sie dich brauchen. Solange das aktiv ist, werden aktive Threads nach Zeit sortiert und können nicht verschoben werden.",

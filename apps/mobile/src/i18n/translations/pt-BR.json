@@ -7073,6 +7073,7 @@
   "7ce5c72d71db3d27": "Erro",
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
+  "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": [
@@ -7082,7 +7083,6 @@
     ["expected"],
     "). Remova esta conexão e adicione-a novamente."
   ],
-  "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "0a923bdf389555ac": "A credencial do ambiente não concede o acesso necessário.",
   "b554ce38015db36b": "O ambiente rejeitou a solicitação de autenticação.",
   "db50d2b507e02eee": "Não foi possível encontrar o endpoint do ambiente.",
@@ -12050,7 +12050,7 @@
   "7a9aecbb0df4bf6b": ["Mover ", ["item"], " para ", ["line"]],
   "2c1b72057929c0eb": ["Remover ", ["item"]],
   "82a4527547df986a": "Compartilhamento com colaboradores",
-  "342b5b5350ca27ff": "Compartilhe threads específicas com colegas que se conectam diretamente. Adicione-os em Colaboradores de cada ambiente. Níveis acima de “Somente leitura” executam agentes como você. Desativar desconecta os colaboradores.",
+  "13fc9c5b60f3de80": "Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.",
   "c8c52fccfab3ed12": "Dias inativos",
   "bd1801b4c1402c9f": "Os padrões de conclusão automática diferem",
   "a39859173ceced06": "Agrupa as threads em andamento e em monitoramento em uma seção Trabalhando. Elas voltam ao topo da lista quando precisam de você. Enquanto isso estiver ativado, as threads ativas são ordenadas por tempo e não podem ser movidas.",

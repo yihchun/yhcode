@@ -17463,15 +17463,15 @@
     },
     ". Enquanto desativado, nada novo começa por um vínculo; as tarefas em execução terminam."
   ],
-  "6917897d4300404c": [
-    "Compartilhe threads específicas com colegas que se conectam diretamente. Adicione-os em",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Compartilhamento e acesso"
+      "c": "Sharing & access"
     },
-    ". Níveis acima de Somente leitura executam agentes como você. Desativado, os colaboradores são desconectados."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool",

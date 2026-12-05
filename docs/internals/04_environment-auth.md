@@ -143,13 +143,16 @@ model.
   principal beside their subject, not in it: a direct collaborator link keeps `one-time-token`
   (so DPoP renewal and managed policy still apply) and a Peer Link code keeps
   `mcp-approval:peer-link:<access>`, without `settings:write`. The MCP token exchange checks the
-  collaborator is still live, and `authenticateMcpClient` applies their current runtime-mode
+  collaborator is still live and that no collaborator was signed out since approval, and `authenticateMcpClient` applies their current runtime-mode
   ceiling on every call.
 - **Refuse a collaborator's code before spending it.** Redemption fails without consuming the code
   when the client lacks `collaborator-access-v1` (it would show a collaborator the owner's
   controls), when the collaborator is revoked, or when a direct link is redeemed at the MCP
-  approval page. The WebSocket upgrade checks the capability again. Turning collaborator sharing
-  off refuses their credentials and closes their sockets.
+  approval page. The WebSocket upgrade checks the capability again.
+- **Turning collaborator sharing off signs collaborators out.** It runs every active collaborator's
+  revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
+  shares, so turning it back on revives no credential: devices pair again. A server that starts
+  with sharing off runs the same cascade, in case the setting changed while it was down.
 - **The linking side never reuses a collaborator's link.** A link that acts as a peer's
   collaborator records `peer_collaborator_id` and is replaced by each new code, which may act as
   someone else. Peer-link client pairing refuses any collaborator caller.

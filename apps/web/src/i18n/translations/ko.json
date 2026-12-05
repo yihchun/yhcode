@@ -16498,15 +16498,15 @@
     },
     "에서 연결하세요. 꺼져 있으면 링크를 통해 새 작업이 시작되지 않으며, 실행 중인 작업은 끝까지 진행됩니다."
   ],
-  "6917897d4300404c": [
-    "직접 연결하는 팀원과 개별 스레드를 공유합니다.",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "공유 및 액세스"
+      "c": "Sharing & access"
     },
-    "에서 추가하세요. 읽기 전용보다 높은 수준은 나로서 에이전트를 실행합니다. 끄면 공동 작업자가 로그아웃됩니다."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "기기 패널이",

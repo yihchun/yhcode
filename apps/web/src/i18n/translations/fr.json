@@ -17520,15 +17520,15 @@
     },
     ". Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent."
   ],
-  "6917897d4300404c": [
-    "Partagez des fils précis avec des coéquipiers qui se connectent directement. Ajoutez-les dans",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Partage et accès"
+      "c": "Sharing & access"
     },
-    ". Les niveaux au-dessus de Lecture seule exécutent des agents en votre nom. Désactivé, les collaborateurs sont déconnectés."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",

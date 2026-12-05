@@ -17514,15 +17514,15 @@
     },
     ". Solange es aus ist, startet nichts Neues über eine Verknüpfung; laufende Aufgaben werden beendet."
   ],
-  "6917897d4300404c": [
-    "Teile einzelne Threads mit Teammitgliedern, die sich direkt verbinden. Füge sie unter",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Freigabe & Zugriff"
+      "c": "Sharing & access"
     },
-    " hinzu. Stufen über „Nur lesen“ führen Agenten als du aus. Aus meldet Mitwirkende ab."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Lass den Gerätebereich Simulatoren und Emulatoren aus deinem eigenen",

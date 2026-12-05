@@ -38,7 +38,7 @@ export type CollaboratorChange =
     }
   /** A name, initials or the owner's profile changed: co-viewers refresh their badges. */
   | { readonly type: "directory.updated"; readonly directoryVersion: number }
-  /** Collaborator sharing was turned off: every collaborator session and stream ends. */
+  /** Collaborator sharing was turned off: every collaborator was signed out. */
   | { readonly type: "sharing.disabled" }
   /** A thread's shares changed; those collaborators' visible sets may have moved. */
   | {
@@ -195,8 +195,36 @@ const make = Effect.gen(function* () {
     Effect.map((settings) => settings.collaboratorSharingEnabled),
     Effect.orElseSucceed(() => false),
   );
+  /**
+   * Runs each active collaborator's revoke cascade, keeping the collaborators and their shares:
+   * turning sharing back on means pairing devices again, not adding people again.
+   */
+  const signOutAll = Effect.gen(function* () {
+    const active = [...(yield* Ref.get(directory)).collaborators.values()].filter(
+      (collaborator) => collaborator.revokedAt === undefined,
+    );
+    if (active.length === 0) return 0;
+    const revoked = yield* sql.withTransaction(
+      Effect.forEach(active, (collaborator) =>
+        environmentAuth.revokeByCollaboratorId(collaborator.id),
+      ),
+    );
+    return revoked.reduce(
+      (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
+      0,
+    );
+  });
+
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
   let previousSettings = Option.getOrUndefined(initialSettings);
+  // Settings may have been edited while the server was down; sharing off always means signed out.
+  if (previousSettings?.collaboratorSharingEnabled === false) {
+    yield* signOutAll.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Could not sign collaborators out while sharing is off.", { cause }),
+      ),
+    );
+  }
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them.
   const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
@@ -204,6 +232,14 @@ const make = Effect.gen(function* () {
     previousSettings = settings;
     if (previous === undefined) return;
     if (previous.collaboratorSharingEnabled && !settings.collaboratorSharingEnabled) {
+      yield* signOutAll.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("Could not sign collaborators out after sharing was turned off.", {
+            cause,
+          }),
+        ),
+      );
+      yield* bumpDirectoryVersion.pipe(Effect.ignore);
       yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
     }
     if (
@@ -381,7 +417,9 @@ const make = Effect.gen(function* () {
       Effect.withSpan("CollaboratorService.bumpDirectoryVersion"),
     );
 
-  yield* serverSettings.streamChanges.pipe(Stream.runForEach(watchSettings), Effect.forkScoped);
+  // Subscribed before the service is handed out, so no change made after can slip past.
+  const settingsChanges = yield* serverSettings.subscribeChanges;
+  yield* settingsChanges.pipe(Stream.runForEach(watchSettings), Effect.forkScoped);
 
   return CollaboratorService.of({
     list,

@@ -18841,15 +18841,15 @@
     },
     ". Dopóki jest wyłączone, przez powiązanie nic nowego się nie uruchamia; działające zadania kończą się."
   ],
-  "6917897d4300404c": [
-    "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Udostępnianie i dostęp"
+      "c": "Sharing & access"
     },
-    ". Poziomy powyżej Tylko odczyt uruchamiają agentów jako ty. Wyłączenie wylogowuje współpracowników."
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "Pozwól panelowi urządzeń dzierżawić symulatory i emulatory z Twojej własnej",

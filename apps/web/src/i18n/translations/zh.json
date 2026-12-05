@@ -16200,15 +16200,15 @@
     },
     "中关联它们。关闭时，不会通过关联启动新任务；正在运行的任务会继续完成。"
   ],
-  "6917897d4300404c": [
-    "与直接连接的队友共享单个会话。请在",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "共享与访问"
+      "c": "Sharing & access"
     },
-    "中添加他们。高于“只读”的级别会以你的身份运行智能体。关闭后协作者会退出登录。"
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "让设备面板从你自己的",

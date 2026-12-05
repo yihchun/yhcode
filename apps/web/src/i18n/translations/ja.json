@@ -16594,15 +16594,15 @@
     },
     " でリンクしてください。オフの間はリンク経由で新しい処理は開始されませんが、実行中のタスクは完了します。"
   ],
-  "6917897d4300404c": [
-    "直接接続するチームメイトと、個々のスレッドを共有します。",
+  "6aa996486d10da8d": [
+    "Share single threads with teammates who connect directly. Add them in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "共有とアクセス"
+      "c": "Sharing & access"
     },
-    " で追加してください。「閲覧のみ」より上のレベルでは、あなたとしてエージェントが実行されます。オフにすると共同作業者はサインアウトされます。"
+    ". Levels above Read only run agents as you. Off signs collaborators out; they must pair again."
   ],
   "ce6a3933a976ac7e": [
     "デバイスパネルが、",
