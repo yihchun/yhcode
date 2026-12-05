@@ -453,7 +453,12 @@ const make = Effect.gen(function* () {
     }
     for (const record of content.context?.records ?? []) {
       if ((record.kind === "image" || record.kind === "file") && "attachmentId" in record) {
-        if (content.attachments !== undefined && !attachmentIds.has(record.attachmentId)) {
+        // Without attachments (an edit that keeps them), a record still names only this thread's.
+        if (
+          content.attachments === undefined
+            ? parseThreadSegmentFromAttachmentId(record.attachmentId) !== segment
+            : !attachmentIds.has(record.attachmentId)
+        ) {
           return false;
         }
       } else if (record.kind === "thread" && "threadId" in record) {
@@ -491,6 +496,15 @@ const make = Effect.gen(function* () {
       }
       case "runtime-request.respond":
       case "thread.user-input.dismiss": {
+        // Answers carry files too: only this thread's, as a prompt's are.
+        if (
+          command.type === "runtime-request.respond" &&
+          !(yield* promptContentAllowed(collaboratorId, command.threadId, {
+            attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
+          }))
+        ) {
+          return false;
+        }
         const request = yield* projections
           .getRuntimeRequest(command.threadId, command.requestId)
           .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));

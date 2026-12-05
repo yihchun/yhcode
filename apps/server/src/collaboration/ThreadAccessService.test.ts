@@ -724,6 +724,38 @@ it.effect("lets a collaborator's prompt carry only this thread's files and reada
     });
     expect(yield* send({ context: threadContext("thread:read") })).toBe("allow");
     expect(yield* send({ context: threadContext("thread:secret") })).toBe("deny");
+
+    // An edit that keeps its attachments still names only this thread's files in its context.
+    const imageContext = (attachmentId: string) => ({
+      version: 1,
+      records: [{ contextId: "ctx-2", label: "a.png", kind: "image", attachmentId }],
+    });
+    const editKeepingAttachments = (context: unknown) =>
+      access.authorizeCommand(asBob, {
+        type: "queued-run.edit",
+        commandId: CommandId.make("command:edit"),
+        threadId,
+        runId: RunId.make("run:bobs"),
+        text: "hi",
+        context,
+      } as never);
+    expect(yield* editKeepingAttachments(imageContext(own.id))).toBe("allow");
+    expect(yield* editKeepingAttachments(imageContext(foreign.id))).toBe("deny");
+
+    // An answer's files are this thread's too, or another thread's file would be signed here.
+    const answer = (id: string) =>
+      access.authorizeCommand(
+        { kind: "collaborator", collaboratorId: carol, via: "client" },
+        {
+          type: "runtime-request.respond",
+          commandId: CommandId.make("command:answer"),
+          threadId: ThreadId.make("thread:carols"),
+          requestId: RuntimeRequestId.make("request:question"),
+          attachmentsByQuestionId: { q1: [attachment(id)] },
+        },
+      );
+    expect(yield* answer("thread-carols-00000000-0000-4000-8000-000000000000-png")).toBe("allow");
+    expect(yield* answer(foreign.id)).toBe("deny");
   }).pipe(Effect.provide(layerAccess())),
 );
 
