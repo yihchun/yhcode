@@ -36,6 +36,8 @@ const runServerCommand = Effect.fnUntraced(function* (
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
+  // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
+  yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
   const run = Effect.raceFirst(
     runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
     awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),

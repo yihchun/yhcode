@@ -9,15 +9,19 @@ export class T3MigrationError extends Schema.TaggedError<T3MigrationError>()("T3
 }
 
 export const T3ImportStatus = Schema.Struct({
-  /** True when an upstream T3 Code userdata directory with `statev2.sqlite` is available to import. */
+  /** True when an upstream T3 Code userdata directory with a compatible `statev2.sqlite` is available to import. */
   available: Schema.Boolean,
   sourceStateDir: Schema.String,
   projectCount: Schema.Int,
   threadCount: Schema.Int,
   databaseBytes: Schema.Int,
+  /** True when the current YHcode database already contains projects or threads. */
+  targetHasData: Schema.Boolean,
   /** True when the server can restart itself (desktop app or background service) after staging the import. */
   canRestart: Schema.Boolean,
   importCommand: Schema.String,
+  /** Why a detected T3 Code database cannot be imported by this YHcode build, if incompatible. */
+  incompatibleReason: Schema.optionalKey(Schema.String),
   /** Why the last restart-based import failed, if any. */
   lastFailure: Schema.optionalKey(Schema.String),
 });
@@ -38,8 +42,8 @@ export const T3ImportResult = Schema.Struct({
 export type T3ImportResult = typeof T3ImportResult.Type;
 
 export const T3ExportInput = Schema.Struct({
-  /** Optional empty or non-existent directory outside `~/.t3`. Defaults to `<baseDir>/exports/t3code-export-<timestamp>`. */
-  destinationDir: Schema.optionalKey(Schema.String),
+  /** Optional subfolder name under `<baseDir>/exports/`. Defaults to `t3code-export-<timestamp>`. */
+  folderName: Schema.optionalKey(Schema.String),
 });
 export type T3ExportInput = typeof T3ExportInput.Type;
 

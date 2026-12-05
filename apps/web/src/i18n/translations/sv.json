@@ -12900,24 +12900,24 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
       }
     ]
   ],
-  "e327a6651f1eb066": "Migrating from T3 Code",
-  "0fe1f07b3350ba87": "YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.",
-  "6518f79617ad7bf4": "Could not migrate from T3 Code",
-  "03c393c45b7ebd71": "Migrate from T3 Code",
+  "e327a6651f1eb066": "Migrerar från T3 Code",
+  "0fe1f07b3350ba87": "YHcode startar om för att tillämpa din T3 Code-ögonblicksbild. ~/.t3 ändrades inte.",
+  "6518f79617ad7bf4": "Kunde inte migrera från T3 Code",
+  "03c393c45b7ebd71": "Migrera från T3 Code",
   "7289d048b7794cb3": "T3 Code",
-  "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
-  "a31a1d281ac00943": [
-    "Found ",
+  "b0406d73fe82c0c3": "Migrera din befintliga T3 Code-data",
+  "53b84d7fb86974ed": [
+    "Hittade ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " och ",
     {
       "i": 2,
       "v": "v"
@@ -12927,8 +12927,7 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
+    ") i ",
     {
       "t": "code",
       "i": 4,
@@ -12937,33 +12936,32 @@
         "v": "v"
       }
     },
-    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not copied."
+    ". Kopierar projekt, trådar, inställningar, kortkommandon, bilagor, teman och arbetsflöden utan att ändra ~/.t3. Sessioner, webhooks, peer-länkar och hemligheter kopieras inte; importerade schemalagda uppgifter startar pausade och befintliga ~/.t3/worktrees-sökvägar förblir delade."
   ],
   "47005401d24c73c0": [
-    "The last migration attempt failed: ",
+    "Det senaste migreringsförsöket misslyckades: ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "025538a612b475ea": "Skip",
-  "3886097f275eda2e": "Migrate from T3 Code?",
-  "58765c9a69da1a33": [
-    "YHcode will snapshot ",
+  "025538a612b475ea": "Hoppa över",
+  "3886097f275eda2e": "Migrera från T3 Code?",
+  "b9ae6f766632406e": [
+    "YHcode tar en ögonblicksbild av ",
     {
       "i": 1,
       "v": "v"
     },
-    " and",
-    " ",
+    " och ",
     {
       "i": 2,
       "v": "v"
     },
-    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, and you can export back to T3 Code later from Settings → Maintenance."
+    " från T3 Code och startar om för att slutföra migreringen. Din befintliga ~/.t3-mapp ändras aldrig, importerade trådar fortsätter använda sina worktree-sökvägar under ~/.t3/worktrees och du kan exportera tillbaka till T3 Code senare från Inställningar → Underhåll."
   ],
-  "cf9ee0b288df90b2": "Restart and migrate",
-  "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
+  "cf9ee0b288df90b2": "Starta om och migrera",
+  "35d8ceb8971dcd15": "Stoppa YHcode på den här datorn och kör sedan det här kommandot för att migrera:",
   "32441d85d8403ba4": "Kopiera kommando",
   "d3552539c76d387a": "Sökgränsen nåddes. Vissa projekt eller konversationer kan saknas.",
   "27e2c59b9e59f246": "Den här anslutningen kan inte importera projekt eller trådhistorik.",
@@ -20025,45 +20023,45 @@
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
-  "383c2bb441b2b3c8": "Clipboard API is unavailable while copying path.",
-  "a90ec74b3cad3768": "Failed to copy path to the clipboard.",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "1447d00d44a48c29": ["Exported for T3 Code on ", ["environment"]],
-  "bb3c61bf49621ec6": "Exported for T3 Code",
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "ec3c2fc07994bab2": "Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.",
-  "03204ba70bcb979b": ["Export folder on ", ["environment"]],
-  "d61df6b66152a476": "Export folder for T3 Code",
-  "c9b10399e6cf335d": "Default (~/.yhcode/exports/…)",
-  "e08a045c583268a4": "Exporting…",
-  "e7e49677d0c5f43d": "Export for T3 Code",
-  "ae8c043969ef3a5f": ["Migrating from T3 Code on ", ["environment"]],
-  "5f2a43b844309b0e": "YHcode is restarting to apply the snapshot. ~/.t3 was not modified.",
-  "60e57efe9df41033": ["Migrate from T3 Code (", ["environment"], ")"],
+  "383c2bb441b2b3c8": "Urklipps-API:t är inte tillgängligt vid kopiering av sökvägen.",
+  "a90ec74b3cad3768": "Kunde inte kopiera sökvägen till urklipp.",
+  "d49b1bb0a8fbb2bf": "T3 Code-migrering",
+  "1447d00d44a48c29": ["Exporterad för T3 Code på ", ["environment"]],
+  "bb3c61bf49621ec6": "Exporterad för T3 Code",
+  "45f0aac81952f571": "Kunde inte exportera för T3 Code",
+  "e196f8b510928ed5": ["Exportera YHcode tillbaka till T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exportera YHcode tillbaka till T3 Code",
+  "0d46cfd82b39e265": "Sparar en rensad T3 Code-ögonblicksbild under exports/ utan sessioner, webhooks, hemligheter och YHcode-specifik data.",
+  "ee677d0a2c2f2475": ["Namn på exportmapp på ", ["environment"]],
+  "627265910058547b": "Namn på exportmapp för T3 Code",
+  "15627780e52ba048": "Standard (t3code-export-…)",
+  "e08a045c583268a4": "Exporterar…",
+  "e7e49677d0c5f43d": "Exportera för T3 Code",
+  "ae8c043969ef3a5f": ["Migrerar från T3 Code på ", ["environment"]],
+  "5f2a43b844309b0e": "YHcode startar om för att tillämpa ögonblicksbilden. ~/.t3 ändrades inte.",
+  "60e57efe9df41033": ["Migrera från T3 Code (", ["environment"], ")"],
   "f1b2e2d34a6539cf": [
-    "Exported ",
+    "Exporterade ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " och ",
     {
       "i": 2,
       "v": "v"
     },
     ":"
   ],
-  "afb8bba375e0ff0e": "Copy path",
-  "ee564e87514f4dc1": "Quit T3 Code, then follow RESTORE_TO_T3CODE.txt in this folder.",
-  "f6538450b1c830f9": [
-    "Found ",
+  "afb8bba375e0ff0e": "Kopiera sökväg",
+  "ee564e87514f4dc1": "Avsluta T3 Code och följ sedan RESTORE_TO_T3CODE.txt i den här mappen.",
+  "ee4f84b7a6f3ea2a": [
+    "Hittade ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " och ",
     {
       "i": 2,
       "v": "v"
@@ -20073,56 +20071,44 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is not modified."
+    "). Säkerhetskopierar aktuell YHcode-data, ersätter den med en T3 Code-ögonblicksbild och startar om."
   ],
-  "cc143ca0d4306dbe": [
-    "Found ",
+  "6646970d4c887f53": [
+    "Hittade ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " och ",
     {
       "i": 2,
       "v": "v"
     },
-    " in",
-    " ",
+    " i ",
     {
       "i": 3,
       "v": "v"
     },
-    ". Stop YHcode on this machine, then run:"
+    ". Stoppa YHcode på den här datorn och kör sedan migreringskommandot."
   ],
-  "eac215168a8edd51": "Replace YHcode data with T3 Code snapshot?",
-  "043e845b55872371": [
-    "YHcode on ",
+  "eac215168a8edd51": "Ersätta YHcode-data med T3 Code-ögonblicksbild?",
+  "8fb25228a038a748": [
+    "YHcode på ",
     {
       "i": 1,
       "v": "v"
     },
-    " will back up its current database as statev2.sqlite.pre-t3-import, replace it with ",
+    " säkerhetskopierar aktuell databas, inställningar, bilagor, teman och arbetsflöden i en tidsstämplad pre-t3-import-mapp, ersätter dem med ",
     {
       "i": 2,
       "v": "v"
     },
-    " and",
-    " ",
+    " och ",
     {
       "i": 3,
       "v": "v"
     },
-    " from T3 Code, and restart. Running agents stop when it restarts. ~/.t3 is never modified."
+    " från T3 Code och startar om. Pågående agenter stoppas under omstarten, importerade schemalagda uppgifter startar pausade och ~/.t3/worktrees-sökvägar förblir delade. ~/.t3 ändras aldrig."
   ],
   "d359c0e820b71a1f": "Slutpunkt för spårningar",
   "e3c9ceb7fbf1f7e7": "Slutpunkt för mätvärden",
@@ -20959,8 +20945,8 @@
   "28bd74dbcf420b82": "disk lagring automatisk ta bort borttagna arkiverade trådar gamla inaktiva mergade klara oförändrade worktrees kvarhållning dagar projekt ärv av anpassad",
   "f144f369ccedfeb3": "worktree plats mapp katalog sökväg enhet extern disk",
   "4bd0a9f2670abf4d": "disk lagring ta bort gamla webbläsarartefakter skärmbilder inspelningar roterade loggar rensning kvarhållning",
-  "4045b2e5efc1e948": "export migrate backup t3 code t3code yhcode snapshot sqlite",
-  "433d86e9420eb175": "import migrate t3 code t3code yhcode snapshot sqlite",
+  "4045b2e5efc1e948": "export exportera migrera säkerhetskopia backup t3 code t3code yhcode snapshot sqlite",
+  "433d86e9420eb175": "import importera migrera t3 code t3code yhcode snapshot sqlite",
   "86ec9e3898be8799": "Projektstandarder och åsidosättningar",
   "f16215f14985b810": "modell arbetsyta miljöer projekt arv utcheckning checkout",
   "7044ba9a74911be1": "Projektöversikt",

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthEnvironmentMaintainScope,
+  AuthOrchestrationReadScope,
   type EnvironmentId,
   type T3ExportResult,
 } from "@t3tools/contracts";
@@ -25,6 +26,7 @@ export function T3MigrationSection({ targets }: { readonly targets: readonly Set
   const gt = useGT();
   const m = useMessages();
   const maintainable = useEnvironmentsWithScope(targets, AuthEnvironmentMaintainScope);
+  const readable = useEnvironmentsWithScope(targets, AuthOrchestrationReadScope);
   const exportToT3 = useAtomCommand(serverEnvironment.exportToT3);
   const [exportingId, setExportingId] = useState<EnvironmentId | null>(null);
   const [exportsByEnvironment, setExportsByEnvironment] = useState<
@@ -34,7 +36,8 @@ export function T3MigrationSection({ targets }: { readonly targets: readonly Set
   const eligible = targets.filter(
     (target) =>
       target.serverConfig.environment.capabilities.t3Migration === true &&
-      maintainable.has(target.environmentId),
+      maintainable.has(target.environmentId) &&
+      readable.has(target.environmentId),
   );
   if (eligible.length === 0) return null;
 

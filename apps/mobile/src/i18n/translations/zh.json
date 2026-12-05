@@ -2595,19 +2595,19 @@
   "cc219dda86f357ab": "更新或重启后继续被中断的会话。",
   "ed2b58aa84b4ca1c": "智能体工作时保持唤醒",
   "6422aaf10e826a7a": "智能体工作时阻止计算机睡眠。合上笔记本盖子仍会使其睡眠。",
-  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "bb3c61bf49621ec6": "已为 T3 Code 导出",
   "f337795eb256a637": [
-    "Saved to ",
+    "已保存至 ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    "。退出 T3 Code 后请按照该文件夹中的 RESTORE_TO_T3CODE.txt 操作。"
   ],
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "e08a045c583268a4": "Exporting…",
-  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
+  "45f0aac81952f571": "无法为 T3 Code 导出",
+  "d49b1bb0a8fbb2bf": "T3 Code 迁移",
+  "2d9eaca33814f73d": "在 ~/.t3 之外创建已清理且与上游兼容的 T3 Code 快照。YHcode 专用架构扩展、认证会话、配对链接、对等链接和密钥会被移除。",
+  "e196f8b510928ed5": ["将 YHcode 导出回 T3 Code（", ["environment"], "）"],
+  "7c2eddc7cca37fd2": "将 YHcode 导出回 T3 Code",
+  "e08a045c583268a4": "正在导出…",
+  "03f880347633e6f0": "写入已清理的 T3 Code 快照和 RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "连接",
   "e629567149ce1724": "T3 账户",
   "d29aa6295b2ed960": "登录",
@@ -12332,8 +12332,7 @@
       "count",
       "plural",
       {
-        "one": [["count"], " project"],
-        "other": [["count"], " projects"]
+        "other": [["count"], " 个项目"]
       }
     ]
   ],
@@ -12342,19 +12341,18 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "other": [["count"], " 个会话"]
       }
     ]
   ],
   "dd157ffd4f6faf21": [
-    "Saved ",
+    "已将 ",
     ["projects"],
-    " and ",
+    " 和 ",
     ["threads"],
-    " to ",
+    " 保存至 ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    "。退出 T3 Code 后请按照该文件夹中的 RESTORE_TO_T3CODE.txt 操作。"
   ],
   "7b43c9e41d7bb5eb": "新分支名称",
   "795d309da3ee9571": "工作树基础分支",

@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
+import * as ServerConfig from "../config.ts";
 import * as T3CodeMigration from "../persistence/T3CodeMigration.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -45,8 +46,21 @@ const fromT3Command = Command.make("from-t3", {
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel, {
         quietLogs: flags.json,
-        prepareDirectories: true,
+        prepareDirectories: false,
       });
+
+      // Validate source and target paths before creating directories or opening ownership locks.
+      yield* T3CodeMigration.validateImportPaths({
+        targetBaseDir: config.baseDir,
+        targetStateDir: config.stateDir,
+        sourcePath: Option.getOrUndefined(flags.from),
+      }).pipe(
+        Effect.catchIf(isMigrationError, (error) =>
+          Effect.fail(new CliError.UserError({ cause: error, userMessage: error.message })),
+        ),
+      );
+
+      yield* ServerConfig.ensureServerDirectories(config);
 
       const result = yield* ServerOwnership.holdServerOwnershipLock(
         config.serverRuntimeStatePath,

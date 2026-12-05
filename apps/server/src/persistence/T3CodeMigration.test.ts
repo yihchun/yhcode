@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - tests assert POSIX permissions, symlink behavior, and directory invariance.
+import * as NodeFS from "node:fs";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -12,13 +15,182 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
+import { BUILD_MIGRATION_HEAD } from "./databaseMigrationHead.ts";
+import { runMigrations } from "./Migrations.ts";
 import * as T3CodeMigration from "./T3CodeMigration.ts";
 
-const seedT3Install = Effect.fn("test.seedT3Install")(function* (baseDir: string) {
+const NOW_ISO = "2026-10-01T12:00:00.000Z";
+
+const seedRealSchemaDatabase = Effect.fn("test.seedRealSchemaDatabase")(function* (
+  dbPath: string,
+  options: {
+    readonly projectPrefix: string;
+    readonly threadPrefix: string;
+    readonly withForkExtensions?: boolean;
+  },
+) {
+  yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA journal_mode = WAL`;
+    yield* runMigrations();
+
+    const p1 = `${options.projectPrefix}-p1`;
+    const p2 = `${options.projectPrefix}-p2`;
+    const pDeleted = `${options.projectPrefix}-p3`;
+    yield* sql`
+      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+      VALUES
+        (${p1}, 'Alpha', '/tmp/alpha', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL),
+        (${p2}, 'Beta', '/tmp/beta', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL),
+        (${pDeleted}, 'Deleted', '/tmp/deleted', '[]', ${NOW_ISO}, ${NOW_ISO}, ${NOW_ISO})
+    `;
+
+    const t1 = `${options.threadPrefix}-t1`;
+    const t2 = `${options.threadPrefix}-t2`;
+    const tDeleted = `${options.threadPrefix}-t3`;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, deleted_at, payload_json
+      )
+      VALUES
+        (${t1}, ${p1}, 'Thread One', 'codex', 'auto', 'default', ${NOW_ISO}, ${NOW_ISO}, NULL, '{}'),
+        (${t2}, ${p1}, 'Thread Two', 'codex', 'auto', 'default', ${NOW_ISO}, ${NOW_ISO}, NULL, '{}'),
+        (${tDeleted}, ${p1}, 'Deleted Thread', 'codex', 'auto', 'default', ${NOW_ISO}, ${NOW_ISO}, ${NOW_ISO}, '{}')
+    `;
+
+    // Insert 2 messages then delete the first so VACUUM renumbers rowids and tests FTS5 rebuild (B10).
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (
+        message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+      )
+      VALUES
+        ('m-removed', ${t1}, 'assistant', 0, ${NOW_ISO}, ${NOW_ISO}, '{"text":"ephemeral phrase to remove"}'),
+        ('m-kept', ${t1}, 'assistant', 0, ${NOW_ISO}, ${NOW_ISO}, '{"text":"quantum xylophone verification phrase"}')
+    `;
+    yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE message_id = 'm-removed'`;
+
+    // Seed auth sessions, pairing links, peer links, webhook tokens/deliveries, workflow hooks, and effect outbox.
+    const sessId = `${options.projectPrefix}-sess-1`;
+    yield* sql`
+      INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, revoked_at)
+      VALUES (${sessId}, 'owner', '["*"]', 'bootstrap', ${NOW_ISO}, '2027-01-01T00:00:00.000Z', NULL)
+    `;
+    yield* sql`
+      INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at)
+      VALUES ('src-pair-1', 'secret-pair-cred', 'pairing-link', '["*"]', 'owner', ${NOW_ISO}, '2027-01-01T00:00:00.000Z')
+    `;
+    yield* sql`
+      INSERT INTO peer_environment_links (
+        environment_id, secret_name, label, urls_json, access, linked_at, expires_at
+      )
+      VALUES ('peer-1', 'peer-tok', 'VPS', '["https://vps.example"]', 'auto', ${NOW_ISO}, '2027-01-01T00:00:00.000Z')
+    `;
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+        created_at, updated_at, last_run_status, run_count, webhook_token, webhook_secret
+      )
+      VALUES (
+        'sched-1', 'Nightly', 'run checks', 1, '{"type":"webhook"}', ${p1}, '{"type":"root"}',
+        '{"provider":"codex","model":"gpt-5"}', 'auto', 'default', 'user', 'ui',
+        ${NOW_ISO}, ${NOW_ISO}, 'idle', 0, 'wh-bearer-secret', 'wh-hmac-secret'
+      )
+    `;
+    yield* sql`
+      INSERT INTO scheduled_task_webhook_deliveries (
+        delivery_id, task_id, received_at, method, query, headers_json, body,
+        body_bytes, body_truncated, outcome, signature_verified, missing_fields_json
+      )
+      VALUES (
+        'del-1', 'sched-1', ${NOW_ISO}, 'POST', '', '{"authorization":"Bearer raw-secret"}',
+        '{"secret":"body"}', 17, 0, 'accepted', 1, '[]'
+      )
+    `;
+    yield* sql`
+      INSERT INTO scheduled_task_webhook_pending (
+        delivery_id, task_id, coalesce_key, due_at, state, task_json, request_json, delivery_ids_json
+      )
+      VALUES ('del-pend-1', 'sched-1', 'k1', 1800000000000, 'pending', '{}', '{"secret":true}', '["del-1"]')
+    `;
+    yield* sql`
+      INSERT INTO scheduled_task_webhook_replay_keys (task_id, replay_key, delivery_id, expires_at)
+      VALUES ('sched-1', 'rk1', 'del-1', 1800000000000)
+    `;
+    yield* sql`
+      INSERT INTO workflow_hooks (hook_id, token) VALUES ('hook-1', 'active-workflow-bearer-token')
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_effect_outbox (
+        effect_id, command_id, thread_id, effect_type, payload_json, status, attempt_count, available_at, created_at, updated_at
+      )
+      VALUES ('eff-1', 'cmd-1', ${t1}, 'dispatch', '{}', 'pending', 0, ${NOW_ISO}, ${NOW_ISO}, ${NOW_ISO})
+    `;
+
+    if (options.withForkExtensions) {
+      yield* sql`ALTER TABLE auth_sessions ADD COLUMN collaborator_id TEXT`;
+      yield* sql`CREATE INDEX idx_auth_sessions_collaborator ON auth_sessions (collaborator_id)`;
+      yield* sql`
+        INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, revoked_at, collaborator_id)
+        VALUES ('collab-sess', 'alice', '["*"]', 'bootstrap', ${NOW_ISO}, '2027-01-01T00:00:00.000Z', NULL, 'collab-1')
+      `;
+      yield* sql`ALTER TABLE auth_pairing_links ADD COLUMN collaborator_id TEXT`;
+      yield* sql`ALTER TABLE auth_pairing_links ADD COLUMN collaborator_sign_out_generation INTEGER`;
+      yield* sql`ALTER TABLE peer_environment_links ADD COLUMN peer_collaborator_id TEXT`;
+
+      yield* sql`CREATE TABLE collaborators (id TEXT PRIMARY KEY, name TEXT)`;
+      yield* sql`INSERT INTO collaborators VALUES ('collab-1', 'Alice')`;
+      yield* sql`CREATE INDEX idx_collaborators_active_name ON collaborators (name)`;
+      yield* sql`CREATE TABLE collaborator_directory_state (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0)`;
+      yield* sql`
+        CREATE TABLE projection_thread_shares (
+          thread_id TEXT NOT NULL,
+          collaborator_id TEXT NOT NULL,
+          access TEXT NOT NULL,
+          granted_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (thread_id, collaborator_id)
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_thread_shares VALUES (${t1}, 'collab-1', 'write', ${NOW_ISO}, ${NOW_ISO})
+      `;
+      yield* sql`CREATE INDEX idx_projection_thread_shares_collaborator ON projection_thread_shares (collaborator_id, thread_id)`;
+      yield* sql`CREATE TABLE collaborator_visibility_watermarks (actor_key TEXT PRIMARY KEY, sequence INTEGER NOT NULL)`;
+      yield* sql`CREATE TABLE attachment_uploads (attachment_id TEXT PRIMARY KEY, created_at TEXT NOT NULL)`;
+      yield* sql`
+        INSERT INTO orchestration_v2_events (
+          event_id, thread_id, event_type, occurred_at, payload_json
+        )
+        VALUES ('ev-collab-1', ${t1}, 'thread.collaboration-updated', ${NOW_ISO}, '{"collaboratorId":"collab-1"}')
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+        )
+        VALUES ('run-collab-queued', ${t1}, 1, 'codex', 'queued', ${NOW_ISO}, '{"runtimeModeCeiling":"approval-required"}')
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json
+        )
+        VALUES (
+          'ti-collab-queued', ${t1}, 'run-collab-queued', 'node-1', 1, 'user_message', 'queued', ${NOW_ISO},
+          '{"inputIntent":"queued_turn","author":{"kind":"collaborator","collaboratorId":"collab-1"}}'
+        )
+      `;
+    }
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+});
+
+const seedCompanionFiles = Effect.fn("test.seedCompanionFiles")(function* (
+  baseDir: string,
+  externalSecretPath: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const stateDir = path.join(baseDir, "userdata");
-  const dbPath = path.join(stateDir, "statev2.sqlite");
   yield* fs.makeDirectory(path.join(stateDir, "attachments"), { recursive: true });
   yield* fs.makeDirectory(path.join(stateDir, "themes"), { recursive: true });
   yield* fs.makeDirectory(path.join(stateDir, "secrets"), { recursive: true });
@@ -27,237 +199,238 @@ const seedT3Install = Effect.fn("test.seedT3Install")(function* (baseDir: string
 
   yield* fs.writeFileString(
     path.join(stateDir, "settings.json"),
-    JSON.stringify({ theme: "ocean", guestSharingEnabled: true }, null, 2),
+    JSON.stringify(
+      {
+        theme: "ocean",
+        guestSharingEnabled: true,
+        collaboratorSharingEnabled: true,
+        ownerDisplayName: "Yihchun",
+        secretProviders: { op: { kind: "onepassword", config: { token: "op-secret" } } },
+        github: { token: "ghp_legacy_secret" },
+        bitbucket: { token: "bb_legacy_secret" },
+        textGenerators: {
+          gen1: { provider: "openai", apiKey: "sk-inline-secret", baseUrl: "https://api.example" },
+        },
+        mcpServers: {
+          rawSnippet: {
+            url: "https://mcp.example",
+            headers: { Authorization: "Bearer inline-mcp-header" },
+            oauth: { clientId: "cid", clientSecret: "inline-oauth-secret" },
+          },
+          structured: {
+            transport: {
+              type: "stdio",
+              command: "node",
+              env: [
+                { name: "PUBLIC_FLAG", value: "keep-me", sensitive: false },
+                { name: "API_TOKEN", value: "strip-me", sensitive: true },
+              ],
+            },
+          },
+        },
+      },
+      null,
+      2,
+    ),
   );
-  yield* fs.writeFileString(
-    path.join(stateDir, "keybindings.json"),
-    JSON.stringify([{ key: "mod+k", command: "palette" }]),
-  );
+  yield* fs.writeFileString(path.join(stateDir, "keybindings.json"), "[]");
+  yield* fs.writeFileString(path.join(stateDir, "keybindings-migrations"), "1\n");
   yield* fs.writeFileString(path.join(stateDir, "attachments", "note.txt"), "attachment-body");
+  // Plant a symlink pointing outside the install to verify symlink-safe copying skips it (B6).
+  yield* fs.symlink(externalSecretPath, path.join(stateDir, "attachments", "escape-link.txt"));
   yield* fs.writeFileString(path.join(stateDir, "themes", "custom.json"), '{"name":"Custom"}');
-  yield* fs.writeFileString(path.join(stateDir, "environment-id"), "t3-env-id\n");
+  yield* fs.writeFileString(path.join(stateDir, "environment-id"), "env-id-must-not-copy\n");
   yield* fs.writeFileString(path.join(stateDir, "secrets", "master.key"), "do-not-copy");
   yield* fs.writeFileString(path.join(baseDir, "workflows", "review.py"), "# workflow\n");
   yield* fs.writeFileString(path.join(baseDir, "worktrees", "wt-1", "README.md"), "wt");
-
-  yield* Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`PRAGMA journal_mode = WAL`;
-    yield* sql`CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)`;
-    yield* sql`INSERT INTO effect_sql_migrations VALUES (42, 'base')`;
-    yield* sql`CREATE TABLE projection_projects (id TEXT PRIMARY KEY, deleted_at TEXT)`;
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', NULL), ('p2', NULL), ('p3', '2026-01-01')`;
-    yield* sql`CREATE TABLE orchestration_v2_projection_threads (id TEXT PRIMARY KEY, deleted_at TEXT)`;
-    yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', NULL), ('t2', NULL), ('t3', NULL), ('t4', '2026-01-01')`;
-    yield* sql`CREATE TABLE auth_sessions (session_id TEXT PRIMARY KEY, token TEXT)`;
-    yield* sql`INSERT INTO auth_sessions VALUES ('s1', 'secret-token')`;
-    yield* sql`CREATE TABLE auth_pairing_links (id TEXT PRIMARY KEY, code TEXT)`;
-    yield* sql`INSERT INTO auth_pairing_links VALUES ('pl1', 'pair-code')`;
-    yield* sql`CREATE TABLE peer_environment_links (environment_id TEXT PRIMARY KEY, label TEXT)`;
-    yield* sql`INSERT INTO peer_environment_links VALUES ('peer1', 'Laptop')`;
-    yield* sql`CREATE TABLE auth_connect_devices (id TEXT PRIMARY KEY)`;
-    yield* sql`INSERT INTO auth_connect_devices VALUES ('dev1')`;
-    yield* sql`CREATE TABLE scheduled_task_webhook_relay_deliveries (id TEXT PRIMARY KEY)`;
-    yield* sql`INSERT INTO scheduled_task_webhook_relay_deliveries VALUES ('del1')`;
-  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
-
-  return { stateDir, dbPath };
 });
-
-const seedYhcodeInstallWithForkSchema = Effect.fn("test.seedYhcodeInstallWithForkSchema")(
-  function* (baseDir: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const stateDir = path.join(baseDir, "userdata");
-    const dbPath = path.join(stateDir, "statev2.sqlite");
-    yield* fs.makeDirectory(path.join(stateDir, "attachments"), { recursive: true });
-    yield* fs.makeDirectory(path.join(stateDir, "themes"), { recursive: true });
-    yield* fs.makeDirectory(path.join(stateDir, "secrets"), { recursive: true });
-    yield* fs.makeDirectory(path.join(baseDir, "workflows"), { recursive: true });
-    yield* fs.makeDirectory(path.join(baseDir, "worktrees", "wt-yh"), { recursive: true });
-
-    yield* fs.writeFileString(
-      path.join(stateDir, "settings.json"),
-      JSON.stringify({ theme: "amber" }),
-    );
-    yield* fs.writeFileString(path.join(stateDir, "keybindings.json"), "[]");
-    yield* fs.writeFileString(path.join(stateDir, "attachments", "img.bin"), "png");
-    yield* fs.writeFileString(path.join(stateDir, "themes", "yh.json"), '{"name":"YH"}');
-    yield* fs.writeFileString(path.join(stateDir, "environment-id"), "yh-env-id\n");
-    yield* fs.writeFileString(path.join(stateDir, "secrets", "pin-key.json"), "private-key");
-    yield* fs.writeFileString(path.join(baseDir, "workflows", "ship.py"), "# ship\n");
-    yield* fs.writeFileString(path.join(baseDir, "worktrees", "wt-yh", "file.txt"), "wt");
-
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`PRAGMA journal_mode = WAL`;
-      yield* sql`CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)`;
-      yield* sql`INSERT INTO effect_sql_migrations VALUES (42, 'base')`;
-      yield* sql`CREATE TABLE projection_projects (id TEXT PRIMARY KEY, deleted_at TEXT)`;
-      yield* sql`INSERT INTO projection_projects VALUES ('yh-p1', NULL)`;
-      yield* sql`CREATE TABLE orchestration_v2_projection_threads (id TEXT PRIMARY KEY, deleted_at TEXT)`;
-      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('yh-t1', NULL), ('yh-t2', NULL)`;
-      yield* sql`CREATE TABLE auth_sessions (session_id TEXT PRIMARY KEY, collaborator_id TEXT)`;
-      yield* sql`INSERT INTO auth_sessions VALUES ('collab-sess', 'collab-1'), ('owner-sess', NULL)`;
-      yield* sql`CREATE INDEX idx_auth_sessions_collaborator ON auth_sessions (collaborator_id)`;
-      yield* sql`CREATE TABLE auth_pairing_links (id TEXT PRIMARY KEY, collaborator_id TEXT)`;
-      yield* sql`INSERT INTO auth_pairing_links VALUES ('collab-link', 'collab-1')`;
-      yield* sql`CREATE TABLE peer_environment_links (
-        environment_id TEXT PRIMARY KEY,
-        label TEXT,
-        key_pin_json TEXT,
-        pinned_urls_json TEXT,
-        pin_key_secret_name TEXT,
-        peer_collaborator_id TEXT
-      )`;
-      yield* sql`INSERT INTO peer_environment_links VALUES ('peer-1', 'VPS', '{}', '[]', 'pin-key', 'collab-1')`;
-      yield* sql`CREATE TABLE auth_connect_devices (id TEXT PRIMARY KEY)`;
-      yield* sql`INSERT INTO auth_connect_devices VALUES ('cd-1')`;
-      yield* sql`CREATE TABLE scheduled_task_webhook_relay_deliveries (id TEXT PRIMARY KEY)`;
-      yield* sql`INSERT INTO scheduled_task_webhook_relay_deliveries VALUES ('rd-1')`;
-
-      yield* sql`CREATE TABLE peer_link_code_deadlines (id TEXT PRIMARY KEY)`;
-      yield* sql`INSERT INTO peer_link_code_deadlines VALUES ('d1')`;
-      yield* sql`CREATE TABLE collaborators (id TEXT PRIMARY KEY, name TEXT)`;
-      yield* sql`INSERT INTO collaborators VALUES ('collab-1', 'Alice')`;
-      yield* sql`CREATE INDEX idx_collaborators_active_name ON collaborators (name)`;
-      yield* sql`CREATE TABLE collaborator_directory_state (id TEXT PRIMARY KEY)`;
-      yield* sql`CREATE TABLE projection_thread_shares (thread_id TEXT, collaborator_id TEXT)`;
-      yield* sql`INSERT INTO projection_thread_shares VALUES ('yh-t1', 'collab-1')`;
-      yield* sql`CREATE INDEX idx_projection_thread_shares_collaborator ON projection_thread_shares (collaborator_id)`;
-      yield* sql`CREATE TABLE collaborator_visibility_watermarks (collaborator_id TEXT PRIMARY KEY)`;
-      yield* sql`CREATE TABLE attachment_uploads (id TEXT PRIMARY KEY)`;
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
-
-    return { stateDir, dbPath, worktreesDir: path.join(baseDir, "worktrees") };
-  },
-);
 
 it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
   it.effect(
-    "imports a live WAL-mode T3 Code snapshot without touching ~/.t3 or copying credentials",
+    "imports idle and live WAL T3 Code databases with zero ~/.t3 writes, FTS5 rebuild, secret scrubbing, and full backup",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const platform = yield* HostProcess.Platform;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-import-" });
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
+        const t3State = path.join(t3Base, "userdata");
+        const t3DbPath = path.join(t3State, "statev2.sqlite");
         const yhBase = path.join(fakeHome, ".yhcode");
         const yhState = path.join(yhBase, "userdata");
-        const { stateDir: t3State, dbPath: t3DbPath } = yield* seedT3Install(t3Base);
+        const externalSecret = path.join(root, "outside-secret.txt");
+        yield* fs.writeFileString(externalSecret, "TOP-SECRET-OUTSIDE");
 
-        // Keep an active WAL writer open on the T3 Code DB to prove live-safe snapshotting.
-        const result = yield* Effect.gen(function* () {
-          const t3Sql = yield* SqlClient.SqlClient;
-          yield* t3Sql`SELECT COUNT(*) FROM projection_projects`;
-          return yield* T3CodeMigration.importFromT3Offline({
-            targetBaseDir: yhBase,
-            targetStateDir: yhState,
-          });
-        }).pipe(
-          Effect.provide(NodeSqliteClient.layer({ filename: t3DbPath })),
-          Effect.provideService(HostProcess.HomeDirectory, fakeHome),
-        );
+        yield* seedCompanionFiles(t3Base, externalSecret);
+        yield* seedRealSchemaDatabase(t3DbPath, {
+          projectPrefix: "t3",
+          threadPrefix: "t3",
+        });
+
+        // B13: When ~/.t3 DB is closed/idle, reading & importing must create ZERO -wal/-shm sidecars.
+        const beforeT3Files = NodeFS.readdirSync(t3State).sort();
+        const result = yield* T3CodeMigration.importFromT3Offline({
+          targetBaseDir: yhBase,
+          targetStateDir: yhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
+        const afterT3Files = NodeFS.readdirSync(t3State).sort();
+        assert.deepEqual(afterT3Files, beforeT3Files);
 
         assert.equal(result.restarting, false);
         assert.equal(result.projectCount, 2);
-        assert.equal(result.threadCount, 3);
-        assert.include(result.copiedItems, "statev2.sqlite");
-        assert.include(result.copiedItems, "settings.json");
-        assert.include(result.copiedItems, "keybindings.json");
-        assert.include(result.copiedItems, "attachments/");
-        assert.include(result.copiedItems, "themes/");
-        assert.include(result.copiedItems, "workflows/");
+        assert.equal(result.threadCount, 2);
+        assert.include(result.copiedItems, "keybindings-migrations");
 
-        // Target DB has projects/threads, incremental auto_vacuum, and wiped session/link tables.
+        // Verify permissions (0700 userdata, 0600 DB & settings on POSIX).
+        if (platform !== "win32") {
+          assert.equal(NodeFS.statSync(yhState).mode & 0o777, 0o700);
+          assert.equal(NodeFS.statSync(path.join(yhState, "statev2.sqlite")).mode & 0o777, 0o600);
+          assert.equal(NodeFS.statSync(path.join(yhState, "settings.json")).mode & 0o777, 0o600);
+        }
+
+        // Verify B2 (webhooks/workflow hooks/sessions wiped), NB #2 (scheduled tasks paused, outbox wiped), B10 (FTS5 search works).
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const projects = yield* sql<{ readonly id: string }>`
-            SELECT id FROM projection_projects WHERE deleted_at IS NULL ORDER BY id
-          `;
-          assert.deepEqual(
-            projects.map((row) => row.id),
-            ["p1", "p2"],
-          );
-          const autoVacuum = yield* sql<{ readonly auto_vacuum: number }>`PRAGMA auto_vacuum`;
-          assert.equal(autoVacuum[0]?.auto_vacuum, 2);
           for (const table of [
             "auth_sessions",
             "auth_pairing_links",
             "peer_environment_links",
-            "auth_connect_devices",
-            "scheduled_task_webhook_relay_deliveries",
+            "scheduled_task_webhook_deliveries",
+            "scheduled_task_webhook_pending",
+            "scheduled_task_webhook_replay_keys",
+            "workflow_hooks",
+            "orchestration_v2_effect_outbox",
           ]) {
             const rows = yield* sql<{ readonly count: number }>`
               SELECT COUNT(*) AS count FROM ${sql(table)}
             `;
-            assert.equal(rows[0]?.count, 0, `${table} must be empty after import`);
+            assert.equal(rows[0]?.count, 0, `${table} must be cleared on import`);
           }
+          const taskRows = yield* sql<{
+            readonly enabled: number;
+            readonly webhook_token: string | null;
+            readonly webhook_secret: string | null;
+          }>`SELECT enabled, webhook_token, webhook_secret FROM scheduled_tasks`;
+          assert.equal(taskRows.length, 1);
+          assert.equal(taskRows[0]?.enabled, 0);
+          assert.isNull(taskRows[0]?.webhook_token);
+          assert.isNull(taskRows[0]?.webhook_secret);
+
+          // B10: FTS5 search finds the surviving message after rowid renumbering by VACUUM.
+          const ftsRows = yield* sql<{ readonly message_id: string }>`
+            SELECT messages.message_id
+            FROM orchestration_v2_message_search
+            JOIN orchestration_v2_projection_messages AS messages
+              ON messages.rowid = orchestration_v2_message_search.rowid
+            WHERE orchestration_v2_message_search MATCH '"quantum xylophone"'
+          `;
+          assert.deepEqual(
+            ftsRows.map((row) => row.message_id),
+            ["m-kept"],
+          );
         }).pipe(
           Effect.provide(
             NodeSqliteClient.layer({ filename: path.join(yhState, "statev2.sqlite") }),
           ),
         );
 
-        // Settings sanitized; companion files copied; secrets/environment-id/worktrees excluded.
+        // B6: Inline secrets stripped, guestSharingEnabled removed, symlink skipped.
         const importedSettings = JSON.parse(
           yield* fs.readFileString(path.join(yhState, "settings.json")),
         ) as Record<string, unknown>;
-        assert.deepEqual(importedSettings, { theme: "ocean" });
-        assert.equal(
-          yield* fs.readFileString(path.join(yhState, "attachments", "note.txt")),
-          "attachment-body",
-        );
-        assert.equal(
-          yield* fs.readFileString(path.join(yhBase, "workflows", "review.py")),
-          "# workflow\n",
-        );
+        assert.equal(importedSettings.theme, "ocean");
+        assert.isUndefined(importedSettings.guestSharingEnabled);
+        assert.isUndefined(importedSettings.secretProviders);
+        assert.isUndefined(importedSettings.github);
+        assert.isUndefined(importedSettings.bitbucket);
+        const textGens = importedSettings.textGenerators as Record<string, Record<string, unknown>>;
+        assert.equal(textGens.gen1?.apiKey, "");
+        const mcpServers = importedSettings.mcpServers as Record<string, Record<string, unknown>>;
+        const rawSnippet = mcpServers.rawSnippet as Record<string, Record<string, unknown>>;
+        assert.equal(rawSnippet.headers?.Authorization, "");
+        assert.equal(rawSnippet.oauth?.clientSecret, "");
+        const structuredTransport = mcpServers.structured?.transport as Record<string, unknown>;
+        const envArr = structuredTransport.env as Array<Record<string, unknown>>;
+        assert.equal(envArr[0]?.value, "keep-me");
+        assert.equal(envArr[1]?.value, "");
+        assert.isFalse(yield* fs.exists(path.join(yhState, "attachments", "escape-link.txt")));
         assert.isFalse(yield* fs.exists(path.join(yhState, "environment-id")));
         assert.isFalse(yield* fs.exists(path.join(yhState, "secrets")));
         assert.isFalse(yield* fs.exists(path.join(yhBase, "worktrees")));
 
-        // Original ~/.t3 remains intact.
-        const origSettings = JSON.parse(
-          yield* fs.readFileString(path.join(t3State, "settings.json")),
-        ) as Record<string, unknown>;
-        assert.equal(origSettings.guestSharingEnabled, true);
+        // B8: Overwriting creates a timestamped pre-t3-import-* backup with DB + companion files + workflows.
+        yield* fs.writeFileString(path.join(yhBase, "workflows", "my-custom.py"), "# mine\n");
+        const refusedNoOverwrite = yield* T3CodeMigration.importFromT3Offline({
+          targetBaseDir: yhBase,
+          targetStateDir: yhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        assert.equal(refusedNoOverwrite._tag, "T3MigrationError");
+
+        // Live uncheckpointed WAL write on ~/.t3 while importing with overwrite: true.
+        yield* Effect.gen(function* () {
+          const t3Sql = yield* SqlClient.SqlClient;
+          yield* t3Sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('t3-live-wal', 'Live', '/tmp/live', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          const liveRes = yield* T3CodeMigration.importFromT3Offline({
+            targetBaseDir: yhBase,
+            targetStateDir: yhState,
+            overwrite: true,
+          });
+          assert.equal(liveRes.projectCount, 3);
+        }).pipe(
+          Effect.provide(NodeSqliteClient.layer({ filename: t3DbPath })),
+          Effect.provideService(HostProcess.HomeDirectory, fakeHome),
+        );
+
+        const backupDirs = NodeFS.readdirSync(yhState).filter((name) =>
+          name.startsWith("pre-t3-import-"),
+        );
+        assert.equal(backupDirs.length, 1);
+        const backupRoot = path.join(yhState, backupDirs[0]!);
+        assert.isTrue(yield* fs.exists(path.join(backupRoot, "userdata", "statev2.sqlite")));
+        assert.isTrue(yield* fs.exists(path.join(backupRoot, "userdata", "settings.json")));
+        assert.isTrue(yield* fs.exists(path.join(backupRoot, "workflows", "my-custom.py")));
+
+        // B3: Rejects target overlapping ~/.t3 (both directions) and dangling symlinks.
+        const intoT3 = yield* T3CodeMigration.validateImportPaths({
+          targetBaseDir: path.join(t3Base, "nested-yh"),
+          targetStateDir: path.join(t3Base, "nested-yh", "userdata"),
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        assert.equal(intoT3._tag, "T3MigrationError");
+
+        const dangling = path.join(root, "dangling-src");
+        yield* fs.symlink(path.join(root, "does-not-exist"), dangling);
+        const danglingErr = yield* T3CodeMigration.validateImportPaths({
+          targetBaseDir: yhBase,
+          targetStateDir: yhState,
+          sourcePath: dangling,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        assert.equal(danglingErr._tag, "T3MigrationError");
+
+        // B12: Rejects a source DB with a migration newer than BUILD_MIGRATION_HEAD.
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const sessions = yield* sql<{ readonly count: number }>`
-            SELECT COUNT(*) AS count FROM auth_sessions
+          yield* sql`
+            INSERT INTO effect_sql_migrations (migration_id, name, created_at)
+            VALUES (${BUILD_MIGRATION_HEAD + 1}, 'FutureMigration', ${NOW_ISO})
           `;
-          assert.equal(sessions[0]?.count, 1);
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: t3DbPath, readonly: true })));
-
-        // Re-importing without overwrite is refused; overwrite succeeds and keeps a backup.
-        const refused = yield* T3CodeMigration.importFromT3Offline({
-          targetBaseDir: yhBase,
-          targetStateDir: yhState,
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
-        assert.equal(refused._tag, "T3MigrationError");
-        assert.include(refused.reason, "--overwrite");
-
-        yield* T3CodeMigration.importFromT3Offline({
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: t3DbPath })));
+        const newerErr = yield* T3CodeMigration.importFromT3Offline({
           targetBaseDir: yhBase,
           targetStateDir: yhState,
           overwrite: true,
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
-        assert.isTrue(yield* fs.exists(path.join(yhState, "statev2.sqlite.pre-t3-import")));
-
-        // Importing from itself is refused.
-        const selfImport = yield* T3CodeMigration.importFromT3Offline({
-          targetBaseDir: yhBase,
-          targetStateDir: yhState,
-          sourcePath: yhBase,
-          overwrite: true,
         }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
-        assert.equal(selfImport._tag, "T3MigrationError");
+        assert.equal(newerErr._tag, "T3MigrationError");
+        assert.include(newerErr.reason, "FutureMigration");
       }),
   );
 
   it.effect(
-    "stages an RPC import, triggers restart, and swaps on shutdown via runRequestedImport",
+    "serializes RPC imports, preserves YHcode owner sessions on swap, guards tampered markers, and scopes RPC export names",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -265,25 +438,34 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-rpc-" });
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
+        const t3DbPath = path.join(t3Base, "userdata", "statev2.sqlite");
         const yhBase = path.join(fakeHome, ".yhcode");
         const yhState = path.join(yhBase, "userdata");
         const yhDbPath = path.join(yhState, "statev2.sqlite");
+        const externalSecret = path.join(root, "ext.txt");
+        yield* fs.writeFileString(externalSecret, "secret");
 
-        yield* seedT3Install(t3Base);
+        yield* seedCompanionFiles(t3Base, externalSecret);
+        yield* seedRealSchemaDatabase(t3DbPath, { projectPrefix: "t3", threadPrefix: "t3" });
         yield* fs.makeDirectory(yhState, { recursive: true });
-
-        // Seed an existing YHcode DB with 1 project to test overwrite guard.
+        yield* seedRealSchemaDatabase(yhDbPath, {
+          projectPrefix: "yh",
+          threadPrefix: "yh",
+          withForkExtensions: true,
+        });
+        // Add an identifiable YHcode owner session alongside the collaborator session.
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`CREATE TABLE projection_projects (id TEXT PRIMARY KEY, deleted_at TEXT)`;
-          yield* sql`INSERT INTO projection_projects VALUES ('existing-p', NULL)`;
-          yield* sql`CREATE TABLE orchestration_v2_projection_threads (id TEXT PRIMARY KEY, deleted_at TEXT)`;
+          yield* sql`
+            INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, revoked_at, collaborator_id)
+            VALUES ('yh-owner-keep', 'owner', '["*"]', 'bootstrap', ${NOW_ISO}, '2027-01-01T00:00:00.000Z', NULL, NULL)
+          `;
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: yhDbPath })));
 
         const restarted = yield* Deferred.make<void>();
         const config = {
           ...(yield* ServerConfig.ServerConfig.pipe(
-            Effect.provide(ServerConfig.layerTest(root, { prefix: "t3-mig-rpc-" })),
+            Effect.provide(ServerConfig.layerTest(root, { prefix: "t3-mig-rpc-cfg-" })),
           )),
           baseDir: yhBase,
           stateDir: yhState,
@@ -303,19 +485,31 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           const migration = yield* T3CodeMigration.T3CodeMigration;
           const status = yield* migration.getImportStatus;
           assert.isTrue(status.available);
+          assert.isTrue(status.targetHasData);
           assert.equal(status.projectCount, 2);
-          assert.equal(status.threadCount, 3);
-          assert.isAbove(status.databaseBytes, 0);
           assert.isTrue(status.canRestart);
 
-          const needsConfirm = yield* migration.requestImportFromT3({}).pipe(Effect.flip);
+          // B4: RPC exportToT3 rejects path traversal or separators in folderName.
+          const badFolder = yield* migration
+            .exportToT3({ folderName: "../outside" })
+            .pipe(Effect.flip);
+          assert.equal(badFolder._tag, "T3MigrationError");
+
+          // B7: Refuses non-overwrite when targetHasData is true.
+          const needsConfirm = yield* migration
+            .requestImportFromT3({ overwrite: false })
+            .pipe(Effect.flip);
           assert.equal(needsConfirm._tag, "T3MigrationError");
 
+          // B11: Concurrent requests serialize and reject once restart is scheduled.
           const staged = yield* migration.requestImportFromT3({ overwrite: true });
           assert.isTrue(staged.restarting);
-          assert.equal(staged.projectCount, 2);
-          assert.equal(staged.threadCount, 3);
-          assert.isTrue(yield* fs.exists(path.join(yhState, "t3-import-requested.json")));
+          const second = yield* migration
+            .requestImportFromT3({ overwrite: true })
+            .pipe(Effect.flip);
+          assert.equal(second._tag, "T3MigrationError");
+          assert.include(second.reason, "already in progress");
+
           yield* TestClock.adjust("500 millis");
           yield* Deferred.await(restarted);
         }).pipe(
@@ -323,78 +517,150 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           Effect.provideService(HostProcess.HomeDirectory, fakeHome),
         );
 
-        // Server has now closed SQLite; shutdown hook swaps in the staged snapshot.
+        // B14: runRequestedImport swaps DB, keeps YHcode owner session, drops collaborator & T3 sessions.
         yield* T3CodeMigration.runRequestedImport(yhState, yhBase);
 
         assert.isFalse(yield* fs.exists(path.join(yhState, "t3-import-requested.json")));
-        assert.isFalse(yield* fs.exists(path.join(yhState, ".t3-import-staging")));
-        assert.isTrue(yield* fs.exists(path.join(yhState, "statev2.sqlite.pre-t3-import")));
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const projects = yield* sql<{ readonly id: string }>`
-            SELECT id FROM projection_projects WHERE deleted_at IS NULL ORDER BY id
+          const sessions = yield* sql<{ readonly session_id: string }>`
+            SELECT session_id FROM auth_sessions ORDER BY session_id
           `;
           assert.deepEqual(
-            projects.map((row) => row.id),
-            ["p1", "p2"],
+            sessions.map((row) => row.session_id),
+            ["yh-owner-keep", "yh-sess-1"],
+          );
+          const projects = yield* sql<{ readonly project_id: string }>`
+            SELECT project_id FROM projection_projects WHERE deleted_at IS NULL ORDER BY project_id
+          `;
+          assert.deepEqual(
+            projects.map((row) => row.project_id),
+            ["t3-p1", "t3-p2"],
           );
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: yhDbPath, readonly: true })));
+
+        // B11: Tampered stagingDir pointing outside stateDir is rejected safely.
+        const outsideDir = path.join(root, "evil-stage");
+        yield* fs.makeDirectory(outsideDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(yhState, "t3-import-requested.json"),
+          JSON.stringify({ stagingDir: outsideDir, requestedAt: 1 }),
+        );
+        yield* T3CodeMigration.runRequestedImport(yhState, yhBase);
+        assert.isFalse(yield* fs.exists(path.join(yhState, "t3-import-requested.json")));
+        assert.include(
+          yield* fs.readFileString(path.join(yhState, "t3-import-failed")),
+          "invalid staging directory",
+        );
       }),
   );
 
   it.effect(
-    "exports a live-safe upstream T3 Code snapshot with all fork schema & credentials stripped",
+    "enforces export path containment, fails closed on active collaborators, cleans staging on error, and strips all fork schema & secrets",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const platform = yield* HostProcess.Platform;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-export-" });
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
         const yhBase = path.join(fakeHome, ".yhcode");
+        const yhState = path.join(yhBase, "userdata");
+        const yhDbPath = path.join(yhState, "statev2.sqlite");
+        const worktreesDir = path.join(yhBase, "worktrees");
+        const externalSecret = path.join(root, "ext-export.txt");
+        yield* fs.writeFileString(externalSecret, "secret");
         yield* fs.makeDirectory(t3Base, { recursive: true });
-        const {
-          stateDir: yhState,
-          dbPath: yhDbPath,
-          worktreesDir,
-        } = yield* seedYhcodeInstallWithForkSchema(yhBase);
+        yield* seedCompanionFiles(yhBase, externalSecret);
+        yield* seedRealSchemaDatabase(yhDbPath, {
+          projectPrefix: "yh",
+          threadPrefix: "yh",
+          withForkExtensions: true,
+        });
 
-        // Refuses writing into ~/.t3 directly or via a symlink.
-        const intoT3 = yield* T3CodeMigration.exportToT3Snapshot({
+        // B15 + B1: Active collaborator share refuses export and leaves destination & staging clean!
+        const blockedDest = path.join(root, "blocked-export");
+        const activeShareErr = yield* T3CodeMigration.exportToT3Snapshot({
           sourceBaseDir: yhBase,
           sourceStateDir: yhState,
           sourceDbPath: yhDbPath,
           worktreesDir,
-          destinationDir: path.join(t3Base, "userdata"),
+          destinationDir: blockedDest,
         }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
-        assert.equal(intoT3._tag, "T3MigrationError");
+        assert.equal(activeShareErr._tag, "T3MigrationError");
+        assert.include(activeShareErr.reason, "shared with collaborators");
+        assert.isFalse(yield* fs.exists(blockedDest));
+        assert.deepEqual(
+          NodeFS.readdirSync(root).filter((name) => name.startsWith(".t3code-export-staging-")),
+          [],
+        );
 
+        // Remove active share -> queued collaborator run still fails closed (B15).
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM projection_thread_shares`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: yhDbPath })));
+        const queuedInputErr = yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: yhBase,
+          sourceStateDir: yhState,
+          sourceDbPath: yhDbPath,
+          worktreesDir,
+          destinationDir: blockedDest,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        assert.equal(queuedInputErr._tag, "T3MigrationError");
+        assert.include(queuedInputErr.reason, "collaborator-queued turn inputs");
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'ti-collab-queued'`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: yhDbPath })));
+        const queuedCollabErr = yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: yhBase,
+          sourceStateDir: yhState,
+          sourceDbPath: yhDbPath,
+          worktreesDir,
+          destinationDir: blockedDest,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        assert.equal(queuedCollabErr._tag, "T3MigrationError");
+        assert.include(queuedCollabErr.reason, "collaborator-authored runs");
+
+        // Clear queued collaborator run (historical thread.collaboration-updated event stays and must be stripped).
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = 'run-collab-queued'`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: yhDbPath })));
+
+        // B3: Path containment checks: ~/.t3, case variant ~/.T3/x, ..export, symlink to ~/.t3, dangling symlink, workflows/ self-copy, userdata.
         const symlinkToT3 = path.join(root, "link-to-t3");
         yield* fs.symlink(t3Base, symlinkToT3);
-        const viaSymlink = yield* T3CodeMigration.exportToT3Snapshot({
-          sourceBaseDir: yhBase,
-          sourceStateDir: yhState,
-          sourceDbPath: yhDbPath,
-          worktreesDir,
-          destinationDir: path.join(symlinkToT3, "nested"),
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
-        assert.equal(viaSymlink._tag, "T3MigrationError");
+        const danglingDest = path.join(root, "dangling-dest");
+        yield* fs.symlink(path.join(root, "missing-target"), danglingDest);
 
-        // Refuses writing into a non-empty folder.
-        const nonEmpty = path.join(root, "occupied");
-        yield* fs.makeDirectory(nonEmpty, { recursive: true });
-        yield* fs.writeFileString(path.join(nonEmpty, "keep.txt"), "existing");
-        const refusedNonEmpty = yield* T3CodeMigration.exportToT3Snapshot({
-          sourceBaseDir: yhBase,
-          sourceStateDir: yhState,
-          sourceDbPath: yhDbPath,
-          worktreesDir,
-          destinationDir: nonEmpty,
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
-        assert.equal(refusedNonEmpty._tag, "T3MigrationError");
+        const forbiddenDestinations = [
+          path.join(t3Base, "userdata"),
+          path.join(t3Base, "..export"),
+          path.join(symlinkToT3, "nested"),
+          danglingDest,
+          path.join(yhBase, "workflows"),
+          path.join(yhBase, "workflows", "sub"),
+          path.join(yhState, "sub"),
+          yhBase,
+          ...(platform === "darwin" ? [path.join(fakeHome, ".T3", "case-bypass")] : []),
+        ];
+        for (const badDest of forbiddenDestinations) {
+          const err = yield* T3CodeMigration.exportToT3Snapshot({
+            sourceBaseDir: yhBase,
+            sourceStateDir: yhState,
+            sourceDbPath: yhDbPath,
+            worktreesDir,
+            destinationDir: badDest,
+          }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+          assert.equal(err._tag, "T3MigrationError", `Expected refusal for ${badDest}`);
+        }
 
         // Live-safe export while a WAL writer connection stays open on YHcode's DB.
-        const exportDir = path.join(root, "t3-export");
+        const exportDir = path.join(yhBase, "exports", "clean-backup");
         const exported = yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`SELECT COUNT(*) FROM projection_projects`;
@@ -410,12 +676,26 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           Effect.provideService(HostProcess.HomeDirectory, fakeHome),
         );
 
-        assert.equal(exported.exportDir, exportDir);
-        assert.equal(exported.projectCount, 1);
+        assert.equal(exported.projectCount, 2);
         assert.equal(exported.threadCount, 2);
-        assert.equal(exported.migrationHead, 42);
+        assert.equal(exported.migrationHead, BUILD_MIGRATION_HEAD);
 
-        const exportedDbPath = path.join(exportDir, "userdata", "statev2.sqlite");
+        // B1: Private permissions on exported folder and files.
+        const exportedDbPath = path.join(exported.exportDir, "userdata", "statev2.sqlite");
+        if (platform !== "win32") {
+          assert.equal(NodeFS.statSync(exported.exportDir).mode & 0o777, 0o700);
+          assert.equal(
+            NodeFS.statSync(path.join(exported.exportDir, "userdata")).mode & 0o777,
+            0o700,
+          );
+          assert.equal(NodeFS.statSync(exportedDbPath).mode & 0o777, 0o600);
+          assert.equal(
+            NodeFS.statSync(path.join(exported.exportDir, "userdata", "settings.json")).mode &
+              0o777,
+            0o600,
+          );
+        }
+
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const tables = new Set(
@@ -434,85 +714,65 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
             assert.isFalse(tables.has(forkTable), `Fork table ${forkTable} must be dropped`);
           }
 
-          const indexes = new Set(
-            (yield* sql<{ readonly name: string }>`
-                SELECT name FROM sqlite_master WHERE type = 'index'
-              `).map((row) => row.name),
-          );
-          for (const forkIndex of [
-            "idx_collaborators_active_name",
-            "idx_projection_thread_shares_collaborator",
-            "idx_auth_sessions_collaborator",
-          ]) {
-            assert.isFalse(indexes.has(forkIndex), `Fork index ${forkIndex} must be dropped`);
-          }
-
-          const peerCols = new Set(
-            (yield* sql<{ readonly name: string }>`
-                SELECT name FROM pragma_table_info('peer_environment_links')
-              `).map((row) => row.name),
-          );
-          for (const col of [
-            "key_pin_json",
-            "pinned_urls_json",
-            "pin_key_secret_name",
-            "peer_collaborator_id",
-          ]) {
-            assert.isFalse(peerCols.has(col), `peer_environment_links.${col} must be dropped`);
-          }
-
-          const sessionCols = new Set(
-            (yield* sql<{ readonly name: string }>`
-                SELECT name FROM pragma_table_info('auth_sessions')
-              `).map((row) => row.name),
-          );
-          assert.isFalse(sessionCols.has("collaborator_id"));
-
-          const pairingCols = new Set(
-            (yield* sql<{ readonly name: string }>`
-                SELECT name FROM pragma_table_info('auth_pairing_links')
-              `).map((row) => row.name),
-          );
-          assert.isFalse(pairingCols.has("collaborator_id"));
+          const collabEvents = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count
+            FROM orchestration_v2_events
+            WHERE event_type = 'thread.collaboration-updated'
+          `;
+          assert.equal(collabEvents[0]?.count, 0);
 
           for (const table of [
             "auth_sessions",
             "auth_pairing_links",
             "peer_environment_links",
-            "auth_connect_devices",
-            "scheduled_task_webhook_relay_deliveries",
+            "scheduled_task_webhook_deliveries",
+            "scheduled_task_webhook_pending",
+            "scheduled_task_webhook_replay_keys",
+            "workflow_hooks",
+            "orchestration_v2_effect_outbox",
           ]) {
             const rows = yield* sql<{ readonly count: number }>`
               SELECT COUNT(*) AS count FROM ${sql(table)}
             `;
-            assert.equal(rows[0]?.count, 0, `${table} must be cleared on export`);
+            assert.equal(rows[0]?.count, 0, `${table} must be empty on export`);
           }
 
-          const threads = yield* sql<{ readonly id: string }>`
-            SELECT id FROM orchestration_v2_projection_threads ORDER BY id
+          const ftsRows = yield* sql<{ readonly message_id: string }>`
+            SELECT messages.message_id
+            FROM orchestration_v2_message_search
+            JOIN orchestration_v2_projection_messages AS messages
+              ON messages.rowid = orchestration_v2_message_search.rowid
+            WHERE orchestration_v2_message_search MATCH '"quantum xylophone"'
           `;
           assert.deepEqual(
-            threads.map((row) => row.id),
-            ["yh-t1", "yh-t2"],
+            ftsRows.map((row) => row.message_id),
+            ["m-kept"],
           );
         }).pipe(
           Effect.provide(NodeSqliteClient.layer({ filename: exportedDbPath, readonly: true })),
         );
 
-        // Restore instructions and companion files present; secrets/environment-id/worktrees absent.
-        const instructions = yield* fs.readFileString(
-          path.join(exportDir, "RESTORE_TO_T3CODE.txt"),
+        // B6: Fork settings keys and inline secrets stripped on export; symlink skipped.
+        const exportedSettings = JSON.parse(
+          yield* fs.readFileString(path.join(exported.exportDir, "userdata", "settings.json")),
+        ) as Record<string, unknown>;
+        assert.isUndefined(exportedSettings.collaboratorSharingEnabled);
+        assert.isUndefined(exportedSettings.ownerDisplayName);
+        assert.isUndefined(exportedSettings.secretProviders);
+        assert.isUndefined(exportedSettings.github);
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(exported.exportDir, "userdata", "attachments", "escape-link.txt"),
+          ),
         );
-        assert.include(instructions, "Projects: 1");
-        assert.include(instructions, "Threads: 2");
-        assert.include(instructions, "SQLite migration head: 42");
-        assert.include(instructions, worktreesDir);
-        assert.isTrue(yield* fs.exists(path.join(exportDir, "userdata", "settings.json")));
-        assert.isTrue(yield* fs.exists(path.join(exportDir, "userdata", "attachments", "img.bin")));
-        assert.isTrue(yield* fs.exists(path.join(exportDir, "workflows", "ship.py")));
-        assert.isFalse(yield* fs.exists(path.join(exportDir, "userdata", "environment-id")));
-        assert.isFalse(yield* fs.exists(path.join(exportDir, "userdata", "secrets")));
-        assert.isFalse(yield* fs.exists(path.join(exportDir, "worktrees")));
+
+        // B14: Restore instructions preserve environment-id and secrets/ and do not tell users to mv userdata.
+        const instructions = yield* fs.readFileString(
+          path.join(exported.exportDir, "RESTORE_TO_T3CODE.txt"),
+        );
+        assert.include(instructions, "Keep `environment-id`, `secrets/`");
+        assert.notInclude(instructions, "mv ~/.t3/userdata");
+        assert.include(instructions, "%USERPROFILE%");
       }),
   );
 });

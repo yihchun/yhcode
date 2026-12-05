@@ -8,11 +8,13 @@ import type { EnvironmentId, T3ImportStatus } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural, T, useGT, Var } from "gt-react";
 import { ArrowRightLeftIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
+import { completeOnboarding } from "../../onboarding/firstRun";
+import { useConnectedEnvironmentIds } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -27,7 +29,7 @@ import {
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
-/** Offers a one-time read-only migration from an existing `~/.t3` install on first run. */
+/** Offers a one-time read-only migration from an existing `~/.t3` install on fresh first run. */
 export function T3MigrationWelcomeSection({
   environmentId,
   isPrimary,
@@ -38,8 +40,8 @@ export function T3MigrationWelcomeSection({
   readonly onMigrated?: () => void;
 }) {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const canMaintain = useAtomValue(serverEnvironment.importFromT3.permissionAtom(environmentId));
-  if (!isPrimary || serverConfig?.environment?.capabilities?.t3Migration !== true || !canMaintain) {
+  const canImport = useAtomValue(serverEnvironment.importFromT3.permissionAtom(environmentId));
+  if (!isPrimary || serverConfig?.environment?.capabilities?.t3Migration !== true || !canImport) {
     return null;
   }
   return <T3MigrationWelcomeContent environmentId={environmentId} onMigrated={onMigrated} />;
@@ -55,7 +57,13 @@ function T3MigrationWelcomeContent({
   const statusResult = useAtomValue(serverEnvironment.t3ImportStatus({ environmentId, input: {} }));
   const [dismissed, setDismissed] = useState(false);
 
-  if (dismissed || !AsyncResult.isSuccess(statusResult) || !statusResult.value.available) {
+  if (
+    dismissed ||
+    !AsyncResult.isSuccess(statusResult) ||
+    !statusResult.value.available ||
+    statusResult.value.targetHasData ||
+    (statusResult.value.projectCount === 0 && statusResult.value.threadCount === 0)
+  ) {
     return null;
   }
 
@@ -68,6 +76,8 @@ function T3MigrationWelcomeContent({
     />
   );
 }
+
+type RestartPhase = "idle" | "waiting-disconnect" | "reconnecting" | "reconnected";
 
 function T3MigrationWelcomeCard({
   environmentId,
@@ -82,8 +92,10 @@ function T3MigrationWelcomeCard({
 }) {
   const gt = useGT();
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
+  const connectedIds = useConnectedEnvironmentIds();
+  const isConnected = connectedIds.includes(environmentId);
   const [confirming, setConfirming] = useState(false);
-  const [restarting, setRestarting] = useState(false);
+  const [restartPhase, setRestartPhase] = useState<RestartPhase>("idle");
   const { copyToClipboard } = useCopyToClipboard({
     target: {
       target: "command",
@@ -91,6 +103,21 @@ function T3MigrationWelcomeCard({
       failureMessage: msg("Failed to copy command to the clipboard."),
     },
   });
+
+  if (restartPhase === "waiting-disconnect" && !isConnected) {
+    setRestartPhase("reconnecting");
+  } else if (restartPhase === "reconnecting" && isConnected) {
+    setRestartPhase("reconnected");
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves onboarding once the restarted server reconnects after migration
+  useEffect(() => {
+    if (restartPhase === "reconnected") {
+      onMigrated?.();
+    }
+  }, [onMigrated, restartPhase]);
+
+  const restarting = restartPhase !== "idle";
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -109,21 +136,21 @@ function T3MigrationWelcomeCard({
 
   const startImport = async () => {
     setConfirming(false);
-    setRestarting(true);
+    setRestartPhase("waiting-disconnect");
     const result = await importFromT3({
       environmentId,
-      input: { overwrite: true },
+      input: { overwrite: false },
     });
     if (result._tag === "Success") {
+      void completeOnboarding().catch(() => undefined);
       toastManager.add({
         type: "success",
         title: gt`Migrating from T3 Code`,
         description: gt`YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.`,
       });
-      onMigrated?.();
       return;
     }
-    setRestarting(false);
+    setRestartPhase("idle");
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add({
@@ -158,8 +185,8 @@ function T3MigrationWelcomeCard({
               <Var>{status.sourceStateDir}</Var>
             </code>
             . Copies projects, threads, settings, keybindings, attachments, themes, and workflows
-            without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not
-            copied.
+            without modifying ~/.t3. Sessions, webhooks, peer links, and secrets are not copied;
+            imported scheduled tasks start paused and existing ~/.t3/worktrees paths remain shared.
           </T>
         </p>
         {status.lastFailure === undefined ? null : (
@@ -187,8 +214,9 @@ function T3MigrationWelcomeCard({
                     <T>
                       YHcode will snapshot <Var>{projectSummary}</Var> and{" "}
                       <Var>{threadSummary}</Var> from T3 Code and restart to finish the migration.
-                      Your existing ~/.t3 directory is never modified, and you can export back to T3
-                      Code later from Settings → Maintenance.
+                      Your existing ~/.t3 directory is never modified, imported threads keep using
+                      their worktree paths under ~/.t3/worktrees, and you can export back to T3 Code
+                      later from Settings → Maintenance.
                     </T>
                   </AlertDialogDescription>
                 </AlertDialogHeader>

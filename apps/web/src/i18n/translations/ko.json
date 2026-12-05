@@ -12253,24 +12253,31 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "other": ["스레드 ", ["count"], "개"]
       }
     ]
   ],
-  "e327a6651f1eb066": "Migrating from T3 Code",
-  "0fe1f07b3350ba87": "YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.",
-  "6518f79617ad7bf4": "Could not migrate from T3 Code",
-  "03c393c45b7ebd71": "Migrate from T3 Code",
+  "e327a6651f1eb066": "T3 Code에서 마이그레이션 중",
+  "0fe1f07b3350ba87": "T3 Code 스냅샷을 적용하기 위해 YHcode가 재시작됩니다. ~/.t3는 수정되지 않았습니다.",
+  "6518f79617ad7bf4": "T3 Code에서 마이그레이션할 수 없음",
+  "03c393c45b7ebd71": "T3 Code에서 마이그레이션",
   "7289d048b7794cb3": "T3 Code",
-  "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
-  "a31a1d281ac00943": [
-    "Found ",
+  "b0406d73fe82c0c3": "기존 T3 Code 데이터 마이그레이션",
+  "53b84d7fb86974ed": [
+    {
+      "t": "code",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    "에서 ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " 및 ",
     {
       "i": 2,
       "v": "v"
@@ -12280,43 +12287,32 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not copied."
+    ")을(를) 찾았습니다. ~/.t3를 수정하지 않고 프로젝트, 스레드, 설정, 단축키, 첨부 파일, 테마 및 워크플로를 복사합니다. 세션, 웹훅, 피어 링크 및 시크릿은 복사되지 않으며, 가져온 예약 작업은 일시 중지 상태로 시작하고 기존 ~/.t3/worktrees 경로는 계속 공유됩니다."
   ],
   "47005401d24c73c0": [
-    "The last migration attempt failed: ",
+    "마지막 마이그레이션 시도가 실패했습니다: ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "025538a612b475ea": "Skip",
-  "3886097f275eda2e": "Migrate from T3 Code?",
-  "58765c9a69da1a33": [
-    "YHcode will snapshot ",
+  "025538a612b475ea": "건너뛰기",
+  "3886097f275eda2e": "T3 Code에서 마이그레이션할까요?",
+  "b9ae6f766632406e": [
+    "YHcode가 T3 Code의 ",
     {
       "i": 1,
       "v": "v"
     },
-    " and",
-    " ",
+    " 및 ",
     {
       "i": 2,
       "v": "v"
     },
-    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, and you can export back to T3 Code later from Settings → Maintenance."
+    " 스냅샷을 생성한 뒤 재시작하여 마이그레이션을 완료합니다. 기존 ~/.t3 디렉터리는 절대 수정되지 않으며, 가져온 스레드는 ~/.t3/worktrees 아래의 워크트리 경로를 계속 사용하고, 나중에 설정 → 유지 관리에서 T3 Code로 다시 내보낼 수 있습니다."
   ],
-  "cf9ee0b288df90b2": "Restart and migrate",
-  "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
+  "cf9ee0b288df90b2": "재시작 및 마이그레이션",
+  "35d8ceb8971dcd15": "이 기기에서 YHcode를 중지한 다음 아래 명령을 실행하여 마이그레이션하세요:",
   "32441d85d8403ba4": "명령 복사",
   "d3552539c76d387a": "검색 한도에 도달했습니다. 일부 프로젝트나 대화가 누락되었을 수 있습니다.",
   "27e2c59b9e59f246": "이 연결로는 프로젝트나 스레드 기록을 가져올 수 없습니다.",
@@ -19110,45 +19106,43 @@
   "a899361f5deb3476": "모든 로컬 파일",
   "8c92f29a2b29adb5": "커밋되지 않은 변경 사항",
   "deb572d6e83f3818": "편집된 추적 파일",
-  "383c2bb441b2b3c8": "Clipboard API is unavailable while copying path.",
-  "a90ec74b3cad3768": "Failed to copy path to the clipboard.",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "1447d00d44a48c29": ["Exported for T3 Code on ", ["environment"]],
-  "bb3c61bf49621ec6": "Exported for T3 Code",
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "ec3c2fc07994bab2": "Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.",
-  "03204ba70bcb979b": ["Export folder on ", ["environment"]],
-  "d61df6b66152a476": "Export folder for T3 Code",
-  "c9b10399e6cf335d": "Default (~/.yhcode/exports/…)",
-  "e08a045c583268a4": "Exporting…",
-  "e7e49677d0c5f43d": "Export for T3 Code",
-  "ae8c043969ef3a5f": ["Migrating from T3 Code on ", ["environment"]],
-  "5f2a43b844309b0e": "YHcode is restarting to apply the snapshot. ~/.t3 was not modified.",
-  "60e57efe9df41033": ["Migrate from T3 Code (", ["environment"], ")"],
+  "383c2bb441b2b3c8": "경로를 복사하는 동안 클립보드 API를 사용할 수 없습니다.",
+  "a90ec74b3cad3768": "경로를 클립보드에 복사하지 못했습니다.",
+  "d49b1bb0a8fbb2bf": "T3 Code 마이그레이션",
+  "1447d00d44a48c29": [["environment"], "에서 T3 Code용으로 내보냄"],
+  "bb3c61bf49621ec6": "T3 Code용으로 내보냄",
+  "45f0aac81952f571": "T3 Code용으로 내보낼 수 없음",
+  "e196f8b510928ed5": ["YHcode를 T3 Code로 다시 내보내기 (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "YHcode를 T3 Code로 다시 내보내기",
+  "0d46cfd82b39e265": "세션, 웹훅, 시크릿 및 YHcode 전용 데이터를 제거한 T3 Code 스냅샷을 exports/에 저장합니다.",
+  "ee677d0a2c2f2475": [["environment"], "의 내보내기 폴더 이름"],
+  "627265910058547b": "T3 Code용 내보내기 폴더 이름",
+  "15627780e52ba048": "기본값 (t3code-export-…)",
+  "e08a045c583268a4": "내보내는 중…",
+  "e7e49677d0c5f43d": "T3 Code용으로 내보내기",
+  "ae8c043969ef3a5f": [["environment"], "에서 T3 Code 마이그레이션 중"],
+  "5f2a43b844309b0e": "스냅샷을 적용하기 위해 YHcode가 재시작됩니다. ~/.t3는 수정되지 않았습니다.",
+  "60e57efe9df41033": ["T3 Code에서 마이그레이션 (", ["environment"], ")"],
   "f1b2e2d34a6539cf": [
-    "Exported ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " 및 ",
     {
       "i": 2,
       "v": "v"
     },
-    ":"
+    " 내보냄:"
   ],
-  "afb8bba375e0ff0e": "Copy path",
-  "ee564e87514f4dc1": "Quit T3 Code, then follow RESTORE_TO_T3CODE.txt in this folder.",
-  "f6538450b1c830f9": [
-    "Found ",
+  "afb8bba375e0ff0e": "경로 복사",
+  "ee564e87514f4dc1": "T3 Code를 종료한 다음 이 폴더의 RESTORE_TO_T3CODE.txt를 따르세요.",
+  "ee4f84b7a6f3ea2a": [
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " 및 ",
     {
       "i": 2,
       "v": "v"
@@ -19158,56 +19152,42 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is not modified."
+    ")을(를) 찾았습니다. 현재 YHcode 데이터를 백업하고 T3 Code 스냅샷으로 교체한 뒤 재시작합니다."
   ],
-  "cc143ca0d4306dbe": [
-    "Found ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " and ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " in",
-    " ",
+  "6646970d4c887f53": [
     {
       "i": 3,
       "v": "v"
     },
-    ". Stop YHcode on this machine, then run:"
-  ],
-  "eac215168a8edd51": "Replace YHcode data with T3 Code snapshot?",
-  "043e845b55872371": [
-    "YHcode on ",
+    "에서 ",
     {
       "i": 1,
       "v": "v"
     },
-    " will back up its current database as statev2.sqlite.pre-t3-import, replace it with ",
+    " 및 ",
     {
       "i": 2,
       "v": "v"
     },
-    " and",
-    " ",
+    "을(를) 찾았습니다. 이 기기에서 YHcode를 중지한 다음 마이그레이션 명령을 실행하세요."
+  ],
+  "eac215168a8edd51": "YHcode 데이터를 T3 Code 스냅샷으로 교체할까요?",
+  "8fb25228a038a748": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "의 YHcode는 현재 데이터베이스, 설정, 첨부 파일, 테마 및 워크플로를 타임스탬프가 붙은 pre-t3-import 폴더에 백업하고 T3 Code의 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 및 ",
     {
       "i": 3,
       "v": "v"
     },
-    " from T3 Code, and restart. Running agents stop when it restarts. ~/.t3 is never modified."
+    "(으)로 교체한 뒤 재시작합니다. 재시작 중 실행 중인 에이전트는 중지되며, 가져온 예약 작업은 일시 중지 상태로 시작하고 ~/.t3/worktrees 경로는 계속 공유됩니다. ~/.t3는 절대 수정되지 않습니다."
   ],
   "d359c0e820b71a1f": "추적 엔드포인트",
   "e3c9ceb7fbf1f7e7": "메트릭 엔드포인트",
@@ -20029,8 +20009,8 @@
   "28bd74dbcf420b82": "디스크 저장 공간 자동 삭제 삭제됨 보관된 스레드 오래된 비활성 병합됨 정리됨 변경 없음 워크트리 보존 기간 일 프로젝트 상속 끔 사용자 지정",
   "f144f369ccedfeb3": "워크트리 위치 폴더 디렉터리 경로 드라이브 외장 디스크",
   "4bd0a9f2670abf4d": "디스크 저장 공간 오래된 브라우저 아티팩트 삭제 스크린샷 캡처 순환된 로그 정리 보존",
-  "4045b2e5efc1e948": "export migrate backup t3 code t3code yhcode snapshot sqlite",
-  "433d86e9420eb175": "import migrate t3 code t3code yhcode snapshot sqlite",
+  "4045b2e5efc1e948": "export 내보내기 마이그레이션 백업 backup t3 code t3code yhcode snapshot sqlite",
+  "433d86e9420eb175": "import 가져오기 마이그레이션 migrate t3 code t3code yhcode snapshot sqlite",
   "86ec9e3898be8799": "프로젝트 기본값 및 재정의",
   "f16215f14985b810": "모델 작업 영역 환경 프로젝트 상속 체크아웃",
   "7044ba9a74911be1": "프로젝트 개요",

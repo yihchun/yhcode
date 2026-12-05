@@ -1,28 +1,50 @@
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryContext, RegistryProvider } from "@effect/atom-react";
 import {
   EnvironmentId,
   type T3ExportResult,
   type T3ImportResult,
   type T3ImportStatus,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
-
-const envId = EnvironmentId.make("env-local");
+import { act, render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
+  envId: "env-local",
   scopeKind: "all" as "all" | "environment" | "project",
   t3Migration: true,
-  canMaintain: true,
+  canExport: true,
+  canImport: true,
   importStatus: null as T3ImportStatus | null,
+  connectedIds: null as unknown,
   exportToT3: vi.fn(),
   importFromT3: vi.fn(),
+  completeOnboarding: vi.fn().mockResolvedValue(undefined),
 }));
+
+const envId = EnvironmentId.make(state.envId);
+
+vi.mock(import("../../onboarding/firstRun"), async (original) => ({
+  ...(await original()),
+  completeOnboarding: state.completeOnboarding,
+}));
+
+vi.mock(import("../../state/environments"), async (original) => {
+  const actual = await original();
+  const { useAtomValue } = await import("@effect/atom-react");
+  const { Atom } = await import("effect/reactivity");
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const connectedIds = Atom.make<ReadonlyArray<EnvironmentId>>([EnvironmentId.make(state.envId)]);
+  state.connectedIds = connectedIds;
+  return {
+    ...actual,
+    useConnectedEnvironmentIds: () => useAtomValue(connectedIds),
+  };
+});
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
@@ -46,11 +68,11 @@ vi.mock(import("../../state/server"), async (original) => {
         )) as never,
       exportToT3: {
         ...actual.serverEnvironment.exportToT3,
-        permissionAtom: () => Atom.make(() => state.canMaintain),
+        permissionAtom: () => Atom.make(() => state.canExport),
       },
       importFromT3: {
         ...actual.serverEnvironment.importFromT3,
-        permissionAtom: () => Atom.make(() => state.canMaintain),
+        permissionAtom: () => Atom.make(() => state.canImport),
       },
     },
   };
@@ -132,27 +154,30 @@ import { T3MigrationSettings } from "./T3MigrationSettings";
 function resetState() {
   state.scopeKind = "all";
   state.t3Migration = true;
-  state.canMaintain = true;
+  state.canExport = true;
+  state.canImport = true;
   state.importStatus = {
     available: true,
     sourceStateDir: "/Users/test/.t3/userdata",
     projectCount: 3,
     threadCount: 11,
     databaseBytes: 2 * 1024 * 1024,
+    targetHasData: false,
     canRestart: true,
     importCommand: "yhcode migrate from-t3 --base-dir /Users/test/.yhcode",
   };
   state.exportToT3.mockReset();
   state.importFromT3.mockReset();
+  state.completeOnboarding.mockClear();
 }
 
-it("exports YHcode back to T3 Code and displays the exported folder path", async () => {
+it("exports YHcode back to T3 Code with a scoped folder name and displays the exported folder path", async () => {
   resetState();
   const exportResult: T3ExportResult = {
-    exportDir: "/Users/test/Desktop/t3-backup",
+    exportDir: "/Users/test/.yhcode/exports/my-backup",
     projectCount: 2,
     threadCount: 5,
-    migrationHead: 42,
+    migrationHead: 129,
     copiedItems: ["statev2.sqlite", "settings.json"],
   };
   state.exportToT3.mockResolvedValue({ _tag: "Success", value: exportResult });
@@ -163,20 +188,23 @@ it("exports YHcode back to T3 Code and displays the exported folder path", async
     </RegistryProvider>,
   );
 
-  const folderInput = page.getByLabelText("Export folder for T3 Code");
-  await userEvent.fill(folderInput, "~/Desktop/t3-backup");
+  const folderInput = page.getByLabelText("Export folder name for T3 Code");
+  await userEvent.fill(folderInput, "my-backup");
   await userEvent.click(page.getByRole("button", { name: "Export for T3 Code" }));
 
   expect(state.exportToT3).toHaveBeenCalledWith({
     environmentId: envId,
-    input: { destinationDir: "~/Desktop/t3-backup" },
+    input: { folderName: "my-backup" },
   });
-  await expect.element(page.getByText("/Users/test/Desktop/t3-backup")).toBeVisible();
+  await expect.element(page.getByText("/Users/test/.yhcode/exports/my-backup")).toBeVisible();
   expect(screen.container.textContent).toContain("RESTORE_TO_T3CODE.txt");
 });
 
-it("confirms and starts a T3 Code migration from Settings", async () => {
+it("confirms and starts a T3 Code migration from Settings and clears Restarting after reconnect", async () => {
   resetState();
+  const registry = AtomRegistry.make();
+  const connectedAtom = state.connectedIds as Atom.Writable<ReadonlyArray<EnvironmentId>>;
+  registry.set(connectedAtom, [envId]);
   const importResult: T3ImportResult = {
     restarting: true,
     projectCount: 3,
@@ -186,9 +214,9 @@ it("confirms and starts a T3 Code migration from Settings", async () => {
   state.importFromT3.mockResolvedValue({ _tag: "Success", value: importResult });
 
   await using _screen = await render(
-    <RegistryProvider>
+    <RegistryContext.Provider value={registry}>
       <T3MigrationSettings />
-    </RegistryProvider>,
+    </RegistryContext.Provider>,
   );
 
   await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
@@ -199,11 +227,23 @@ it("confirms and starts a T3 Code migration from Settings", async () => {
     environmentId: envId,
     input: { overwrite: true },
   });
+  await expect.element(page.getByRole("button", { name: "Restarting…" })).toBeDisabled();
+
+  // Disconnect then reconnect resets the button label cleanly.
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
+  });
+  await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
+  registry.dispose();
 });
 
-it("hides migration settings when capability or permission is absent", async () => {
+it("hides migration settings when capability or permissions are absent", async () => {
   resetState();
-  state.canMaintain = false;
+  state.canExport = false;
+  state.canImport = false;
   await using screen = await render(
     <RegistryProvider>
       <T3MigrationSettings />
@@ -211,7 +251,8 @@ it("hides migration settings when capability or permission is absent", async () 
   );
   expect(screen.container.textContent).toBe("");
 
-  state.canMaintain = true;
+  state.canExport = true;
+  state.canImport = true;
   state.t3Migration = false;
   await using screen2 = await render(
     <RegistryProvider>
@@ -221,8 +262,11 @@ it("hides migration settings when capability or permission is absent", async () 
   expect(screen2.container.textContent).toBe("");
 });
 
-it("offers first-run T3 Code migration on WelcomePage and lets the user confirm or skip", async () => {
+it("offers first-run T3 Code migration with overwrite: false and invokes onMigrated only after reconnect", async () => {
   resetState();
+  const registry = AtomRegistry.make();
+  const connectedAtom = state.connectedIds as Atom.Writable<ReadonlyArray<EnvironmentId>>;
+  registry.set(connectedAtom, [envId]);
   state.importFromT3.mockResolvedValue({
     _tag: "Success",
     value: {
@@ -235,9 +279,9 @@ it("offers first-run T3 Code migration on WelcomePage and lets the user confirm 
 
   const onMigrated = vi.fn();
   await using screen = await render(
-    <RegistryProvider>
+    <RegistryContext.Provider value={registry}>
       <T3MigrationWelcomeSection environmentId={envId} isPrimary={true} onMigrated={onMigrated} />
-    </RegistryProvider>,
+    </RegistryContext.Provider>,
   );
 
   await expect.element(page.getByText("Migrate your existing T3 Code data")).toBeVisible();
@@ -250,9 +294,43 @@ it("offers first-run T3 Code migration on WelcomePage and lets the user confirm 
 
   expect(state.importFromT3).toHaveBeenCalledWith({
     environmentId: envId,
-    input: { overwrite: true },
+    input: { overwrite: false },
+  });
+  // Does not navigate away mid-shutdown before the server disconnects & reconnects.
+  expect(onMigrated).not.toHaveBeenCalled();
+
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
   });
   expect(onMigrated).toHaveBeenCalledTimes(1);
+  registry.dispose();
+});
+
+it("hides first-run WelcomePage migration when target already has data or source is empty", async () => {
+  resetState();
+  state.importStatus = { ...state.importStatus!, targetHasData: true };
+  await using screen = await render(
+    <RegistryProvider>
+      <T3MigrationWelcomeSection environmentId={envId} isPrimary={true} />
+    </RegistryProvider>,
+  );
+  expect(screen.container.textContent).toBe("");
+
+  state.importStatus = {
+    ...state.importStatus!,
+    targetHasData: false,
+    projectCount: 0,
+    threadCount: 0,
+  };
+  await using screen2 = await render(
+    <RegistryProvider>
+      <T3MigrationWelcomeSection environmentId={envId} isPrimary={true} />
+    </RegistryProvider>,
+  );
+  expect(screen2.container.textContent).toBe("");
 });
 
 it("lets the user skip first-run T3 Code migration on WelcomePage", async () => {

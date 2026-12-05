@@ -175,6 +175,14 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
+  // Importing replaces the database and settings, and restarts the server.
+  if (method === WS_METHODS.serverImportFromT3) {
+    return [AuthEnvironmentMaintainScope, AuthSettingsWriteScope, AuthOrchestrationOperateScope];
+  }
+  // Exporting writes a snapshot of all project/thread data under `<baseDir>/exports/`.
+  if (method === WS_METHODS.serverExportToT3) {
+    return [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope];
+  }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
     : [];

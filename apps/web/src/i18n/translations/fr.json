@@ -13033,24 +13033,23 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
       }
     ]
   ],
-  "e327a6651f1eb066": "Migrating from T3 Code",
-  "0fe1f07b3350ba87": "YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.",
-  "6518f79617ad7bf4": "Could not migrate from T3 Code",
-  "03c393c45b7ebd71": "Migrate from T3 Code",
+  "e327a6651f1eb066": "Migration depuis T3 Code",
+  "0fe1f07b3350ba87": "YHcode redémarre pour appliquer votre instantané T3 Code. ~/.t3 n’a pas été modifié.",
+  "6518f79617ad7bf4": "Impossible de migrer depuis T3 Code",
+  "03c393c45b7ebd71": "Migrer depuis T3 Code",
   "7289d048b7794cb3": "T3 Code",
-  "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
-  "a31a1d281ac00943": [
-    "Found ",
+  "b0406d73fe82c0c3": "Migrer vos données T3 Code existantes",
+  "53b84d7fb86974ed": [
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " et ",
     {
       "i": 2,
       "v": "v"
@@ -13060,8 +13059,7 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
+    ") trouvés dans ",
     {
       "t": "code",
       "i": 4,
@@ -13070,33 +13068,32 @@
         "v": "v"
       }
     },
-    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not copied."
+    ". Copie les projets, fils, paramètres, raccourcis clavier, pièces jointes, thèmes et workflows sans modifier ~/.t3. Les sessions, webhooks, liens entre pairs et secrets ne sont pas copiés ; les tâches planifiées importées démarrent en pause et les chemins ~/.t3/worktrees existants restent partagés."
   ],
   "47005401d24c73c0": [
-    "The last migration attempt failed: ",
+    "La dernière tentative de migration a échoué : ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "025538a612b475ea": "Skip",
-  "3886097f275eda2e": "Migrate from T3 Code?",
-  "58765c9a69da1a33": [
-    "YHcode will snapshot ",
+  "025538a612b475ea": "Ignorer",
+  "3886097f275eda2e": "Migrer depuis T3 Code ?",
+  "b9ae6f766632406e": [
+    "YHcode va créer un instantané de ",
     {
       "i": 1,
       "v": "v"
     },
-    " and",
-    " ",
+    " et ",
     {
       "i": 2,
       "v": "v"
     },
-    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, and you can export back to T3 Code later from Settings → Maintenance."
+    " depuis T3 Code puis redémarrer pour terminer la migration. Votre répertoire ~/.t3 existant n’est jamais modifié, les fils importés continuent d’utiliser leurs chemins de worktree dans ~/.t3/worktrees et vous pourrez exporter à nouveau vers T3 Code plus tard depuis Paramètres → Maintenance."
   ],
-  "cf9ee0b288df90b2": "Restart and migrate",
-  "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
+  "cf9ee0b288df90b2": "Redémarrer et migrer",
+  "35d8ceb8971dcd15": "Arrêtez YHcode sur cette machine, puis exécutez cette commande pour migrer :",
   "32441d85d8403ba4": "Copier la commande",
   "d3552539c76d387a": "Limite d’analyse atteinte. Certains projets ou certaines conversations peuvent manquer.",
   "27e2c59b9e59f246": "Cette connexion ne peut pas importer de projets ni d’historique de fils.",
@@ -20226,45 +20223,43 @@
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
-  "383c2bb441b2b3c8": "Clipboard API is unavailable while copying path.",
-  "a90ec74b3cad3768": "Failed to copy path to the clipboard.",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "1447d00d44a48c29": ["Exported for T3 Code on ", ["environment"]],
-  "bb3c61bf49621ec6": "Exported for T3 Code",
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "ec3c2fc07994bab2": "Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.",
-  "03204ba70bcb979b": ["Export folder on ", ["environment"]],
-  "d61df6b66152a476": "Export folder for T3 Code",
-  "c9b10399e6cf335d": "Default (~/.yhcode/exports/…)",
-  "e08a045c583268a4": "Exporting…",
-  "e7e49677d0c5f43d": "Export for T3 Code",
-  "ae8c043969ef3a5f": ["Migrating from T3 Code on ", ["environment"]],
-  "5f2a43b844309b0e": "YHcode is restarting to apply the snapshot. ~/.t3 was not modified.",
-  "60e57efe9df41033": ["Migrate from T3 Code (", ["environment"], ")"],
+  "383c2bb441b2b3c8": "L’API du presse-papiers est indisponible lors de la copie du chemin.",
+  "a90ec74b3cad3768": "Impossible de copier le chemin dans le presse-papiers.",
+  "d49b1bb0a8fbb2bf": "Migration T3 Code",
+  "1447d00d44a48c29": ["Exporté pour T3 Code sur ", ["environment"]],
+  "bb3c61bf49621ec6": "Exporté pour T3 Code",
+  "45f0aac81952f571": "Impossible d’exporter pour T3 Code",
+  "e196f8b510928ed5": ["Exporter YHcode vers T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exporter YHcode vers T3 Code",
+  "0d46cfd82b39e265": "Enregistre un instantané T3 Code nettoyé dans exports/ sans les sessions, webhooks, secrets ni données propres à YHcode.",
+  "ee677d0a2c2f2475": ["Nom du dossier d’exportation sur ", ["environment"]],
+  "627265910058547b": "Nom du dossier d’exportation pour T3 Code",
+  "15627780e52ba048": "Par défaut (t3code-export-…)",
+  "e08a045c583268a4": "Exportation…",
+  "e7e49677d0c5f43d": "Exporter pour T3 Code",
+  "ae8c043969ef3a5f": ["Migration depuis T3 Code sur ", ["environment"]],
+  "5f2a43b844309b0e": "YHcode redémarre pour appliquer l’instantané. ~/.t3 n’a pas été modifié.",
+  "60e57efe9df41033": ["Migrer depuis T3 Code (", ["environment"], ")"],
   "f1b2e2d34a6539cf": [
-    "Exported ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " et ",
     {
       "i": 2,
       "v": "v"
     },
-    ":"
+    " exportés :"
   ],
-  "afb8bba375e0ff0e": "Copy path",
-  "ee564e87514f4dc1": "Quit T3 Code, then follow RESTORE_TO_T3CODE.txt in this folder.",
-  "f6538450b1c830f9": [
-    "Found ",
+  "afb8bba375e0ff0e": "Copier le chemin",
+  "ee564e87514f4dc1": "Quittez T3 Code, puis suivez RESTORE_TO_T3CODE.txt dans ce dossier.",
+  "ee4f84b7a6f3ea2a": [
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " et ",
     {
       "i": 2,
       "v": "v"
@@ -20274,56 +20269,43 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is not modified."
+    ") trouvés. Sauvegarde les données YHcode actuelles, les remplace par un instantané T3 Code et redémarre."
   ],
-  "cc143ca0d4306dbe": [
-    "Found ",
+  "6646970d4c887f53": [
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " et ",
     {
       "i": 2,
       "v": "v"
     },
-    " in",
-    " ",
+    " trouvés dans ",
     {
       "i": 3,
       "v": "v"
     },
-    ". Stop YHcode on this machine, then run:"
+    ". Arrêtez YHcode sur cette machine, puis exécutez la commande de migration."
   ],
-  "eac215168a8edd51": "Replace YHcode data with T3 Code snapshot?",
-  "043e845b55872371": [
-    "YHcode on ",
+  "eac215168a8edd51": "Remplacer les données YHcode par l’instantané T3 Code ?",
+  "8fb25228a038a748": [
+    "YHcode sur ",
     {
       "i": 1,
       "v": "v"
     },
-    " will back up its current database as statev2.sqlite.pre-t3-import, replace it with ",
+    " sauvegardera sa base de données, ses paramètres, pièces jointes, thèmes et workflows actuels dans un dossier pre-t3-import horodaté, les remplacera par ",
     {
       "i": 2,
       "v": "v"
     },
-    " and",
-    " ",
+    " et ",
     {
       "i": 3,
       "v": "v"
     },
-    " from T3 Code, and restart. Running agents stop when it restarts. ~/.t3 is never modified."
+    " de T3 Code, puis redémarrera. Les agents en cours s’arrêtent pendant le redémarrage, les tâches planifiées importées démarrent en pause et les chemins ~/.t3/worktrees restent partagés. ~/.t3 n’est jamais modifié."
   ],
   "d359c0e820b71a1f": "Point de terminaison des traces",
   "e3c9ceb7fbf1f7e7": "Point de terminaison des métriques",
@@ -21180,8 +21162,8 @@
   "28bd74dbcf420b82": "disque stockage automatique supprimer supprimés fils archivés anciens inactifs fusionnés clos inchangés worktrees conservation jours projet hériter désactivé personnalisé",
   "f144f369ccedfeb3": "emplacement worktree dossier répertoire chemin lecteur disque externe",
   "4bd0a9f2670abf4d": "disque stockage supprimer anciens artefacts navigateur captures d’écran captures journaux archivés nettoyage conservation",
-  "4045b2e5efc1e948": "export migrate backup t3 code t3code yhcode snapshot sqlite",
-  "433d86e9420eb175": "import migrate t3 code t3code yhcode snapshot sqlite",
+  "4045b2e5efc1e948": "export exporter migrer sauvegarde backup t3 code t3code yhcode snapshot sqlite",
+  "433d86e9420eb175": "import importer migrer t3 code t3code yhcode snapshot sqlite",
   "86ec9e3898be8799": "Valeurs par défaut et remplacements du projet",
   "f16215f14985b810": "modèle espace de travail environnements projets héritage extraction",
   "7044ba9a74911be1": "Vue d’ensemble du projet",

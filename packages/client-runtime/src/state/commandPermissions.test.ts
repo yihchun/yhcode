@@ -22,6 +22,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ScheduledTaskId,
   WS_METHODS,
+  type AuthEnvironmentScope,
   type AuthSessionState,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
@@ -156,8 +157,6 @@ describe("command permissions", () => {
   it.effect.each([
     { method: WS_METHODS.serverRunStorageCleanup, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
-    { method: WS_METHODS.serverImportFromT3, scope: AuthEnvironmentMaintainScope },
-    { method: WS_METHODS.serverExportToT3, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
     { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInComplete, scope: AuthProvidersManageScope },
@@ -187,13 +186,21 @@ describe("command permissions", () => {
       method: WS_METHODS.serverCheckSecretSource,
       scopes: [AuthSettingsWriteScope, AuthProvidersManageScope],
     },
+    {
+      method: WS_METHODS.serverImportFromT3,
+      scopes: [AuthEnvironmentMaintainScope, AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+    },
+    {
+      method: WS_METHODS.serverExportToT3,
+      scopes: [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope],
+    },
   ])("requires every destination grant in $scopes for $method", ({ method, scopes }) =>
     Effect.gen(function* () {
       const registry = yield* setup;
       const check = createCommandPermissions(runtime, method);
       registry.set(sessions(env), AsyncResult.success(grant(true)));
       expect(registry.get(check.permissionAtom(env))).toBe(false);
-      const hold = (held: typeof scopes) =>
+      const hold = (held: ReadonlyArray<AuthEnvironmentScope>) =>
         registry.set(
           sessions(env),
           AsyncResult.success({ ...grant(false), scopes: held, permissions: held }),

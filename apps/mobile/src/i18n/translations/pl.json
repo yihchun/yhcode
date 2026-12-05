@@ -2849,19 +2849,19 @@
   "cc219dda86f357ab": "Wznawiaj przerwane wątki po aktualizacji lub ponownym uruchomieniu.",
   "ed2b58aa84b4ca1c": "Nie usypiaj, gdy pracują agenci",
   "6422aaf10e826a7a": "Powstrzymuj komputer przed usypianiem, gdy pracują agenci. Zamknięcie pokrywy laptopa nadal go usypia.",
-  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "bb3c61bf49621ec6": "Wyeksportowano dla T3 Code",
   "f337795eb256a637": [
-    "Saved to ",
+    "Zapisano w ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
   ],
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "e08a045c583268a4": "Exporting…",
-  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
+  "45f0aac81952f571": "Nie udało się wyeksportować dla T3 Code",
+  "d49b1bb0a8fbb2bf": "Migracja T3 Code",
+  "2d9eaca33814f73d": "Tworzy oczyszczoną, zgodną z upstream migawkę T3 Code poza ~/.t3. Rozszerzenia schematu specyficzne dla YHcode, sesje uwierzytelniania, linki parowania, linki peer i sekrety są usuwane.",
+  "e196f8b510928ed5": ["Eksportuj YHcode z powrotem do T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Eksportuj YHcode z powrotem do T3 Code",
+  "e08a045c583268a4": "Eksportowanie…",
+  "03f880347633e6f0": "Zapisz oczyszczoną migawkę T3 Code oraz RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Połączenia",
   "e629567149ce1724": "Konto T3",
   "d29aa6295b2ed960": "zaloguj się",
@@ -14492,8 +14492,10 @@
       "count",
       "plural",
       {
-        "one": [["count"], " project"],
-        "other": [["count"], " projects"]
+        "one": [["count"], " projekt"],
+        "few": [["count"], " projekty"],
+        "many": [["count"], " projektów"],
+        "other": [["count"], " projektów"]
       }
     ]
   ],
@@ -14502,19 +14504,21 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " wątek"],
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "other": [["count"], " wątków"]
       }
     ]
   ],
   "dd157ffd4f6faf21": [
-    "Saved ",
+    "Zapisano ",
     ["projects"],
-    " and ",
+    " i ",
     ["threads"],
-    " to ",
+    " w ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
   ],
   "7b43c9e41d7bb5eb": "Nazwa nowej gałęzi",
   "795d309da3ee9571": "Gałąź bazowa worktree",

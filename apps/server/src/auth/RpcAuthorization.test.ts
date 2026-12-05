@@ -1029,3 +1029,81 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires orchestration and settings scopes for T3 Code migration RPCs", () =>
+  Effect.gen(function* () {
+    const migrationTags = [WS_METHODS.serverExportToT3, WS_METHODS.serverImportFromT3] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof migrationTags)[number]> =>
+          !(migrationTags as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const called: string[] = [];
+    const handlers = group.toLayer({
+      [WS_METHODS.serverExportToT3]: () =>
+        Effect.sync(() => {
+          called.push("export");
+          return {
+            exportDir: "/tmp/out",
+            projectCount: 0,
+            threadCount: 0,
+            copiedItems: [],
+          };
+        }),
+      [WS_METHODS.serverImportFromT3]: () =>
+        Effect.sync(() => {
+          called.push("import");
+          return {
+            restarting: true,
+            projectCount: 0,
+            threadCount: 0,
+            copiedItems: [],
+          };
+        }),
+    });
+
+    const maintainOnly = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthEnvironmentMaintainScope]))),
+    );
+    expect(yield* maintainOnly[WS_METHODS.serverExportToT3]({}).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthOrchestrationReadScope,
+    });
+    expect(yield* maintainOnly[WS_METHODS.serverImportFromT3]({}).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSettingsWriteScope,
+    });
+
+    const exportClient = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([AuthEnvironmentMaintainScope, AuthOrchestrationReadScope]),
+        ),
+      ),
+    );
+    yield* exportClient[WS_METHODS.serverExportToT3]({ folderName: "backup" });
+    expect(
+      yield* exportClient[WS_METHODS.serverImportFromT3]({ overwrite: false }).pipe(Effect.flip),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSettingsWriteScope,
+    });
+
+    const importClient = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([
+            AuthEnvironmentMaintainScope,
+            AuthSettingsWriteScope,
+            AuthOrchestrationOperateScope,
+          ]),
+        ),
+      ),
+    );
+    yield* importClient[WS_METHODS.serverImportFromT3]({ overwrite: false });
+    expect(called).toEqual(["export", "import"]);
+  }).pipe(Effect.scoped),
+);

@@ -368,3 +368,232 @@ export function withoutRedirectedSecrets(
     ),
   };
 }
+
+const ALL_PROVIDER_SECRET_FIELDS = [...new Set([...providerSecretFields.values()].flat())];
+const ALL_SOURCE_CONTROL_SECRET_FIELDS = [
+  ...new Set([...SOURCE_CONTROL_HOST_SECRET_FIELDS.values()].flat()),
+];
+
+const blankRawSecretFieldValue = (value: unknown): unknown => {
+  if (typeof value === "string") return "";
+  if (isSecretReference(value)) return "";
+  if (Predicate.isObject(value) && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([host, entry]) => [
+        host,
+        typeof entry === "string" || isSecretReference(entry) ? "" : entry,
+      ]),
+    );
+  }
+  return value;
+};
+
+const blankRawSecretFields = (
+  record: Readonly<Record<string, unknown>>,
+  fields: ReadonlyArray<string>,
+): Record<string, unknown> => {
+  const next = { ...record };
+  for (const field of fields) {
+    if (field in next) {
+      next[field] = blankRawSecretFieldValue(next[field]);
+    }
+  }
+  return next;
+};
+
+const blankRawEnvArray = (variables: unknown): unknown => {
+  if (!Array.isArray(variables)) return variables;
+  return variables.map((entry) => {
+    if (!Predicate.isObject(entry) || Array.isArray(entry)) return entry;
+    const variable = entry as Record<string, unknown>;
+    if (variable.sensitive === false) return variable;
+    const { valueRedacted: _omit, ...rest } = variable;
+    return { ...rest, value: "" };
+  });
+};
+
+const blankRawMcpServers = (servers: unknown): unknown => {
+  if (!Predicate.isObject(servers) || Array.isArray(servers)) return servers;
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, rawEntry]) => {
+      if (!Predicate.isObject(rawEntry) || Array.isArray(rawEntry)) return [name, rawEntry];
+      const entry = { ...(rawEntry as Record<string, unknown>) };
+      if (Predicate.isObject(entry.transport) && !Array.isArray(entry.transport)) {
+        const transport = { ...(entry.transport as Record<string, unknown>) };
+        if ("env" in transport) transport.env = blankRawEnvArray(transport.env);
+        if ("headers" in transport) transport.headers = blankRawEnvArray(transport.headers);
+        if (Predicate.isObject(transport.oauth) && !Array.isArray(transport.oauth)) {
+          const oauth = { ...(transport.oauth as Record<string, unknown>) };
+          if ("clientSecret" in oauth) {
+            oauth.clientSecret =
+              Predicate.isObject(oauth.clientSecret) && !Array.isArray(oauth.clientSecret)
+                ? {
+                    ...(oauth.clientSecret as Record<string, unknown>),
+                    value: "",
+                    valueRedacted: undefined,
+                  }
+                : "";
+          }
+          transport.oauth = oauth;
+        }
+        entry.transport = transport;
+      } else {
+        // Hand-edited snippet shape (`{ command, env }` or `{ url, headers, oauth }`): every env/header/clientSecret counts as secret.
+        if (Predicate.isObject(entry.env) && !Array.isArray(entry.env)) {
+          entry.env = Object.fromEntries(Object.entries(entry.env).map(([k]) => [k, ""]));
+        } else if (Array.isArray(entry.env)) {
+          entry.env = blankRawEnvArray(entry.env);
+        }
+        if (Predicate.isObject(entry.headers) && !Array.isArray(entry.headers)) {
+          entry.headers = Object.fromEntries(Object.entries(entry.headers).map(([k]) => [k, ""]));
+        } else if (Array.isArray(entry.headers)) {
+          entry.headers = blankRawEnvArray(entry.headers);
+        }
+        if (Predicate.isObject(entry.oauth) && !Array.isArray(entry.oauth)) {
+          const oauth = { ...(entry.oauth as Record<string, unknown>) };
+          if ("clientSecret" in oauth) oauth.clientSecret = "";
+          entry.oauth = oauth;
+        }
+      }
+      return [name, entry];
+    }),
+  );
+};
+
+/**
+ * Removes inline credentials, secret references, secret provider configs, and legacy token blocks
+ * from raw persisted `settings.json` before copying it between installations.
+ */
+export function stripInlineSecretsFromRawSettings(
+  raw: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...raw };
+  delete copy.secretProviders;
+  delete copy.github;
+  delete copy.bitbucket;
+
+  if (Predicate.isObject(copy.providerInstances) && !Array.isArray(copy.providerInstances)) {
+    copy.providerInstances = Object.fromEntries(
+      Object.entries(copy.providerInstances).map(([instanceId, rawInstance]) => {
+        if (!Predicate.isObject(rawInstance) || Array.isArray(rawInstance)) {
+          return [instanceId, rawInstance];
+        }
+        const instance = { ...(rawInstance as Record<string, unknown>) };
+        const driver = typeof instance.driver === "string" ? instance.driver : undefined;
+        const fields =
+          (driver !== undefined ? providerSecretFields.get(driver) : undefined) ??
+          ALL_PROVIDER_SECRET_FIELDS;
+        if (Predicate.isObject(instance.config) && !Array.isArray(instance.config)) {
+          instance.config = blankRawSecretFields(
+            instance.config as Record<string, unknown>,
+            fields,
+          );
+        }
+        if ("environment" in instance) {
+          instance.environment = blankRawEnvArray(instance.environment);
+        }
+        return [instanceId, instance];
+      }),
+    );
+  }
+
+  if (Predicate.isObject(copy.providers) && !Array.isArray(copy.providers)) {
+    copy.providers = Object.fromEntries(
+      Object.entries(copy.providers).map(([driver, rawConfig]) => [
+        driver,
+        Predicate.isObject(rawConfig) && !Array.isArray(rawConfig)
+          ? blankRawSecretFields(
+              rawConfig as Record<string, unknown>,
+              providerSecretFields.get(driver) ?? ALL_PROVIDER_SECRET_FIELDS,
+            )
+          : rawConfig,
+      ]),
+    );
+  }
+
+  if (Predicate.isObject(copy.sourceControlHosts) && !Array.isArray(copy.sourceControlHosts)) {
+    copy.sourceControlHosts = Object.fromEntries(
+      Object.entries(copy.sourceControlHosts).map(([kind, rawFields]) => [
+        kind,
+        Predicate.isObject(rawFields) && !Array.isArray(rawFields)
+          ? blankRawSecretFields(
+              rawFields as Record<string, unknown>,
+              SOURCE_CONTROL_HOST_SECRET_FIELDS.get(kind) ?? ALL_SOURCE_CONTROL_SECRET_FIELDS,
+            )
+          : rawFields,
+      ]),
+    );
+  }
+
+  if (Predicate.isObject(copy.usageLimitSources) && !Array.isArray(copy.usageLimitSources)) {
+    copy.usageLimitSources = Object.fromEntries(
+      Object.entries(copy.usageLimitSources).map(([id, rawSource]) => [
+        id,
+        Predicate.isObject(rawSource) && !Array.isArray(rawSource)
+          ? blankRawSecretFields(rawSource as Record<string, unknown>, usageLimitSecretFields)
+          : rawSource,
+      ]),
+    );
+  }
+
+  if (Predicate.isObject(copy.textGenerators) && !Array.isArray(copy.textGenerators)) {
+    copy.textGenerators = Object.fromEntries(
+      Object.entries(copy.textGenerators).map(([id, rawGenerator]) => [
+        id,
+        Predicate.isObject(rawGenerator) && !Array.isArray(rawGenerator)
+          ? blankRawSecretFields(rawGenerator as Record<string, unknown>, textGeneratorSecretFields)
+          : rawGenerator,
+      ]),
+    );
+  }
+
+  if (
+    Predicate.isObject(copy.cloudSpeechCredentials) &&
+    !Array.isArray(copy.cloudSpeechCredentials)
+  ) {
+    copy.cloudSpeechCredentials = blankRawSecretFields(
+      copy.cloudSpeechCredentials as Record<string, unknown>,
+      voiceSecretFields,
+    );
+  }
+
+  if (Array.isArray(copy.easDeviceHosts)) {
+    copy.easDeviceHosts = copy.easDeviceHosts.map((host) =>
+      Predicate.isObject(host) && !Array.isArray(host)
+        ? blankRawSecretFields(host as Record<string, unknown>, easDeviceHostSecretFields)
+        : host,
+    );
+  }
+
+  if (Array.isArray(copy.simlockDeviceHosts)) {
+    copy.simlockDeviceHosts = copy.simlockDeviceHosts.map((host) =>
+      Predicate.isObject(host) && !Array.isArray(host)
+        ? blankRawSecretFields(host as Record<string, unknown>, simlockDeviceHostSecretFields)
+        : host,
+    );
+  }
+
+  if ("mcpServers" in copy) {
+    copy.mcpServers = blankRawMcpServers(copy.mcpServers);
+  }
+
+  if (
+    Predicate.isObject(copy.projectSettingsOverrides) &&
+    !Array.isArray(copy.projectSettingsOverrides)
+  ) {
+    copy.projectSettingsOverrides = Object.fromEntries(
+      Object.entries(copy.projectSettingsOverrides).map(([projectId, rawOverride]) => {
+        if (!Predicate.isObject(rawOverride) || Array.isArray(rawOverride)) {
+          return [projectId, rawOverride];
+        }
+        const override = { ...(rawOverride as Record<string, unknown>) };
+        if ("mcpServers" in override) {
+          override.mcpServers = blankRawMcpServers(override.mcpServers);
+        }
+        return [projectId, override];
+      }),
+    );
+  }
+
+  return copy;
+}

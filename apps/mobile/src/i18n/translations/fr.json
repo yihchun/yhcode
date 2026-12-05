@@ -2785,19 +2785,19 @@
   "cc219dda86f357ab": "Reprend les fils interrompus après une mise à jour ou un redémarrage.",
   "ed2b58aa84b4ca1c": "Empêcher la mise en veille pendant que les agents travaillent",
   "6422aaf10e826a7a": "Empêche l’ordinateur de se mettre en veille pendant que les agents travaillent. Fermer le capot d’un portable le met quand même en veille.",
-  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "bb3c61bf49621ec6": "Exporté pour T3 Code",
   "f337795eb256a637": [
-    "Saved to ",
+    "Enregistré dans ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
   ],
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "e08a045c583268a4": "Exporting…",
-  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
+  "45f0aac81952f571": "Impossible d’exporter pour T3 Code",
+  "d49b1bb0a8fbb2bf": "Migration T3 Code",
+  "2d9eaca33814f73d": "Crée un instantané T3 Code nettoyé et compatible avec upstream en dehors de ~/.t3. Les extensions de schéma propres à YHcode, les sessions d’authentification, les liens d’appairage, les liens entre pairs et les secrets sont supprimés.",
+  "e196f8b510928ed5": ["Exporter YHcode vers T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exporter YHcode vers T3 Code",
+  "e08a045c583268a4": "Exportation…",
+  "03f880347633e6f0": "Écrire un instantané T3 Code nettoyé et RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Connexions",
   "e629567149ce1724": "Compte T3",
   "d29aa6295b2ed960": "se connecter",
@@ -13508,8 +13508,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " project"],
-        "other": [["count"], " projects"]
+        "one": [["count"], " projet"],
+        "other": [["count"], " projets"]
       }
     ]
   ],
@@ -13518,19 +13518,18 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
       }
     ]
   ],
   "dd157ffd4f6faf21": [
-    "Saved ",
     ["projects"],
-    " and ",
+    " et ",
     ["threads"],
-    " to ",
+    " enregistrés dans ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
   ],
   "7b43c9e41d7bb5eb": "Nom de la nouvelle branche",
   "795d309da3ee9571": "Branche de base du worktree",

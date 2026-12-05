@@ -304,13 +304,15 @@ export function WelcomePage({
               </T>
             </p>
             <div className="mt-10 border-t border-border/60">
-              <T3MigrationWelcomeSection
-                environmentId={environmentId}
-                isPrimary={isPrimary}
-                onMigrated={() => {
-                  void finish();
-                }}
-              />
+              {reviewProjects ? null : (
+                <T3MigrationWelcomeSection
+                  environmentId={environmentId}
+                  isPrimary={isPrimary}
+                  onMigrated={() => {
+                    void finish();
+                  }}
+                />
+              )}
               <AgentsSection
                 environmentId={environmentId}
                 label={label}

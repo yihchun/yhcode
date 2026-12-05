@@ -2742,19 +2742,19 @@
   "cc219dda86f357ab": "Återuppta avbrutna trådar efter en uppdatering eller omstart.",
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
   "6422aaf10e826a7a": "Hindra datorn från att gå i viloläge medan agenter arbetar. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
-  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "bb3c61bf49621ec6": "Exporterad för T3 Code",
   "f337795eb256a637": [
-    "Saved to ",
+    "Sparad i ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
   ],
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "e08a045c583268a4": "Exporting…",
-  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
+  "45f0aac81952f571": "Kunde inte exportera för T3 Code",
+  "d49b1bb0a8fbb2bf": "T3 Code-migrering",
+  "2d9eaca33814f73d": "Skapar en rensad, upstream-kompatibel T3 Code-ögonblicksbild utanför ~/.t3. YHcode-specifika schematillägg, auth-sessioner, parkopplingslänkar, peer-länkar och hemligheter tas bort.",
+  "e196f8b510928ed5": ["Exportera YHcode tillbaka till T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exportera YHcode tillbaka till T3 Code",
+  "e08a045c583268a4": "Exporterar…",
+  "03f880347633e6f0": "Skriv en rensad T3 Code-ögonblicksbild och RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Anslutningar",
   "e629567149ce1724": "T3-konto",
   "d29aa6295b2ed960": "logga in",
@@ -13321,8 +13321,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " project"],
-        "other": [["count"], " projects"]
+        "one": [["count"], " projekt"],
+        "other": [["count"], " projekt"]
       }
     ]
   ],
@@ -13331,19 +13331,19 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
       }
     ]
   ],
   "dd157ffd4f6faf21": [
-    "Saved ",
+    "Sparade ",
     ["projects"],
-    " and ",
+    " och ",
     ["threads"],
-    " to ",
+    " i ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
   ],
   "7b43c9e41d7bb5eb": "Namn på ny gren",
   "795d309da3ee9571": "Basgren för worktree",

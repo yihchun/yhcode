@@ -1,7 +1,13 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthEnvironmentMaintainScope,
+  AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   BranchNamingMode,
   DEFAULT_SERVER_SETTINGS,
@@ -958,7 +964,8 @@ function T3MigrationNitroSection(props: { readonly targets: ReadonlyArray<Settin
   const eligible = props.targets.filter(
     (target) =>
       target.serverConfig.environment.capabilities.t3Migration === true &&
-      readEnvironmentScope(target.environmentId, AuthEnvironmentMaintainScope),
+      readEnvironmentScope(target.environmentId, AuthEnvironmentMaintainScope) &&
+      readEnvironmentScope(target.environmentId, AuthOrchestrationReadScope),
   );
   if (eligible.length === 0) return null;
 
@@ -986,10 +993,13 @@ function T3MigrationNitroSection(props: { readonly targets: ReadonlyArray<Settin
       );
       return;
     }
+    if (isAtomCommandInterrupted(result)) return;
     const cause = squashAtomCommandFailure(result);
     alert(
       mNow(msg("Could not export for T3 Code")),
-      cause instanceof Error ? cause.message : mNow(msg("An error occurred.")),
+      cause instanceof Error
+        ? (thrownErrorMessage(cause, mNow) ?? cause.message)
+        : mNow(msg("An error occurred.")),
     );
   };
 

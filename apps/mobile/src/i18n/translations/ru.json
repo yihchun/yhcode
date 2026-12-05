@@ -2822,19 +2822,19 @@
   "cc219dda86f357ab": "Возобновлять прерванные треды после обновления или перезапуска.",
   "ed2b58aa84b4ca1c": "Не давать уснуть, пока работают агенты",
   "6422aaf10e826a7a": "Не давать компьютеру уснуть, пока работают агенты. Закрытие крышки ноутбука всё равно переводит его в сон.",
-  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "bb3c61bf49621ec6": "Экспортировано для T3 Code",
   "f337795eb256a637": [
-    "Saved to ",
+    "Сохранено в ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Закройте T3 Code и следуйте инструкциям в RESTORE_TO_T3CODE.txt в этой папке."
   ],
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "e08a045c583268a4": "Exporting…",
-  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
+  "45f0aac81952f571": "Не удалось экспортировать для T3 Code",
+  "d49b1bb0a8fbb2bf": "Миграция T3 Code",
+  "2d9eaca33814f73d": "Создаёт очищенный, совместимый с upstream снимок T3 Code вне ~/.t3. Расширения схемы YHcode, сессии авторизации, ссылки сопряжения, пиринговые связи и секреты удаляются.",
+  "e196f8b510928ed5": ["Экспортировать YHcode обратно в T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Экспортировать YHcode обратно в T3 Code",
+  "e08a045c583268a4": "Экспорт…",
+  "03f880347633e6f0": "Записать очищенный снимок T3 Code и RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Подключения",
   "e629567149ce1724": "Аккаунт T3",
   "d29aa6295b2ed960": "войти",
@@ -14278,8 +14278,10 @@
       "count",
       "plural",
       {
-        "one": [["count"], " project"],
-        "other": [["count"], " projects"]
+        "one": [["count"], " проект"],
+        "few": [["count"], " проекта"],
+        "many": [["count"], " проектов"],
+        "other": [["count"], " проекта"]
       }
     ]
   ],
@@ -14288,19 +14290,21 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "one": [["count"], " тред"],
+        "few": [["count"], " треда"],
+        "many": [["count"], " тредов"],
+        "other": [["count"], " треда"]
       }
     ]
   ],
   "dd157ffd4f6faf21": [
-    "Saved ",
+    "Сохранено ",
     ["projects"],
-    " and ",
+    " и ",
     ["threads"],
-    " to ",
+    " в ",
     ["path"],
-    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+    ". Закройте T3 Code и следуйте инструкциям в RESTORE_TO_T3CODE.txt в этой папке."
   ],
   "7b43c9e41d7bb5eb": "Имя новой ветки",
   "795d309da3ee9571": "Базовая ветка рабочего дерева",

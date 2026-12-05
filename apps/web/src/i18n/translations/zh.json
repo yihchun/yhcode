@@ -11981,35 +11981,18 @@
       "count",
       "plural",
       {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
+        "other": [["count"], " 个会话"]
       }
     ]
   ],
-  "e327a6651f1eb066": "Migrating from T3 Code",
-  "0fe1f07b3350ba87": "YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.",
-  "6518f79617ad7bf4": "Could not migrate from T3 Code",
-  "03c393c45b7ebd71": "Migrate from T3 Code",
+  "e327a6651f1eb066": "正在从 T3 Code 迁移",
+  "0fe1f07b3350ba87": "YHcode 正在重启以应用你的 T3 Code 快照。~/.t3 未被修改。",
+  "6518f79617ad7bf4": "无法从 T3 Code 迁移",
+  "03c393c45b7ebd71": "从 T3 Code 迁移",
   "7289d048b7794cb3": "T3 Code",
-  "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
-  "a31a1d281ac00943": [
-    "Found ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " and ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " (",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    ") in",
-    " ",
+  "b0406d73fe82c0c3": "迁移你现有的 T3 Code 数据",
+  "53b84d7fb86974ed": [
+    "在 ",
     {
       "t": "code",
       "i": 4,
@@ -12018,33 +12001,47 @@
         "v": "v"
       }
     },
-    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not copied."
+    " 中找到 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 和 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "（",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "）。在不修改 ~/.t3 的情况下复制项目、会话、设置、快捷键、附件、主题和工作流。不会复制登录会话、Webhook、对等链接和密钥；导入的定时任务会保持暂停状态，现有的 ~/.t3/worktrees 路径仍会共享。"
   ],
   "47005401d24c73c0": [
-    "The last migration attempt failed: ",
+    "上次迁移尝试失败：",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "025538a612b475ea": "Skip",
-  "3886097f275eda2e": "Migrate from T3 Code?",
-  "58765c9a69da1a33": [
-    "YHcode will snapshot ",
+  "025538a612b475ea": "跳过",
+  "3886097f275eda2e": "从 T3 Code 迁移？",
+  "b9ae6f766632406e": [
+    "YHcode 将从 T3 Code 为 ",
     {
       "i": 1,
       "v": "v"
     },
-    " and",
-    " ",
+    " 和 ",
     {
       "i": 2,
       "v": "v"
     },
-    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, and you can export back to T3 Code later from Settings → Maintenance."
+    " 创建快照并重启以完成迁移。现有的 ~/.t3 目录绝不会被修改，导入的会话会继续使用 ~/.t3/worktrees 下的工作树路径，你之后也可以在设置 → 维护中导出回 T3 Code。"
   ],
-  "cf9ee0b288df90b2": "Restart and migrate",
-  "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
+  "cf9ee0b288df90b2": "重启并迁移",
+  "35d8ceb8971dcd15": "先在此机器上停止 YHcode，然后运行以下命令进行迁移：",
   "32441d85d8403ba4": "复制命令",
   "d3552539c76d387a": "已达扫描上限，部分项目或对话可能缺失。",
   "27e2c59b9e59f246": "此连接无法导入项目或会话历史。",
@@ -18804,104 +18801,91 @@
   "a899361f5deb3476": "任何本地文件",
   "8c92f29a2b29adb5": "未提交的改动",
   "deb572d6e83f3818": "已编辑的跟踪文件",
-  "383c2bb441b2b3c8": "Clipboard API is unavailable while copying path.",
-  "a90ec74b3cad3768": "Failed to copy path to the clipboard.",
-  "d49b1bb0a8fbb2bf": "T3 Code migration",
-  "1447d00d44a48c29": ["Exported for T3 Code on ", ["environment"]],
-  "bb3c61bf49621ec6": "Exported for T3 Code",
-  "45f0aac81952f571": "Could not export for T3 Code",
-  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
-  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "ec3c2fc07994bab2": "Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.",
-  "03204ba70bcb979b": ["Export folder on ", ["environment"]],
-  "d61df6b66152a476": "Export folder for T3 Code",
-  "c9b10399e6cf335d": "Default (~/.yhcode/exports/…)",
-  "e08a045c583268a4": "Exporting…",
-  "e7e49677d0c5f43d": "Export for T3 Code",
-  "ae8c043969ef3a5f": ["Migrating from T3 Code on ", ["environment"]],
-  "5f2a43b844309b0e": "YHcode is restarting to apply the snapshot. ~/.t3 was not modified.",
-  "60e57efe9df41033": ["Migrate from T3 Code (", ["environment"], ")"],
+  "383c2bb441b2b3c8": "复制路径时剪贴板 API 不可用。",
+  "a90ec74b3cad3768": "无法将路径复制到剪贴板。",
+  "d49b1bb0a8fbb2bf": "T3 Code 迁移",
+  "1447d00d44a48c29": ["已在 ", ["environment"], " 上为 T3 Code 导出"],
+  "bb3c61bf49621ec6": "已为 T3 Code 导出",
+  "45f0aac81952f571": "无法为 T3 Code 导出",
+  "e196f8b510928ed5": ["将 YHcode 导出回 T3 Code（", ["environment"], "）"],
+  "7c2eddc7cca37fd2": "将 YHcode 导出回 T3 Code",
+  "0d46cfd82b39e265": "在 exports/ 下保存清理后的 T3 Code 快照，移除登录会话、Webhook、密钥和 YHcode 专用数据。",
+  "ee677d0a2c2f2475": [["environment"], " 上的导出文件夹名称"],
+  "627265910058547b": "T3 Code 导出文件夹名称",
+  "15627780e52ba048": "默认 (t3code-export-…)",
+  "e08a045c583268a4": "正在导出…",
+  "e7e49677d0c5f43d": "为 T3 Code 导出",
+  "ae8c043969ef3a5f": ["正在 ", ["environment"], " 上从 T3 Code 迁移"],
+  "5f2a43b844309b0e": "YHcode 正在重启以应用快照。~/.t3 未被修改。",
+  "60e57efe9df41033": ["从 T3 Code 迁移（", ["environment"], "）"],
   "f1b2e2d34a6539cf": [
-    "Exported ",
+    "已导出 ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " 和 ",
     {
       "i": 2,
       "v": "v"
     },
-    ":"
+    "："
   ],
-  "afb8bba375e0ff0e": "Copy path",
-  "ee564e87514f4dc1": "Quit T3 Code, then follow RESTORE_TO_T3CODE.txt in this folder.",
-  "f6538450b1c830f9": [
-    "Found ",
+  "afb8bba375e0ff0e": "复制路径",
+  "ee564e87514f4dc1": "退出 T3 Code，然后按照此文件夹中的 RESTORE_TO_T3CODE.txt 操作。",
+  "ee4f84b7a6f3ea2a": [
+    "找到 ",
     {
       "i": 1,
       "v": "v"
     },
-    " and ",
+    " 和 ",
     {
       "i": 2,
       "v": "v"
     },
-    " (",
+    "（",
     {
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is not modified."
+    "）。将备份当前 YHcode 数据，使用 T3 Code 快照替换并重启。"
   ],
-  "cc143ca0d4306dbe": [
-    "Found ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " and ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " in",
-    " ",
+  "6646970d4c887f53": [
+    "在 ",
     {
       "i": 3,
       "v": "v"
     },
-    ". Stop YHcode on this machine, then run:"
-  ],
-  "eac215168a8edd51": "Replace YHcode data with T3 Code snapshot?",
-  "043e845b55872371": [
-    "YHcode on ",
+    " 中找到 ",
     {
       "i": 1,
       "v": "v"
     },
-    " will back up its current database as statev2.sqlite.pre-t3-import, replace it with ",
+    " 和 ",
     {
       "i": 2,
       "v": "v"
     },
-    " and",
-    " ",
+    "。请先在此机器上停止 YHcode，然后运行迁移命令。"
+  ],
+  "eac215168a8edd51": "使用 T3 Code 快照替换 YHcode 数据？",
+  "8fb25228a038a748": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上的 YHcode 会将当前数据库、设置、附件、主题和工作流备份到带时间戳的 pre-t3-import 文件夹中，用 T3 Code 的 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 和 ",
     {
       "i": 3,
       "v": "v"
     },
-    " from T3 Code, and restart. Running agents stop when it restarts. ~/.t3 is never modified."
+    " 替换并重启。重启期间运行中的代理会停止，导入的定时任务会保持暂停状态，~/.t3/worktrees 路径仍会共享。~/.t3 绝不会被修改。"
   ],
   "d359c0e820b71a1f": "Traces 端点",
   "e3c9ceb7fbf1f7e7": "Metrics 端点",
@@ -19685,8 +19669,8 @@
   "28bd74dbcf420b82": "磁盘 存储 自动 删除 已删除 已归档 会话 旧 不活跃 已合并 已搞定 未更改 工作树 保留 天数 项目 继承 关闭 自定义",
   "f144f369ccedfeb3": "工作树 位置 文件夹 目录 路径 驱动器 外部 磁盘",
   "4bd0a9f2670abf4d": "磁盘 存储 删除 旧 浏览器 产物 截图 捕获 轮换 日志 清理 保留",
-  "4045b2e5efc1e948": "export migrate backup t3 code t3code yhcode snapshot sqlite",
-  "433d86e9420eb175": "import migrate t3 code t3code yhcode snapshot sqlite",
+  "4045b2e5efc1e948": "export 导出 迁移 备份 backup t3 code t3code yhcode snapshot sqlite",
+  "433d86e9420eb175": "import 导入 迁移 migrate t3 code t3code yhcode snapshot sqlite",
   "86ec9e3898be8799": "项目默认设置与覆盖",
   "f16215f14985b810": "模型 工作区 环境 项目 继承 工作副本",
   "7044ba9a74911be1": "项目概览",

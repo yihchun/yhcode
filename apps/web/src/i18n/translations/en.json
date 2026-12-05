@@ -12756,7 +12756,7 @@
   "03c393c45b7ebd71": "Migrate from T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
-  "a31a1d281ac00943": [
+  "53b84d7fb86974ed": [
     "Found ",
     {
       "i": 1,
@@ -12782,7 +12782,7 @@
         "v": "v"
       }
     },
-    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not copied."
+    ". Copies projects, threads, settings, keybindings, attachments, themes, and workflows without modifying ~/.t3. Sessions, webhooks, peer links, and secrets are not copied; imported scheduled tasks start paused and existing ~/.t3/worktrees paths remain shared."
   ],
   "47005401d24c73c0": [
     "The last migration attempt failed: ",
@@ -12793,7 +12793,7 @@
   ],
   "025538a612b475ea": "Skip",
   "3886097f275eda2e": "Migrate from T3 Code?",
-  "58765c9a69da1a33": [
+  "b9ae6f766632406e": [
     "YHcode will snapshot ",
     {
       "i": 1,
@@ -12805,7 +12805,7 @@
       "i": 2,
       "v": "v"
     },
-    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, and you can export back to T3 Code later from Settings → Maintenance."
+    " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, imported threads keep using their worktree paths under ~/.t3/worktrees, and you can export back to T3 Code later from Settings → Maintenance."
   ],
   "cf9ee0b288df90b2": "Restart and migrate",
   "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
@@ -19899,10 +19899,10 @@
   "45f0aac81952f571": "Could not export for T3 Code",
   "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
   "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
-  "ec3c2fc07994bab2": "Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.",
-  "03204ba70bcb979b": ["Export folder on ", ["environment"]],
-  "d61df6b66152a476": "Export folder for T3 Code",
-  "c9b10399e6cf335d": "Default (~/.yhcode/exports/…)",
+  "0d46cfd82b39e265": "Saves a sanitized T3 Code snapshot under exports/ with sessions, webhooks, secrets, and YHcode-only data stripped.",
+  "ee677d0a2c2f2475": ["Export folder name on ", ["environment"]],
+  "627265910058547b": "Export folder name for T3 Code",
+  "15627780e52ba048": "Default (t3code-export-…)",
   "e08a045c583268a4": "Exporting…",
   "e7e49677d0c5f43d": "Export for T3 Code",
   "ae8c043969ef3a5f": ["Migrating from T3 Code on ", ["environment"]],
@@ -19923,7 +19923,7 @@
   ],
   "afb8bba375e0ff0e": "Copy path",
   "ee564e87514f4dc1": "Quit T3 Code, then follow RESTORE_TO_T3CODE.txt in this folder.",
-  "f6538450b1c830f9": [
+  "ee4f84b7a6f3ea2a": [
     "Found ",
     {
       "i": 1,
@@ -19939,19 +19939,9 @@
       "i": 3,
       "v": "v"
     },
-    ") in",
-    " ",
-    {
-      "t": "code",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ". Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is not modified."
+    "). Backs up current YHcode data, replaces it with a T3 Code snapshot, and restarts."
   ],
-  "cc143ca0d4306dbe": [
+  "6646970d4c887f53": [
     "Found ",
     {
       "i": 1,
@@ -19968,27 +19958,27 @@
       "i": 3,
       "v": "v"
     },
-    ". Stop YHcode on this machine, then run:"
+    ". Stop YHcode on this machine, then run the migration command."
   ],
   "eac215168a8edd51": "Replace YHcode data with T3 Code snapshot?",
-  "043e845b55872371": [
+  "8fb25228a038a748": [
     "YHcode on ",
     {
       "i": 1,
       "v": "v"
     },
-    " will back up its current database as statev2.sqlite.pre-t3-import, replace it with ",
+    " will back up its current database, settings, attachments, themes, and workflows into a timestamped pre-t3-import folder, replace them with ",
     {
       "i": 2,
       "v": "v"
     },
-    " and",
-    " ",
+    " and ",
     {
       "i": 3,
       "v": "v"
     },
-    " from T3 Code, and restart. Running agents stop when it restarts. ~/.t3 is never modified."
+    " ",
+    "from T3 Code, and restart. Running agents stop during restart, imported scheduled tasks start paused, and ~/.t3/worktrees paths remain shared. ~/.t3 is never modified."
   ],
   "d359c0e820b71a1f": "Traces endpoint",
   "e3c9ceb7fbf1f7e7": "Metrics endpoint",

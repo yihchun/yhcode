@@ -13,6 +13,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
+import { useConnectedEnvironmentIds } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -31,9 +32,13 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 
-const maintainPermissionsAtom = environmentAtomList(
-  "web-t3-migration-permissions",
+const exportPermissionsAtom = environmentAtomList(
+  "web-t3-migration-export-permissions",
   serverEnvironment.exportToT3.permissionAtom,
+);
+const importPermissionsAtom = environmentAtomList(
+  "web-t3-migration-import-permissions",
+  serverEnvironment.importFromT3.permissionAtom,
 );
 
 /** Settings controls to export YHcode back to T3 Code or migrate from an existing `~/.t3` install. */
@@ -44,31 +49,33 @@ export function T3MigrationSettings() {
     (environment) => environment.serverConfig?.environment?.capabilities?.t3Migration === true,
   );
   const environmentIds = capable.map((environment) => environment.environmentId);
-  const permissions = useAtomValue(maintainPermissionsAtom(environmentIdsKey(environmentIds)));
+  const key = environmentIdsKey(environmentIds);
+  const exportPermissions = useAtomValue(exportPermissionsAtom(key));
+  const importPermissions = useAtomValue(importPermissionsAtom(key));
 
   if (scope.kind === "project" || scope.kind === "checkout") return null;
 
-  const eligible = capable.filter((_, index) => permissions[index] === true);
-  if (eligible.length === 0) return null;
+  const exportEligible = capable.filter((_, index) => exportPermissions[index] === true);
+  const importEligible = capable.filter((_, index) => importPermissions[index] === true);
+  if (exportEligible.length === 0 && importEligible.length === 0) return null;
 
-  const multiMachine = eligible.length > 1;
   return (
     <SettingsSection id="storage-t3-migration" title={gt`T3 Code migration`}>
-      {eligible.map((environment, index) => (
+      {exportEligible.map((environment, index) => (
         <T3ExportSettingsRow
           key={`export:${environment.environmentId}`}
           environmentId={environment.environmentId}
           label={environment.label}
-          multiMachine={multiMachine}
+          multiMachine={exportEligible.length > 1}
           primaryRow={index === 0}
         />
       ))}
-      {eligible.map((environment, index) => (
+      {importEligible.map((environment, index) => (
         <T3ImportSettingsRow
           key={`import:${environment.environmentId}`}
           environmentId={environment.environmentId}
           label={environment.label}
-          multiMachine={multiMachine}
+          multiMachine={importEligible.length > 1}
           primaryRow={index === 0}
         />
       ))}
@@ -90,7 +97,7 @@ function T3ExportSettingsRow({
   const gt = useGT();
   const setting = useSearchableSetting();
   const exportToT3 = useAtomCommand(serverEnvironment.exportToT3);
-  const [destinationDir, setDestinationDir] = useState("");
+  const [folderName, setFolderName] = useState("");
   const [exporting, setExporting] = useState(false);
   const [lastExport, setLastExport] = useState<T3ExportResult | null>(null);
   const { copyToClipboard } = useCopyToClipboard({
@@ -103,10 +110,10 @@ function T3ExportSettingsRow({
 
   const runExport = async () => {
     setExporting(true);
-    const trimmed = destinationDir.trim();
+    const trimmed = folderName.trim();
     const result = await exportToT3({
       environmentId,
-      input: trimmed === "" ? {} : { destinationDir: trimmed },
+      input: trimmed === "" ? {} : { folderName: trimmed },
     });
     setExporting(false);
     if (result._tag === "Success") {
@@ -163,23 +170,23 @@ function T3ExportSettingsRow({
           ? gt`Export YHcode back to T3 Code (${{ environment: label }})`
           : (searchable?.title ?? gt`Export YHcode back to T3 Code`)
       }
-      description={gt`Saves a sanitized T3 Code snapshot outside ~/.t3 with sessions, links, secrets, and YHcode-only data stripped.`}
+      description={gt`Saves a sanitized T3 Code snapshot under exports/ with sessions, webhooks, secrets, and YHcode-only data stripped.`}
       control={
         <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="w-56">
             <Input
               aria-label={
                 multiMachine
-                  ? gt`Export folder on ${{ environment: label }}`
-                  : gt`Export folder for T3 Code`
+                  ? gt`Export folder name on ${{ environment: label }}`
+                  : gt`Export folder name for T3 Code`
               }
               autoCapitalize="none"
               spellCheck={false}
               size="sm"
-              placeholder={gt`Default (~/.yhcode/exports/…)`}
-              value={destinationDir}
+              placeholder={gt`Default (t3code-export-…)`}
+              value={folderName}
               disabled={exporting}
-              onChange={(event) => setDestinationDir(event.target.value)}
+              onChange={(event) => setFolderName(event.target.value)}
             />
           </div>
           <Button size="sm" variant="outline" disabled={exporting} onClick={() => void runExport()}>
@@ -228,7 +235,10 @@ function T3ImportSettingsRow({
   readonly primaryRow: boolean;
 }) {
   const statusResult = useAtomValue(serverEnvironment.t3ImportStatus({ environmentId, input: {} }));
-  if (!AsyncResult.isSuccess(statusResult) || !statusResult.value.available) {
+  if (
+    !AsyncResult.isSuccess(statusResult) ||
+    (!statusResult.value.available && statusResult.value.incompatibleReason === undefined)
+  ) {
     return null;
   }
   return (
@@ -241,6 +251,8 @@ function T3ImportSettingsRow({
     />
   );
 }
+
+type ImportRestartPhase = "idle" | "waiting-disconnect" | "reconnecting";
 
 function T3ImportAvailableRow({
   environmentId,
@@ -258,9 +270,10 @@ function T3ImportAvailableRow({
   const gt = useGT();
   const setting = useSearchableSetting();
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
+  const connectedIds = useConnectedEnvironmentIds();
+  const isConnected = connectedIds.includes(environmentId);
   const [confirming, setConfirming] = useState(false);
-  const [requested, setRequested] = useState(false);
-  const restarting = requested && status.lastFailure === undefined;
+  const [restartPhase, setRestartPhase] = useState<ImportRestartPhase>("idle");
   const { copyToClipboard } = useCopyToClipboard({
     target: {
       target: "command",
@@ -268,6 +281,14 @@ function T3ImportAvailableRow({
       failureMessage: msg("Failed to copy command to the clipboard."),
     },
   });
+
+  if (restartPhase === "waiting-disconnect" && !isConnected) {
+    setRestartPhase("reconnecting");
+  } else if (restartPhase === "reconnecting" && isConnected) {
+    setRestartPhase("idle");
+  }
+
+  const restarting = restartPhase !== "idle" && status.lastFailure === undefined;
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -286,7 +307,7 @@ function T3ImportAvailableRow({
 
   const startImport = async () => {
     setConfirming(false);
-    setRequested(true);
+    setRestartPhase("waiting-disconnect");
     const result = await importFromT3({
       environmentId,
       input: { overwrite: true },
@@ -301,7 +322,7 @@ function T3ImportAvailableRow({
       });
       return;
     }
-    setRequested(false);
+    setRestartPhase("idle");
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add({
@@ -315,6 +336,20 @@ function T3ImportAvailableRow({
   };
 
   const searchable = primaryRow ? setting("storage-import-t3code") : null;
+
+  if (status.incompatibleReason !== undefined) {
+    return (
+      <SettingsRow
+        id={searchable?.id}
+        title={
+          multiMachine
+            ? gt`Migrate from T3 Code (${{ environment: label }})`
+            : (searchable?.title ?? gt`Migrate from T3 Code`)
+        }
+        description={status.incompatibleReason}
+      />
+    );
+  }
 
   return (
     <SettingsRow
@@ -330,23 +365,15 @@ function T3ImportAvailableRow({
         ) : status.canRestart ? (
           <T>
             Found <Var>{projectSummary}</Var> and <Var>{threadSummary}</Var> (
-            <Var>{formatBytes(status.databaseBytes)}</Var>) in{" "}
-            <code className="select-text break-all">
-              <Var>{status.sourceStateDir}</Var>
-            </code>
-            . Replaces this machine’s YHcode data with a snapshot of T3 Code and restarts. ~/.t3 is
-            not modified.
+            <Var>{formatBytes(status.databaseBytes)}</Var>). Backs up current YHcode data, replaces
+            it with a T3 Code snapshot, and restarts.
           </T>
         ) : (
-          <span className="block space-y-1">
-            <span className="block">
-              <T>
-                Found <Var>{projectSummary}</Var> and <Var>{threadSummary}</Var> in{" "}
-                <Var>{status.sourceStateDir}</Var>. Stop YHcode on this machine, then run:
-              </T>
-            </span>
-            <code className="block select-text break-all">{status.importCommand}</code>
-          </span>
+          <T>
+            Found <Var>{projectSummary}</Var> and <Var>{threadSummary}</Var> in{" "}
+            <Var>{status.sourceStateDir}</Var>. Stop YHcode on this machine, then run the migration
+            command.
+          </T>
         )
       }
       control={
@@ -368,10 +395,12 @@ function T3ImportAvailableRow({
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     <T>
-                      YHcode on <Var>{label}</Var> will back up its current database as
-                      statev2.sqlite.pre-t3-import, replace it with <Var>{projectSummary}</Var> and{" "}
-                      <Var>{threadSummary}</Var> from T3 Code, and restart. Running agents stop when
-                      it restarts. ~/.t3 is never modified.
+                      YHcode on <Var>{label}</Var> will back up its current database, settings,
+                      attachments, themes, and workflows into a timestamped pre-t3-import folder,
+                      replace them with <Var>{projectSummary}</Var> and <Var>{threadSummary}</Var>{" "}
+                      from T3 Code, and restart. Running agents stop during restart, imported
+                      scheduled tasks start paused, and ~/.t3/worktrees paths remain shared. ~/.t3
+                      is never modified.
                     </T>
                   </AlertDialogDescription>
                 </AlertDialogHeader>
@@ -396,6 +425,12 @@ function T3ImportAvailableRow({
           </Button>
         )
       }
-    />
+    >
+      {status.canRestart ? null : (
+        <code className="mt-2 block font-mono text-xs text-muted-foreground select-text break-all">
+          {status.importCommand}
+        </code>
+      )}
+    </SettingsRow>
   );
 }
