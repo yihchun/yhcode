@@ -117,6 +117,7 @@ import {
   serverProviderDeltas,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
+  AssetAttachmentNotFoundError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
@@ -246,6 +247,8 @@ import {
   attachmentRelativePath,
   chatAttachmentStableKey,
   createDeterministicAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
@@ -2657,8 +2660,14 @@ export const layerWsRpc = (
         const grant = yield* withCollaboration(
           collaboratorAssetGrant(collaboratorId, currentSessionId, resource, workspaceRoot),
         ).pipe(Effect.orElseSucceed(() => Option.none<AssetCollaboratorGrant>()));
-        if (Option.isNone(grant))
-          return yield* new AssetWorkspaceContextNotFoundError({ resource });
+        if (Option.isNone(grant)) {
+          // Clients upload again on this error; an expired upload and another's look the same.
+          return yield* resource._tag === "attachment" &&
+          parseThreadSegmentFromAttachmentId(resource.attachmentId) ===
+            PENDING_ATTACHMENT_THREAD_SEGMENT
+            ? new AssetAttachmentNotFoundError({ resource })
+            : new AssetWorkspaceContextNotFoundError({ resource });
+        }
         return yield* issueAssetFor(input, grant.value);
       });
 

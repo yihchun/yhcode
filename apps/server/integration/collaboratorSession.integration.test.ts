@@ -912,6 +912,12 @@ it.live(
         "read",
       );
       assert.equal(yield* readsBack({ _tag: "attachment", attachmentId }), "refused");
+      // The sent upload's row is gone: the client hears "missing" and uploads it again.
+      const spent = yield* signed({ _tag: "attachment", attachmentId: upload.attachmentId });
+      assert.equal(
+        Exit.isFailure(spent) ? (Cause.squash(spent.cause) as { _tag?: string })._tag : "signed",
+        "AssetAttachmentNotFoundError",
+      );
 
       // A markdown image names its file by its absolute host path; one outside the share fails.
       assert.equal(
