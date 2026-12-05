@@ -1,6 +1,6 @@
 import { CollaboratorId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -8,6 +8,7 @@ import { render } from "../../../test/render";
 const threadRef = { environmentId: EnvironmentId.make("host"), threadId: ThreadId.make("shared") };
 const ALICE = CollaboratorId.make("collab:alice");
 const BOB = CollaboratorId.make("collab:bob");
+const CAROL = CollaboratorId.make("collab:carol");
 
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ readonly command: string; readonly target: unknown }>,
@@ -54,6 +55,10 @@ vi.mock(import("~/state/query"), async (original) => ({
             collaborators: [
               collaborator("collab:alice", "Alice Adams", "AA", "write_content"),
               collaborator("collab:bob", "Bob Brown", "BB", "read_fork"),
+              {
+                ...collaborator("collab:carol", "Carol Cole", "CC", "read"),
+                revokedAt: "2026-12-02T00:00:00.000Z",
+              },
             ],
           }
         : {
@@ -134,6 +139,33 @@ describe("ThreadShareDialog", () => {
     expect(calls("remove")[0]?.target).toEqual({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId, collaboratorId: ALICE },
+    });
+  });
+
+  it("names a revoked person still in the shares, offers only removing them, and not sharing again", async () => {
+    reset();
+    state.shares = [{ collaboratorId: CAROL, access: "read_fork" }];
+    await using _screen = await render(
+      <ThreadShareDialog threadRef={threadRef} onClose={() => {}} />,
+    );
+    const row = page.getByTestId("thread-share-row");
+    await expect.element(row.getByText("Carol Cole")).toBeVisible();
+    await expect.element(row.getByText("No longer a collaborator")).toBeVisible();
+    expect(page.getByRole("combobox", { name: "Access for Carol Cole" }).elements()).toHaveLength(
+      0,
+    );
+    // A revoked person runs nothing, so their old level raises no warning.
+    await expect
+      .element(page.getByText(/they are guardrails, not protection/))
+      .not.toBeInTheDocument();
+    await page.getByRole("combobox", { name: "Collaborator" }).click();
+    expect(page.getByRole("option", { name: "Carol Cole" }).elements()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "Remove" }).click();
+    await vi.waitFor(() => expect(calls("remove")).toHaveLength(1));
+    expect(calls("remove")[0]?.target).toEqual({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, collaboratorId: CAROL },
     });
   });
 });

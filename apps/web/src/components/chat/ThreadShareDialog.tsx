@@ -80,12 +80,18 @@ export function ThreadShareDialog({
   const shares = useEnvironmentQuery(
     collaboratorEnvironment.threadShares({ environmentId, input: { threadId } }),
   );
-  const directory = useEnvironmentQuery(collaboratorEnvironment.list({ environmentId, input: {} }));
-  const collaborators = directory.data?.collaborators ?? EMPTY_COLLABORATORS;
-  const byId = new Map(collaborators.map((collaborator) => [collaborator.id, collaborator]));
+  // Revoked people stay in a thread's shares until removed, so the rows need their names too.
+  const directory = useEnvironmentQuery(
+    collaboratorEnvironment.list({ environmentId, input: { includeRevoked: true } }),
+  );
+  const everyone = directory.data?.collaborators ?? EMPTY_COLLABORATORS;
+  const byId = new Map(everyone.map((collaborator) => [collaborator.id, collaborator]));
+  const collaborators = everyone.filter((collaborator) => collaborator.revokedAt === undefined);
   const current = shares.data?.collaboration?.shares ?? [];
   const sharedIds = new Set(current.map((share) => share.collaboratorId));
   const candidates = collaborators.filter((collaborator) => !sharedIds.has(collaborator.id));
+  const isRevoked = (collaboratorId: CollaboratorId) =>
+    byId.get(collaboratorId)?.revokedAt !== undefined;
   const offeredLevels = shareDialogAccessLevels(enabledLevels);
 
   const setShare = useAtomCommand(collaboratorEnvironment.setShare, { reportFailure: false });
@@ -132,7 +138,7 @@ export function ThreadShareDialog({
 
   const showsGuardrailNotice =
     (chosenLevel !== null && accessRunsAgents(chosenLevel)) ||
-    current.some((entry) => accessRunsAgents(entry.access));
+    current.some((entry) => !isRevoked(entry.collaboratorId) && accessRunsAgents(entry.access));
 
   return (
     <Dialog
@@ -250,41 +256,51 @@ export function ThreadShareDialog({
                     >
                       <InitialsPill initials={person?.initials ?? "?"} label={name} />
                       <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
-                      <Select
-                        value={entry.access}
-                        onValueChange={(value) => {
-                          if (value === null || value === entry.access) return;
-                          void run(
-                            () =>
-                              setShare({
-                                environmentId,
-                                input: {
-                                  threadId,
-                                  collaboratorId: entry.collaboratorId,
-                                  access: value,
-                                },
-                              }),
-                            gt`Could not change their access.`,
-                          );
-                        }}
-                      >
-                        <SelectTrigger
-                          size="sm"
-                          className="w-36"
-                          aria-label={gt`Access for ${{ name }}`}
+                      {isRevoked(entry.collaboratorId) ? (
+                        <span className="text-muted-foreground text-xs">
+                          <T>No longer a collaborator</T>
+                        </span>
+                      ) : (
+                        <Select
+                          value={entry.access}
+                          onValueChange={(value) => {
+                            if (value === null || value === entry.access) return;
+                            void run(
+                              () =>
+                                setShare({
+                                  environmentId,
+                                  input: {
+                                    threadId,
+                                    collaboratorId: entry.collaboratorId,
+                                    access: value,
+                                  },
+                                }),
+                              gt`Could not change their access.`,
+                            );
+                          }}
                         >
-                          <SelectValue>
-                            {(value: CollaboratorAccessLevel) => collaboratorAccessLabel(value, m)}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup alignItemWithTrigger={false}>
-                          {shareDialogAccessLevels(enabledLevels, [entry.access]).map((option) => (
-                            <SelectItem key={option} value={option}>
-                              {collaboratorAccessLabel(option, m)}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
+                          <SelectTrigger
+                            size="sm"
+                            className="w-36"
+                            aria-label={gt`Access for ${{ name }}`}
+                          >
+                            <SelectValue>
+                              {(value: CollaboratorAccessLevel) =>
+                                collaboratorAccessLabel(value, m)
+                              }
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup alignItemWithTrigger={false}>
+                            {shareDialogAccessLevels(enabledLevels, [entry.access]).map(
+                              (option) => (
+                                <SelectItem key={option} value={option}>
+                                  {collaboratorAccessLabel(option, m)}
+                                </SelectItem>
+                              ),
+                            )}
+                          </SelectPopup>
+                        </Select>
+                      )}
                       <Button
                         size="xs"
                         variant="destructive-outline"

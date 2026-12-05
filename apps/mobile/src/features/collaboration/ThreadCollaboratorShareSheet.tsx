@@ -72,9 +72,15 @@ export function ThreadCollaboratorShareSheet({ route }: StaticScreenProps<ShareT
   const shares = useEnvironmentQuery(
     collaboratorEnvironment.threadShares({ environmentId, input: { threadId } }),
   );
-  const directory = useEnvironmentQuery(collaboratorEnvironment.list({ environmentId, input: {} }));
-  const collaborators = directory.data?.collaborators ?? EMPTY_COLLABORATORS;
-  const byId = new Map(collaborators.map((collaborator) => [collaborator.id, collaborator]));
+  // Revoked people stay in a thread's shares until removed, so the rows need their names too.
+  const directory = useEnvironmentQuery(
+    collaboratorEnvironment.list({ environmentId, input: { includeRevoked: true } }),
+  );
+  const everyone = directory.data?.collaborators ?? EMPTY_COLLABORATORS;
+  const byId = new Map(everyone.map((collaborator) => [collaborator.id, collaborator]));
+  const collaborators = everyone.filter((collaborator) => collaborator.revokedAt === undefined);
+  const isRevoked = (collaboratorId: CollaboratorId) =>
+    byId.get(collaboratorId)?.revokedAt !== undefined;
   const current = shares.data?.collaboration?.shares ?? [];
   const sharedIds = new Set(current.map((share) => share.collaboratorId));
   const candidates = collaborators.filter((collaborator) => !sharedIds.has(collaborator.id));
@@ -103,7 +109,9 @@ export function ThreadCollaboratorShareSheet({ route }: StaticScreenProps<ShareT
       gt`Could not share the thread.`,
     );
 
-  const showsGuardrailNotice = current.some((entry) => accessRunsAgents(entry.access));
+  const showsGuardrailNotice = current.some(
+    (entry) => !isRevoked(entry.collaboratorId) && accessRunsAgents(entry.access),
+  );
 
   const content = (
     <ScrollView
@@ -139,6 +147,7 @@ export function ThreadCollaboratorShareSheet({ route }: StaticScreenProps<ShareT
           {current.map((entry, index) => {
             const person = byId.get(entry.collaboratorId);
             const name = person?.name ?? entry.collaboratorId;
+            const revoked = isRevoked(entry.collaboratorId);
             return (
               <View
                 key={entry.collaboratorId}
@@ -159,11 +168,13 @@ export function ThreadCollaboratorShareSheet({ route }: StaticScreenProps<ShareT
                   accessibilityLabel={gt`Access for ${{ name }}`}
                   title={name}
                   actions={[
-                    ...levelActions(
-                      shareDialogAccessLevels(enabledLevels, [entry.access]),
-                      entry.access,
-                      m,
-                    ),
+                    ...(revoked
+                      ? []
+                      : levelActions(
+                          shareDialogAccessLevels(enabledLevels, [entry.access]),
+                          entry.access,
+                          m,
+                        )),
                     {
                       id: REMOVE_ACTION,
                       title: gt({ context: "verb, stop sharing with this person" })`Remove`,
@@ -205,7 +216,11 @@ export function ThreadCollaboratorShareSheet({ route }: StaticScreenProps<ShareT
                 >
                   <ControlPill
                     variant="pill"
-                    label={collaboratorAccessLabel(entry.access, m)}
+                    label={
+                      revoked
+                        ? gt`No longer a collaborator`
+                        : collaboratorAccessLabel(entry.access, m)
+                    }
                     disabled={pending}
                   />
                 </Menu>
