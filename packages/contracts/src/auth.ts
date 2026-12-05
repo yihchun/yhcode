@@ -699,6 +699,10 @@ const pairingCredentialFields = {
   collaboratorId: Schema.optionalKey(CollaboratorId),
   /** With `collaboratorId` on a direct pairing; defaults to `workspace`. */
   collaboratorProfile: Schema.optionalKey(CollaboratorPairingProfile),
+  /** How long the code stays unspent; the server's default when absent. */
+  ttlMs: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: PAIRING_CODE_MAX_TTL_MS })),
+  ),
 };
 
 export const AuthCreatePairingCredentialInput = Schema.Union([

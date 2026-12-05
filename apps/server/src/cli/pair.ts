@@ -1,4 +1,5 @@
 import {
+  AuthAccessWriteScope,
   type AuthEnvironmentScope,
   AuthGrantScope,
   AuthStandardClientScopes,
@@ -49,6 +50,7 @@ import {
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
+import * as RunningServer from "./runningServer.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
 
@@ -81,6 +83,15 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
         : []),
       `Start one with \`${this.serveCommand}\`, or connect this machine with T3 Connect: \`${this.connectCommand}\`.`,
     ].join("\n");
+  }
+}
+
+export class ReadOnlyNeedsCollaboratorError extends Schema.TaggedError<ReadOnlyNeedsCollaboratorError>()(
+  "ReadOnlyNeedsCollaboratorError",
+  {},
+) {
+  override get message(): string {
+    return "--read-only applies only with --collaborator; without it the link would pair a device with full access.";
   }
 }
 
@@ -482,6 +493,7 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
 
 const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
   readonly config: ServerConfig.ServerConfig["Service"];
+  readonly origin: string;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly ttl: Option.Option<Duration.Duration>;
   readonly label: Option.Option<string>;
@@ -490,24 +502,37 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     readonly readOnly: boolean;
   }>;
 }) {
+  const label = Option.getOrElse(input.label, () => "t3 pair");
   return yield* Effect.gen(function* () {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     if (Option.isSome(input.collaborator)) {
-      // The collaborator's profile decides the scopes; `--scope` can only narrow it.
-      return yield* environmentAuth.issuePairingCredential({
-        collaboratorId: input.collaborator.value.collaboratorId,
-        collaboratorProfile: input.collaborator.value.readOnly ? "read-only" : "workspace",
-        scopes: input.scopes.filter(isAuthGrantScope),
-        label: Option.getOrElse(input.label, () => "t3 pair"),
+      // The running server holds the sharing setting and the collaborator directory, so it
+      // decides; this CLI cannot tell whether sharing is on.
+      const scopes = input.scopes.filter(isAuthGrantScope);
+      const client = yield* RunningServer.serverClient(input.origin, [
+        AuthAccessWriteScope,
+        ...scopes,
+      ]);
+      return yield* client.auth.pairingCredential({
+        headers: {},
+        payload: {
+          collaboratorId: input.collaborator.value.collaboratorId,
+          collaboratorProfile: input.collaborator.value.readOnly ? "read-only" : "workspace",
+          // The collaborator's profile decides the scopes; `--scope` can only narrow it.
+          scopes,
+          label,
+          ...(Option.isSome(input.ttl) ? { ttlMs: Duration.toMillis(input.ttl.value) } : {}),
+        },
       });
     }
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
-      label: Option.getOrElse(input.label, () => "t3 pair"),
+      label,
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });
   }).pipe(
+    Effect.scoped,
     Effect.provide(
       EnvironmentAuth.layerRuntime.pipe(
         Layer.provide(ServerConfig.layer(input.config)),
@@ -575,6 +600,9 @@ export const pairCommand = Command.make("pair", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (flags.readOnly && Option.isNone(flags.collaborator)) {
+        return yield* new ReadOnlyNeedsCollaboratorError();
+      }
       const cliLogLevel = yield* GlobalFlag.LogLevel;
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
@@ -635,6 +663,7 @@ export const pairCommand = Command.make("pair", {
       const config = yield* makePairServerConfig({ target, logLevel });
       const issued = yield* mintPairingLink({
         config,
+        origin: target.state.origin,
         scopes: flags.scopes,
         ttl: flags.ttl,
         label: flags.label,

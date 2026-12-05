@@ -1718,6 +1718,7 @@ export const make = Effect.gen(function* () {
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
       ...(collaboratorId !== undefined ? { collaboratorId } : {}),
+      ...(input?.ttlMs !== undefined ? { ttl: Duration.millis(input.ttlMs) } : {}),
     });
     return {
       ...toPairingCredential(issued),

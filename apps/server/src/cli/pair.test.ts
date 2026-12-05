@@ -114,6 +114,7 @@ const withDescriptorServer = <A, E, R>(
   run: (origin: string) => Effect.Effect<A, E, R>,
   host = "127.0.0.1",
   descriptor: object = testDescriptor,
+  handle?: (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => boolean,
 ) =>
   Effect.acquireUseRelease(
     Effect.callback<NodeHttp.Server>((resume) => {
@@ -123,6 +124,7 @@ const withDescriptorServer = <A, E, R>(
           response.end(JSON.stringify(descriptor));
           return;
         }
+        if (handle?.(request, response)) return;
         response.writeHead(404);
         response.end();
       });
@@ -351,6 +353,89 @@ describe("t3 pair", () => {
       }),
     ),
   );
+
+  it.effect("refuses --read-only without --collaborator before looking for a server", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-read-only-"));
+      const error = yield* provideCliTestLayers(
+        runCli(["pair", "--base-dir", baseDir, "--read-only", "--tailscale"]).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("tailscale must not run")),
+          ),
+          Effect.flip,
+        ),
+      );
+      assert.include(String(error), "--read-only applies only with --collaborator");
+      assert.deepEqual(NodeFS.readdirSync(baseDir), []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("asks the running server for a collaborator's code, with its ttl", () => {
+    const requests: Array<{ readonly authorization?: string; readonly body: unknown }> = [];
+    let refuse = false;
+    const handle = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
+      if (request.method !== "POST" || request.url !== "/api/auth/pairing-token") return false;
+      let body = "";
+      request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      request.on("end", () => {
+        requests.push({
+          ...(request.headers.authorization
+            ? { authorization: request.headers.authorization }
+            : {}),
+          body: JSON.parse(body),
+        });
+        response.writeHead(refuse ? 403 : 200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            refuse
+              ? { _tag: "EnvironmentHttpForbiddenError", message: "Collaborator sharing is off." }
+              : {
+                  id: "link-1",
+                  credential: "SERVERMINTEDCODE",
+                  expiresAt: "2026-12-31T00:00:00.000Z",
+                  collaboratorId: "collab:bob",
+                },
+          ),
+        );
+      });
+      return true;
+    };
+    return withDescriptorServer(
+      (origin) =>
+        Effect.gen(function* () {
+          const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-collab-"));
+          yield* persistServerRuntimeState({
+            path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: Number(new URL(origin).port),
+            }),
+          });
+          const args = ["pair", "--base-dir", baseDir, "--collaborator", "collab:bob"];
+
+          const output = yield* captureStdout(runCli([...args, "--read-only", "--ttl", "1h"]));
+          assert.include(output, `Pairing URL: ${origin}/pair#token=SERVERMINTEDCODE`);
+          expect(requests[0]?.authorization).toMatch(/^Bearer /);
+          expect(requests[0]?.body).toMatchObject({
+            collaboratorId: "collab:bob",
+            collaboratorProfile: "read-only",
+            ttlMs: 3_600_000,
+          });
+
+          refuse = true;
+          const error = yield* provideCliTestLayers(runCli(args).pipe(Effect.flip));
+          assert.include(String(error), "Collaborator sharing is off.");
+          const listed = yield* captureStdout(
+            runCli(["auth", "pairing", "list", "--base-dir", baseDir, "--json"]),
+          );
+          assert.deepEqual(JSON.parse(listed), []);
+        }),
+      "127.0.0.1",
+      testDescriptor,
+      handle,
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
 
   it.effect("pairs through the recorded dev web URL for dev servers", () =>
     withDescriptorServer((origin) =>
