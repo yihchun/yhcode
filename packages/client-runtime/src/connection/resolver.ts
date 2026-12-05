@@ -56,6 +56,7 @@ import {
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
+import { actorFields } from "./actor.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 
 export class ConnectionResolver extends Context.Service<
@@ -163,6 +164,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
           environmentId: target.environmentId,
           label: target.label,
           connectionId: target.connectionId,
+          ...actorFields(target),
         }),
       });
     }
@@ -216,6 +218,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
           environmentId: target.environmentId,
           label: target.label,
           connectionId: target.connectionId,
+          ...actorFields(target),
         });
       } else {
         const upgraded = yield* pinnedTls
@@ -240,6 +243,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
             environmentId: target.environmentId,
             label: target.label,
             connectionId: target.connectionId,
+            ...actorFields(target),
           });
         }
       }

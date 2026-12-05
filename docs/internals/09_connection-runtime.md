@@ -52,3 +52,10 @@ active connections stay manageable without extending the credential's lifetime.
   cache.
 - Durable subscriptions follow replacement sessions automatically. Reconnection never auto-replays
   mutations—retry and idempotency belong to each operation.
+- A connection acts as the host's owner or as one of its collaborators, and its target records
+  which (`collaboratorId`) so the answer is known before the first hydration. The registry gives
+  every environment-scoped reader (`run`, `runStream`, `followStream`) a
+  [cache view](../../packages/client-runtime/src/connection/actor.ts) partitioned by that
+  principal; the owner's view is the bare store. Read `EnvironmentCacheStore` inside that scope:
+  a reader outside it sees only the owner's rows. Pairing as another principal replaces the old
+  routes rather than adding a route beside them.

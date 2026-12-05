@@ -349,6 +349,8 @@ export function createEnvironmentThreadShellAtoms(input: {
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
+  /** True where the owner hides threads collaborators borrowed. */
+  readonly hideBorrowedAtom?: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -822,10 +824,16 @@ export function createEnvironmentThreadShellAtoms(input: {
       (environmentId) => ({
         environmentId,
         hiddenTags: get(input.hiddenThreadTagsAtom(environmentId)),
+        hideBorrowed:
+          input.hideBorrowedAtom === undefined ? false : get(input.hideBorrowedAtom(environmentId)),
       }),
     );
-    // Read shells only while some environment hides tags, so streaming ticks cost nothing otherwise.
-    if (!environments.some((environment) => environment.hiddenTags !== null)) {
+    // Read shells only while some environment hides threads, so streaming ticks cost nothing otherwise.
+    if (
+      !environments.some(
+        (environment) => environment.hiddenTags !== null || environment.hideBorrowed,
+      )
+    ) {
       previousHiddenThreadKeys = NO_HIDDEN_THREADS;
       return NO_HIDDEN_THREADS;
     }
@@ -944,7 +952,21 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-navigation-thread-shells"));
 
+  /** Listed threads collaborators borrowed, for the owner's Show/Hide Borrowed control. */
+  const borrowedThreadCountAtom = Atom.make((get) => {
+    let count = 0;
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        if (thread.collaborationKind === "borrowed" && isListedThreadLineage(thread.lineage)) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }).pipe(Atom.withLabel("environment-borrowed-thread-count"));
+
   return {
+    borrowedThreadCountAtom,
     environmentThreadsAtom,
     environmentThreadIndexAtom,
     environmentThreadRefsAtom,

@@ -252,6 +252,11 @@ export interface EnvironmentThreadShell {
   readonly opens?: import("@t3tools/contracts").OrchestrationV2ThreadOpens | null;
   readonly titleRegeneration?: { readonly requestId: string; readonly startedAt: string } | null;
   readonly deletedAt: string | null;
+  /** Viewer-specific and set only on shared threads, like the wire fields they copy. */
+  readonly collaborationKind?: OrchestrationV2ThreadShell["collaborationKind"];
+  readonly threadAccess?: OrchestrationV2ThreadShell["threadAccess"];
+  readonly participants?: OrchestrationV2ThreadShell["participants"];
+  readonly participantOverflowCount?: OrchestrationV2ThreadShell["participantOverflowCount"];
   readonly source: OrchestrationV2ThreadShell;
 }
 
@@ -419,6 +424,14 @@ export function presentThreadShell(
             startedAt: iso(thread.titleRegeneration.startedAt),
           },
     deletedAt: nullableIso(thread.deletedAt),
+    ...(thread.collaborationKind === undefined
+      ? {}
+      : { collaborationKind: thread.collaborationKind }),
+    ...(thread.threadAccess === undefined ? {} : { threadAccess: thread.threadAccess }),
+    ...(thread.participants === undefined ? {} : { participants: thread.participants }),
+    ...(thread.participantOverflowCount === undefined
+      ? {}
+      : { participantOverflowCount: thread.participantOverflowCount }),
     source: thread,
   };
 }

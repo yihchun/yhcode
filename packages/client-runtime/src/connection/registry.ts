@@ -28,6 +28,7 @@ import {
   SshConnectionProfile,
   connectionRegistrationCatalogEntry,
 } from "./catalog.ts";
+import { actorFields, connectionActorKey, partitionEnvironmentCache } from "./actor.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as Connectivity from "./connectivity.ts";
@@ -238,6 +239,17 @@ export const make = Effect.gen(function* () {
   const registrations = yield* Persistence.ConnectionRegistrationStore;
   const cache = yield* Persistence.EnvironmentCacheStore;
   const ownedDataCleanup = yield* Persistence.EnvironmentOwnedDataCleanup;
+  /** The bare rows and, for a collaborator's connection, that principal's own. */
+  const clearEnvironmentCache = (environmentId: EnvironmentId, target?: ConnectionTarget) =>
+    Effect.all(
+      [
+        cache.clear(environmentId),
+        ...(target?.collaboratorId === undefined
+          ? []
+          : [partitionEnvironmentCache(cache, target).clear(environmentId)]),
+      ],
+      { discard: true },
+    );
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const pullRequestRoutingPermissions = yield* PullRequestRoutingPermissions;
@@ -444,13 +456,29 @@ export const make = Effect.gen(function* () {
   const run: EnvironmentRegistry["Service"]["run"] = Effect.fn("EnvironmentRegistry.run")(
     function* <A, E, R>(environmentId: EnvironmentId, effect: Effect.Effect<A, E, R>) {
       const supervisor = yield* acquireSupervisor(environmentId);
-      return yield* Effect.provideService(
-        effect,
-        EnvironmentSupervisor.EnvironmentSupervisor,
-        supervisor,
+      return yield* effect.pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(
+          Persistence.EnvironmentCacheStore,
+          partitionEnvironmentCache(cache, supervisor.target),
+        ),
       );
     },
   );
+
+  // Every environment-scoped reader gets its principal's cache, so owner and collaborator rows
+  // for one host never meet, starting with the first hydration.
+  const provideEnvironment = <A, E, R>(
+    stream: Stream.Stream<A, E, R>,
+    supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+  ) =>
+    stream.pipe(
+      Stream.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Stream.provideService(
+        Persistence.EnvironmentCacheStore,
+        partitionEnvironmentCache(cache, supervisor.target),
+      ),
+    );
 
   const runStream: EnvironmentRegistry["Service"]["runStream"] = <A, E, R>(
     environmentId: EnvironmentId,
@@ -458,9 +486,7 @@ export const make = Effect.gen(function* () {
   ) =>
     Stream.unwrap(
       acquireSupervisor(environmentId).pipe(
-        Effect.map((supervisor) =>
-          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-        ),
+        Effect.map((supervisor) => provideEnvironment(stream, supervisor)),
       ),
     );
 
@@ -488,8 +514,7 @@ export const make = Effect.gen(function* () {
       Stream.switchMap(
         Option.match({
           onNone: () => Stream.empty,
-          onSome: (supervisor) =>
-            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          onSome: (supervisor) => provideEnvironment(stream, supervisor),
         }),
       ),
     );
@@ -608,7 +633,22 @@ export const make = Effect.gen(function* () {
         }
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
         let entry = registered;
-        if (previous !== undefined) {
+        // A credential for another principal replaces the old routes rather than joining them,
+        // so one environment never mixes owner and collaborator sessions or their cached rows.
+        const principalChanged =
+          previous !== undefined &&
+          connectionActorKey(previous.target) !== connectionActorKey(registered.target);
+        if (principalChanged) {
+          yield* forgetRoutingTrust(environmentId, "register-connection");
+          yield* clearEnvironmentCache(environmentId, previous.target).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not clear the previous principal's cached data.", {
+                environmentId,
+                error,
+              }),
+            ),
+          );
+        } else if (previous !== undefined) {
           // Keep the saved label (a local rename) unless T3 Connect, which owns relay labels, sent it.
           const route =
             incoming.target._tag === "RelayConnectionTarget" ||
@@ -846,7 +886,7 @@ export const make = Effect.gen(function* () {
           }
           yield* Effect.all(
             [
-              cache.clear(environmentId).pipe(
+              clearEnvironmentCache(environmentId, entry?.target).pipe(
                 Effect.catch((error) =>
                   Effect.logWarning("Could not clear cached environment data after removal.", {
                     environmentId,
@@ -921,7 +961,7 @@ export const make = Effect.gen(function* () {
     });
     yield* Effect.all(
       [
-        cache.clear(environmentId).pipe(
+        clearEnvironmentCache(environmentId, entry.target).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Could not clear cached environment data after removal.", {
               environmentId,
@@ -1105,6 +1145,7 @@ export const make = Effect.gen(function* () {
                   environmentId: route.target.environmentId,
                   label: route.target.label,
                   connectionId: route.target.connectionId,
+                  ...actorFields(route.target),
                 }),
                 profile: Option.some(currentProfile),
               };
@@ -1132,6 +1173,7 @@ export const make = Effect.gen(function* () {
                 environmentId: route.target.environmentId,
                 label: route.target.label,
                 connectionId: route.target.connectionId,
+                ...actorFields(route.target),
               }),
               profile: Option.some(profile),
             };

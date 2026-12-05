@@ -4,6 +4,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
+  ProjectId,
   ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
@@ -1216,8 +1217,11 @@ describe("environment shell cold start", () => {
       readonly snapshotSequence?: number;
       readonly emptyCache?: boolean;
     },
+    /** Held rows a collaborator session cached, built from this directory revision. */
+    collaborator?: { readonly directoryVersion: number },
   ) {
     yield* TestClock.setTime(NOW);
+    const removedThreads = yield* Queue.unbounded<ThreadId>();
     const subscriptions = yield* Queue.unbounded<{
       readonly input: unknown;
       readonly events: Queue.Queue<OrchestrationV2ShellStreamItem>;
@@ -1271,13 +1275,17 @@ describe("environment shell cold start", () => {
           : Effect.succeedSome({
               ...v2ShellSnapshot,
               snapshotSequence: CACHED_SEQUENCE,
+              ...(collaborator === undefined
+                ? {}
+                : { collaboratorDirectoryVersion: collaborator.directoryVersion }),
               ...(origin === undefined ? {} : { origin }),
             }),
       saveShell: (_environmentId, snapshot, origin?: Persistence.ShellCacheOrigin) =>
         Queue.offer(saved, { snapshot, origin }).pipe(Effect.asVoid),
       loadThread: () => Effect.succeedNone,
       saveThread: () => Effect.void,
-      removeThread: () => Effect.void,
+      removeThread: (_environmentId, threadId) =>
+        Queue.offer(removedThreads, threadId).pipe(Effect.asVoid),
       loadServerConfig: () => Effect.succeedNone,
       saveServerConfig: () => Effect.void,
       loadVcsRefs: () => Effect.succeedNone,
@@ -1319,6 +1327,7 @@ describe("environment shell cold start", () => {
       shellState,
       subscriptions,
       saved,
+      removedThreads,
       httpLoads,
       loadOptions,
       releaseLoads: Queue.offer(releases, undefined),
@@ -1407,6 +1416,107 @@ describe("environment shell cold start", () => {
           origin: { ...CURRENT_ORIGIN, snapshotAt: NOW },
         });
       }
+    }),
+  );
+
+  it.effect("resumes a collaborator's rows with the directory revision they were built from", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN, undefined, { directoryVersion: 4 });
+      const first = yield* Queue.take(h.subscriptions);
+      expect(first.input).toMatchObject({
+        afterSequence: CACHED_SEQUENCE,
+        collaboratorDirectoryVersion: 4,
+      });
+    }),
+  );
+
+  it.effect("owner rows resume without a directory revision", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN);
+      const first = yield* Queue.take(h.subscriptions);
+      expect(first.input).not.toHaveProperty("collaboratorDirectoryVersion");
+    }),
+  );
+
+  it.effect("applies a directory update in place without moving the cursor", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN, undefined, { directoryVersion: 4 });
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(first.events, { kind: "synchronized" });
+      yield* h.liveAt(CACHED_SEQUENCE);
+      const renamed = {
+        ...v2ThreadShell,
+        participants: [{ kind: "owner" as const, name: "Theo Renamed", initials: "TR" }],
+      };
+      yield* Queue.offer(first.events, {
+        kind: "directory.updated",
+        directoryVersion: 5,
+        updatedThreads: [renamed],
+      });
+      const updated = yield* SubscriptionRef.changes(h.shellState).pipe(
+        Stream.map((state) => Option.getOrUndefined(state.snapshot)),
+        Stream.filter((snapshot) => snapshot?.collaboratorDirectoryVersion === 5),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(updated?.snapshotSequence).toBe(CACHED_SEQUENCE);
+      expect(updated?.threads[0]?.participants?.[0]?.name).toBe("Theo Renamed");
+
+      // A later delta at the next sequence still applies; the update never poisoned the cursor.
+      yield* Queue.offer(first.events, {
+        kind: "thread.updated",
+        sequence: CACHED_SEQUENCE + 1,
+        location: "active",
+        thread: { ...renamed, title: "After rename" },
+      });
+      const live = yield* h.liveAt(CACHED_SEQUENCE + 1);
+      expect(Option.getOrThrow(live.snapshot).threads[0]?.title).toBe("After rename");
+    }),
+  );
+
+  it.effect("applies a visibility delta as one step and drops the hidden thread's cache", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN, undefined, { directoryVersion: 4 });
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(first.events, { kind: "synchronized" });
+      yield* h.liveAt(CACHED_SEQUENCE);
+      const otherProject = { ...v2Project, id: ProjectId.make("project-shared") };
+      const sharedThread = {
+        ...v2ThreadShell,
+        id: ThreadId.make("thread-shared"),
+        projectId: otherProject.id,
+        threadAccess: "read" as const,
+      };
+      yield* Queue.offer(first.events, {
+        kind: "visibility.delta",
+        sequence: CACHED_SEQUENCE + 1,
+        upsertProjects: [otherProject],
+        upsertThreads: [sharedThread],
+        removeThreadIds: [v2ThreadShell.id],
+        removeProjectIds: [v2Project.id],
+      });
+      const live = Option.getOrThrow((yield* h.liveAt(CACHED_SEQUENCE + 1)).snapshot);
+      expect(live.projects.map((project) => project.id)).toEqual([otherProject.id]);
+      expect(live.threads.map((thread) => thread.id)).toEqual([sharedThread.id]);
+      expect(yield* Queue.take(h.removedThreads)).toBe(v2ThreadShell.id);
+
+      // A replayed delta at or below the cursor is ignored.
+      yield* Queue.offer(first.events, {
+        kind: "visibility.delta",
+        sequence: CACHED_SEQUENCE + 1,
+        upsertProjects: [],
+        upsertThreads: [],
+        removeThreadIds: [sharedThread.id],
+        removeProjectIds: [],
+      });
+      yield* Queue.offer(first.events, {
+        kind: "thread.updated",
+        sequence: CACHED_SEQUENCE + 2,
+        location: "active",
+        thread: { ...sharedThread, title: "Still here" },
+      });
+      const after = Option.getOrThrow((yield* h.liveAt(CACHED_SEQUENCE + 2)).snapshot);
+      expect(after.threads.map((thread) => thread.title)).toEqual(["Still here"]);
     }),
   );
 

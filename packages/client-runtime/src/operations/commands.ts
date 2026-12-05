@@ -264,6 +264,12 @@ export interface ForkThreadFromRunInput extends CommandMetadata {
   readonly title?: string;
 }
 
+export interface ForkThreadLatestInput extends CommandMetadata {
+  readonly sourceThreadId: ThreadId;
+  readonly targetThreadId: ThreadId;
+  readonly title?: string;
+}
+
 export interface ForkSideChatInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
@@ -726,9 +732,18 @@ export const unsnoozeThread = Effect.fn("EnvironmentCommands.unsnoozeThread")(fu
   });
 });
 
+/**
+ * Read marks are the owner's own: a collaborator's visit would move the owner's unread state, so
+ * collaborator sessions never send one (the server ignores them anyway).
+ */
+const isCollaboratorSession = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+  Effect.map((supervisor) => supervisor.target.collaboratorId !== undefined),
+);
+
 export const visitThread = Effect.fn("EnvironmentCommands.visitThread")(function* (
   input: VisitThreadInput,
 ) {
+  if (yield* isCollaboratorSession) return null;
   return yield* dispatch({
     type: "thread.visit",
     commandId: yield* allocateCommandId(input),
@@ -742,6 +757,7 @@ export const visitThread = Effect.fn("EnvironmentCommands.visitThread")(function
 export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread")(function* (
   input: MarkThreadUnreadInput,
 ) {
+  if (yield* isCollaboratorSession) return null;
   return yield* dispatch({
     type: "thread.mark-unread",
     commandId: yield* allocateCommandId(input),
@@ -1179,6 +1195,27 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
     sourcePoint: { type: "run", runId: input.runId },
     ...(input.title === undefined ? {} : { title: input.title }),
   });
+});
+
+/**
+ * Forks the thread at its latest stable point into a thread of its own. A collaborator with Read
+ * and fork gets a borrowed thread they can write in; a lost send is resent, like a side chat.
+ */
+export const forkThreadLatest = Effect.fn("EnvironmentCommands.forkThreadLatest")(function* (
+  input: ForkThreadLatestInput,
+) {
+  return yield* resendAfterSocketLoss(
+    dispatch({
+      type: "thread.fork",
+      commandId: yield* allocateCommandId(input),
+      createdBy: "user",
+      creationSource: input.creationSource ?? "web",
+      sourceThreadId: input.sourceThreadId,
+      targetThreadId: input.targetThreadId,
+      sourcePoint: { type: "latest_stable" },
+      ...(input.title === undefined ? {} : { title: input.title }),
+    }),
+  );
 });
 
 /**

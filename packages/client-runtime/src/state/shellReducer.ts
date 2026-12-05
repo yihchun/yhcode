@@ -185,6 +185,8 @@ export function applyShellStreamEvent(
         archivedThreads: snapshot.archivedThreads.filter((thread) => thread.id !== event.threadId),
         snapshotSequence: event.sequence,
       };
+    case "visibility.delta":
+      return applyShellStreamEventBatch(snapshot, [event]);
     default:
       return snapshot;
   }
@@ -226,6 +228,13 @@ export function applyShellStreamEvents(
 ): OrchestrationV2ShellSnapshot {
   // Avoid indexing the whole shell for the common single-event delivery.
   if (events.length === 1) return applyShellStreamEvent(snapshot, events[0]!);
+  return applyShellStreamEventBatch(snapshot, events);
+}
+
+function applyShellStreamEventBatch(
+  snapshot: OrchestrationV2ShellSnapshot,
+  events: ReadonlyArray<ShellStreamEvent>,
+): OrchestrationV2ShellSnapshot {
   const projects = batchRows(snapshot.projects);
   const threads = batchRows(snapshot.threads);
   const archivedThreads = batchRows(snapshot.archivedThreads);
@@ -256,6 +265,22 @@ export function applyShellStreamEvents(
         threads.remove(event.threadId);
         archivedThreads.remove(event.threadId);
         break;
+      // One committed change to what a collaborator sees, applied whole at its sequence.
+      case "visibility.delta":
+        for (const projectId of event.removeProjectIds) projects.remove(projectId);
+        for (const threadId of event.removeThreadIds) {
+          threads.remove(threadId);
+          archivedThreads.remove(threadId);
+        }
+        for (const project of event.upsertProjects) {
+          projects.set(retainRepositoryIdentity(projects.get(project.id), project));
+        }
+        for (const thread of event.upsertThreads) {
+          const previous = threads.get(thread.id);
+          if (previous === undefined || !sameThreadShell(previous, thread)) threads.set(thread);
+          archivedThreads.remove(thread.id);
+        }
+        break;
       default:
         continue;
     }
@@ -268,5 +293,46 @@ export function applyShellStreamEvents(
     projects: projects.finish(),
     threads: threads.finish(),
     archivedThreads: archivedThreads.finish(),
+  };
+}
+
+export type ShellDirectoryUpdate = Extract<
+  OrchestrationV2ShellStreamItem,
+  { readonly kind: "directory.updated" }
+>;
+
+/**
+ * Collaborator names or initials changed outside the event log. The item has no sequence, so the
+ * rows change in place and the cursor stays where it was.
+ */
+export function applyShellDirectoryUpdate(
+  snapshot: OrchestrationV2ShellSnapshot,
+  update: ShellDirectoryUpdate,
+): OrchestrationV2ShellSnapshot {
+  const byId = new Map(update.updatedThreads.map((thread) => [thread.id, thread]));
+  const replace = (rows: OrchestrationV2ShellSnapshot["threads"]) => {
+    let changed = false;
+    const next = rows.map((row) => {
+      const updated = byId.get(row.id);
+      if (updated === undefined || sameThreadShell(row, updated)) return row;
+      changed = true;
+      return updated;
+    });
+    return changed ? next : rows;
+  };
+  const threads = replace(snapshot.threads);
+  const archivedThreads = replace(snapshot.archivedThreads);
+  if (
+    threads === snapshot.threads &&
+    archivedThreads === snapshot.archivedThreads &&
+    snapshot.collaboratorDirectoryVersion === update.directoryVersion
+  ) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    threads,
+    archivedThreads,
+    collaboratorDirectoryVersion: update.directoryVersion,
   };
 }

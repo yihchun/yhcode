@@ -44,6 +44,7 @@ import {
   subscribeDynamicWithInput,
   subscriptionRetryDelay,
 } from "../rpc/client.ts";
+import { causeIsCollaboratorAccessRefusal } from "../collaboration.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
@@ -1254,6 +1255,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Queue.offer(resubscribes, undefined);
         }),
         onExpectedFailure: Effect.fn("EnvironmentThreadState.onExpectedFailure")(function* (cause) {
+          // Unshared or revoked: nothing of the thread may stay on this device. A later retry
+          // brings it back if it is shared again.
+          if (causeIsCollaboratorAccessRefusal(cause)) {
+            yield* setDeleted();
+            yield* SubscriptionRef.update(state, (current) => ({
+              ...current,
+              error: Option.some(formatThreadError(cause)),
+            }));
+            return;
+          }
           const retryOverHttp = !isAuthorizationFailure(cause) && (yield* failedSocketOnlyOpen);
           if (!retryOverHttp) yield* setStreamError(formatThreadError(cause));
         }),

@@ -862,6 +862,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       expires_in: access.expires_in,
       ...(sessionId !== undefined ? { session_id: sessionId } : {}),
       posture: postureOf(persistedPin),
+      ...(access.collaborator !== undefined ? { collaborator: access.collaborator } : {}),
     } satisfies DesktopPinnedTlsRedeemPairingResult;
   });
 

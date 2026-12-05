@@ -1,5 +1,6 @@
 import {
   type DesktopSshEnvironmentTarget,
+  CollaboratorId,
   EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -2282,6 +2283,39 @@ describe("EnvironmentRegistry routes", () => {
           repaired,
           RELAY_TARGET,
         ]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("pairing as a collaborator replaces the owner's routes and cached rows", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET, RELAY_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const collaborator = new BearerConnectionTarget({
+          ...LAN_TARGET,
+          connectionId: "bearer:lan-collaborator",
+          collaboratorId: CollaboratorId.make("collab:alice"),
+        });
+        yield* registry.register(
+          lanRegistration(
+            collaborator,
+            new BearerConnectionProfile({
+              ...LAN_PROFILE,
+              connectionId: collaborator.connectionId,
+            }),
+          ),
+        );
+
+        // No owner route survives beside the collaborator's, and the owner's rows are gone.
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          collaborator,
+        ]);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([LAN_TARGET.environmentId]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );

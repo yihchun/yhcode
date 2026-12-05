@@ -171,6 +171,10 @@
       "types": "./src/scheduledTaskWorktree.ts",
       "default": "./src/scheduledTaskWorktree.ts"
     },
+    "./collaboration": {
+      "types": "./src/collaboration.ts",
+      "default": "./src/collaboration.ts"
+    },
     "./connection": {
       "types": "./src/connection/index.ts",
       "default": "./src/connection/index.ts"
@@ -294,6 +298,10 @@
     "./delayed-status": {
       "types": "./src/delayedStatus.ts",
       "default": "./src/delayedStatus.ts"
+    },
+    "./state/collaborators": {
+      "types": "./src/state/collaborators.ts",
+      "default": "./src/state/collaborators.ts"
     },
     "./state/connections": {
       "types": "./src/state/connections.ts",

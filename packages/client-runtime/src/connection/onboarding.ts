@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import {
+  type CollaboratorId,
   classifyPairingCodePolicy,
   type DesktopSshEnvironmentTarget,
   type EnvironmentId,
@@ -52,6 +53,7 @@ import {
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
+import { actorFields } from "./actor.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
 
@@ -132,6 +134,25 @@ function isDirectNonLoopbackHttpUrl(httpBaseUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A paired route's target, naming the collaborator the host says the code signed in as. */
+function withCollaborator<Target extends BearerConnectionTarget | PinnedTlsConnectionTarget>(
+  target: Target,
+  collaborator: { readonly id: CollaboratorId } | undefined,
+): Target {
+  if (collaborator === undefined) return target;
+  const fields = {
+    environmentId: target.environmentId,
+    label: target.label,
+    connectionId: target.connectionId,
+    collaboratorId: collaborator.id,
+  };
+  return (
+    target._tag === "BearerConnectionTarget"
+      ? new BearerConnectionTarget(fields)
+      : new PinnedTlsConnectionTarget(fields)
+  ) as Target;
 }
 
 function differentMachineError(label: string) {
@@ -243,6 +264,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
         return {
           registration: new PinnedTlsConnectionRegistration({
             ...route,
+            target: withCollaborator(route.target, redeemed.collaborator),
             credential,
           }),
           forwardClaim: claim,
@@ -315,6 +337,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
     return {
       registration: new BearerConnectionRegistration({
         ...route,
+        target: withCollaborator(route.target, access.collaborator),
         credential: new DpopConnectionCredential({
           accessToken: access.access_token,
           expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
@@ -332,6 +355,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
   return {
     registration: new BearerConnectionRegistration({
       ...route,
+      target: withCollaborator(route.target, access.collaborator),
       credential: new BearerConnectionCredential({
         token: access.access_token,
       }),
@@ -491,6 +515,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
         environmentId: options.input.environmentId,
         label,
         connectionId,
+        ...actorFields(entry.target),
       }),
       profile: new PinnedTlsConnectionProfile({
         connectionId,
@@ -507,6 +532,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       environmentId: options.input.environmentId,
       label,
       connectionId,
+      ...actorFields(entry.target),
     }),
     profile: new BearerConnectionProfile({
       connectionId,

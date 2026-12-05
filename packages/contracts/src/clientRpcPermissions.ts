@@ -18,6 +18,24 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { COLLABORATOR_WS_METHODS, WS_METHODS } from "./rpc.ts";
 
+/** Every `CollaboratorWsRpcGroup` method's scope. The server checks collaborator access on top. */
+export const COLLABORATOR_RPC_REQUIRED_SCOPES = {
+  [COLLABORATOR_WS_METHODS.collaboratorsList]: AuthAccessReadScope,
+  // Collaborators and shares hand thread access to another person, like a pairing link.
+  [COLLABORATOR_WS_METHODS.collaboratorsCreate]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.collaboratorsUpdate]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.collaboratorsRevoke]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.threadSharesList]: AuthAccessReadScope,
+  [COLLABORATOR_WS_METHODS.threadSharesSet]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.threadSharesRemove]: AuthAccessWriteScope,
+  // A read-only collaborator can always walk away from a thread.
+  [COLLABORATOR_WS_METHODS.threadSharesLeave]: AuthOrchestrationReadScope,
+  [COLLABORATOR_WS_METHODS.threadSharesSetCollaborationKind]: AuthOrchestrationOperateScope,
+} as const satisfies Record<
+  (typeof COLLABORATOR_WS_METHODS)[keyof typeof COLLABORATOR_WS_METHODS],
+  AuthEnvironmentScope
+>;
+
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
@@ -111,29 +129,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
-} as const;
-export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
-
-/**
- * Every `CollaboratorWsRpcGroup` method's scope. The server checks collaborator access on top;
- * merge this into the guarded scopes when the group joins `WsRpcGroup`.
- */
-export const COLLABORATOR_RPC_REQUIRED_SCOPES = {
-  [COLLABORATOR_WS_METHODS.collaboratorsList]: AuthAccessReadScope,
-  // Collaborators and shares hand thread access to another person, like a pairing link.
+  // Reads stay unguarded so they can back query atoms; their scope still gates the UI.
   [COLLABORATOR_WS_METHODS.collaboratorsCreate]: AuthAccessWriteScope,
   [COLLABORATOR_WS_METHODS.collaboratorsUpdate]: AuthAccessWriteScope,
   [COLLABORATOR_WS_METHODS.collaboratorsRevoke]: AuthAccessWriteScope,
-  [COLLABORATOR_WS_METHODS.threadSharesList]: AuthAccessReadScope,
   [COLLABORATOR_WS_METHODS.threadSharesSet]: AuthAccessWriteScope,
   [COLLABORATOR_WS_METHODS.threadSharesRemove]: AuthAccessWriteScope,
-  // A read-only collaborator can always walk away from a thread.
   [COLLABORATOR_WS_METHODS.threadSharesLeave]: AuthOrchestrationReadScope,
   [COLLABORATOR_WS_METHODS.threadSharesSetCollaborationKind]: AuthOrchestrationOperateScope,
-} as const satisfies Record<
-  (typeof COLLABORATOR_WS_METHODS)[keyof typeof COLLABORATOR_WS_METHODS],
-  AuthEnvironmentScope
->;
+} as const;
+export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);

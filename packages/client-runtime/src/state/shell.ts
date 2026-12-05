@@ -40,6 +40,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
+  applyShellDirectoryUpdate,
   applyShellStreamEvents,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
@@ -446,6 +447,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     let receivedAuthoritativeSnapshot = false;
     let snapshotRequired = false;
     let deltas: Array<ShellStreamEvent> = [];
+    // Threads a collaborator stopped seeing; their cached bodies go too.
+    const hiddenThreadIds: Array<ThreadId> = [];
     const receivedAtMs = yield* Clock.currentTimeMillis;
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
@@ -466,6 +469,15 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                   DateTime.toEpochMillis(delta.thread.updatedAt),
                   receivedAtMs,
                 );
+              }
+              break;
+            case "visibility.delta":
+              if (delta.removeThreadIds.length > 0) {
+                removedAt ??= new Map(next.removedAt);
+                for (const threadId of delta.removeThreadIds) {
+                  removedAt.set(threadId, delta.sequence);
+                  hiddenThreadIds.push(threadId);
+                }
               }
               break;
             case "project.updated":
@@ -491,8 +503,15 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshotRequired = true;
         continue;
       }
-      // Servers send it only to collaborator sessions, which this client does not open yet.
-      if (item.kind === "directory.updated") continue;
+      if (item.kind === "directory.updated") {
+        // Unsequenced: it lands after the deltas before it and never moves the cursor.
+        flushDeltas();
+        if (Option.isSome(next.snapshot)) {
+          const updated = applyShellDirectoryUpdate(next.snapshot.value, item);
+          if (updated !== next.snapshot.value) next = { ...next, snapshot: Option.some(updated) };
+        }
+        continue;
+      }
       if (item.kind !== "snapshot" && item.kind !== "synchronized") {
         deltas.push(item);
         continue;
@@ -592,6 +611,24 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     yield* SubscriptionRef.set(state, next);
     if (next.snapshot !== initial.snapshot && Option.isSome(next.snapshot)) {
       yield* Queue.offer(persistence, next.snapshot.value);
+    }
+    if (hiddenThreadIds.length > 0) {
+      yield* Effect.forEach(
+        hiddenThreadIds,
+        (threadId) =>
+          cache.removeThread(environmentId, threadId).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not remove a thread that is no longer shared.").pipe(
+                Effect.annotateLogs({
+                  environmentId,
+                  threadId,
+                  ...safeErrorLogAttributes(error),
+                }),
+              ),
+            ),
+          ),
+        { discard: true },
+      ).pipe(Effect.forkIn(stateScope));
     }
   });
 
@@ -742,10 +779,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         ? held.snapshot.value.snapshotSequence
         : undefined;
     // HTTP and the socket must agree, or omitted children would return through the socket.
+    const directoryVersion = Option.getOrUndefined(held.snapshot)?.collaboratorDirectoryVersion;
     const answer = yield* snapshotLoader.load(prepared, {
       omitIdleSubagents: identity?.omitIdleSubagents === true,
       omitOlderSettled: identity?.omitOlderSettled === true,
       ...(resumeFrom === undefined ? {} : { resumeFrom }),
+      ...(resumeFrom === undefined || directoryVersion === undefined ? {} : { directoryVersion }),
     });
     if (Option.isNone(answer)) return { kind: "failed" } satisfies HttpShellOutcome;
     if ("resumable" in answer.value) return { kind: "resumable" } satisfies HttpShellOutcome;
@@ -1047,8 +1086,13 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
           return { ...omission, requestCompletionMarker: true as const };
         }
+        const directoryVersion = current.snapshot.value.collaboratorDirectoryVersion;
         return {
           afterSequence: current.snapshot.value.snapshotSequence,
+          // Collaborator rows also carry the names they were built with; a rename reloads them.
+          ...(directoryVersion === undefined
+            ? {}
+            : { collaboratorDirectoryVersion: directoryVersion }),
           // Only rows the client already held may be refused; a cursor from the snapshot just
           // loaded falls back to the socket snapshot, so a refusal cannot loop.
           ...(resumingHeldRows ? { httpSnapshotFallback: true as const } : {}),

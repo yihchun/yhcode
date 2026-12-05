@@ -5,6 +5,7 @@ import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 import { SnapShotSource } from "./chatAttachment.ts";
 import { AuthSessionId, EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
+import { CollaboratorSessionSummary } from "./collaborator.ts";
 import type {
   BrowserImportResult,
   BrowserImportSource,
@@ -598,6 +599,8 @@ export const DesktopPinnedTlsRedeemPairingResultSchema = Schema.Struct({
   expires_in: Schema.Number,
   session_id: Schema.optionalKey(AuthSessionId),
   posture: DesktopPinnedTlsPostureSchema,
+  /** Set when the code paired this device as one of the host's collaborators. */
+  collaborator: Schema.optionalKey(CollaboratorSessionSummary),
 });
 export type DesktopPinnedTlsRedeemPairingResult =
   typeof DesktopPinnedTlsRedeemPairingResultSchema.Type;

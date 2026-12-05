@@ -856,6 +856,38 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect("drops everything it held when a collaborator loses the thread", () =>
+    Effect.gen(function* () {
+      const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+        snapshot: undefined,
+        owner: undefined,
+      };
+      const harness = yield* makeHarness({ cached: BASE_PROJECTION, resumeCache });
+      yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+      expect(resumeCache.snapshot).toBeDefined();
+
+      yield* Queue.offer(
+        harness.inputs,
+        new EnvironmentAuthorizationError({
+          message: "That thread does not exist or is not shared with you.",
+          requiredScope: "orchestration:read",
+          requiredPermission: "owner",
+        }),
+      );
+      const dropped = yield* awaitThreadState(
+        harness.observed,
+        (value) => value.status === "deleted" && Option.isSome(value.error),
+      );
+      expect(Option.isNone(dropped.data)).toBe(true);
+      expect(Option.getOrThrow(dropped.error)).toBe(
+        "That thread does not exist or is not shared with you.",
+      );
+      expect(yield* Ref.get(harness.removedThreads)).toEqual([THREAD_ID]);
+      // Coming back shows nothing of the thread while the next attempt asks again.
+      expect(Option.isNone(resumeCache.snapshot?.state.data ?? Option.none())).toBe(true);
+    }),
+  );
+
   it.effect("retains a deletion instead of restoring the old disk snapshot", () =>
     Effect.gen(function* () {
       const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {

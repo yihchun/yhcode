@@ -1,4 +1,8 @@
-import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import {
+  CollaboratorId,
+  EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts";
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 
@@ -7,6 +11,8 @@ import { MarkedText } from "../errors/translatable.ts";
 const ConnectionTargetBase = {
   environmentId: EnvironmentId,
   label: Schema.String,
+  /** Set when this device signed in as one of the host's collaborators; owners omit it. */
+  collaboratorId: Schema.optionalKey(CollaboratorId),
 };
 
 export class PrimaryConnectionTarget extends Schema.TaggedClass<PrimaryConnectionTarget>()(

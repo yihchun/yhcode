@@ -25,6 +25,7 @@ import {
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
+import { actorFields } from "./actor.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -439,6 +440,7 @@ export function mergeLearnedRoutes(input: {
               environmentId: entry.target.environmentId,
               label: entry.target.label,
               connectionId,
+              ...actorFields(entry.target),
             }),
             profile: Option.some(new PinnedTlsConnectionProfile(commonProfile)),
           }
@@ -447,6 +449,7 @@ export function mergeLearnedRoutes(input: {
               environmentId: entry.target.environmentId,
               label: entry.target.label,
               connectionId,
+              ...actorFields(entry.target),
             }),
             profile: Option.some(new BearerConnectionProfile(commonProfile)),
           },
