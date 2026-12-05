@@ -4174,6 +4174,36 @@ it.effect("lists only active subagent IDs without loading shell data", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lists a project's live subagents past a row whose payload is not JSON", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const createdAt = "2026-01-05T00:00:00.000Z";
+    for (const [id, payload] of [
+      ["parent", JSON.stringify({ lineage: {} })],
+      [
+        "subagent",
+        JSON.stringify({ lineage: { relationshipToParent: "subagent", parentThreadId: "parent" } }),
+      ],
+      ["corrupt", "not json"],
+    ] as const) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${id}, 'project:test', ${id}, 'codex', 'full-access', 'default',
+          ${createdAt}, ${createdAt}, ${payload}
+        )
+      `;
+    }
+
+    assert.deepEqual(yield* store.listLiveSubagentsInProject(ProjectId.make("project:test")), [
+      { threadId: ThreadId.make("subagent"), parentThreadId: ThreadId.make("parent") },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 // regression: #25621 SQLite rejects statements binding more than 32,766 variables
 it.effect("lists every thread in the shell snapshot past SQLite's bound variable limit", () =>
   Effect.gen(function* () {

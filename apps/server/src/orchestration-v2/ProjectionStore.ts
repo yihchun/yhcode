@@ -7195,8 +7195,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads t
         WHERE t.project_id = ${projectId}
           AND t.deleted_at IS NULL
-          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-          AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
+          AND CASE WHEN json_valid(t.payload_json)
+            THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+              AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL END
         ORDER BY t.thread_id`.pipe(
         Effect.map((rows) =>
           rows.map((row) => ({
