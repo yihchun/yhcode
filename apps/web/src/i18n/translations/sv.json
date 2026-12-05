@@ -8379,7 +8379,7 @@
   "60eaa942035a3ab7": "Nyckelfästning nekades eftersom TLS inte avslutades direkt på målservern.",
   "b4bd3626db473a1d": ["Parkopplingen avvisades: ", ["message"]],
   "c297114964218efd": "För många försök till nyckelfästning. Vänta en stund och försök igen.",
-  "e6e5ad41c2d5da8f": "Det gick inte att läsa de sparade fästa TLS-nycklarna. Ta bort och lägg till miljön igen för att parkoppla på nytt.",
+  "1398818a601a7a29": "Den sparade filen med fästa TLS-nycklar är skadad. Ta bort pinned-tls-pins.json från din T3 Code-datamapp och parkoppla dina miljöer igen.",
   "057d6d40fcbcfc04": "Operativsystemets säkra lagring är tillfälligt otillgänglig för fästa TLS-uppgifter.",
   "aaf7a6c34cd0edf1": ["Kunde inte nå miljön via fäst TLS: ", ["message"]],
   "7961921fa0027283": "SSH-miljön utfärdade ingen parkopplingsuppgift.",

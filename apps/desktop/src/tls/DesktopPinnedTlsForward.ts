@@ -44,6 +44,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -198,10 +199,10 @@ interface PendingPairingClaim {
   readonly context: PinnedTlsContext;
   readonly forward: ManagedLoopbackServer;
   readonly activatePromotedContext: () => void;
-  previousEntry: Option.Option<DesktopPinnedTlsStore.StoredDesktopTlsPinEntry>;
   readonly keepClaimForCatalogSave: boolean;
   redeeming: boolean;
   redeemed: boolean;
+  committedEntry?: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry;
   committedEpoch?: number;
 }
 
@@ -226,6 +227,11 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
 
   const envContexts = new Map<EnvironmentId, PinnedTlsContext>();
   const envEpoch = new Map<EnvironmentId, number>();
+  // Last retained pin entry while one or more unretained redeemed claims are pending for an env.
+  const retainedEntryBaseline = new Map<
+    EnvironmentId,
+    Option.Option<DesktopPinnedTlsStore.StoredDesktopTlsPinEntry>
+  >();
   const forwards = new Map<string, ManagedLoopbackServer>();
   const pendingClaims = new Map<string, PendingPairingClaim>();
   const repinInFlight = new Map<string, Promise<PinnedTlsContext | null>>();
@@ -351,8 +357,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
 
         return yield* opLock.withPermits(1)(
           Effect.gen(function* () {
-            // Abort if the environment was forgotten, re-paired, or rotated while probing.
-            if (currentEpoch(environmentId) !== snapshot.startEpoch) return null;
+            // Abort if the environment was forgotten, re-paired, or rotated while probing;
+            // if a sibling multi-origin flight already installed the exact same pin, reuse it.
+            if (currentEpoch(environmentId) !== snapshot.startEpoch) {
+              const live = envContexts.get(environmentId);
+              return live !== undefined && live.pin.pin === repinned.value.pin.pin ? live : null;
+            }
             const applied = yield* store
               .savePin({
                 environmentId,
@@ -369,6 +379,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             if (!applied) return null;
 
             bumpEpoch(environmentId);
+            retainedEntryBaseline.delete(environmentId);
             const nextContext = buildContextForPin(environmentId, repinned.value.pin);
             replaceContextForEnvironment(environmentId, nextContext);
             return nextContext;
@@ -698,7 +709,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       activatePromotedContext: () => {
         promoted = true;
       },
-      previousEntry: Option.none(),
       keepClaimForCatalogSave: input.claimForward !== false,
       redeeming: false,
       redeemed: false,
@@ -790,21 +800,31 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             message: "The pinned TLS pairing session was cancelled before completion.",
           });
         }
-        const previousEntry = yield* store
-          .getPin(pending.environmentId)
-          .pipe(Effect.mapError(mapStoreError));
+        const committedEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry = {
+          pin: finalPin,
+          ...(sessionId !== undefined ? { sessionId } : {}),
+          ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
+        };
+        // Snapshot the last retained entry only before the first unretained claim commits;
+        // consecutive unretained claims share that baseline so rolling both back never restores
+        // an abandoned claim's pin.
+        if (pending.keepClaimForCatalogSave && !retainedEntryBaseline.has(pending.environmentId)) {
+          const retainedBefore = yield* store
+            .getPin(pending.environmentId)
+            .pipe(Effect.mapError(mapStoreError));
+          retainedEntryBaseline.set(pending.environmentId, retainedBefore);
+        }
         yield* store
           .savePin({
             environmentId: pending.environmentId,
-            entry: {
-              pin: finalPin,
-              ...(sessionId !== undefined ? { sessionId } : {}),
-              ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
-            },
+            entry: committedEntry,
           })
           .pipe(Effect.mapError(mapStoreError));
-        pending.previousEntry = previousEntry;
+        pending.committedEntry = committedEntry;
         pending.committedEpoch = bumpEpoch(pending.environmentId);
+        if (!pending.keepClaimForCatalogSave) {
+          retainedEntryBaseline.delete(pending.environmentId);
+        }
         replaceContextForEnvironment(pending.environmentId, pending.context);
         pending.activatePromotedContext();
         const key = forwardMapKey(pending.environmentId, pending.remote.origin);
@@ -837,7 +857,18 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         const pending = pendingClaims.get(claim);
         if (pending === undefined) return;
         pendingClaims.delete(claim);
-        if (retain) return;
+        if (retain) {
+          if (pending.redeemed && pending.committedEntry !== undefined) {
+            if (pending.committedEpoch === currentEpoch(pending.environmentId)) {
+              retainedEntryBaseline.delete(pending.environmentId);
+            } else if (retainedEntryBaseline.has(pending.environmentId)) {
+              // This claim succeeded while a newer unretained claim sits on top of it: advance
+              // the rollback baseline so rolling back the newer claim restores this retained pin.
+              retainedEntryBaseline.set(pending.environmentId, Option.some(pending.committedEntry));
+            }
+          }
+          return;
+        }
         const key = forwardMapKey(pending.environmentId, pending.remote.origin);
         if (forwards.get(key) === pending.forward) {
           forwards.delete(key);
@@ -857,22 +888,21 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           }
           return;
         }
-        // Catalog save failed or window closed after redemption: roll back unretained pin state
-        // on disk first so in-memory context never diverges if persistence fails.
-        if (Option.isSome(pending.previousEntry)) {
+        // Catalog save failed or window closed after redemption: roll back to the last retained
+        // pin on disk first so in-memory context never diverges if persistence fails.
+        const baseline = retainedEntryBaseline.get(pending.environmentId) ?? Option.none();
+        if (Option.isSome(baseline)) {
           const restoredSaved = yield* store
             .savePin({
               environmentId: pending.environmentId,
-              entry: pending.previousEntry.value,
+              entry: baseline.value,
               preservePqKemRatchet: false,
             })
             .pipe(Effect.orElseSucceed(() => false));
           if (restoredSaved) {
+            retainedEntryBaseline.delete(pending.environmentId);
             bumpEpoch(pending.environmentId);
-            const restored = buildContextForPin(
-              pending.environmentId,
-              pending.previousEntry.value.pin,
-            );
+            const restored = buildContextForPin(pending.environmentId, baseline.value.pin);
             replaceContextForEnvironment(pending.environmentId, restored);
           }
         } else {
@@ -881,6 +911,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             Effect.orElseSucceed(() => false),
           );
           if (deleted) {
+            retainedEntryBaseline.delete(pending.environmentId);
             bumpEpoch(pending.environmentId);
             replaceContextForEnvironment(pending.environmentId, null);
           }
@@ -934,8 +965,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       return existingResult.result;
     }
 
-    // Run legacy token-claims network bootstrap outside opLock so slow hosts never stall other envs.
-    const upgraded = yield* bootstrapKeyPin({
+    // Run legacy token-claims network bootstrap outside opLock so slow hosts never stall other envs,
+    // then always re-acquire opLock (even on failure) so a concurrent pairing cannot downgrade to HTTP.
+    const upgradeResult = yield* bootstrapKeyPin({
       baseUrl: remote.origin,
       credential: { kind: "token-claims", sessionToken: existingResult.bearerToken },
       expectedEnvironmentId: input.environmentId,
@@ -946,16 +978,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         ? { ecdhCurveOverride: options.ecdhCurveOverride }
         : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopPinnedTlsError({
-            reason: mapPinnedTlsErrorReason(cause),
-            message: cause.message,
-            cause,
-          }),
-      ),
-    );
+    }).pipe(Effect.result);
 
     return yield* opLock.withPermits(1)(
       Effect.gen(function* () {
@@ -964,8 +987,20 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           .pipe(Effect.mapError(mapStoreError));
         let stored: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry;
         if (Option.isSome(latestOpt)) {
-          // Another pairing or sync already stored a pin (possibly with pinKey); keep it.
+          // Another pairing or sync installed a pin while we probed; always use it (never downgrade).
           stored = latestOpt.value;
+        } else if (Result.isFailure(upgradeResult)) {
+          if (currentEpoch(input.environmentId) !== existingResult.startEpoch) {
+            return yield* new DesktopPinnedTlsError({
+              reason: "pin_missing",
+              message: `Environment ${input.environmentId} changed while upgrading to pinned TLS.`,
+            });
+          }
+          return yield* new DesktopPinnedTlsError({
+            reason: mapPinnedTlsErrorReason(upgradeResult.failure),
+            message: upgradeResult.failure.message,
+            cause: upgradeResult.failure,
+          });
         } else if (currentEpoch(input.environmentId) !== existingResult.startEpoch) {
           return yield* new DesktopPinnedTlsError({
             reason: "pin_missing",
@@ -973,7 +1008,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           });
         } else {
           // Token-claims upgrade never receives a pinKey.
-          stored = { pin: upgraded.pin };
+          stored = { pin: upgradeResult.success.pin };
           yield* store
             .savePin({
               environmentId: input.environmentId,
@@ -981,6 +1016,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             })
             .pipe(Effect.mapError(mapStoreError));
           bumpEpoch(input.environmentId);
+          retainedEntryBaseline.delete(input.environmentId);
         }
         const managed = yield* ensureManagedForward(input.environmentId, remote, stored.pin);
         const ctx = envContexts.get(input.environmentId);
@@ -1086,6 +1122,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             return Option.isSome(latest) ? postureOf(latest.value.pin) : null;
           }
           bumpEpoch(input.environmentId);
+          retainedEntryBaseline.delete(input.environmentId);
           const nextContext = buildContextForPin(input.environmentId, verified.value);
           replaceContextForEnvironment(input.environmentId, nextContext);
           return postureOf(verified.value);
@@ -1167,7 +1204,19 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   )(function* (environmentId) {
     yield* opLock.withPermits(1)(
       Effect.gen(function* () {
+        const claimsToCancel: Array<PendingPairingClaim> = [];
+        for (const [claimId, pending] of pendingClaims) {
+          if (pending.environmentId === environmentId) {
+            pendingClaims.delete(claimId);
+            claimsToCancel.push(pending);
+          }
+        }
+        for (const pending of claimsToCancel) {
+          yield* closeManagedForward(pending.forward);
+          pending.context.destroy();
+        }
         yield* closeForwardsUnlocked({ environmentId });
+        retainedEntryBaseline.delete(environmentId);
         bumpEpoch(environmentId);
         replaceContextForEnvironment(environmentId, null);
         yield* store.deletePin(environmentId).pipe(Effect.ignore);

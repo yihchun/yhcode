@@ -234,7 +234,7 @@ function classifyTlsConnectError(
   ) {
     return new PinnedTlsError({
       reason: "algorithm_downgrade",
-      message: `The server at ${url} did not negotiate the pinned ML-DSA-65 identity (it may have switched to a P-256-only runtime). Switch back to an ML-DSA-capable server or re-pair.`,
+      message: `The server at ${url} failed to negotiate the pinned ML-DSA-65 TLS 1.3 handshake (it may have switched to a P-256-only runtime or lack compatible TLS 1.3 parameters). Switch back to an ML-DSA-capable server or re-pair.`,
       cause: error,
     });
   }
@@ -746,147 +746,152 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
     }
   }
 
-  return yield* Effect.acquireUseRelease(
-    openBootstrapTlsSocket({
-      baseUrl: input.baseUrl,
-      requirePqKem: input.requirePqKem === true,
-      supportedAlgorithms,
-      ...(input.ecdhCurveOverride !== undefined
-        ? { ecdhCurveOverride: input.ecdhCurveOverride }
-        : {}),
-      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-    }),
-    (bootstrap) =>
-      Effect.gen(function* () {
-        if (input.onBeforeSendRequest !== undefined) {
-          yield* input.onBeforeSendRequest();
-        }
-
-        const response = yield* sendBootstrapKeyPinRequest({
-          bootstrap,
-          baseUrl: input.baseUrl,
-          body: requestBody,
-          ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-        });
-
-        if (input.onAfterResponse !== undefined) {
-          yield* input.onAfterResponse();
-        }
-
-        if (response.status === 421) {
-          return yield* new PinnedTlsError({
-            reason: "not_direct_tls",
-            message: `The server at ${input.baseUrl} refused key pinning because TLS did not terminate directly on it.`,
-          });
-        }
-        if (response.status === 429) {
-          return yield* new PinnedTlsError({
-            reason: "rate_limited",
-            message: `Too many key-pin attempts against ${input.baseUrl}. Wait a moment and retry.`,
-          });
-        }
-        if (response.status === 401) {
-          return yield* new PinnedTlsError({
-            reason: "credential_rejected",
-            message: `The server at ${input.baseUrl} rejected the credential during key pinning.`,
-          });
-        }
-        if (response.status === 404 || response.status === 405) {
-          return yield* new PinnedTlsError({
-            reason: "old_server",
-            message: `The server at ${input.baseUrl} does not implement key pinning.`,
-          });
-        }
-        if (response.status >= 500) {
-          return yield* new PinnedTlsError({
-            reason: "connect_failed",
-            message: `The server at ${input.baseUrl} returned HTTP ${response.status} during key pinning.`,
-          });
-        }
-        if (response.status !== 200) {
-          return yield* new PinnedTlsError({
-            reason: "old_server",
-            message: `Unexpected key-pin status ${response.status} from ${input.baseUrl}.`,
-          });
-        }
-
-        const decoded = decodeKeyPinResponse(response.text);
-        if (decoded._tag === "None") {
-          return yield* new PinnedTlsError({
-            reason: "old_server",
-            message: `The server at ${input.baseUrl} did not return a valid key-pin response.`,
-          });
-        }
-
-        const body = decoded.value;
-        const serverAlgorithms = canonicalizeTlsAlgorithms(body.algorithms);
-        if (
-          serverAlgorithms.length === 0 ||
-          serverAlgorithms.length !== body.algorithms.length ||
-          serverAlgorithms.some((alg, index) => body.algorithms[index] !== alg)
-        ) {
-          return yield* new PinnedTlsError({
-            reason: "invalid_response",
-            message: `The server at ${input.baseUrl} returned an invalid TLS algorithm list.`,
-          });
-        }
-
-        const expectedMac = computeKeyPinMac({
-          key: derivedKey,
-          environmentId: body.environmentId,
-          pin: bootstrap.pin,
-          algorithms: serverAlgorithms,
-        });
-        if (expectedMac === undefined || !constantTimeEqualBase64Url(expectedMac, body.mac)) {
-          return yield* new PinnedTlsError({
-            reason: "mac_mismatch",
-            message:
-              "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
-          });
-        }
-
-        if (
-          input.expectedEnvironmentId !== undefined &&
-          body.environmentId !== input.expectedEnvironmentId
-        ) {
-          return yield* new PinnedTlsError({
-            reason: "wrong_environment",
-            environmentId: body.environmentId,
-            message: `The server at ${input.baseUrl} authenticated as another environment (${body.environmentId}).`,
-          });
-        }
-
-        const highestMutual = highestMutualTlsAlgorithm(supportedAlgorithms, serverAlgorithms);
-        if (highestMutual === undefined || bootstrap.certAlg !== highestMutual) {
-          return yield* new PinnedTlsError({
-            reason: "algorithm_downgrade",
-            message: `TLS identity downgrade detected: received ${bootstrap.certAlg} when ${highestMutual ?? "none"} is mutually supported.`,
-          });
-        }
-
-        if (
-          input.previousAlg !== undefined &&
-          isAlgorithmDowngrade(input.previousAlg, bootstrap.certAlg)
-        ) {
-          return yield* new PinnedTlsError({
-            reason: "algorithm_downgrade",
-            message: `Refused to downgrade pinned server identity from ${input.previousAlg} to ${bootstrap.certAlg}.`,
-          });
-        }
-
-        return {
-          environmentId: body.environmentId,
-          pin: {
-            certDerBase64: Base64.encode(bootstrap.certDer),
-            alg: bootstrap.certAlg,
-            pin: bootstrap.pin,
-            pqKem: input.requirePqKem === true || bootstrap.pqKem,
-          },
-          serverAlgorithms,
-          kemGroup: bootstrap.kemGroup,
-        } satisfies BootstrapKeyPinResult;
+  return yield* Effect.uninterruptibleMask((restore) =>
+    restore(
+      openBootstrapTlsSocket({
+        baseUrl: input.baseUrl,
+        requirePqKem: input.requirePqKem === true,
+        supportedAlgorithms,
+        ...(input.ecdhCurveOverride !== undefined
+          ? { ecdhCurveOverride: input.ecdhCurveOverride }
+          : {}),
+        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       }),
-    (bootstrap) => Effect.sync(() => bootstrap.socket.destroy()),
+    ).pipe(
+      Effect.flatMap((bootstrap) =>
+        restore(
+          Effect.gen(function* () {
+            if (input.onBeforeSendRequest !== undefined) {
+              yield* input.onBeforeSendRequest();
+            }
+
+            const response = yield* sendBootstrapKeyPinRequest({
+              bootstrap,
+              baseUrl: input.baseUrl,
+              body: requestBody,
+              ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+            });
+
+            if (input.onAfterResponse !== undefined) {
+              yield* input.onAfterResponse();
+            }
+
+            if (response.status === 421) {
+              return yield* new PinnedTlsError({
+                reason: "not_direct_tls",
+                message: `The server at ${input.baseUrl} refused key pinning because TLS did not terminate directly on it.`,
+              });
+            }
+            if (response.status === 429) {
+              return yield* new PinnedTlsError({
+                reason: "rate_limited",
+                message: `Too many key-pin attempts against ${input.baseUrl}. Wait a moment and retry.`,
+              });
+            }
+            if (response.status === 401) {
+              return yield* new PinnedTlsError({
+                reason: "credential_rejected",
+                message: `The server at ${input.baseUrl} rejected the credential during key pinning.`,
+              });
+            }
+            if (response.status === 404 || response.status === 405) {
+              return yield* new PinnedTlsError({
+                reason: "old_server",
+                message: `The server at ${input.baseUrl} does not implement key pinning.`,
+              });
+            }
+            if (response.status >= 500) {
+              return yield* new PinnedTlsError({
+                reason: "connect_failed",
+                message: `The server at ${input.baseUrl} returned HTTP ${response.status} during key pinning.`,
+              });
+            }
+            if (response.status !== 200) {
+              return yield* new PinnedTlsError({
+                reason: "invalid_response",
+                message: `Unexpected key-pin status ${response.status} from ${input.baseUrl}.`,
+              });
+            }
+
+            const decoded = decodeKeyPinResponse(response.text);
+            if (decoded._tag === "None") {
+              return yield* new PinnedTlsError({
+                reason: "invalid_response",
+                message: `The server at ${input.baseUrl} did not return a valid key-pin response.`,
+              });
+            }
+
+            const body = decoded.value;
+            const serverAlgorithms = canonicalizeTlsAlgorithms(body.algorithms);
+            if (
+              serverAlgorithms.length === 0 ||
+              serverAlgorithms.length !== body.algorithms.length ||
+              serverAlgorithms.some((alg, index) => body.algorithms[index] !== alg)
+            ) {
+              return yield* new PinnedTlsError({
+                reason: "invalid_response",
+                message: `The server at ${input.baseUrl} returned an invalid TLS algorithm list.`,
+              });
+            }
+
+            const expectedMac = computeKeyPinMac({
+              key: derivedKey,
+              environmentId: body.environmentId,
+              pin: bootstrap.pin,
+              algorithms: serverAlgorithms,
+            });
+            if (expectedMac === undefined || !constantTimeEqualBase64Url(expectedMac, body.mac)) {
+              return yield* new PinnedTlsError({
+                reason: "mac_mismatch",
+                message:
+                  "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
+              });
+            }
+
+            if (
+              input.expectedEnvironmentId !== undefined &&
+              body.environmentId !== input.expectedEnvironmentId
+            ) {
+              return yield* new PinnedTlsError({
+                reason: "wrong_environment",
+                environmentId: body.environmentId,
+                message: `The server at ${input.baseUrl} authenticated as another environment (${body.environmentId}).`,
+              });
+            }
+
+            const highestMutual = highestMutualTlsAlgorithm(supportedAlgorithms, serverAlgorithms);
+            if (highestMutual === undefined || bootstrap.certAlg !== highestMutual) {
+              return yield* new PinnedTlsError({
+                reason: "algorithm_downgrade",
+                message: `TLS identity downgrade detected: received ${bootstrap.certAlg} when ${highestMutual ?? "none"} is mutually supported.`,
+              });
+            }
+
+            if (
+              input.previousAlg !== undefined &&
+              isAlgorithmDowngrade(input.previousAlg, bootstrap.certAlg)
+            ) {
+              return yield* new PinnedTlsError({
+                reason: "algorithm_downgrade",
+                message: `Refused to downgrade pinned server identity from ${input.previousAlg} to ${bootstrap.certAlg}.`,
+              });
+            }
+
+            return {
+              environmentId: body.environmentId,
+              pin: {
+                certDerBase64: Base64.encode(bootstrap.certDer),
+                alg: bootstrap.certAlg,
+                pin: bootstrap.pin,
+                pqKem: input.requirePqKem === true || bootstrap.pqKem,
+              },
+              serverAlgorithms,
+              kemGroup: bootstrap.kemGroup,
+            } satisfies BootstrapKeyPinResult;
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(() => bootstrap.socket.destroy()))),
+      ),
+    ),
   );
 });
 
@@ -924,29 +929,34 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
       });
     }
 
-    return yield* Effect.acquireUseRelease(
-      openBootstrapTlsSocket({
-        baseUrl: input.baseUrl,
-        requirePqKem: input.requirePqKem === true,
-        supportedAlgorithms: [targetAlg],
-        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-      }),
-      (bootstrap) =>
-        Effect.gen(function* () {
-          if (bootstrap.certAlg !== targetAlg || bootstrap.pin !== targetPin.pin) {
-            return yield* new PinnedTlsError({
-              reason: "pin_mismatch",
-              message: `The certificate at ${input.baseUrl} did not match the trusted pin reported for ${targetAlg}.`,
-            });
-          }
-          return {
-            certDerBase64: Base64.encode(bootstrap.certDer),
-            alg: bootstrap.certAlg,
-            pin: bootstrap.pin,
-            pqKem: input.requirePqKem === true || bootstrap.pqKem,
-          } satisfies StoredTlsPin;
+    return yield* Effect.uninterruptibleMask((restore) =>
+      restore(
+        openBootstrapTlsSocket({
+          baseUrl: input.baseUrl,
+          requirePqKem: input.requirePqKem === true,
+          supportedAlgorithms: [targetAlg],
+          ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         }),
-      (bootstrap) => Effect.sync(() => bootstrap.socket.destroy()),
+      ).pipe(
+        Effect.flatMap((bootstrap) =>
+          restore(
+            Effect.gen(function* () {
+              if (bootstrap.certAlg !== targetAlg || bootstrap.pin !== targetPin.pin) {
+                return yield* new PinnedTlsError({
+                  reason: "pin_mismatch",
+                  message: `The certificate at ${input.baseUrl} did not match the trusted pin reported for ${targetAlg}.`,
+                });
+              }
+              return {
+                certDerBase64: Base64.encode(bootstrap.certDer),
+                alg: bootstrap.certAlg,
+                pin: bootstrap.pin,
+                pqKem: input.requirePqKem === true || bootstrap.pqKem,
+              } satisfies StoredTlsPin;
+            }),
+          ).pipe(Effect.ensuring(Effect.sync(() => bootstrap.socket.destroy()))),
+        ),
+      ),
     );
   },
 );

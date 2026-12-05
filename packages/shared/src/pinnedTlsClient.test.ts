@@ -5,6 +5,7 @@ import * as NodeTls from "node:tls";
 import { AUTH_KEY_PIN_PATH, EnvironmentId, type TlsIdentityAlgorithm } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "@effect/vitest";
@@ -728,6 +729,107 @@ describe("pinnedTlsClient", () => {
             }),
           );
           expect(err500.reason).toBe("connect_failed");
+
+          // 3. HTTP 400 and malformed 200 JSON on /api/auth/key-pin return invalid_response, NOT old_server.
+          let replyMode: "status-400" | "bad-json-200" = "status-400";
+          const malformedServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const httpSrv = NodeHttp.createServer((_req, res) => {
+                if (replyMode === "status-400") {
+                  res.writeHead(400);
+                  res.end("bad request");
+                } else {
+                  res.writeHead(200, { "content-type": "application/json" });
+                  res.end('{"unexpected":true}');
+                }
+              });
+              const tlsSrv = NodeTls.createServer(
+                {
+                  minVersion: "TLSv1.3",
+                  maxVersion: "TLSv1.3",
+                  ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                  ciphers: PREFERRED_TLS13_CIPHERS,
+                  cert: mldsa.certPem,
+                  key: mldsa.privateKeyPem,
+                },
+                (tlsSocket) => {
+                  httpSrv.emit("connection", tlsSocket);
+                },
+              );
+              await new Promise<void>((resolve) => tlsSrv.listen(0, "127.0.0.1", resolve));
+              const port = (tlsSrv.address() as NodeNet.AddressInfo).port;
+              return {
+                baseUrl: `http://127.0.0.1:${port}`,
+                close: async () => {
+                  await new Promise<void>((resolve) => tlsSrv.close(() => resolve()));
+                  httpSrv.close();
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const err400 = yield* Effect.flip(
+            bootstrapKeyPin({
+              baseUrl: malformedServer.baseUrl,
+              credential: { kind: "pairing-code", code: "ABCDEFGHJKLMNPQRSTUV" },
+            }),
+          );
+          expect(err400.reason).toBe("invalid_response");
+
+          replyMode = "bad-json-200";
+          const errBadJson = yield* Effect.flip(
+            bootstrapKeyPin({
+              baseUrl: malformedServer.baseUrl,
+              credential: { kind: "pairing-code", code: "ABCDEFGHJKLMNPQRSTUV" },
+            }),
+          );
+          expect(errBadJson.reason).toBe("invalid_response");
+
+          // 4. Interrupting bootstrapKeyPin against a black-holed TCP server cancels immediately
+          // without waiting for timeoutMs.
+          let markAccepted!: () => void;
+          const accepted = new Promise<void>((resolve) => {
+            markAccepted = resolve;
+          });
+          let markClientClosed!: () => void;
+          const clientClosed = new Promise<void>((resolve) => {
+            markClientClosed = resolve;
+          });
+          const blackholeServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const sockets = new Set<NodeNet.Socket>();
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("error", () => {});
+                socket.resume();
+                socket.once("close", () => {
+                  sockets.delete(socket);
+                  markClientClosed();
+                });
+                markAccepted();
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                baseUrl: `http://127.0.0.1:${port}`,
+                close: async () => {
+                  for (const s of sockets) s.destroy();
+                  await new Promise<void>((resolve) => srv.close(() => resolve()));
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const stalledFiber = yield* Effect.forkChild(
+            bootstrapKeyPin({
+              baseUrl: blackholeServer.baseUrl,
+              credential: { kind: "pairing-code", code: "ABCDEFGHJKLMNPQRSTUV" },
+              timeoutMs: 60_000,
+            }),
+          );
+          yield* Effect.promise(() => accepted);
+          yield* Fiber.interrupt(stalledFiber);
+          yield* Effect.promise(() => clientClosed);
         }),
       ),
   );

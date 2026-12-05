@@ -798,6 +798,125 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             pqKem: true,
           });
           expect(upgraded.url).toBe(b.url);
+
+          // 3. Legacy unpinned peer link fails closed on security/auth key-pin errors (never falls
+          // back to plaintext HTTP), while genuine pre-upgrade plain-HTTP peers (`old_server`) work.
+          const legacyPeerEnv = descriptorOf("environment-legacy-failclosed", "LegacyBox", {
+            linkThreadStream: true,
+          });
+          const keyPinTlsId = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const plainReqs = yield* Ref.make<Array<string>>([]);
+          const keyPin401Hits = yield* Ref.make(0);
+          const keyPin401Url = yield* serveCustom(
+            (req) =>
+              req.url === "/api/auth/key-pin"
+                ? Ref.update(keyPin401Hits, (n) => n + 1).pipe(
+                    Effect.as(HttpServerResponse.empty({ status: 401 })),
+                  )
+                : Ref.update(plainReqs, (seen) => [...seen, `${req.method} ${req.url}`]).pipe(
+                    Effect.as(HttpServerResponse.jsonUnsafe(legacyPeerEnv)),
+                  ),
+            {
+              minVersion: "TLSv1.3",
+              maxVersion: "TLSv1.3",
+              ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              cert: keyPinTlsId.certPem,
+              key: keyPinTlsId.privateKeyPem,
+            },
+          );
+          const legacyTokenClaims = Buffer.from(
+            JSON.stringify({ sid: "sess-legacy-1" }),
+            "utf8",
+          ).toString("base64url");
+          yield* secretStore.set(
+            "peer-secret-legacy-401",
+            new TextEncoder().encode(`${legacyTokenClaims}.sig`),
+          );
+          yield* laptopClient.sql`
+            INSERT INTO peer_environment_links (
+              environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json,
+              pin_key_secret_name, access, linked_at, expires_at
+            ) VALUES (
+              ${legacyPeerEnv.environmentId}, 'peer-secret-legacy-401', 'LegacyBox',
+              ${JSON.stringify([keyPin401Url])}, NULL, NULL, NULL,
+              'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+            )
+          `;
+          const failClosedErr = yield* laptopClient.links
+            .resolve(legacyPeerEnv.environmentId)
+            .pipe(Effect.flip);
+          expect(failClosedErr.reason).toBe("unreachable");
+          expect(yield* Ref.get(keyPin401Hits)).toBeGreaterThanOrEqual(1);
+          expect(yield* Ref.get(plainReqs)).toEqual([]);
+
+          // 4. Genuine pre-upgrade plain-HTTP legacy peer (`old_server`) still resolves.
+          const oldPeerEnv = descriptorOf("environment-old-plain", "OldPlainBox", {
+            linkThreadStream: true,
+          });
+          const oldPlainUrl = yield* serveCustom(() =>
+            Effect.succeed(HttpServerResponse.jsonUnsafe(oldPeerEnv)),
+          );
+          yield* secretStore.set(
+            "peer-secret-old-plain",
+            new TextEncoder().encode(`${legacyTokenClaims}.old-sig`),
+          );
+          yield* laptopClient.sql`
+            INSERT INTO peer_environment_links (
+              environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json,
+              pin_key_secret_name, access, linked_at, expires_at
+            ) VALUES (
+              ${oldPeerEnv.environmentId}, 'peer-secret-old-plain', 'OldPlainBox',
+              ${JSON.stringify([oldPlainUrl])}, NULL, NULL, NULL,
+              'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+            )
+          `;
+          const oldResolved = yield* laptopClient.links.resolve(oldPeerEnv.environmentId);
+          expect(oldResolved.url).toBe(oldPlainUrl);
+          expect(oldResolved.link.transport).toEqual({ mode: "plaintext" });
+
+          // 5. Definitive 401 on p256 -> ml-dsa-65 upgrade stops repeating /api/auth/key-pin on later resolves.
+          const upgradeDenyEnv = descriptorOf("environment-upgrade-deny", "UpgradeDenyBox", {
+            linkThreadStream: true,
+          });
+          const denyP256 = generateSelfSignedTlsIdentity("p256");
+          const denyKeyPinCount = yield* Ref.make(0);
+          const denyUrl = yield* serveCustom(
+            (req) =>
+              req.url === "/api/auth/key-pin"
+                ? Ref.update(denyKeyPinCount, (n) => n + 1).pipe(
+                    Effect.as(HttpServerResponse.empty({ status: 401 })),
+                  )
+                : Effect.succeed(HttpServerResponse.jsonUnsafe(upgradeDenyEnv)),
+            {
+              minVersion: "TLSv1.3",
+              maxVersion: "TLSv1.3",
+              ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              cert: denyP256.certPem,
+              key: denyP256.privateKeyPem,
+            },
+          );
+          const fakeSessionToken = `${Buffer.from(JSON.stringify({ sid: "sess-deny-1" }), "utf8").toString("base64url")}.sig`;
+          yield* secretStore.set(
+            "peer-secret-deny-token",
+            new TextEncoder().encode(fakeSessionToken),
+          );
+          yield* secretStore.set(
+            "peer-secret-deny-pinkey",
+            new TextEncoder().encode(Buffer.from(new Uint8Array(32).fill(7)).toString("base64url")),
+          );
+          yield* laptopClient.sql`
+            INSERT INTO peer_environment_links (
+              environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json,
+              pin_key_secret_name, access, linked_at, expires_at
+            ) VALUES (
+              ${upgradeDenyEnv.environmentId}, 'peer-secret-deny-token', 'UpgradeDenyBox',
+              '[]', ${JSON.stringify([denyUrl])}, ${JSON.stringify(storedPinFrom(denyP256, true))},
+              'peer-secret-deny-pinkey', 'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+            )
+          `;
+          yield* mldsaClient.links.resolve(upgradeDenyEnv.environmentId);
+          yield* mldsaClient.links.resolve(upgradeDenyEnv.environmentId);
+          expect(yield* Ref.get(denyKeyPinCount)).toBe(1);
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

@@ -69,11 +69,18 @@ function makeFakeDpopProof(htu: string): string {
   return `${header}.${payload}.sig`;
 }
 
-function layerSafeStorageFor(available: boolean) {
+function layerSafeStorageFor(available: boolean, decryptFails = false) {
   return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
     isEncryptionAvailable: Effect.succeed(available),
     encryptString: (value) => Effect.succeed(textEncoder.encode(`enc:${value}`)),
     decryptString: (value) => {
+      if (decryptFails) {
+        return Effect.fail(
+          new ElectronSafeStorage.ElectronSafeStorageDecryptError({
+            cause: new Error("keychain access denied"),
+          }),
+        );
+      }
       const decoded = textDecoder.decode(value);
       if (!decoded.startsWith("enc:")) {
         return Effect.fail(
@@ -92,6 +99,7 @@ function makeDesktopLayers(
   baseDir: string,
   options?: DesktopPinnedTlsForward.DesktopPinnedTlsForwardOptions & {
     readonly encryptionAvailable?: boolean;
+    readonly decryptFails?: boolean;
   },
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
@@ -111,7 +119,7 @@ function makeDesktopLayers(
   );
   const baseDeps = Layer.mergeAll(
     layerEnvironment,
-    layerSafeStorageFor(options?.encryptionAvailable ?? true),
+    layerSafeStorageFor(options?.encryptionAvailable ?? true, options?.decryptFails ?? false),
     NodeServices.layer,
     NodeCrypto.layer,
     FetchHttpClient.layer,
@@ -1006,7 +1014,7 @@ describe("DesktopPinnedTlsForward", () => {
   );
 
   it.effect(
-    "recovers permanently corrupt pin stores via forgetEnvironment or fresh pairing without wiping on read",
+    "classifies blank/corrupt stores separately from keychain decrypt denials and quarantines only via explicit resetCorruptStore",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1031,42 +1039,80 @@ describe("DesktopPinnedTlsForward", () => {
             (srv) => Effect.promise(() => srv.close()),
           );
 
-          yield* fs.makeDirectory(userdataDir, { recursive: true });
-          yield* fs.writeFileString(storePath, "{corrupt json\n");
-
-          // 1. Read paths fail closed with store_corrupt and NEVER quarantine the file on disk.
+          // 1. Seed a valid encrypted store first, then simulate transient OS keychain decrypt denial.
           yield* Effect.gen(function* () {
-            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
-
-            const postureErr = yield* forward.getPosture(envId).pipe(Effect.flip);
-            expect(postureErr.reason).toBe("store_corrupt");
-
-            const ensureErr = yield* forward
-              .ensureForward({ environmentId: envId, remoteHttpBaseUrl: box.origin })
-              .pipe(Effect.flip);
-            expect(ensureErr.reason).toBe("store_corrupt");
-
-            const pinErr = yield* store.getPin(envId).pipe(Effect.flip);
-            expect(pinErr.reason).toBe("load_failed");
-            expect(yield* fs.exists(storePath)).toBe(true);
-
-            // 2. Explicit forgetEnvironment quarantines the corrupt file and restores a healthy store.
-            yield* forward.forgetEnvironment(envId);
-            expect(yield* forward.getPosture(envId)).toBeNull();
-            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+            yield* store.savePin({
+              environmentId: envId,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(cert.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: computeCertPin(cert.certDer),
+                  pqKem: true,
+                },
+              },
+            });
+            // Explicit reset on a healthy store returns false and leaves the file intact.
+            expect(yield* store.resetCorruptStore).toBe(false);
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
 
-          const filesAfterForget = yield* fs.readDirectory(userdataDir);
-          expect(
-            filesAfterForget.some((name) => name.startsWith("pinned-tls-pins.json.corrupt-")),
-          ).toBe(true);
-
-          // 3. Fresh pairing against a permanently corrupt store also quarantines and succeeds cleanly.
-          yield* fs.writeFileString(storePath, "{corrupt again\n");
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            // Keychain decrypt denial while isEncryptionAvailable=true is storage_unavailable, NOT store_corrupt.
+            const postureErr = yield* forward.getPosture(envId).pipe(Effect.flip);
+            expect(postureErr.reason).toBe("storage_unavailable");
+            const resetErr = yield* store.resetCorruptStore.pipe(Effect.flip);
+            expect(resetErr.reason).toBe("storage_unavailable");
+            expect(yield* fs.exists(storePath)).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { decryptFails: true })));
+
+          // 2. Existing zero-byte (truncated) file fails closed as store_corrupt, never empty healthy state.
+          yield* fs.writeFileString(storePath, "");
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            expect((yield* forward.getPosture(envId).pipe(Effect.flip)).reason).toBe(
+              "store_corrupt",
+            );
+            expect((yield* store.getPin(envId).pipe(Effect.flip)).reason).toBe("load_failed");
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 3. Corrupt JSON file: reads, forgetEnvironment, and pre-auth bootstrapPairing MUST NOT auto-quarantine.
+          yield* fs.writeFileString(storePath, "{corrupt json\n");
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            expect((yield* forward.getPosture(envId).pipe(Effect.flip)).reason).toBe(
+              "store_corrupt",
+            );
+            expect(
+              (yield* forward
+                .ensureForward({ environmentId: envId, remoteHttpBaseUrl: box.origin })
+                .pipe(Effect.flip)).reason,
+            ).toBe("store_corrupt");
+
+            // Single-env forgetEnvironment and pre-auth bootstrapPairing must preserve the corrupt file on disk.
+            yield* forward.forgetEnvironment(envId);
+            expect(yield* fs.exists(storePath)).toBe(true);
+            expect(
+              (yield* forward
+                .bootstrapPairing({
+                  remoteHttpBaseUrl: box.origin,
+                  pairingCode: code,
+                  claimForward: false,
+                })
+                .pipe(Effect.flip)).reason,
+            ).toBe("store_corrupt");
+            expect(yield* fs.exists(storePath)).toBe(true);
+
+            // 4. Explicit resetCorruptStore quarantines to .corrupt-* and restores a clean store.
+            expect(yield* store.resetCorruptStore).toBe(true);
+            expect(yield* forward.getPosture(envId)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+
             const bootstrapped = yield* forward.bootstrapPairing({
               remoteHttpBaseUrl: box.origin,
               pairingCode: code,
@@ -1079,6 +1125,11 @@ describe("DesktopPinnedTlsForward", () => {
             const saved = Option.getOrThrow(yield* store.getPin(envId));
             expect(saved.pin.pin).toBe(computeCertPin(cert.certDer));
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          const filesAfterReset = yield* fs.readDirectory(userdataDir);
+          expect(
+            filesAfterReset.some((name) => name.startsWith("pinned-tls-pins.json.corrupt-")),
+          ).toBe(true);
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );
@@ -1272,6 +1323,156 @@ describe("DesktopPinnedTlsForward", () => {
               makeDesktopLayers(baseDir, { supportedAlgorithms: ["ml-dsa-65", "p256"] }),
             ),
           );
+
+          // 4. Two consecutive failed catalog saves restore the last RETAINED pin (never an abandoned claim),
+          // and forgetEnvironment invalidates outstanding unredeemed pendingClaims.
+          const envDoubleFail = EnvironmentId.make("env-double-fail-claims");
+          const codeDouble = "GHJKLMNP23456789TUVW";
+          const certInitial = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certClaimA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certClaimB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const doubleBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envDoubleFail,
+                identities: [certInitial],
+                pairingCode: codeDouble,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Establish retained baseline P0.
+            const initialPin = computeCertPin(certInitial.certDer);
+            const initClaim = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: initClaim.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+            expect((yield* forward.getPosture(envDoubleFail))?.pin).toBe(initialPin);
+
+            // Claim A redeems (unretained), then Claim B redeems (unretained), then BOTH fail catalog save.
+            doubleBox.replaceIdentities([certClaimA]);
+            const claimA = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+            doubleBox.replaceIdentities([certClaimB]);
+            const claimB = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+
+            yield* forward.finishForwardClaim(claimA.forwardClaim!, false);
+            yield* forward.finishForwardClaim(claimB.forwardClaim!, false);
+            // MUST restore retained baseline P0, never abandoned Claim A.
+            expect((yield* forward.getPosture(envDoubleFail))?.pin).toBe(initialPin);
+            expect(Option.getOrThrow(yield* store.getPin(envDoubleFail)).pin.pin).toBe(initialPin);
+
+            // forgetEnvironment invalidates an outstanding unredeemed claim so redeemPairing fails claim_invalid.
+            const dangling = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.forgetEnvironment(envDoubleFail);
+            const danglingErr = yield* forward
+              .redeemPairing({
+                forwardClaim: dangling.forwardClaim!,
+                pairingCode: codeDouble,
+              })
+              .pipe(Effect.flip);
+            expect(danglingErr.reason).toBe("claim_invalid");
+            expect(yield* forward.getPosture(envDoubleFail)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envDoubleFail)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 5. In-flight legacy ensureForward probe against a plain-HTTP server that fails old_server
+          // MUST adopt a pin installed concurrently while the probe was pending (never return old_server).
+          const envConcurrentPin = EnvironmentId.make("env-concurrent-ensure-pin");
+          const concurrentCert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const concurrentPin = computeCertPin(concurrentCert.certDer);
+          let markPlainProbeArrived!: () => void;
+          const plainProbeArrived = new Promise<void>((resolve) => {
+            markPlainProbeArrived = resolve;
+          });
+          let releasePlainProbe!: () => void;
+          const plainProbeGate = new Promise<void>((resolve) => {
+            releasePlainProbe = resolve;
+          });
+          const gatedPlainServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const sockets = new Set<NodeNet.Socket>();
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("error", () => {});
+                socket.resume();
+                socket.once("close", () => sockets.delete(socket));
+                markPlainProbeArrived();
+                void plainProbeGate.then(() => {
+                  if (socket.destroyed) return;
+                  // Reply with plain HTTP bytes so the TLS client classifies the socket as old_server.
+                  socket.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => {
+                  for (const s of sockets) s.destroy();
+                  return new Promise<void>((resolve) => srv.close(() => resolve()));
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensureFiber = yield* Effect.forkChild(
+              forward.ensureForward({
+                environmentId: envConcurrentPin,
+                remoteHttpBaseUrl: gatedPlainServer.origin,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-legacy-race")),
+              }),
+            );
+            yield* Effect.promise(() => plainProbeArrived);
+            // Concurrent pairing installs a pin while legacy ensureForward is still probing.
+            yield* store.savePin({
+              environmentId: envConcurrentPin,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(concurrentCert.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: concurrentPin,
+                  pqKem: true,
+                },
+              },
+            });
+            releasePlainProbe();
+            const ensured = yield* Fiber.join(ensureFiber);
+            expect(ensured.posture.pin).toBe(concurrentPin);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

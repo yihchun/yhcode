@@ -8480,7 +8480,7 @@
   "60eaa942035a3ab7": "L'épinglage de clé a été refusé car TLS ne s'est pas terminé directement sur le serveur cible.",
   "b4bd3626db473a1d": ["Appairage refusé : ", ["message"]],
   "c297114964218efd": "Trop de tentatives d'épinglage de clé. Patientez un instant puis réessayez.",
-  "e6e5ad41c2d5da8f": "Impossible de lire les clés TLS épinglées enregistrées. Supprimez puis rajoutez cet environnement pour l'appairer à nouveau.",
+  "1398818a601a7a29": "Le fichier des clés TLS épinglées enregistrées est corrompu. Supprimez pinned-tls-pins.json de votre dossier de données T3 Code et appairez vos environnements à nouveau.",
   "057d6d40fcbcfc04": "Le stockage sécurisé du système est temporairement indisponible pour les identifiants TLS épinglés.",
   "aaf7a6c34cd0edf1": ["Impossible de joindre l'environnement via TLS épinglé : ", ["message"]],
   "7961921fa0027283": "L’environnement SSH n’a pas émis d’identifiant d’appairage.",

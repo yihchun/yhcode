@@ -123,6 +123,8 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly assertWithinCodeDeadline: (
       codeHash: string,
     ) => Effect.Effect<void, PinnedTlsError | DesktopPinnedTlsStoreError>;
+    /** Explicitly quarantines a structurally corrupt store file (`load_failed` only). */
+    readonly resetCorruptStore: Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
   }
 >()("@t3tools/desktop/tls/DesktopPinnedTlsStore") {}
 
@@ -176,25 +178,49 @@ const make = Effect.gen(function* () {
               ),
         ),
       );
-      if (raw === null || raw.trim() === "") {
+      if (raw === null) {
         state = EMPTY_PAYLOAD;
         loaded = true;
         return state;
       }
+      if (raw.trim() === "") {
+        return yield* new DesktopPinnedTlsStoreError({
+          reason: "load_failed",
+          message: "The desktop pinned TLS store file is empty or truncated.",
+        });
+      }
       // Do not mark loaded or fall back to empty when secure storage is transiently unavailable or
-      // decryption fails, or a later save would overwrite every stored environment on disk.
-      yield* requireEncryptionAvailable;
-      const decoded = yield* Effect.gen(function* () {
+      // decryption/decoding fails, or a later save would overwrite every stored environment on disk.
+      const encryptedBytes = yield* Effect.gen(function* () {
         const envelope = yield* decodeEncryptedDocument(raw);
-        const encryptedBytes = yield* Effect.fromResult(Base64.decode(envelope.encryptedPayload));
-        const plaintext = yield* safeStorage.decryptString(encryptedBytes);
-        return yield* decodeStorePayload(plaintext);
+        return yield* Effect.fromResult(Base64.decode(envelope.encryptedPayload));
       }).pipe(
         Effect.mapError(
           (cause) =>
             new DesktopPinnedTlsStoreError({
               reason: "load_failed",
-              message: "Could not decrypt or decode the desktop pinned TLS store.",
+              message: "Could not decode the desktop pinned TLS store envelope.",
+              cause,
+            }),
+        ),
+      );
+      yield* requireEncryptionAvailable;
+      const plaintext = yield* safeStorage.decryptString(encryptedBytes).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopPinnedTlsStoreError({
+              reason: "storage_unavailable",
+              message: "OS secure storage could not decrypt the desktop pinned TLS store.",
+              cause,
+            }),
+        ),
+      );
+      const decoded = yield* decodeStorePayload(plaintext).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopPinnedTlsStoreError({
+              reason: "load_failed",
+              message: "Could not decode the desktop pinned TLS store payload.",
               cause,
             }),
         ),
@@ -203,37 +229,6 @@ const make = Effect.gen(function* () {
       loaded = true;
       return state;
     },
-  );
-
-  // Explicit recovery path for permanent corruption/re-keyed keychain (`load_failed` only;
-  // never quarantine when OS secure storage is merely transiently unavailable).
-  const loadOrRecoverCorruptUnlocked: Effect.Effect<
-    PinnedTlsStorePayload,
-    DesktopPinnedTlsStoreError
-  > = loadUnlocked.pipe(
-    Effect.catchIf(
-      (error) => error.reason === "load_failed",
-      (loadError) =>
-        Effect.gen(function* () {
-          const nowMs = yield* Clock.currentTimeMillis;
-          const suffix = (yield* random.uuidV4()).slice(0, 8);
-          const backupPath = `${storePath}.corrupt-${nowMs}-${suffix}`;
-          yield* fileSystem
-            .rename(storePath, backupPath)
-            .pipe(
-              Effect.catch((error) =>
-                error.reason._tag === "NotFound" ? Effect.void : Effect.fail(loadError),
-              ),
-            );
-          yield* Effect.logWarning(
-            "Quarantined unreadable desktop pinned TLS store for recovery.",
-            { storePath, backupPath },
-          );
-          state = EMPTY_PAYLOAD;
-          loaded = true;
-          return state;
-        }),
-    ),
   );
 
   const persistUnlocked = Effect.fn("desktop.pinnedTlsStore.persist")(function* (
@@ -291,11 +286,7 @@ const make = Effect.gen(function* () {
   const savePin: DesktopPinnedTlsStore["Service"]["savePin"] = (input) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const isGuardedCas =
-          input.expectedCurrentPin !== undefined ||
-          input.expectedPinKey !== undefined ||
-          input.expectedSessionId !== undefined;
-        const current = yield* isGuardedCas ? loadUnlocked : loadOrRecoverCorruptUnlocked;
+        const current = yield* loadUnlocked;
         const existing = current.pins[input.environmentId];
         if (
           input.expectedCurrentPin !== undefined &&
@@ -385,7 +376,7 @@ const make = Effect.gen(function* () {
   const deletePin: DesktopPinnedTlsStore["Service"]["deletePin"] = (environmentId) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const current = yield* loadOrRecoverCorruptUnlocked;
+        const current = yield* loadUnlocked;
         if (!(environmentId in current.pins)) return;
         const nextPins = { ...current.pins };
         delete nextPins[environmentId];
@@ -403,7 +394,7 @@ const make = Effect.gen(function* () {
   ) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const current = yield* loadOrRecoverCorruptUnlocked;
+        const current = yield* loadUnlocked;
         const nowMs = yield* Clock.currentTimeMillis;
         const existing = current.codeDeadlines[codeHash];
         if (existing !== undefined) {
@@ -444,6 +435,37 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const resetCorruptStore: DesktopPinnedTlsStore["Service"]["resetCorruptStore"] = lock.withPermits(
+    1,
+  )(
+    loadUnlocked.pipe(
+      Effect.as(false),
+      Effect.catchIf(
+        (error) => error.reason === "load_failed",
+        (loadError) =>
+          Effect.gen(function* () {
+            const nowMs = yield* Clock.currentTimeMillis;
+            const suffix = (yield* random.uuidV4()).slice(0, 8);
+            const backupPath = `${storePath}.corrupt-${nowMs}-${suffix}`;
+            yield* fileSystem
+              .rename(storePath, backupPath)
+              .pipe(
+                Effect.catch((error) =>
+                  error.reason._tag === "NotFound" ? Effect.void : Effect.fail(loadError),
+                ),
+              );
+            yield* Effect.logWarning(
+              "Quarantined corrupt desktop pinned TLS store after explicit reset.",
+              { storePath, backupPath },
+            );
+            state = EMPTY_PAYLOAD;
+            loaded = true;
+            return true;
+          }),
+      ),
+    ),
+  );
+
   return DesktopPinnedTlsStore.of({
     getPin,
     savePin,
@@ -452,6 +474,7 @@ const make = Effect.gen(function* () {
     deletePin,
     checkAndStartCodeDeadline,
     assertWithinCodeDeadline,
+    resetCorruptStore,
   });
 });
 

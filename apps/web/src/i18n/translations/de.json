@@ -8492,7 +8492,7 @@
   "60eaa942035a3ab7": "Key-Pinning wurde abgelehnt, da TLS nicht direkt auf dem Zielserver terminiert wurde.",
   "b4bd3626db473a1d": ["Kopplung wurde abgelehnt: ", ["message"]],
   "c297114964218efd": "Zu viele Key-Pin-Versuche. Warte einen Moment und versuche es erneut.",
-  "e6e5ad41c2d5da8f": "Die gespeicherten gepinnten TLS-Schlüssel konnten nicht gelesen werden. Entferne diese Umgebung und füge sie erneut hinzu, um sie wieder zu koppeln.",
+  "1398818a601a7a29": "Die gespeicherte Datei für gepinnte TLS-Schlüssel ist beschädigt. Lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple deine Umgebungen erneut.",
   "057d6d40fcbcfc04": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar.",
   "aaf7a6c34cd0edf1": [
     "Die Umgebung konnte über gepinntes TLS nicht erreicht werden: ",

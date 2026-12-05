@@ -311,7 +311,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
         reason: "authentication",
         detail: m(
           msg(
-            "The stored pinned TLS keys could not be read. Remove and re-add this environment to pair again.",
+            "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your T3 Code data folder and pair your environments again.",
           ),
         ),
       });

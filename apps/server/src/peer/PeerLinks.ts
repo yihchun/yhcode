@@ -278,12 +278,14 @@ function mapBootstrapPinError(origin: string, error: PinnedTlsError): PeerLinkEr
         reason: "pairing_rejected",
         message:
           "This pairing code's 15-minute verification window expired. Revoke it on the peer and generate a new one.",
+        cause: error,
       });
     case "credential_rejected":
       return new PeerLinkError({
         reason: "pairing_rejected",
         message:
           "The peer rejected the pairing code during key pinning. Check the code and try again.",
+        cause: error,
       });
     case "mac_mismatch":
     case "algorithm_downgrade":
@@ -291,17 +293,20 @@ function mapBootstrapPinError(origin: string, error: PinnedTlsError): PeerLinkEr
         reason: "pairing_rejected",
         message:
           "The peer failed to prove ownership of its TLS certificate. Revoke the pairing code on the peer and get a new one.",
+        cause: error,
       });
     case "wrong_environment":
       return new PeerLinkError({
         reason: "unreachable",
         message: `${origin} answered as another environment.`,
         ...(error.environmentId !== undefined ? { answeredAs: error.environmentId } : {}),
+        cause: error,
       });
     case "rate_limited":
       return new PeerLinkError({
         reason: "unreachable",
         message: `${origin} rate-limited key-pin verification. Wait a moment and try again.`,
+        cause: error,
       });
     case "old_server":
     case "not_direct_tls":
@@ -311,6 +316,7 @@ function mapBootstrapPinError(origin: string, error: PinnedTlsError): PeerLinkEr
       return new PeerLinkError({
         reason: "unreachable",
         message: `Something blocked the encrypted TLS connection to ${origin}. Nothing was sent in clear.`,
+        cause: error,
       });
     case "connect_failed": {
       const code = connectionCode(error.cause);
@@ -318,12 +324,14 @@ function mapBootstrapPinError(origin: string, error: PinnedTlsError): PeerLinkEr
         reason: "unreachable",
         message:
           code === undefined ? `${origin} did not answer.` : `${origin} did not answer (${code}).`,
+        cause: error,
       });
     }
     default:
       return new PeerLinkError({
         reason: "unreachable",
         message: error.message,
+        cause: error,
       });
   }
 }
@@ -386,7 +394,12 @@ const make = Effect.gen(function* () {
   /** Environments whose P-256 -> ML-DSA-65 silent upgrade was already checked in this process. */
   const upgradeCheckedInProcess = new Set<EnvironmentId>();
   /** Single-flight deduplication for concurrent `pinKey` re-pins per `(environmentId, url)`. */
-  const repinInFlight = new Map<string, Deferred.Deferred<Option.Option<StoredTlsPin>>>();
+  type RepinOutcome =
+    | { readonly _tag: "Pinned"; readonly pin: StoredTlsPin }
+    | { readonly _tag: "DefinitiveFailure" }
+    | { readonly _tag: "TransientFailure" };
+
+  const repinInFlight = new Map<string, Deferred.Deferred<RepinOutcome>>();
 
   const destroyPinnedContext = (environmentId: EnvironmentId) => {
     const existing = pinnedContexts.get(environmentId);
@@ -937,9 +950,15 @@ const make = Effect.gen(function* () {
               ...(codeHash !== undefined ? { codeHash } : {}),
             }).pipe(Effect.result);
             if (Result.isFailure(checkedAlt)) {
-              // When primary is already a working https:// origin, drop unreachable optional HTTP
-              // alternates instead of failing the link; still surface security/identity rejections.
-              if (primary.startsWith("https:") && checkedAlt.failure.reason === "unreachable") {
+              // When primary is already a working https:// origin, drop optional HTTP alternates
+              // that only failed network reachability; still surface wrong-environment and TLS
+              // policy/security rejections.
+              const isOptionalUnreachable =
+                checkedAlt.failure.reason === "unreachable" &&
+                checkedAlt.failure.answeredAs === undefined &&
+                (!isPinnedTlsError(checkedAlt.failure.cause) ||
+                  checkedAlt.failure.cause.reason === "connect_failed");
+              if (primary.startsWith("https:") && isOptionalUnreachable) {
                 continue;
               }
               return yield* checkedAlt.failure;
@@ -1319,33 +1338,33 @@ const make = Effect.gen(function* () {
     readonly token: string;
     readonly currentPin: StoredTlsPin;
     readonly targetSupportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
-  }) {
+  }): Effect.fn.Return<RepinOutcome> {
     const flightKey = `${input.environmentId}\0${input.url}`;
     const existingFlight = repinInFlight.get(flightKey);
     if (existingFlight !== undefined) {
       return yield* Deferred.await(existingFlight);
     }
 
-    const flight = yield* Deferred.make<Option.Option<StoredTlsPin>>();
+    const flight = yield* Deferred.make<RepinOutcome>();
     repinInFlight.set(flightKey, flight);
 
-    const work = Effect.gen(function* () {
+    const work: Effect.Effect<RepinOutcome> = Effect.gen(function* () {
       const freshRowOpt = yield* readRow(input.environmentId).pipe(
         Effect.orElseSucceed(Option.none),
       );
-      if (Option.isNone(freshRowOpt)) return Option.none<StoredTlsPin>();
+      if (Option.isNone(freshRowOpt)) return { _tag: "DefinitiveFailure" };
       const freshRow = freshRowOpt.value;
-      if (freshRow.pin_key_secret_name === null) return Option.none<StoredTlsPin>();
+      if (freshRow.pin_key_secret_name === null) return { _tag: "DefinitiveFailure" };
       const freshPinState = rowPinState(freshRow);
-      if (freshPinState._tag === "Invalid") return Option.none<StoredTlsPin>();
+      if (freshPinState._tag === "Invalid") return { _tag: "DefinitiveFailure" };
       const freshPin = freshPinState._tag === "Pinned" ? freshPinState.pin : input.currentPin;
 
       const sessionId = sessionIdFromToken(input.token);
-      if (sessionId === undefined) return Option.none<StoredTlsPin>();
+      if (sessionId === undefined) return { _tag: "DefinitiveFailure" };
       const pinKeyBytes = yield* secrets
         .get(freshRow.pin_key_secret_name)
         .pipe(Effect.orElseSucceed(Option.none));
-      if (Option.isNone(pinKeyBytes)) return Option.none<StoredTlsPin>();
+      if (Option.isNone(pinKeyBytes)) return { _tag: "DefinitiveFailure" };
       const pinKey = new TextDecoder().decode(pinKeyBytes.value);
 
       const repinned = yield* bootstrapKeyPin({
@@ -1362,12 +1381,18 @@ const make = Effect.gen(function* () {
         ...(tlsConfig.ecdhCurveOverride !== undefined
           ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
           : {}),
-      }).pipe(Effect.option);
-      if (Option.isNone(repinned)) return Option.none<StoredTlsPin>();
+      }).pipe(Effect.result);
+      if (Result.isFailure(repinned)) {
+        return repinned.failure.reason === "connect_failed" ||
+          repinned.failure.reason === "tls_handshake_failed" ||
+          repinned.failure.reason === "context_closed"
+          ? { _tag: "TransientFailure" }
+          : { _tag: "DefinitiveFailure" };
+      }
 
       const nextPin: StoredTlsPin = {
-        ...repinned.value.pin,
-        pqKem: freshPin.pqKem || repinned.value.pin.pqKem,
+        ...repinned.success.pin,
+        pqKem: freshPin.pqKem || repinned.success.pin.pqKem,
       };
       const expectedCurrentJson = freshRow.key_pin_json;
       const expectedPinKeySecret = freshRow.pin_key_secret_name;
@@ -1384,20 +1409,23 @@ const make = Effect.gen(function* () {
         const latestRow = yield* readRow(input.environmentId).pipe(
           Effect.orElseSucceed(Option.none),
         );
-        if (Option.isNone(latestRow)) return Option.none<StoredTlsPin>();
+        if (Option.isNone(latestRow)) return { _tag: "DefinitiveFailure" };
         const latestState = rowPinState(latestRow.value);
         return latestState._tag === "Pinned"
-          ? Option.some(latestState.pin)
-          : Option.none<StoredTlsPin>();
+          ? { _tag: "Pinned", pin: latestState.pin }
+          : { _tag: "DefinitiveFailure" };
       }
 
       destroyPinnedContext(input.environmentId);
-      return Option.some(nextPin);
+      return { _tag: "Pinned", pin: nextPin };
     });
 
     return yield* work.pipe(
       Effect.onExit((exit) =>
-        Deferred.succeed(flight, Exit.isSuccess(exit) ? exit.value : Option.none()),
+        Deferred.succeed(
+          flight,
+          Exit.isSuccess(exit) ? exit.value : ({ _tag: "TransientFailure" } as const),
+        ),
       ),
       Effect.ensuring(
         Effect.sync(() => {
@@ -1434,13 +1462,24 @@ const make = Effect.gen(function* () {
       ...(tlsConfig.ecdhCurveOverride !== undefined
         ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
         : {}),
-    }).pipe(Effect.option);
-    if (Option.isNone(bootstrapped)) {
-      // Check whether a concurrent fiber already pinned the link (or row is invalid/pinned).
-      return yield* rereadPinState();
+    }).pipe(Effect.result);
+    if (Result.isFailure(bootstrapped)) {
+      const latestState = yield* rereadPinState();
+      if (latestState._tag === "Pinned") {
+        // A concurrent fiber already upgraded and pinned the link.
+        return latestState;
+      }
+      if (latestState._tag === "Invalid") {
+        return { _tag: "Invalid" };
+      }
+      // Only fall back to plaintext HTTP for an explicit pre-upgrade legacy peer (`old_server`).
+      // Security, auth, protocol, and transport errors fail closed instead of downgrading.
+      return bootstrapped.failure.reason === "old_server"
+        ? { _tag: "Unpinned" }
+        : { _tag: "Invalid" };
     }
 
-    const pin = bootstrapped.value.pin;
+    const pin = bootstrapped.success.pin;
     const encodedOrigins = yield* encodeUrls(input.urls).pipe(
       Effect.orElseSucceed(() => input.row.urls_json),
     );
@@ -1509,11 +1548,13 @@ const make = Effect.gen(function* () {
           currentPin,
           targetSupportedAlgorithms: supported,
         });
-        // Mark checked only after the peer actually answered, so an unreachable first URL never
-        // consumes the check for reachable alternate origins.
-        if (Option.isSome(upgraded)) {
+        // Mark checked once the peer actually answered (upgraded or definitive rejection), so
+        // unreachable alternate URLs still probe while 401/429/mac_mismatch stop repeating.
+        if (upgraded._tag === "Pinned") {
           upgradeCheckedInProcess.add(input.environmentId);
-          activePinState = { _tag: "Pinned", pin: upgraded.value };
+          activePinState = { _tag: "Pinned", pin: upgraded.pin };
+        } else if (upgraded._tag === "DefinitiveFailure") {
+          upgradeCheckedInProcess.add(input.environmentId);
         }
       }
     }
@@ -1549,8 +1590,8 @@ const make = Effect.gen(function* () {
         token: input.token,
         currentPin: activePinState.pin,
       });
-      if (Option.isSome(repinned)) {
-        const nextPinState: RowPinState = { _tag: "Pinned", pin: repinned.value };
+      if (repinned._tag === "Pinned") {
+        const nextPinState: RowPinState = { _tag: "Pinned", pin: repinned.pin };
         const nextTransportOpt = transportForUrl(input.environmentId, input.url, nextPinState);
         if (Option.isNone(nextTransportOpt)) return Option.none();
         const nextTransport = nextTransportOpt.value;
@@ -1560,7 +1601,7 @@ const make = Effect.gen(function* () {
             url: input.url,
             peer: retryPeer.value,
             transport: nextTransport,
-            pin: repinned.value,
+            pin: repinned.pin,
           });
         }
       }
