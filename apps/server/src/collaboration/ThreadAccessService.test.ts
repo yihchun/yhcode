@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { withClaimedIds } from "../orchestration-v2/AttachmentClaims.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -190,6 +191,16 @@ const collaborator = (id: CollaboratorId, revoked = false): Collaborator => ({
   ...(id === carol ? { runtimeModeCeiling: "approval-required" as const } : {}),
 });
 
+// What each thread's messages show. `thread:write` and a colliding `Thread:Write` share the
+// `thread-write` segment, so only exact membership tells their files apart.
+const ownFile = "thread-write-00000000-0000-4000-8000-000000000000-png";
+const collidingFile = "thread-write-11111111-1111-4111-8111-111111111111-png";
+const shownFiles = new Map<string, ReadonlyArray<string>>([
+  ["thread:write", [ownFile]],
+  ["Thread:Write", [collidingFile]],
+  ["thread:carols", ["thread-carols-00000000-0000-4000-8000-000000000000-png"]],
+]);
+
 const queuedRuns = new Map([
   [RunId.make("run:bobs"), { userMessageId: MessageId.make("message:bobs"), author: bob }],
   [RunId.make("run:owners"), { userMessageId: MessageId.make("message:owners"), author: null }],
@@ -236,6 +247,7 @@ const layerAccess = (
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         findThread: (id) => Effect.succeed(byId.get(id) ?? null),
+        getThreadAttachmentIds: (id) => Effect.succeed(shownFiles.get(id) ?? []),
         listLiveNestedThreads: () =>
           Effect.succeed(
             threads.flatMap((entry) =>
@@ -741,10 +753,17 @@ it.effect("lets a collaborator's prompt carry only this thread's files and reada
         createdBy: "user",
         creationSource: "web",
       } as never);
-    const own = attachment("thread-write-00000000-0000-4000-8000-000000000000-png");
+    const own = attachment(ownFile);
     const foreign = attachment("thread-secret-00000000-0000-4000-8000-000000000000-png");
     expect(yield* send({ attachments: [own] })).toBe("allow");
     expect(yield* send({ attachments: [foreign] })).toBe("deny");
+    // Another thread's file under the same segment is not this thread's.
+    const colliding = attachment(collidingFile);
+    expect(yield* send({ attachments: [colliding] })).toBe("deny");
+    // A copy this command just claimed from the sender's own upload is, though no thread shows it.
+    const fresh = attachment("thread-write-22222222-2222-4222-8222-222222222222-png");
+    expect(yield* send({ attachments: [fresh] })).toBe("deny");
+    expect(yield* send({ attachments: [fresh] }).pipe(withClaimedIds([fresh.id]))).toBe("allow");
     const threadContext = (id: string) => ({
       version: 1,
       records: [
@@ -777,6 +796,7 @@ it.effect("lets a collaborator's prompt carry only this thread's files and reada
       } as never);
     expect(yield* editKeepingAttachments(imageContext(own.id))).toBe("allow");
     expect(yield* editKeepingAttachments(imageContext(foreign.id))).toBe("deny");
+    expect(yield* editKeepingAttachments(imageContext(colliding.id))).toBe("deny");
 
     // An answer's files are this thread's too, or another thread's file would be signed here.
     const answer = (id: string) =>
@@ -931,3 +951,12 @@ it("lets a thread be claimed for reuse at write_content, and nothing else in met
   expect(isClientMetadataUpdate(command({ worktreePath: "/elsewhere" }))).toBe(false);
   expect(isClientMetadataUpdate(command({ expectedEmpty: true }))).toBe(false);
 });
+
+it.effect("signs a collaborator only the files a thread shows, never a colliding thread's", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const threadId = ThreadId.make("thread:write");
+    expect(yield* access.threadShowsAttachment(threadId, ownFile)).toBe(true);
+    expect(yield* access.threadShowsAttachment(threadId, collidingFile)).toBe(false);
+  }).pipe(Effect.provide(layerAccess())),
+);

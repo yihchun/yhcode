@@ -4,6 +4,7 @@ import {
   getProviderAttachmentLimitError,
   type ChatAttachment,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -39,7 +40,23 @@ export const validateAttachmentLimits = Effect.fn("AttachmentClaims.validateAtta
 export interface ClaimedAttachments {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly claimedPaths: ReadonlyArray<string>;
+  /** The new ids of this call's claims: copies of the sender's own uploads. */
+  readonly claimedIds: ReadonlyArray<string>;
 }
+
+/**
+ * The attachment ids this command's own claims made. No thread shows them yet, so a collaborator's
+ * access check takes them from here; intake binds it around the dispatch that carries them.
+ */
+export const ClaimedAttachmentIds = Context.Reference<ReadonlySet<string>>(
+  "t3/orchestration-v2/ClaimedAttachmentIds",
+  { defaultValue: () => new Set<string>() },
+);
+
+export const withClaimedIds =
+  (claimedIds: Iterable<string>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provideService(effect, ClaimedAttachmentIds, new Set(claimedIds));
 
 export function attachmentIsPendingUpload(attachment: ChatAttachment): boolean {
   return parseThreadSegmentFromAttachmentId(attachment.id) === PENDING_ATTACHMENT_THREAD_SEGMENT;
@@ -130,11 +147,16 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
       });
     }
     if (!input.attachments.some(attachmentIsPendingUpload)) {
-      return { attachments: input.attachments, claimedPaths: [] } satisfies ClaimedAttachments;
+      return {
+        attachments: input.attachments,
+        claimedPaths: [],
+        claimedIds: [],
+      } satisfies ClaimedAttachments;
     }
     const serverConfig = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const claimedPaths: string[] = [];
+    const claimedIds: string[] = [];
     const documents = yield* DocumentText.DocumentText;
     const attachments = yield* Effect.forEach(
       input.attachments,
@@ -214,10 +236,11 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             const extracted = yield* documents.ensure(claim.finalPath);
             if (extracted) claimedPaths.push(extracted);
           }
+          claimedIds.push(normalized.id);
           return normalized;
         }),
       { concurrency: 1 },
     ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));
-    return { attachments, claimedPaths } satisfies ClaimedAttachments;
+    return { attachments, claimedPaths, claimedIds } satisfies ClaimedAttachments;
   },
 );

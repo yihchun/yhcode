@@ -35,10 +35,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
-import {
-  parseThreadSegmentFromAttachmentId,
-  toSafeThreadAttachmentSegment,
-} from "../attachmentStore.ts";
+import { ClaimedAttachmentIds } from "../orchestration-v2/AttachmentClaims.ts";
 import * as CollaboratorService from "./CollaboratorService.ts";
 import type { ThreadAccessActor } from "./CommandAccessActor.ts";
 import {
@@ -301,7 +298,7 @@ const make = Effect.gen(function* () {
   // A path a collaborator names. Handlers expand `~` and trim, and resolve a relative one against
   // their own folder, so only a path that means the same everywhere is checked at all.
   const requestedPath = (value: string) =>
-    path.isAbsolute(value) && value === value.trim() ? realPath(value) : Effect.succeed(undefined);
+    path.isAbsolute(value) && value === value.trim() ? realPath(value) : Effect.undefined;
 
   /** Live: off when sharing is off or the collaborator is gone or revoked. */
   const isActive = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
@@ -448,8 +445,23 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What a collaborator's prompt may carry: files stored for this thread, and context only from
-   * threads they can read. Their own new uploads were checked when claimed.
+   * Every file the thread shows: its own, ones a live fork also shows, and ones kept for it from a
+   * deleted fork source. Matched exactly, since an id's thread segment is shared by colliding ids.
+   */
+  const shownAttachmentIds = Effect.fnUntraced(
+    function* (threadId: ThreadId) {
+      const [own, released] = yield* Effect.all([
+        projections.getThreadAttachmentIds(threadId, { includeShownByLiveFork: true }),
+        projections.getThreadAttachmentIds(threadId),
+      ]);
+      return new Set([...own, ...released]);
+    },
+    Effect.mapError((cause) => new ThreadAccessError({ cause })),
+  );
+
+  /**
+   * What a collaborator's prompt may carry: files this thread already shows or that this command
+   * just claimed from their own uploads, and context only from threads they can read.
    */
   const promptContentAllowed = Effect.fnUntraced(function* (
     collaboratorId: CollaboratorId,
@@ -460,10 +472,16 @@ const make = Effect.gen(function* () {
       readonly sourcePlanRef?: { readonly threadId: ThreadId } | undefined;
     },
   ) {
-    const segment = toSafeThreadAttachmentSegment(threadId);
+    const claimed = yield* ClaimedAttachmentIds;
+    let shown: ReadonlySet<string> | undefined;
+    const isThreadFile = Effect.fnUntraced(function* (attachmentId: string) {
+      if (claimed.has(attachmentId)) return true;
+      shown ??= yield* shownAttachmentIds(threadId);
+      return shown.has(attachmentId);
+    });
     const attachmentIds = new Set<string>();
     for (const attachment of content.attachments ?? []) {
-      if (parseThreadSegmentFromAttachmentId(attachment.id) !== segment) return false;
+      if (!(yield* isThreadFile(attachment.id))) return false;
       attachmentIds.add(attachment.id);
     }
     const readable = (id: ThreadId) =>
@@ -476,7 +494,7 @@ const make = Effect.gen(function* () {
         // Without attachments (an edit that keeps them), a record still names only this thread's.
         if (
           content.attachments === undefined
-            ? parseThreadSegmentFromAttachmentId(record.attachmentId) !== segment
+            ? !(yield* isThreadFile(record.attachmentId))
             : !attachmentIds.has(record.attachmentId)
         ) {
           return false;
@@ -696,16 +714,7 @@ const make = Effect.gen(function* () {
     isActive,
     threadShowsAttachment: Effect.fn("ThreadAccessService.threadShowsAttachment")(
       function* (threadId, attachmentId) {
-        if (
-          parseThreadSegmentFromAttachmentId(attachmentId) ===
-          toSafeThreadAttachmentSegment(threadId)
-        ) {
-          return true;
-        }
-        const shown = yield* projections
-          .getThreadAttachmentIds(threadId)
-          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
-        return shown.includes(attachmentId);
+        return (yield* shownAttachmentIds(threadId)).has(attachmentId);
       },
     ),
     decorateShells,

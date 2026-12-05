@@ -147,6 +147,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
+    const claimedIds: string[] = [];
     const prepared = yield* Effect.gen(function* () {
       const attachmentsByQuestionId: import("@t3tools/contracts").UserInputAttachments = {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
@@ -155,6 +156,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           attachments,
         });
         claimedPaths.push(...claimed.claimedPaths);
+        claimedIds.push(...claimed.claimedIds);
         Object.defineProperty(attachmentsByQuestionId, questionId, {
           value: claimed.attachments,
           enumerable: true,
@@ -197,6 +199,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         attachmentsByQuestionId: prepared.attachmentsByQuestionId,
       })
       .pipe(
+        AttachmentClaims.withClaimedIds(claimedIds),
         Effect.tap((result) => {
           // Replayed receipts refer to the first answer; release this attempt's unused copies only with a resolved item.
           // Missing questionAnswer means no accepted attachments; missing resolution leaves delivery ambiguous.
@@ -267,6 +270,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         : {}),
     })
     .pipe(
+      AttachmentClaims.withClaimedIds(claimed.claimedIds),
       Effect.tap((result) =>
         releaseUnusedClaims(
           claimed.claimedPaths,
@@ -290,6 +294,7 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
   const threads = yield* ThreadManagement.ThreadManagementService;
   const claimed = yield* AttachmentClaims.claimPendingAttachments(input);
   return yield* threads.sendToThread({ ...input, attachments: claimed.attachments }).pipe(
+    AttachmentClaims.withClaimedIds(claimed.claimedIds),
     Effect.tap((result) => releaseUnusedClaims(claimed.claimedPaths, result.message.attachments)),
     Effect.tap(() => AttachmentClaims.forgetAcceptedUploads(input.attachments)),
     Effect.tapError((error) =>
@@ -367,6 +372,7 @@ const launchThreadUnchecked = Effect.fn("ThreadMessageIntake.launchThreadUncheck
       },
     })
     .pipe(
+      AttachmentClaims.withClaimedIds(claimed.claimedIds),
       Effect.tap((result) =>
         releaseUnusedClaims(
           claimed.claimedPaths,
