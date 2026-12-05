@@ -2772,19 +2772,10 @@ export const layerWsRpc = (
             ),
             Effect.flatMap((decision) => {
               switch (decision._tag) {
+                // Any real sequence would show the host's activity; clients send no read
+                // marks from a collaborator's session, so nothing waits on this one.
                 case "ignore":
-                  return applicationEvents.latestAgentSequence(undefined).pipe(
-                    Effect.map((sequence) => ({ sequence })),
-                    Effect.mapError(
-                      (cause) =>
-                        new OrchestrationV2DispatchCommandError({
-                          commandId: received.commandId,
-                          commandType: received.type,
-                          message: "Failed to dispatch orchestration V2 command",
-                          cause,
-                        }),
-                    ),
-                  );
+                  return Effect.succeed({ sequence: 0 });
                 case "deny":
                   return Effect.fail(
                     new OrchestrationV2DispatchCommandError({

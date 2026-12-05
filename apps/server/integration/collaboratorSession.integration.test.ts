@@ -529,3 +529,156 @@ it.live(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
     ),
 );
+
+it.live(
+  "a collaborator's Git reads stay inside its shared folders and never reach the remote",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { origin, ownerCode, home } = yield* startServer();
+      const hostPath = (yield* HostProcess.Environment).PATH;
+      const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+        spawner.string(
+          ChildProcess.make(
+            "git",
+            ["-c", "user.name=Owner", "-c", "user.email=owner@example.com", ...args],
+            { cwd, env: { PATH: hostPath, HOME: home }, extendEnv: false },
+          ),
+        );
+
+      // A repository with a remote, a second clone that pushes past it, and a worktree outside
+      // every shared folder.
+      yield* git(home, "init", "--bare", "-b", "main", "remote.git");
+      const repo = path.join(home, "repo");
+      const app = path.join(repo, "app");
+      yield* fs.makeDirectory(app, { recursive: true });
+      yield* fs.writeFileString(path.join(app, "a.txt"), "shared\n");
+      yield* fs.writeFileString(path.join(repo, "secret.txt"), "owner only\n");
+      yield* git(repo, "init", "-b", "main");
+      yield* git(repo, "add", "-A");
+      yield* git(repo, "commit", "-m", "init");
+      yield* git(repo, "remote", "add", "origin", path.join(home, "remote.git"));
+      yield* git(repo, "push", "-u", "origin", "main");
+      yield* git(home, "clone", path.join(home, "remote.git"), "other");
+      yield* fs.writeFileString(path.join(home, "other", "later.txt"), "later\n");
+      yield* git(path.join(home, "other"), "add", "-A");
+      yield* git(path.join(home, "other"), "commit", "-m", "later");
+      yield* git(path.join(home, "other"), "push");
+      yield* git(repo, "worktree", "add", path.join(home, "elsewhere"), "-b", "side");
+      yield* fs.writeFileString(path.join(repo, "secret.txt"), "owner only, edited\n");
+      const remoteHead = git(repo, "rev-parse", "refs/remotes/origin/main");
+      const unfetched = yield* remoteHead;
+
+      const owner = String((yield* redeem(origin, ownerCode)).body.access_token);
+      const ownerRpc = yield* connect(origin, owner, false);
+      let commands = 0;
+      const shareProjectThread = Effect.fn("shareProjectThread")(function* (
+        name: string,
+        workspaceRoot: string,
+        collaboratorId: CollaboratorId,
+      ) {
+        const projectId = ProjectId.make(`project-${name}`);
+        const created = yield* http(origin, "POST", "/api/projects/mutate", {
+          bearer: owner,
+          json: {
+            type: "project.create",
+            commandId: `cmd-project-${name}`,
+            projectId,
+            title: name,
+            workspaceRoot,
+          },
+        });
+        assert.equal(created.status, 200);
+        const threadId = ThreadId.make(`thread-${name}`);
+        yield* ownerRpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          commandId: CommandId.make(`cmd-${++commands}`),
+          type: "thread.create",
+          threadId,
+          projectId,
+          title: name,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1-codex" },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        } as OrchestrationV2Command);
+        yield* ownerRpc[COLLABORATOR_WS_METHODS.threadSharesSet]({
+          threadId,
+          collaboratorId,
+          access: "read",
+        });
+        return threadId;
+      });
+      const added = yield* http<{ readonly collaborator: { readonly id: CollaboratorId } }>(
+        origin,
+        "POST",
+        "/api/collaborators",
+        { bearer: owner, json: { name: "Ada Reader", defaultAccess: "read" } },
+      );
+      const collaboratorId = added.body.collaborator!.id;
+      yield* shareProjectThread("app", app, collaboratorId);
+      const pairing = yield* http<{ readonly credential: string }>(
+        origin,
+        "POST",
+        "/api/auth/pairing-token",
+        { bearer: owner, json: { collaboratorId, collaboratorProfile: "workspace" } },
+      );
+      const reader = yield* redeem(
+        origin,
+        String(pairing.body.credential),
+        COLLABORATOR_ACCESS_CAPABILITY,
+      );
+      const readerRpc = yield* connect(origin, String(reader.body.access_token), true);
+
+      // Git diffs the whole repository, so a folder shared inside it cannot be reviewed.
+      const subfolderReview = yield* readerRpc[WS_METHODS.reviewGetDiffPreview]({
+        cwd: app,
+      }).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(subfolderReview));
+      assert.include(
+        (Cause.squash((subfolderReview as Exit.Failure<unknown, unknown>).cause) as Error).message,
+        "larger than the folder shared with you",
+      );
+      const commitsBelow = yield* readerRpc[WS_METHODS.reviewGetBranchCommits]({ cwd: app }).pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(commitsBelow));
+      // Shared at the repository's root, it can be.
+      const repoThread = yield* shareProjectThread("repo", repo, collaboratorId);
+      const wholeRepoReview = yield* readerRpc[WS_METHODS.reviewGetDiffPreview]({ cwd: repo });
+      assert.isAbove(wholeRepoReview.sources.length, 0);
+
+      // A worktree outside every shared folder is not named.
+      const { refs } = yield* readerRpc[WS_METHODS.vcsListRefs]({ cwd: repo, refKind: "local" });
+      const worktreeOf = (name: string) => refs.find((ref) => ref.name === name)?.worktreePath;
+      assert.equal(worktreeOf("side"), null);
+      assert.equal(worktreeOf("main"), yield* fs.realPath(repo));
+      const ownerRefs = yield* ownerRpc[WS_METHODS.vcsListRefs]({ cwd: repo, refKind: "local" });
+      assert.equal(
+        ownerRefs.refs.find((ref) => ref.name === "side")?.worktreePath,
+        yield* fs.realPath(path.join(home, "elsewhere")),
+      );
+
+      // A collaborator's refresh reads local state only; the owner's still fetches.
+      yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: repo });
+      assert.equal(yield* remoteHead, unfetched);
+      yield* ownerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: repo });
+      assert.notEqual(yield* remoteHead, unfetched);
+
+      // An ignored read mark answers a constant, not the host's latest sequence.
+      const visit = yield* readerRpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        commandId: CommandId.make("cmd-reader-visit"),
+        type: "thread.visit",
+        threadId: repoThread,
+        visitedAt: "2026-12-05T00:00:00.000Z",
+      } as OrchestrationV2Command);
+      assert.equal(visit.sequence, 0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
+    ),
+);
