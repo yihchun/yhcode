@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - The test recomputes the plain digest it must not match.
+import * as NodeCrypto from "node:crypto";
+
 import {
   DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
@@ -130,4 +133,12 @@ it("keeps providers that share a home in one continuation group without naming t
   expect(first).toBe(second);
   expect(first).not.toBe(other);
   expect(first).not.toContain("/Users/owner");
+  // A plain digest of a guessed home would confirm it offline.
+  const plain = NodeCrypto.createHash("sha256")
+    .update("claude:home:/Users/owner/.claude")
+    .digest("hex");
+  expect(first).not.toBe(plain);
+  expect(projectServerConfigForCollaborator(config).providers[0]?.continuation?.groupKey).toBe(
+    first,
+  );
 });

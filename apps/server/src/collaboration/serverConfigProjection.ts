@@ -8,6 +8,10 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 
+// Clients compare continuation keys only within one provider list, so a key that lasts as long
+// as this process serves, and a collaborator cannot confirm a guessed home folder offline.
+const continuationKeySecret = NodeCrypto.randomBytes(32);
+
 const pick = <K extends keyof ServerConfig>(
   config: ServerConfig,
   keys: ReadonlyArray<K>,
@@ -27,12 +31,12 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
   ...(provider.accentColor === undefined ? {} : { accentColor: provider.accentColor }),
   ...(provider.iconUrl === undefined ? {} : { iconUrl: provider.iconUrl }),
   ...(provider.badgeLabel === undefined ? {} : { badgeLabel: provider.badgeLabel }),
-  // The key names the provider's home folder; clients only compare keys, so a digest serves.
+  // The key names the provider's home folder; clients only compare keys, so a keyed digest serves.
   ...(provider.continuation === undefined
     ? {}
     : {
         continuation: {
-          groupKey: NodeCrypto.createHash("sha256")
+          groupKey: NodeCrypto.createHmac("sha256", continuationKeySecret)
             .update(provider.continuation.groupKey)
             .digest("hex"),
         },
