@@ -72,6 +72,8 @@ import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSh
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
+import { ThreadCollaboratorShareSheet } from "./features/collaboration/ThreadCollaboratorShareSheet";
+import { SettingsCollaboratorsRouteScreen } from "./features/collaboration/SettingsCollaboratorsRouteScreen";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
@@ -185,6 +187,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
+  SettingsCollaborators: msg("Collaborators"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
@@ -291,6 +294,10 @@ const SETTINGS_SCREENS = {
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreen,
     linking: "settings/labs",
+    options: settingsPage(),
+  }),
+  SettingsCollaborators: createNativeStackScreen({
+    screen: SettingsCollaboratorsRouteScreen,
     options: settingsPage(),
   }),
   SettingsProviderAccounts: createNativeStackScreen({
@@ -829,6 +836,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadGuestShare: createNativeStackScreen({
       screen: ThreadGuestShareSheet,
       options: sheetRoute({ detent: 0.5 }),
+    }),
+    ThreadCollaboratorShare: createNativeStackScreen({
+      screen: ThreadCollaboratorShareSheet,
+      options: sheetRoute({ detent: 0.6, androidMaxDetent: 0.9 }),
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,

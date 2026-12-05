@@ -55,6 +55,13 @@ export function SettingsLabsRouteScreen() {
           description={gt`Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.`}
         />
         <MachineBetaSection
+          title={gt`Collaborator sharing`}
+          icon="person.2"
+          capability={null}
+          setting="collaboratorSharingEnabled"
+          description={gt`Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out.`}
+        />
+        <MachineBetaSection
           title={gt`Fast worktree checkout`}
           icon="bolt.circle"
           capability="fastWorktreeCheckout"
@@ -256,7 +263,10 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting = "linkedEnvironmentsEnabled" | "fastWorktreeCheckout";
+type MachineBetaSetting =
+  | "linkedEnvironmentsEnabled"
+  | "fastWorktreeCheckout"
+  | "collaboratorSharingEnabled";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -350,18 +360,25 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout";
+  /** Null for a setting every current server has; it shows only where this session may change it. */
+  readonly capability: "peerLinks" | "fastWorktreeCheckout" | null;
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
   const gt = useGT();
   const { environments } = useEnvironments();
-  const supported = environments.filter(
+  const connected = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      environment.serverConfig?.environment.capabilities[capability] === true,
+      (capability === null ||
+        environment.serverConfig?.environment.capabilities[capability] === true),
   );
-  const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  // Collaborator sessions never hold settings:write, so the host's own switch stays the host's.
+  const supported =
+    capability === null
+      ? connected.filter((environment) => writable.has(environment.environmentId))
+      : connected;
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: `${setting} beta update`,
     reportFailure: true,
@@ -392,7 +409,9 @@ function MachineBetaSection({
                     patch:
                       setting === "linkedEnvironmentsEnabled"
                         ? { linkedEnvironmentsEnabled: value }
-                        : { fastWorktreeCheckout: value },
+                        : setting === "collaboratorSharingEnabled"
+                          ? { collaboratorSharingEnabled: value }
+                          : { fastWorktreeCheckout: value },
                   },
                 })
               }

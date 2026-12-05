@@ -44,6 +44,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { beginQueuedRunEdit, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { MessageAuthorLine } from "../collaboration/MessageAuthorLine";
 import {
   REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
   buildCancelQueuedRunCommand,
@@ -357,6 +358,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                     <View className="min-w-0 flex-1 gap-0.5">
                       {message ? (
                         <QueuedRunSender environmentId={target.environmentId} message={message} />
+                      ) : null}
+                      {message?.author !== undefined ? (
+                        <MessageAuthorLine environmentId={target.environmentId} message={message} />
                       ) : null}
                       <Text
                         className={

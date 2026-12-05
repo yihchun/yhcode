@@ -81,6 +81,13 @@ import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { canShareWithCollaboratorsAtom, collaboratorEnvironment } from "../../state/collaborators";
+import { SharedThreadPills } from "../collaboration/ParticipantPills";
+import { runThreadCollaborationAction } from "../collaboration/threadCollaborationActions";
+import {
+  threadCollaborationMenuState,
+  withThreadCollaborationMenuActions,
+} from "../collaboration/threadCollaborationMenu";
 import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   threadListV2ShowMoreAccessibilityLabel,
@@ -404,6 +411,13 @@ type ThreadListV2ShelfHeaderProps = {
 };
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["settle", "snooze", "unsettle", "unsnooze"]);
+/** What a shared thread's row offers a session that cannot change threads. */
+const READ_ONLY_ROW_ACTION_IDS = new Set([
+  "copy-thread",
+  "copy-thread-id",
+  "share-collaborators",
+  "leave-thread",
+]);
 
 const SHELF_COPY = {
   working: {
@@ -1091,6 +1105,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const collaborationViewer = useAtomValue(collaboratorEnvironment.viewer(thread.environmentId));
+  const canShareWithCollaborators = useAtomValue(
+    canShareWithCollaboratorsAtom(thread.environmentId),
+  );
+  const collaboration = props.preview
+    ? null
+    : threadCollaborationMenuState(thread, collaborationViewer, canShareWithCollaborators);
+  const showsParticipants = !props.preview && thread.participants !== undefined;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -1419,8 +1441,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     thread.branch,
     titleMenuItems,
   ]);
+  const rowMenuActions = withThreadCollaborationMenuActions(menuActions, collaboration, m);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
+      if (
+        runThreadCollaborationAction(
+          nativeEvent.event,
+          { environmentId: thread.environmentId, threadId: thread.id },
+          thread.title,
+          (threadRef) => navigation.navigate("ThreadCollaboratorShare", threadRef),
+        )
+      ) {
+        return;
+      }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -1584,8 +1617,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : null,
     [gt, handleMenuAction, snoozePresetActions, swipeActions.secondary, thread.title],
   );
+  // Every swipe action settles, snoozes or archives, which a collaborator below full access lacks.
   const canSwipe =
-    canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
+    (collaboration?.canManageLifecycle ?? true) &&
+    (canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary)));
   const swipeAccessibilityHint = !canSwipe
     ? gt`Opens the thread`
     : secondaryAction === null
@@ -1645,7 +1680,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+  const hasTopTrailing = Boolean(
+    props.hasQueuedMessages || pinnedRow || hostPressure || showsParticipants,
+  );
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -1665,6 +1702,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       topTrailing={
         hasTopTrailing ? (
           <>
+            {showsParticipants ? <SharedThreadPills thread={thread} size={16} /> : null}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
               <SymbolView
@@ -1885,6 +1923,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {showsSlimIssues
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent)
             : null}
+          {showsParticipants ? <SharedThreadPills thread={thread} size={16} /> : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {!pendingSync && snoozedRow && snoozeWakeLabelText !== undefined ? (
             <View className="flex-row items-center gap-1">
@@ -1925,8 +1964,26 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       </RowPressable>
     );
 
-  if (props.preview || !canSwipe)
+  if (props.preview || (!canSwipe && collaboration === null))
     return <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>;
+  // A shared thread the viewer cannot triage still offers copy, Share, kind and Leave.
+  if (!canSwipe)
+    return (
+      <View style={rowAppearance.swipeContainerStyle}>
+        <Menu
+          accessibilityLabel={rowAccessibilityLabel}
+          actions={
+            canOperateThread
+              ? rowMenuActions
+              : rowMenuActions.filter((action) => READ_ONLY_ROW_ACTION_IDS.has(action.id ?? ""))
+          }
+          onPressAction={handleMenuAction}
+          shouldOpenOnLongPress
+        >
+          {rowContent(() => {})}
+        </Menu>
+      </View>
+    );
 
   return (
     <View collapsable={false}>
@@ -1957,8 +2014,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             accessibilityLabel={rowAccessibilityLabel}
             actions={
               triageOnly
-                ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-                : menuActions
+                ? rowMenuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+                : rowMenuActions
             }
             onPressAction={handleMenuAction}
             shouldOpenOnLongPress

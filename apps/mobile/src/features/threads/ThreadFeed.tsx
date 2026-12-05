@@ -362,6 +362,7 @@ import {
   THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
 } from "./threadFeedEndFollow";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { MessageAuthorLine } from "../collaboration/MessageAuthorLine";
 import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
 
 const linkedThreadEnvironmentIds = (markdown: string, environmentId: EnvironmentId) =>
@@ -2479,6 +2480,13 @@ function renderFeedEntry(
           ) : null}
           {presentation.guestName !== undefined ? (
             <GuestMessageName name={presentation.guestName} />
+          ) : null}
+          {message.author !== undefined ? (
+            <MessageAuthorLine
+              environmentId={props.environmentId}
+              message={message}
+              className="mb-1 pr-1"
+            />
           ) : null}
           {mediaAttachments.length + pendingMedia.length > 0 ? (
             <View

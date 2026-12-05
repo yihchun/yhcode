@@ -48,3 +48,34 @@ it("filters to an environment whose ID is all instead of resetting on Android", 
   findAppBarMenuItem(items, "environment:all")?.onPress();
   expect(changes).toEqual(["all"]);
 });
+
+it("adds the owner's borrowed toggle only when offered, with the hidden count", () => {
+  const base = {
+    environments: [],
+    projects: [],
+    selectedEnvironmentId: null,
+    selectedProjectKey: null,
+    onEnvironmentChange: () => {},
+    onProjectChange: () => {},
+  };
+  expect(findAppBarMenuItem(buildHomeListFilterMenuItems(base), "borrowed:toggle")).toBeUndefined();
+
+  const toggles: boolean[] = [];
+  const hiddenItems = buildHomeListFilterMenuItems({
+    ...base,
+    borrowed: { hidden: true, count: 3, onToggle: () => toggles.push(true) },
+  });
+  const toggle = findAppBarMenuItem(hiddenItems, "borrowed:toggle");
+  expect(toggle?.title).toBe("Show borrowed (3)");
+  toggle?.onPress();
+  expect(toggles).toEqual([true]);
+  expect(
+    findAppBarMenuItem(
+      buildHomeListFilterMenuItems({
+        ...base,
+        borrowed: { hidden: false, count: 3, onToggle: () => {} },
+      }),
+      "borrowed:toggle",
+    )?.title,
+  ).toBe("Hide borrowed");
+});

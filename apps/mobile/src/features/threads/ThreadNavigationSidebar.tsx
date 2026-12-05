@@ -57,6 +57,7 @@ import {
   buildHomeListFilterMenuItems,
   homeListFilterEnvironments,
 } from "../home/home-list-filter-menu";
+import { useBorrowedThreadsFilter } from "../collaboration/useBorrowedThreadsFilter";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
@@ -143,6 +144,7 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
 
 function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const gt = useGT();
+  const borrowedFilter = useBorrowedThreadsFilter();
   const searchHistory = useThreadSearchHistory(props.onSearchQueryChange);
   const rowLayout = useThreadRowLayout();
   const messages = useMessages();
@@ -622,7 +624,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         accessibilityLabel: gt`Search threads`,
       }}
       filter={{
-        customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
+        customized:
+          options.selectedEnvironmentId !== null ||
+          selectedProjectKey !== null ||
+          borrowedFilter?.hidden === true,
         items: buildHomeListFilterMenuItems(
           {
             environments,
@@ -631,6 +636,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             selectedProjectKey,
             onEnvironmentChange: setSelectedEnvironmentId,
             onProjectChange: setSelectedProjectKey,
+            borrowed: borrowedFilter,
           },
           messages,
         ),

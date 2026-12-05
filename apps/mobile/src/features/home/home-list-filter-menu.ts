@@ -39,6 +39,8 @@ export function buildHomeListFilterMenuItems(
     readonly selectedProjectKey: string | null;
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
+    /** The owner's Show/Hide Borrowed control, absent until sharing is on and something is borrowed. */
+    readonly borrowed?: HomeListBorrowedFilter | null;
   },
   resolve: MessageResolver = m,
 ): AppBarMenuItem[] {
@@ -86,5 +88,31 @@ export function buildHomeListFilterMenuItems(
     });
   }
 
+  if (props.borrowed != null) {
+    const { hidden, count, onToggle } = props.borrowed;
+    items.push({
+      id: "borrowed",
+      title: resolve(msg({ context: "filter menu heading" })`Borrowed`),
+      items: [
+        {
+          id: "borrowed:toggle",
+          title: hidden
+            ? resolve(msg`Show borrowed (${{ count }})`)
+            : resolve(msg("Hide borrowed")),
+          subtitle: resolve(msg("Threads collaborators started from yours")),
+          icon: hidden ? "eye" : "eye.slash",
+          selected: hidden,
+          onPress: onToggle,
+        },
+      ],
+    });
+  }
+
   return items;
+}
+
+export interface HomeListBorrowedFilter {
+  readonly hidden: boolean;
+  readonly count: number;
+  readonly onToggle: () => void;
 }

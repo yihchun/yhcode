@@ -229,6 +229,11 @@ import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
+import {
+  CollaboratorReadOnlyBar,
+  useCollaboratorThreadCapabilities,
+} from "../collaboration/CollaboratorReadOnlyBar";
+import { ThreadCollaborationBar } from "../collaboration/ThreadCollaborationBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
@@ -553,6 +558,14 @@ function ThreadDetailBody(
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const collaboratorCapabilities = useCollaboratorThreadCapabilities(
+    props.environmentId,
+    props.selectedThread,
+    Boolean(props.draftMode),
+  );
+  // Read only and Read and fork collaborators get a bar where the composer would be.
+  const collaboratorReadOnly = collaboratorCapabilities?.readOnly === true;
+  const composerReplaced = isProviderSubagent || collaboratorReadOnly;
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1021,7 +1034,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!composerReplaced && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1460,7 +1473,7 @@ function ThreadDetailBody(
 
   const canCiteAssistantText =
     props.composerDraftKey !== null &&
-    !isProviderSubagent &&
+    !composerReplaced &&
     !composerSlotHidden &&
     !props.isSavingQueuedEdit &&
     !props.draftMode?.interactionLocked &&
@@ -1604,9 +1617,7 @@ function ThreadDetailBody(
                   // A native subagent has no composer to edit a pending message in;
                   // Cancel on the edit banner would discard it.
                   onEditPendingMessage={
-                    isProviderSubagent || pendingMessageEditBlocked
-                      ? null
-                      : handleEditPendingMessage
+                    composerReplaced || pendingMessageEditBlocked ? null : handleEditPendingMessage
                   }
                   contentPresentation={props.contentPresentation}
                   threadTitle={props.selectedThread.title}
@@ -1639,7 +1650,7 @@ function ThreadDetailBody(
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
                   onAttachPreviewFile={
                     props.canOperateThread &&
-                    !isProviderSubagent &&
+                    !composerReplaced &&
                     !composerSlotHidden &&
                     !props.isSavingQueuedEdit &&
                     props.composerDraftKey !== null
@@ -1810,6 +1821,13 @@ function ThreadDetailBody(
                       canOperateThread={props.canOperateThread}
                     />
                     {props.draftMode ? null : (
+                      <ThreadCollaborationBar
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                        thread={props.selectedThread}
+                      />
+                    )}
+                    {props.draftMode ? null : (
                       <ThreadSideChatsRow
                         environmentId={props.environmentId}
                         threadId={props.selectedThread.id}
@@ -1945,7 +1963,23 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {collaboratorReadOnly ? (
+                    <View
+                      className="self-center px-3 pt-1.5"
+                      style={{
+                        width: "100%",
+                        maxWidth: contentMaxWidth,
+                        paddingBottom: composerBottomInset + 6,
+                      }}
+                    >
+                      <CollaboratorReadOnlyBar
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                        title={props.selectedThread.title}
+                        canFork={collaboratorCapabilities?.canFork === true}
+                      />
+                    </View>
+                  ) : isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{

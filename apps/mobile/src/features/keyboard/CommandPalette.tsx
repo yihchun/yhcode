@@ -54,6 +54,11 @@ import {
 } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import {
+  runThreadCollaborationAction,
+  readThreadCollaborationMenuState,
+} from "../collaboration/threadCollaborationActions";
+import { threadCollaborationMenuItems } from "../collaboration/threadCollaborationMenu";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
@@ -238,6 +243,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const messages = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -428,6 +434,10 @@ export function CommandPalette(props: {
       });
     }
     if (activeThreadRef) {
+      const collaboration =
+        activeThread == null
+          ? null
+          : readThreadCollaborationMenuState(activeThreadRef, activeThread);
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
         ["terminal", gt`Open terminal`, ["shell", "console"]],
@@ -452,7 +462,24 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
       }
+      if (collaboration !== null && activeThread != null) {
+        const { direct, leave } = threadCollaborationMenuItems(collaboration, messages);
+        for (const item of leave === null ? direct : [...direct, leave]) {
+          const id = item.id ?? "";
+          actions.push({
+            key: id,
+            kind: "action",
+            title: item.title,
+            searchTerms: ["share", "collaborator", "borrowed", "collaboration", "leave"],
+            run: () =>
+              void runThreadCollaborationAction(id, activeThreadRef, activeThread.title, (ref) =>
+                navigation.navigate("ThreadCollaboratorShare", ref),
+              ),
+          });
+        }
+      }
       if (
+        (collaboration?.canManageLifecycle ?? true) &&
         canMoveWorkspace &&
         activeThread != null &&
         activeThread.lineage.relationshipToParent !== "subagent" &&
@@ -469,6 +496,7 @@ export function CommandPalette(props: {
         });
       }
       if (
+        (collaboration?.canManageLifecycle ?? true) &&
         canMoveThreads &&
         activeThread != null &&
         threadCanStartHandoff(activeThread.handoff) &&
@@ -568,6 +596,7 @@ export function CommandPalette(props: {
     delegatedUnderParent,
     triageEnvironmentId,
     gt,
+    messages,
   ]);
   const rankedMessageKeys = useMemo(() => {
     const subjectByKey = new Map(
