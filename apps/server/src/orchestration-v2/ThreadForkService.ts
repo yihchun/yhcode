@@ -1,5 +1,7 @@
 import {
+  type CollaboratorId,
   ContextTransferId,
+  isRuntimeModeAbove,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
   OrchestrationV2ContextSourcePoint,
@@ -9,6 +11,7 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -16,6 +19,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
+import { borrowedBy, ownerForkCollaboration } from "./ThreadCollaboration.ts";
 
 export interface ThreadForkPlanV2 {
   readonly targetThread: OrchestrationV2AppThread;
@@ -63,7 +68,48 @@ export interface ThreadForkServiceV2Shape {
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
+    /** A collaborator's fork: private to them and the owner, within their live mode ceiling. */
+    readonly collaborator?: {
+      readonly collaboratorId: CollaboratorId;
+      readonly runtimeModeCeiling: RuntimeMode | undefined;
+    };
   }) => Effect.Effect<ThreadForkPlanV2, ThreadForkPlanError>;
+}
+
+/**
+ * What a collaborator's fork must not carry from a thread someone else owns: its links, watches,
+ * tags, tool switches and rewind state. `linkOrigin` stays, so a fence it set still holds.
+ */
+function collaboratorForkThread(
+  thread: OrchestrationV2AppThread,
+  collaborator: NonNullable<Parameters<ThreadForkServiceV2Shape["plan"]>[0]["collaborator"]>,
+  createdAt: DateTime.Utc,
+): OrchestrationV2AppThread {
+  const {
+    pullRequests: _pullRequests,
+    linkedPullRequest: _linkedPullRequest,
+    branchPullRequest: _branchPullRequest,
+    issues: _issues,
+    toolOverrides: _toolOverrides,
+    tags: _tags,
+    limitRecovery: _limitRecovery,
+    lastTitleRegeneration: _lastTitleRegeneration,
+    rollbackRequestId: _rollbackRequestId,
+    rollbackFailure: _rollbackFailure,
+    rollbackUnrestored: _rollbackUnrestored,
+    collaboration: _collaboration,
+    ...kept
+  } = thread;
+  const ceiling = collaborator.runtimeModeCeiling;
+  return {
+    ...kept,
+    guestShare: null,
+    runtimeMode:
+      ceiling !== undefined && isRuntimeModeAbove(thread.runtimeMode, ceiling)
+        ? ceiling
+        : thread.runtimeMode,
+    collaboration: borrowedBy(collaborator.collaboratorId, createdAt),
+  };
 }
 
 export class ThreadForkServiceV2 extends Context.Service<
@@ -107,8 +153,11 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         handoff: _handoff,
         ...inherited
       } = input.sourceProjection.thread;
-      const targetThread: OrchestrationV2AppThread = {
-        ...inherited,
+      const { collaboration: sourceCollaboration, ...uncollaborated } = inherited;
+      const ownerCollaboration = ownerForkCollaboration(sourceCollaboration);
+      const forked: OrchestrationV2AppThread = {
+        ...uncollaborated,
+        ...(ownerCollaboration === null ? {} : { collaboration: ownerCollaboration }),
         // PR context follows the conversation; watching remains the source thread's responsibility.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
           ({ watch: _watch, ...link }) => link,
@@ -150,6 +199,10 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         opens: null,
         deletedAt: null,
       };
+      const targetThread =
+        input.collaborator === undefined
+          ? forked
+          : collaboratorForkThread(forked, input.collaborator, input.createdAt);
       const transfer: OrchestrationV2ContextTransfer = {
         id: input.transferId,
         type: "fork",

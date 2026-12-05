@@ -5,10 +5,14 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ChatAttachmentId,
   type Collaborator,
   type CollaboratorAccessLevel,
   CollaboratorId,
   CommandId,
+  MessageId,
+  RunId,
+  RuntimeRequestId,
   type OrchestrationV2AppThread,
   ProjectId,
   ProviderInstanceId,
@@ -164,7 +168,19 @@ const collaborator = (id: CollaboratorId, revoked = false): Collaborator => ({
   createdAt: iso,
   updatedAt: iso,
   ...(revoked ? { revokedAt: iso } : {}),
+  // Carol may not run agents above approval-required.
+  ...(id === carol ? { runtimeModeCeiling: "approval-required" as const } : {}),
 });
+
+const queuedRuns = new Map([
+  [RunId.make("run:bobs"), { userMessageId: MessageId.make("message:bobs"), author: bob }],
+  [RunId.make("run:owners"), { userMessageId: MessageId.make("message:owners"), author: null }],
+]);
+const runtimeRequestKinds = new Map<string, string>([
+  ["request:command", "command"],
+  ["request:question", "user_input"],
+  ["request:auth", "auth_refresh"],
+]);
 
 const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: boolean } = {}) =>
   ThreadAccessService.layer.pipe(
@@ -192,6 +208,48 @@ const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: 
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         findThread: (id) => Effect.succeed(byId.get(id) ?? null),
+        getThreadRecords: ((_threadId: ThreadId, _fields: unknown, filter?: { runIds?: [RunId] }) =>
+          Effect.succeed({
+            runs: (filter?.runIds ?? []).flatMap((runId) => {
+              const run = queuedRuns.get(runId);
+              return run === undefined ? [] : [{ id: runId, userMessageId: run.userMessageId }];
+            }),
+          })) as never,
+        getMessagesById: (_threadId, messageIds) =>
+          Effect.succeed(
+            new Map(
+              messageIds.flatMap((messageId) => {
+                const run = [...queuedRuns.values()].find((r) => r.userMessageId === messageId);
+                return run === undefined
+                  ? []
+                  : [
+                      [
+                        messageId,
+                        {
+                          id: messageId,
+                          ...(run.author === null
+                            ? {}
+                            : {
+                                author: {
+                                  kind: "collaborator",
+                                  collaboratorId: run.author,
+                                  name: "Bob",
+                                  initials: "B",
+                                  via: "client",
+                                },
+                              }),
+                        },
+                      ] as const,
+                    ];
+              }),
+            ) as never,
+          ),
+        getRuntimeRequest: (_threadId, requestId) =>
+          Effect.succeed(
+            (runtimeRequestKinds.has(requestId)
+              ? { id: requestId, kind: runtimeRequestKinds.get(requestId) }
+              : undefined) as never,
+          ),
       }),
     ),
     Layer.provide(
@@ -396,3 +454,251 @@ it("resolves what each command needs from a collaborator", () => {
     collaboratorCommandRequirement({ type: "prepared-run.release", commandId, threadId } as never),
   ).toEqual({ kind: "deny" });
 });
+
+it.effect("authorizes commands by level, guards and cascades, and quietly ignores read marks", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const asCarol = { kind: "collaborator", collaboratorId: carol, via: "client" } as const;
+    const commandId = CommandId.make("command:auth");
+    const at = (id: string) => ThreadId.make(id);
+    const authorize = (
+      command: Parameters<typeof access.authorizeCommand>[1],
+      actor: Parameters<typeof access.authorizeCommand>[0] = asBob,
+      cascade: ReadonlyArray<ThreadId> = [],
+    ) => access.authorizeCommand(actor, command, cascade);
+
+    expect(
+      yield* authorize({
+        type: "thread.visit",
+        commandId,
+        threadId: at("thread:read"),
+        visitedAt: iso,
+      }),
+    ).toBe("ignore");
+    expect(yield* authorize({ type: "thread.stop", commandId, threadId: at("thread:read") })).toBe(
+      "deny",
+    );
+    expect(yield* authorize({ type: "thread.stop", commandId, threadId: at("thread:write") })).toBe(
+      "allow",
+    );
+    expect(
+      yield* authorize({ type: "thread.stop", commandId, threadId: at("thread:grandchild") }),
+    ).toBe("allow");
+    // Owners and the server are never checked.
+    expect(
+      yield* authorize(
+        {
+          type: "thread.share.set",
+          commandId,
+          threadId: at("thread:secret"),
+          collaboratorId: bob,
+          access: "read",
+        },
+        { kind: "owner" },
+      ),
+    ).toBe("allow");
+    expect(
+      yield* authorize({
+        type: "thread.share.set",
+        commandId,
+        threadId: at("thread:write"),
+        collaboratorId: bob,
+        access: "write_full",
+      }),
+    ).toBe("deny");
+    // Server-internal commands are never a collaborator's.
+    expect(
+      yield* authorize({
+        type: "thread.background-work.settle",
+        commandId,
+        threadId: at("thread:write"),
+      } as never),
+    ).toBe("deny");
+
+    // Leaving names only yourself.
+    expect(
+      yield* authorize({
+        type: "thread.share.leave",
+        commandId,
+        threadId: at("thread:read"),
+        collaboratorId: bob,
+      }),
+    ).toBe("allow");
+    expect(
+      yield* authorize({
+        type: "thread.share.leave",
+        commandId,
+        threadId: at("thread:read"),
+        collaboratorId: carol,
+      }),
+    ).toBe("deny");
+
+    // write_content edits and cancels only the collaborator's own queued prompts.
+    const cancel = (runId: string) =>
+      authorize({
+        type: "queued-run.cancel",
+        commandId,
+        threadId: at("thread:write"),
+        runId: RunId.make(runId),
+      });
+    expect(yield* cancel("run:bobs")).toBe("allow");
+    expect(yield* cancel("run:owners")).toBe("deny");
+    expect(
+      yield* authorize(
+        {
+          type: "queued-run.cancel",
+          commandId,
+          threadId: at("thread:carols"),
+          runId: RunId.make("run:owners"),
+        },
+        asCarol,
+      ),
+    ).toBe("allow");
+
+    // Below full access a collaborator may answer questions, never approve tools or sign in.
+    const respond = (requestId: string, actor = asCarol) =>
+      authorize(
+        {
+          type: "runtime-request.respond",
+          commandId,
+          threadId: at("thread:carols"),
+          requestId: RuntimeRequestId.make(requestId),
+        },
+        actor,
+      );
+    expect(yield* respond("request:question")).toBe("allow");
+    expect(yield* respond("request:command")).toBe("deny");
+    expect(yield* respond("request:auth")).toBe("deny");
+    expect(
+      yield* authorize(
+        {
+          type: "thread.runtime-mode.set",
+          commandId,
+          threadId: at("thread:carols"),
+          runtimeMode: "full-access",
+        },
+        asCarol,
+      ),
+    ).toBe("deny");
+    expect(
+      yield* authorize(
+        {
+          type: "thread.runtime-mode.set",
+          commandId,
+          threadId: at("thread:carols"),
+          runtimeMode: "approval-required",
+        },
+        asCarol,
+      ),
+    ).toBe("allow");
+
+    // Deleting a thread changes its side chats and subagents too.
+    expect(
+      yield* authorize(
+        { type: "thread.delete", commandId, threadId: at("thread:carols") },
+        asCarol,
+        [at("thread:secret")],
+      ),
+    ).toBe("deny");
+    expect(
+      yield* authorize(
+        { type: "thread.delete", commandId, threadId: at("thread:carols") },
+        asCarol,
+      ),
+    ).toBe("allow");
+
+    // Fresh threads only in a project with a forkable live share.
+    const create = (projectId: ProjectId) =>
+      authorize({
+        type: "thread.create",
+        commandId,
+        threadId: at("thread:new"),
+        projectId,
+      } as never);
+    expect(yield* create(shared)).toBe("allow");
+    expect(yield* create(secret)).toBe("deny");
+
+    // A fenced agent stays within its thread and that thread's subagents.
+    const fenced = { kind: "fenced_thread", rootThreadId: at("thread:write") } as const;
+    expect(
+      yield* authorize({ type: "thread.stop", commandId, threadId: at("thread:child") }, fenced),
+    ).toBe("allow");
+    expect(
+      yield* authorize({ type: "thread.stop", commandId, threadId: at("thread:fork") }, fenced),
+    ).toBe("deny");
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("lets a collaborator's prompt carry only this thread's files and readable context", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const threadId = ThreadId.make("thread:write");
+    const attachment = (id: string) => ({
+      type: "image" as const,
+      id: ChatAttachmentId.make(id),
+      name: "a.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+    });
+    const send = (input: {
+      attachments?: ReadonlyArray<ReturnType<typeof attachment>>;
+      context?: unknown;
+    }) =>
+      access.authorizeCommand(asBob, {
+        type: "message.dispatch",
+        commandId: CommandId.make("command:send"),
+        threadId,
+        messageId: MessageId.make("message:send"),
+        text: "hi",
+        attachments: input.attachments ?? [],
+        ...(input.context === undefined ? {} : { context: input.context }),
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      } as never);
+    const own = attachment("thread-write-00000000-0000-4000-8000-000000000000-png");
+    const foreign = attachment("thread-secret-00000000-0000-4000-8000-000000000000-png");
+    expect(yield* send({ attachments: [own] })).toBe("allow");
+    expect(yield* send({ attachments: [foreign] })).toBe("deny");
+    const threadContext = (id: string) => ({
+      version: 1,
+      records: [
+        {
+          contextId: "ctx-1",
+          label: "x",
+          kind: "thread",
+          environmentId: "env",
+          threadId: id,
+          title: "x",
+        },
+      ],
+    });
+    expect(yield* send({ context: threadContext("thread:read") })).toBe("allow");
+    expect(yield* send({ context: threadContext("thread:secret") })).toBe("deny");
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("stamps a person, never the server or an agent acting for someone", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    expect(yield* access.attribution({ kind: "owner" })).toEqual({
+      kind: "owner",
+      name: "Alice Smith",
+      initials: "AS",
+      via: "client",
+    });
+    expect(
+      yield* access.attribution({ kind: "collaborator", collaboratorId: bob, via: "peer_link" }),
+    ).toEqual({
+      kind: "collaborator",
+      collaboratorId: bob,
+      name: "Bob",
+      initials: "B",
+      via: "peer_link",
+    });
+    expect(yield* access.attribution({ kind: "system" })).toBeUndefined();
+    expect(
+      yield* access.attribution({ kind: "collaborator", collaboratorId: bob, via: "local_agent" }),
+    ).toBeUndefined();
+  }).pipe(Effect.provide(layerAccess())),
+);

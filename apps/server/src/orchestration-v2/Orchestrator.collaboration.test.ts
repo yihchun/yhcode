@@ -1,0 +1,501 @@
+import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  type Collaborator,
+  type CollaboratorAccessLevel,
+  CollaboratorId,
+  CommandId,
+  MessageId,
+  type OrchestrationV2Command,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ThreadCollaborationState,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+import { CommandAccessActor, type ThreadAccessActor } from "../collaboration/CommandAccessActor.ts";
+import * as CollaboratorService from "../collaboration/CollaboratorService.ts";
+import * as ThreadAccessService from "../collaboration/ThreadAccessService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+
+const instanceId = ProviderInstanceId.make("codex");
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const adapter = {
+  instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("No provider process needed for access checks"),
+} as ProviderAdapter.ProviderAdapterV2["Service"];
+
+const bob = CollaboratorId.make("collab:bob");
+const carol = CollaboratorId.make("collab:carol");
+const asBob = { kind: "collaborator", collaboratorId: bob, via: "client" } as const;
+const asCarol = { kind: "collaborator", collaboratorId: carol, via: "client" } as const;
+const project = ProjectId.make("project:collab");
+const iso = "2026-12-01T00:00:00.000Z";
+
+const collaborators = new Map<CollaboratorId, Collaborator>([
+  [
+    bob,
+    {
+      id: bob,
+      name: "Bob",
+      initials: "B",
+      defaultAccess: "read",
+      createdAt: iso,
+      updatedAt: iso,
+    },
+  ],
+  [
+    carol,
+    {
+      id: carol,
+      name: "Carol",
+      initials: "C",
+      defaultAccess: "read",
+      runtimeModeCeiling: "approval-required",
+      createdAt: iso,
+      updatedAt: iso,
+    },
+  ],
+]);
+
+// The share cache EventSink keeps in step, and the order it heard about threads in.
+const cache = Ref.makeUnsafe(new Map<ThreadId, ThreadCollaborationState | null>());
+
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerProjections = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provide(layerDatabase),
+);
+const layerCollaborators = Layer.mock(CollaboratorService.CollaboratorService)({
+  get: (id) => Effect.succeed(Option.fromNullishOr(collaborators.get(id))),
+  directShares: (id) =>
+    Ref.get(cache).pipe(
+      Effect.map(
+        (threads) =>
+          new Map(
+            [...threads].flatMap(([threadId, collaboration]) => {
+              const share = collaboration?.shares.find((entry) => entry.collaboratorId === id);
+              return share === undefined ? [] : [[threadId, share.access] as const];
+            }),
+          ),
+      ),
+    ),
+  applyThreadCollaboration: (threadId, collaboration) =>
+    Ref.update(cache, (threads) => new Map(threads).set(threadId, collaboration)),
+});
+const layerAccess = ThreadAccessService.layer.pipe(
+  Layer.provide(layerCollaborators),
+  Layer.provide(layerProjections),
+  Layer.provide(ProjectStore.layer.pipe(Layer.provide(layerDatabase))),
+  Layer.provide(
+    ServerSettings.layerTest({ collaboratorSharingEnabled: true, ownerDisplayName: "Alice" }),
+  ),
+  Layer.provide(NodeServices.layer),
+);
+const layerTest = Layer.mergeAll(
+  layerDatabase,
+  layerProjections,
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "collaboration-access" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
+  ),
+).pipe(Layer.provideMerge(Layer.merge(layerAccess, layerCollaborators)));
+
+const as =
+  (actor: ThreadAccessActor) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provideService(CommandAccessActor, actor));
+
+const failureOf = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+
+let counter = 0;
+const nextCommandId = (label: string) => CommandId.make(`command:${label}:${++counter}`);
+
+const createThread = (
+  threadId: ThreadId,
+  runtimeMode: "full-access" | "approval-required",
+  projectId = project,
+) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.create",
+      commandId: nextCommandId("create"),
+      threadId,
+      projectId,
+      title: threadId,
+      modelSelection,
+      runtimeMode,
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  );
+
+const share = (
+  threadId: ThreadId,
+  collaboratorId: CollaboratorId,
+  access: CollaboratorAccessLevel,
+) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.share.set",
+      commandId: nextCommandId("share"),
+      threadId,
+      collaboratorId,
+      access,
+    }),
+  );
+
+const setModel = (threadId: ThreadId, commandId: CommandId, model = "gpt-6") =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.model-selection.set",
+      commandId,
+      threadId,
+      modelSelection: { ...modelSelection, model },
+    }),
+  );
+
+const send = (
+  threadId: ThreadId,
+  messageId: string,
+  extra: Partial<Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>> = {},
+) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: nextCommandId("send"),
+      threadId,
+      messageId: MessageId.make(messageId),
+      text: "hello",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+      ...extra,
+    }),
+  );
+
+const threadOf = (threadId: ThreadId) =>
+  Effect.flatMap(ProjectionStore.ProjectionStoreV2, (projections) =>
+    projections.getThread(threadId),
+  );
+
+it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
+  it.effect("shares project into the share index, watermark and cache in one commit", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:indexed");
+      yield* createThread(threadId, "full-access");
+      // A private thread leaves the share tables alone.
+      assert.deepEqual(
+        yield* sql`SELECT * FROM projection_thread_shares WHERE thread_id = ${threadId}`,
+        [],
+      );
+      assert.isFalse((yield* Ref.get(cache)).has(threadId));
+
+      const shared = yield* share(threadId, bob, "read");
+      const thread = yield* threadOf(threadId);
+      assert.equal(thread.collaboration?.kind, "collaboration");
+      assert.deepEqual(thread.collaboration?.mcpFence, {
+        kind: "thread_subagents",
+        rootThreadId: threadId,
+      });
+      assert.deepEqual(
+        yield* sql<{ collaborator_id: string; access: string }>`
+          SELECT collaborator_id, access FROM projection_thread_shares WHERE thread_id = ${threadId}
+        `,
+        [{ collaborator_id: bob, access: "read" }],
+      );
+      assert.deepEqual(
+        yield* sql<{ sequence: number }>`
+          SELECT sequence FROM collaborator_visibility_watermarks WHERE actor_key = ${bob}
+        `,
+        [{ sequence: shared.sequence }],
+      );
+      assert.equal((yield* Ref.get(cache)).get(threadId)?.shares[0]?.collaboratorId, bob);
+
+      // Unsharing removes the row; the fence stays, so the collaboration stays too.
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.share.remove",
+        commandId: nextCommandId("unshare"),
+        threadId,
+        collaboratorId: bob,
+      });
+      assert.deepEqual(
+        yield* sql`SELECT * FROM projection_thread_shares WHERE thread_id = ${threadId}`,
+        [],
+      );
+      assert.deepEqual((yield* threadOf(threadId)).collaboration?.shares, []);
+      assert.isDefined((yield* threadOf(threadId)).collaboration?.mcpFence);
+    }),
+  );
+
+  it.effect("refuses below the level before any receipt, so the id stays usable", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:levels");
+      yield* createThread(threadId, "full-access");
+      yield* share(threadId, bob, "read");
+      const commandId = nextCommandId("model");
+
+      const refused = failureOf(yield* Effect.exit(as(asBob)(setModel(threadId, commandId))));
+      assert.equal(refused?._tag, "OrchestratorThreadAccessDeniedError");
+      // A read mark is a silent no-op for a collaborator.
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const visit = yield* as(asBob)(
+        orchestrator.dispatch({
+          type: "thread.visit",
+          commandId: nextCommandId("visit"),
+          threadId,
+          visitedAt: iso,
+        }),
+      );
+      assert.deepEqual(visit.storedEvents, []);
+      assert.isNull((yield* threadOf(threadId)).lastVisitedAt);
+
+      // The refusal recorded nothing, so the same id still runs once access allows it.
+      yield* share(threadId, bob, "write_content");
+      const accepted = yield* as(asBob)(setModel(threadId, commandId));
+      assert.isFalse(accepted.replayed === true);
+      assert.equal((yield* threadOf(threadId)).modelSelection.model, "gpt-6");
+      // Lifecycle stays the owner's at write_content.
+      const settle = failureOf(
+        yield* Effect.exit(
+          as(asBob)(
+            orchestrator.dispatch({
+              type: "thread.settle",
+              commandId: nextCommandId("settle"),
+              threadId,
+            }),
+          ),
+        ),
+      );
+      assert.equal(settle?._tag, "OrchestratorThreadAccessDeniedError");
+    }),
+  );
+
+  it.effect("never names another thread when a collaborator reuses its command id", () =>
+    Effect.gen(function* () {
+      const privateThread = ThreadId.make("thread:private-receipt");
+      const sharedThread = ThreadId.make("thread:shared-receipt");
+      yield* createThread(privateThread, "full-access");
+      yield* createThread(sharedThread, "full-access");
+      yield* share(sharedThread, bob, "write_content");
+      const commandId = nextCommandId("reused");
+      yield* setModel(privateThread, commandId);
+
+      const failure = failureOf(yield* Effect.exit(as(asBob)(setModel(sharedThread, commandId))));
+      assert.equal(failure?._tag, "OrchestratorThreadAccessDeniedError");
+      assert.notInclude(failure?.message ?? "", privateThread);
+      // The owner still gets the precise conflict.
+      const ownerFailure = failureOf(yield* Effect.exit(setModel(sharedThread, commandId)));
+      assert.equal(ownerFailure?._tag, "OrchestratorCommandIdConflictError");
+    }),
+  );
+
+  it.effect("stamps who sent a prompt only on shared threads and only for people", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const privateThread = ThreadId.make("thread:private-author");
+      const sharedThread = ThreadId.make("thread:shared-author");
+      yield* createThread(privateThread, "full-access");
+      yield* createThread(sharedThread, "full-access");
+      yield* share(sharedThread, bob, "write_content");
+      const authorOf = (threadId: ThreadId, messageId: string) =>
+        projections
+          .getMessagesById(threadId, [MessageId.make(messageId)])
+          .pipe(Effect.map((messages) => messages.get(MessageId.make(messageId))));
+
+      yield* as({ kind: "owner" })(send(privateThread, "message:private-owner"));
+      assert.notProperty(yield* authorOf(privateThread, "message:private-owner"), "author");
+
+      yield* as(asBob)(
+        send(sharedThread, "message:bob", { dispatchMode: { type: "queue_after_active" } }),
+      );
+      assert.deepEqual((yield* authorOf(sharedThread, "message:bob"))?.author, {
+        kind: "collaborator",
+        collaboratorId: bob,
+        name: "Bob",
+        initials: "B",
+        via: "client",
+      });
+      // The server and agents acting for someone keep their own attribution.
+      yield* send(sharedThread, "message:system", { dispatchMode: { type: "queue_after_active" } });
+      assert.notProperty(yield* authorOf(sharedThread, "message:system"), "author");
+      yield* as({ kind: "collaborator", collaboratorId: bob, via: "local_agent" })(
+        send(sharedThread, "message:agent", { dispatchMode: { type: "queue_after_active" } }),
+      );
+      assert.notProperty(yield* authorOf(sharedThread, "message:agent"), "author");
+    }),
+  );
+
+  it.effect("persists a capped collaborator's ceiling on the run and refuses work above it", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const broad = ThreadId.make("thread:broad");
+      const narrow = ThreadId.make("thread:narrow");
+      yield* createThread(broad, "full-access");
+      yield* createThread(narrow, "approval-required");
+      yield* share(broad, carol, "write_content");
+      yield* share(narrow, carol, "write_content");
+
+      const above = failureOf(yield* Effect.exit(as(asCarol)(send(broad, "message:above"))));
+      assert.equal(above?._tag, "OrchestratorThreadAccessDeniedError");
+
+      yield* as(asCarol)(send(narrow, "message:within"));
+      const { runs } = yield* projections.getThreadRecords(narrow, ["runs"]);
+      assert.equal(
+        runs.find((run) => run.userMessageId === MessageId.make("message:within"))
+          ?.runtimeModeCeiling,
+        "approval-required",
+      );
+      const raise = failureOf(
+        yield* Effect.exit(
+          as(asCarol)(
+            Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+              orchestrator.dispatch({
+                type: "thread.runtime-mode.set",
+                commandId: nextCommandId("raise"),
+                threadId: narrow,
+                runtimeMode: "full-access",
+              }),
+            ),
+          ),
+        ),
+      );
+      assert.equal(raise?._tag, "OrchestratorThreadAccessDeniedError");
+    }),
+  );
+
+  it.effect("gives a collaborator's new thread and fork to them alone, within their ceiling", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const elsewhere = ProjectId.make("project:fork-only");
+      const source = ThreadId.make("thread:fork-source");
+      yield* createThread(source, "full-access", elsewhere);
+      yield* share(source, carol, "read");
+
+      const launched = ThreadId.make("thread:carols-own");
+      const refused = failureOf(
+        yield* Effect.exit(as(asCarol)(createThread(launched, "full-access", elsewhere))),
+      );
+      assert.equal(refused?._tag, "OrchestratorThreadAccessDeniedError");
+
+      yield* share(source, carol, "read_fork");
+      yield* as(asCarol)(createThread(launched, "full-access", elsewhere));
+      const created = yield* threadOf(launched);
+      assert.equal(created.runtimeMode, "approval-required");
+      assert.deepEqual(created.collaboration?.mcpFence, {
+        kind: "collaborator",
+        collaboratorId: carol,
+      });
+      assert.equal(created.collaboration?.kind, "borrowed");
+      assert.equal(created.collaboration?.createdByCollaboratorId, carol);
+      assert.deepEqual(
+        created.collaboration?.shares.map((entry) => [entry.collaboratorId, entry.access]),
+        [[carol, "write_full"]],
+      );
+      // A second person joining a borrowed thread makes it multi-party.
+      yield* share(launched, bob, "read");
+      assert.deepEqual((yield* threadOf(launched)).collaboration?.mcpFence, {
+        kind: "thread_subagents",
+        rootThreadId: launched,
+      });
+
+      const fork = ThreadId.make("thread:carols-fork");
+      yield* as(asCarol)(
+        orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: nextCommandId("fork"),
+          sourceThreadId: source,
+          targetThreadId: fork,
+          sourcePoint: { type: "latest_stable" },
+          // A side chat needs no finished source run, which this harness never makes.
+          sideChat: true,
+          createdBy: "user",
+          creationSource: "web",
+        } as never),
+      );
+      const forked = yield* threadOf(fork);
+      assert.equal(forked.collaboration?.createdByCollaboratorId, carol);
+      assert.equal(forked.runtimeMode, "approval-required");
+    }),
+  );
+
+  it.effect("lets a collaborator leave only a direct share and names the granting thread", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parent = ThreadId.make("thread:leave-parent");
+      yield* createThread(parent, "full-access");
+      yield* share(parent, bob, "write_content");
+      const leave = (threadId: ThreadId, collaboratorId = bob) =>
+        orchestrator.dispatch({
+          type: "thread.share.leave",
+          commandId: nextCommandId("leave"),
+          threadId,
+          collaboratorId,
+        });
+
+      const someoneElse = failureOf(yield* Effect.exit(as(asBob)(leave(parent, carol))));
+      assert.equal(someoneElse?._tag, "OrchestratorThreadAccessDeniedError");
+      yield* as(asBob)(leave(parent));
+      assert.deepEqual((yield* threadOf(parent)).collaboration?.shares, []);
+      const again = failureOf(yield* Effect.exit(as(asBob)(leave(parent))));
+      assert.equal(again?._tag, "OrchestratorThreadAccessDeniedError");
+    }),
+  );
+
+  it.effect("drops the fence on the owner's fresh start once nobody is shared", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:fence");
+      yield* createThread(threadId, "full-access");
+      yield* share(threadId, bob, "write_content");
+      // Still shared: a fresh start keeps the fence.
+      yield* send(threadId, "message:fresh-shared", { freshContext: true });
+      assert.isDefined((yield* threadOf(threadId)).collaboration?.mcpFence);
+
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.share.remove",
+        commandId: nextCommandId("unshare"),
+        threadId,
+        collaboratorId: bob,
+      });
+      // Unsharing alone leaves it: the agent's context still holds what Bob saw.
+      assert.isDefined((yield* threadOf(threadId)).collaboration?.mcpFence);
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: nextCommandId("stop"),
+        threadId,
+      });
+      yield* as({ kind: "owner" })(send(threadId, "message:fresh-private", { freshContext: true }));
+      // Nothing left to say, so the thread is private again and sends no collaboration bytes.
+      assert.notProperty(yield* threadOf(threadId), "collaboration");
+    }),
+  );
+});

@@ -1,4 +1,5 @@
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -24,7 +25,13 @@ export const AttachmentUploadRecord = Schema.Struct({
 });
 export type AttachmentUploadRecord = typeof AttachmentUploadRecord.Type;
 
-/** Who uploaded each pending attachment and where it is meant to go. */
+/** A pending upload's file is swept after a day; its record goes no later. */
+const ATTACHMENT_UPLOAD_RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Who uploaded each pending attachment and where it is meant to go. A record ends once its upload
+ * is accepted into a message, or when a later upload finds it older than the pending file's life.
+ */
 export class AttachmentUploadRepository extends Context.Service<
   AttachmentUploadRepository,
   {
@@ -35,6 +42,9 @@ export class AttachmentUploadRepository extends Context.Service<
       attachmentId: string,
     ) => Effect.Effect<Option.Option<AttachmentUploadRecord>, AttachmentUploadRepositoryError>;
     readonly remove: (attachmentId: string) => Effect.Effect<void, AttachmentUploadRepositoryError>;
+    readonly removeMany: (
+      attachmentIds: ReadonlyArray<string>,
+    ) => Effect.Effect<void, AttachmentUploadRepositoryError>;
   }
 >()("t3/persistence/AttachmentUploads/AttachmentUploadRepository") {}
 
@@ -56,6 +66,15 @@ const make = Effect.gen(function* () {
   return AttachmentUploadRepository.of({
     record: Effect.fn("AttachmentUploadRepository.record")(
       function* (upload) {
+        const createdAt = DateTime.make(upload.createdAt);
+        if (Option.isSome(createdAt)) {
+          const cutoff = DateTime.formatIso(
+            DateTime.subtract(createdAt.value, {
+              milliseconds: ATTACHMENT_UPLOAD_RECORD_MAX_AGE_MS,
+            }),
+          );
+          yield* sql`DELETE FROM attachment_uploads WHERE created_at < ${cutoff}`;
+        }
         // An id names one upload; a second record for it must not change its owner.
         yield* sql`
           INSERT INTO attachment_uploads (
@@ -84,6 +103,16 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(
         (cause) => new PersistenceSqlError({ operation: "removeAttachmentUpload", cause }),
+      ),
+    ),
+    removeMany: Effect.fn("AttachmentUploadRepository.removeMany")(
+      function* (attachmentIds) {
+        for (const attachmentId of attachmentIds) {
+          yield* sql`DELETE FROM attachment_uploads WHERE attachment_id = ${attachmentId}`;
+        }
+      },
+      Effect.mapError(
+        (cause) => new PersistenceSqlError({ operation: "removeAttachmentUploads", cause }),
       ),
     ),
   });

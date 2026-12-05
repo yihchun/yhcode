@@ -189,6 +189,10 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.user-input.dismiss":
     case "checkpoint.rollback":
     case "provider.switch":
+    case "thread.share.set":
+    case "thread.share.remove":
+    case "thread.share.leave":
+    case "thread.collaboration.kind.set":
       return [command.threadId];
     case "delegated_task.request":
     case "delegated_task.wake-policy":

@@ -1,0 +1,154 @@
+import {
+  type CollaboratorAccessLevel,
+  type CollaboratorId,
+  type MessageAuthorAttribution,
+  type MessageId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type ThreadCollaborationState,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+type Collaboration = ThreadCollaborationState | undefined;
+
+/** A state with nothing left to say is dropped, so the thread goes back to sending no bytes. */
+const settled = (collaboration: ThreadCollaborationState): ThreadCollaborationState | null =>
+  collaboration.shares.length === 0 &&
+  collaboration.mcpFence === undefined &&
+  collaboration.createdByCollaboratorId === undefined
+    ? null
+    : collaboration;
+
+/**
+ * A borrowed thread stays fenced to its one collaborator. Any other share makes the thread
+ * multi-party, fenced to itself and its subagents; that fence never narrows again.
+ */
+export function withShare(
+  thread: Pick<OrchestrationV2AppThread, "id"> & { readonly collaboration?: Collaboration },
+  collaboratorId: CollaboratorId,
+  access: CollaboratorAccessLevel,
+  now: DateTime.Utc,
+): ThreadCollaborationState {
+  const current = thread.collaboration;
+  const at = DateTime.formatIso(now);
+  const existing = current?.shares.find((share) => share.collaboratorId === collaboratorId);
+  const shares = [
+    ...(current?.shares.filter((share) => share.collaboratorId !== collaboratorId) ?? []),
+    { collaboratorId, access, grantedAt: existing?.grantedAt ?? at, updatedAt: at },
+  ];
+  const borrowedBy = current?.createdByCollaboratorId;
+  const soleBorrower =
+    current?.mcpFence?.kind !== "thread_subagents" &&
+    borrowedBy !== undefined &&
+    shares.every((share) => share.collaboratorId === borrowedBy);
+  return {
+    kind: current?.kind ?? "collaboration",
+    ...(borrowedBy === undefined ? {} : { createdByCollaboratorId: borrowedBy }),
+    mcpFence: soleBorrower
+      ? { kind: "collaborator", collaboratorId: borrowedBy }
+      : { kind: "thread_subagents", rootThreadId: thread.id },
+    shares,
+  };
+}
+
+/** Unsharing leaves the fence: the agent's context still holds what the collaborator saw. */
+export function withoutShare(
+  collaboration: ThreadCollaborationState,
+  collaboratorId: CollaboratorId,
+): ThreadCollaborationState | null {
+  return settled({
+    ...collaboration,
+    shares: collaboration.shares.filter((share) => share.collaboratorId !== collaboratorId),
+  });
+}
+
+/** A thread a collaborator creates or forks: theirs alone besides the owner, and fenced to them. */
+export function borrowedBy(
+  collaboratorId: CollaboratorId,
+  now: DateTime.Utc,
+): ThreadCollaborationState {
+  const at = DateTime.formatIso(now);
+  return {
+    kind: "borrowed",
+    createdByCollaboratorId: collaboratorId,
+    mcpFence: { kind: "collaborator", collaboratorId },
+    shares: [{ collaboratorId, access: "write_full", grantedAt: at, updatedAt: at }],
+  };
+}
+
+/** An owner's fork keeps none of the source's people, only its fence: the history comes along. */
+export function ownerForkCollaboration(source: Collaboration): ThreadCollaborationState | null {
+  return source?.mcpFence === undefined
+    ? null
+    : { kind: source.kind, mcpFence: source.mcpFence, shares: [] };
+}
+
+/**
+ * An owner's fresh-context run, once nobody is shared, drops the fence. Returns the next state,
+ * or undefined when the run leaves it as it is.
+ */
+export function releasedFence(
+  collaboration: Collaboration,
+  byCollaborator: boolean,
+): ThreadCollaborationState | null | undefined {
+  if (collaboration?.mcpFence === undefined || collaboration.shares.length > 0) return undefined;
+  if (byCollaborator) return undefined;
+  const { mcpFence: _released, ...rest } = collaboration;
+  return settled(rest);
+}
+
+/** The share that grants `collaboratorId` on this thread, if it is its own. */
+export const directShare = (collaboration: Collaboration, collaboratorId: CollaboratorId) =>
+  collaboration?.shares.find((share) => share.collaboratorId === collaboratorId);
+
+const sameAuthor = (left: MessageAuthorAttribution, right: MessageAuthorAttribution) =>
+  left.kind === right.kind &&
+  (left.kind === "owner" ||
+    (right.kind === "collaborator" && left.collaboratorId === right.collaboratorId));
+
+/** Stamps a prompt's attribution on its message and timeline rows. */
+export function stampAuthor(
+  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  messageId: MessageId,
+  attribution: {
+    readonly author?: MessageAuthorAttribution | undefined;
+    readonly editedBy?: MessageAuthorAttribution | undefined;
+  },
+): ReadonlyArray<OrchestrationV2DomainEvent> {
+  const fields = {
+    ...(attribution.author === undefined ? {} : { author: attribution.author }),
+    ...(attribution.editedBy === undefined ? {} : { editedBy: attribution.editedBy }),
+  };
+  if (fields.author === undefined && fields.editedBy === undefined) return events;
+  return events.map((event) =>
+    event.type === "message.updated" && event.payload.id === messageId
+      ? { ...event, payload: { ...event.payload, ...fields } }
+      : event.type === "turn-item.updated" &&
+          event.payload.type === "user_message" &&
+          event.payload.messageId === messageId
+        ? { ...event, payload: { ...event.payload, ...fields } }
+        : event,
+  );
+}
+
+/** A queued edit keeps who sent the prompt and records the editor when that is someone else. */
+export function stampEditor(
+  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  editor: MessageAuthorAttribution,
+): ReadonlyArray<OrchestrationV2DomainEvent> {
+  const edited = (author: MessageAuthorAttribution | undefined) =>
+    author !== undefined && sameAuthor(author, editor) ? {} : { editedBy: editor };
+  return events.map((event) =>
+    event.type === "message.updated" && event.payload.role === "user"
+      ? { ...event, payload: { ...event.payload, ...edited(event.payload.author) } }
+      : event.type === "turn-item.updated" && event.payload.type === "user_message"
+        ? { ...event, payload: { ...event.payload, ...edited(event.payload.author) } }
+        : event,
+  );
+}
+
+/** A prompt a collaborator wrote or edited keeps the fence through a fresh start. */
+export const collaboratorTouched = (message: {
+  readonly author?: MessageAuthorAttribution | undefined;
+  readonly editedBy?: MessageAuthorAttribution | undefined;
+}) => message.author?.kind === "collaborator" || message.editedBy?.kind === "collaborator";

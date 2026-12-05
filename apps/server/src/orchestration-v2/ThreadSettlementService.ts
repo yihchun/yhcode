@@ -48,6 +48,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
 export interface SettlementPullRequest {
   readonly state: "open" | "closed" | "merged";
@@ -801,6 +802,25 @@ export const make = Effect.gen(function* () {
   const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
 
+  const checkoutStillBusy = Effect.fnUntraced(function* (threadId: ThreadId, worktreePath: string) {
+    const key = normalizeProjectPathForComparison(worktreePath);
+    for (const sibling of yield* projections.getThreadWorktreePaths()) {
+      if (
+        sibling.threadId === threadId ||
+        normalizeProjectPathForComparison(sibling.worktreePath) !== key
+      ) {
+        continue;
+      }
+      const thread = yield* projections
+        .getThread(sibling.threadId)
+        .pipe(Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }));
+      if (thread !== null && thread.deletedAt === null && thread.settledOverride !== "settled") {
+        return true;
+      }
+    }
+    return false;
+  });
+
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
     function* (threadId: ThreadId, queuedAt: DateTime.Utc) {
@@ -845,6 +865,10 @@ export const make = Effect.gen(function* () {
         );
         if (parent?.worktreePath === worktreePath) return yield* dequeue;
       }
+      // Any other live thread in the checkout, a fork or a collaborator's thread included, may
+      // still be working there; the last of them to settle runs the script. Scripts run one at a
+      // time, so two settlements never both see the other as busy.
+      if (yield* checkoutStillBusy(threadId, worktreePath)) return yield* dequeue;
       const run = yield* projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CollaboratorId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -112,7 +113,12 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: {
+    readonly sideChat?: boolean;
+    readonly collaborator?: NonNullable<
+      Parameters<ThreadForkService.ThreadForkServiceV2Shape["plan"]>[0]["collaborator"]
+    >;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -375,5 +381,68 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
+  }),
+);
+
+it.effect("gives a collaborator's fork to them alone, keeping only the link fence", () =>
+  Effect.gen(function* () {
+    const carol = CollaboratorId.make("collab:carol");
+    const sourceRun = makeSourceRun("completed");
+    const linkOrigin = { sessionId: "mcp-session:collaborator-fork", label: "Linked laptop" };
+    const sourceThread: OrchestrationV2AppThread = {
+      ...makeSourceThread(),
+      linkOrigin,
+      tags: ["private"],
+      issues: [],
+      rollbackRequestId: CommandId.make("command:rollback"),
+      collaboration: {
+        kind: "collaboration",
+        mcpFence: { kind: "thread_subagents", rootThreadId: sourceThreadId },
+        shares: [
+          {
+            collaboratorId: carol,
+            access: "read_fork",
+            grantedAt: "2026-07-24T09:00:00.000Z",
+            updatedAt: "2026-07-24T09:00:00.000Z",
+          },
+        ],
+      },
+    };
+    const projection = { ...makeSourceProjection(sourceRun), thread: sourceThread };
+    const forked = (yield* planFork(sourceRun, projection, {
+      collaborator: { collaboratorId: carol, runtimeModeCeiling: "auto-accept-edits" },
+    })).targetThread;
+
+    assert.deepEqual(forked.linkOrigin, linkOrigin);
+    assert.equal(forked.runtimeMode, "auto-accept-edits");
+    for (const field of ["tags", "issues", "pullRequests", "rollbackRequestId"] as const) {
+      assert.notProperty(forked, field);
+    }
+    assert.isNull(forked.guestShare);
+    assert.deepEqual(forked.collaboration, {
+      kind: "borrowed",
+      createdByCollaboratorId: carol,
+      mcpFence: { kind: "collaborator", collaboratorId: carol },
+      shares: [
+        {
+          collaboratorId: carol,
+          access: "write_full",
+          grantedAt: DateTime.formatIso(forkCreatedAt),
+          updatedAt: DateTime.formatIso(forkCreatedAt),
+        },
+      ],
+    });
+
+    // The owner's fork keeps no people, only the fence its inherited history needs.
+    const ownerFork = (yield* planFork(sourceRun, projection)).targetThread;
+    assert.deepEqual(ownerFork.collaboration, {
+      kind: "collaboration",
+      mcpFence: { kind: "thread_subagents", rootThreadId: sourceThreadId },
+      shares: [],
+    });
+    assert.deepEqual(ownerFork.tags, ["private"]);
+    // A private source makes a private fork with no collaboration at all.
+    const privateFork = (yield* planFork(sourceRun)).targetThread;
+    assert.notProperty(privateFork, "collaboration");
   }),
 );

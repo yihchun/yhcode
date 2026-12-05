@@ -550,6 +550,8 @@ const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
   "thread.active-reordered",
   "thread.model-selection-updated",
   "thread.provider-switched",
+  // Sharing leaves updatedAt alone, so the share dialog waits on this receipt.
+  "thread.collaboration-updated",
 ]);
 
 /** Focused subagents receive these updates through their thread subscription. */
@@ -693,7 +695,11 @@ export function dedupeShellEnrichment<E, R>(
     return stream.pipe(
       Stream.filter((item) => {
         if (item.kind !== "snapshot") {
-          if (item.kind === "project.updated" || item.kind === "project.removed")
+          if (
+            item.kind === "project.updated" ||
+            item.kind === "project.removed" ||
+            item.kind === "visibility.delta"
+          )
             previous = undefined;
           return true;
         }

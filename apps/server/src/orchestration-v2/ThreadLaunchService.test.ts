@@ -88,6 +88,7 @@ import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 
 const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
@@ -2396,6 +2397,45 @@ it.effect("keeps the first message from starting during blocking worktree setup"
       yield* tracker.awaitWorkspaceRelease(threadId);
       yield* send("after-setup");
       assert.equal((yield* threads.getThreadProjection(threadId)).runs[0]?.status, "starting");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("prepares a launch as the server, not as whoever launched it", () =>
+  Effect.gen(function* () {
+    const actors: Array<readonly [string, string]> = [];
+    const harness = makeHarness({
+      dispatch: (command, dispatch) =>
+        Effect.gen(function* () {
+          const actor = yield* CommandAccessActor;
+          actors.push([command.type, actor.kind]);
+          return yield* dispatch(command);
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId } = yield* launches
+        .launch(
+          launchInput({
+            command: "command:launch:as-server",
+            thread: "thread:launch:as-server",
+            message: "Prepare as the server",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        )
+        .pipe(Effect.provideService(CommandAccessActor, { kind: "owner" }));
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      yield* tracker.awaitWorkspaceRelease(threadId);
+      // Owner-only follow-ups would fail a collaborator's ingress rules and mis-stamp authors.
+      assert.deepEqual(
+        actors.filter(([type]) => type === "thread.create"),
+        [["thread.create", "owner"]],
+      );
+      const background = actors.filter(
+        ([type]) => type.startsWith("prepared-run.") || type === "thread.metadata.update",
+      );
+      assert.isAbove(background.length, 0);
+      assert.isTrue(background.every(([, kind]) => kind === "system"));
     }).pipe(Effect.provide(harness.layer));
   }),
 );

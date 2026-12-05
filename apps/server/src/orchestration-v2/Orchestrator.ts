@@ -1,4 +1,5 @@
 import type {
+  CollaboratorId,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -27,6 +28,8 @@ import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ChatAttachment,
   CommandId,
+  ThreadShareError,
+  type ThreadCollaborationState,
   type GuestMessageId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
@@ -171,7 +174,15 @@ import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
-import { EventSinkV2 } from "./EventSink.ts";
+import { EventSinkCommandRefusedError, EventSinkV2 } from "./EventSink.ts";
+import { CommandAccessActor, type ThreadAccessActor } from "../collaboration/CommandAccessActor.ts";
+import {
+  type CommandAuthorization,
+  MAX_INHERITANCE_DEPTH,
+  resolveCollaboratorAccess,
+  ThreadAccessService,
+} from "../collaboration/ThreadAccessService.ts";
+import * as ThreadCollaboration from "./ThreadCollaboration.ts";
 import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,
@@ -363,6 +374,7 @@ export class OrchestratorProviderSelectionBusyError extends Schema.TaggedError<O
 }
 
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
+const isCommandRefused = Schema.is(EventSinkCommandRefusedError);
 
 /** The ceiling refusal under however many dispatch errors wrapped it on the way out. */
 function runtimePolicyCeilingCause(error: unknown) {
@@ -415,6 +427,20 @@ export class OrchestratorCommandIdConflictError extends Schema.TaggedError<Orche
   }
 }
 
+/** A collaborator or fenced agent acting outside its grants. Never names another thread. */
+export class OrchestratorThreadAccessDeniedError extends Schema.TaggedError<OrchestratorThreadAccessDeniedError>()(
+  "OrchestratorThreadAccessDeniedError",
+  {
+    commandId: CommandId,
+    commandType: Schema.String,
+    detail: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    return this.detail ?? "You do not have access to do that on this thread.";
+  }
+}
+
 export const OrchestratorV2Error = Schema.Union([
   OrchestratorDispatchError,
   OrchestratorThreadAlreadyExistsError,
@@ -429,6 +455,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorThreadAccessDeniedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -750,6 +777,10 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
     case "provider.switch":
+    case "thread.share.set":
+    case "thread.share.remove":
+    case "thread.share.leave":
+    case "thread.collaboration.kind.set":
       return command.threadId;
     case "delegated_task.request":
     case "delegated_task.remote.request":
@@ -1781,6 +1812,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
+  // Absent only in tests that never bind a collaborator; with it absent every collaborator is refused.
+  const threadAccess = yield* Effect.serviceOption(ThreadAccessService);
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
@@ -2745,6 +2778,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (isRuntimeModeAbove(projection.thread.runtimeMode, runtimeModeCeiling?.maxRuntimeMode)) {
         return;
       }
+      // A collaborator's run waits the same way, under both its queued ceiling and their live one.
+      if (isRuntimeModeAbove(projection.thread.runtimeMode, queuedRun.runtimeModeCeiling)) return;
+      const queuedAuthor = queuedMessage?.author;
+      if (
+        queuedAuthor?.kind === "collaborator" &&
+        isRuntimeModeAbove(
+          projection.thread.runtimeMode,
+          yield* collaboratorCeiling(queuedAuthor.collaboratorId),
+        )
+      ) {
+        return;
+      }
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
       const failedRun = latestExecutedRun(projection.runs);
       const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
@@ -2879,6 +2924,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const supersededForkTransfer =
         freshContext && queuedMessage.scheduledTaskId === undefined
           ? pendingForkTransferForThread(projection)
+          : undefined;
+      // A fresh start drops a fence only once nobody is shared and the prompt is the owner's.
+      const releasedFence =
+        freshContext && queuedMessage.scheduledTaskId === undefined
+          ? ThreadCollaboration.releasedFence(
+              projection.thread.collaboration,
+              ThreadCollaboration.collaboratorTouched(queuedMessage),
+            )
           : undefined;
       const activeProviderThread = dispatchProviderThread(projection, queuedMessage, freshContext);
       const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
@@ -3305,6 +3358,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(queuedMessage.linkedSender === undefined
             ? {}
             : { linkedSender: queuedMessage.linkedSender }),
+          ...(queuedMessage.author === undefined ? {} : { author: queuedMessage.author }),
+          ...(queuedMessage.editedBy === undefined ? {} : { editedBy: queuedMessage.editedBy }),
           ...(queuedMessage.idleCompaction === undefined
             ? {}
             : { idleCompaction: queuedMessage.idleCompaction }),
@@ -3491,6 +3546,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   queuedRun.providerInstanceId,
                   now,
                 ),
+              ]),
+          ...(releasedFence === undefined
+            ? []
+            : [
+                {
+                  type: "thread.collaboration-updated" as const,
+                  threadId,
+                  providerInstanceId: queuedRun.providerInstanceId,
+                  occurredAt: now,
+                  payload: { collaboration: releasedFence },
+                },
               ]),
           ...(handoffTurnItem === null
             ? []
@@ -3843,7 +3909,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         left.afterRunOrdinal - right.afterRunOrdinal || left.item.ordinal - right.item.ordinal,
     );
     for (const { run, message, steer, afterRunOrdinal } of placed) {
-      yield* dispatchWithReceiptEffect({
+      yield* asSystem(dispatchWithReceiptEffect)({
         type: "message.dispatch",
         commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
         threadId,
@@ -3868,6 +3934,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: message.scheduledTaskId }),
         ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
         ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+        ...(message.author === undefined ? {} : { author: message.author }),
+        ...(message.editedBy === undefined ? {} : { editedBy: message.editedBy }),
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -4391,6 +4459,111 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
+  });
+
+  const dispatchThreadCollaboration = Effect.fn("orchestrationV2.dispatch.threadCollaboration")(
+    function* (
+      command: Extract<
+        OrchestrationV2Command,
+        {
+          readonly type:
+            | "thread.share.set"
+            | "thread.share.remove"
+            | "thread.share.leave"
+            | "thread.collaboration.kind.set";
+        }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const refuse = (cause: ThreadShareError) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (thread.deletedAt !== null) {
+        return yield* refuse(new ThreadShareError({ reason: "thread_not_found" }));
+      }
+      const now = yield* DateTime.now;
+      const current = thread.collaboration;
+      let next: ThreadCollaborationState | null;
+      switch (command.type) {
+        case "thread.share.set": {
+          const existing = ThreadCollaboration.directShare(current, command.collaboratorId);
+          const refusal = Option.isNone(threadAccess)
+            ? ("disabled" as const)
+            : yield* threadAccess.value
+                .shareRefusal(command.collaboratorId, command.access, existing?.access)
+                .pipe(mapDispatchError(command));
+          if (refusal !== undefined)
+            return yield* refuse(new ThreadShareError({ reason: refusal }));
+          next = ThreadCollaboration.withShare(thread, command.collaboratorId, command.access, now);
+          break;
+        }
+        case "thread.share.remove":
+        case "thread.share.leave": {
+          if (
+            current !== undefined &&
+            ThreadCollaboration.directShare(current, command.collaboratorId)
+          ) {
+            next = ThreadCollaboration.withoutShare(current, command.collaboratorId);
+            break;
+          }
+          if (command.type === "thread.share.remove") return;
+          const granting = yield* grantingAncestor(thread, command.collaboratorId);
+          return yield* refuse(
+            granting === undefined
+              ? new ThreadShareError({ reason: "not_shared" })
+              : new ThreadShareError({ reason: "inherited_share", grantingThreadId: granting }),
+          );
+        }
+        case "thread.collaboration.kind.set":
+          if (current === undefined) {
+            return yield* refuse(new ThreadShareError({ reason: "not_shared" }));
+          }
+          if (current.kind === command.kind) return;
+          next = { ...current, kind: command.kind };
+          break;
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.collaboration-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { collaboration: next },
+      });
+    },
+  );
+
+  /** The ancestor whose share a subagent inherits for `collaboratorId`, if any. */
+  const grantingAncestor = Effect.fnUntraced(function* (
+    thread: OrchestrationV2AppThread,
+    collaboratorId: CollaboratorId,
+  ) {
+    let current: OrchestrationV2AppThread | null = thread;
+    for (let depth = 0; current !== null && depth <= MAX_INHERITANCE_DEPTH; depth++) {
+      if (ThreadCollaboration.directShare(current.collaboration, collaboratorId)) {
+        return current.id;
+      }
+      if (
+        current.lineage.relationshipToParent !== "subagent" ||
+        current.lineage.parentThreadId === null
+      ) {
+        return undefined;
+      }
+      current = yield* findThread(current.lineage.parentThreadId);
+    }
+    return undefined;
   });
 
   const dispatchThreadVisit = Effect.fn("orchestrationV2.dispatch.threadVisit")(function* (
@@ -6534,6 +6707,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       sourceRun === null ? undefined : providerThreadForRun(sourceProjection, sourceRun);
     const now = command.createdAt ?? (yield* DateTime.now);
     const emitEvent = emit(events, command);
+    const forkActor = yield* CommandAccessActor;
+    const forkingCollaborator =
+      forkActor.kind === "collaborator"
+        ? {
+            collaboratorId: forkActor.collaboratorId,
+            runtimeModeCeiling: yield* collaboratorCeiling(forkActor.collaboratorId),
+          }
+        : undefined;
     const transferId = yield* mapDispatchError(command)(
       idAllocator.allocate.contextTransfer({
         sourceThreadId: sourceProjection.thread.id,
@@ -6561,6 +6742,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
+        ...(forkingCollaborator === undefined ? {} : { collaborator: forkingCollaborator }),
       })
       .pipe(mapDispatchError(command));
 
@@ -6842,6 +7024,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
     readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
+    readonly author?: OrchestrationV2ConversationMessage["author"];
+    readonly editedBy?: OrchestrationV2ConversationMessage["editedBy"];
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
@@ -6997,6 +7181,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { scheduledTaskId: input.scheduledTaskId }),
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
+          ...(input.author === undefined ? {} : { author: input.author }),
+          ...(input.editedBy === undefined ? {} : { editedBy: input.editedBy }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
           id: input.messageId,
           threadId: input.command.threadId,
@@ -7018,6 +7204,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { scheduledTaskId: input.scheduledTaskId }),
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
+          ...(input.author === undefined ? {} : { author: input.author }),
+          ...(input.editedBy === undefined ? {} : { editedBy: input.editedBy }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
           id: idAllocator.derive.userTurnItem({ messageId: input.messageId }),
           threadId: input.command.threadId,
@@ -8954,6 +9142,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const ordinal = nextRunOrdinal(projection);
     const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
+    if (supersedesForkTransfer) {
+      const sender = yield* CommandAccessActor;
+      const releasedFence = ThreadCollaboration.releasedFence(
+        projection.thread.collaboration,
+        isRestrictedActor(sender) || ThreadCollaboration.collaboratorTouched(command),
+      );
+      if (releasedFence !== undefined) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.collaboration-updated",
+          threadId: command.threadId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: { collaboration: releasedFence },
+        });
+      }
+    }
     const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
     const legacyImportItems =
@@ -9679,8 +9886,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? [null]
         : []),
     ];
+    // A collaborator's side chat stops following its parent once they can no longer read it.
+    const sideChatCreator = sideChatFork
+      ? projection.thread.collaboration?.createdByCollaboratorId
+      : undefined;
+    const sideChatFrozen =
+      sideChatCreator !== undefined &&
+      sourceProjection !== null &&
+      (yield* resolveCollaboratorAccess(sideChatCreator, sourceProjection.thread, findThread)) ===
+        undefined;
     const sideChatParentItems =
-      !sideChatFork || sourceProjection === null
+      !sideChatFork || sourceProjection === null || sideChatFrozen
         ? []
         : [
             ...(sideChatWithoutSource ? yield* readInheritedItems(sourceProjection.thread) : []),
@@ -13098,6 +13314,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.linkedSender === undefined
         ? {}
         : { linkedSender: queuedMessage.linkedSender }),
+      ...(queuedMessage.author === undefined ? {} : { author: queuedMessage.author }),
+      ...(queuedMessage.editedBy === undefined ? {} : { editedBy: queuedMessage.editedBy }),
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
@@ -16149,7 +16367,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               session.capabilities.sessions.supportsMultipleProviderThreadsPerSession
             )
               continue;
-            yield* dispatchWithReceiptEffect({
+            yield* asSystem(dispatchWithReceiptEffect)({
               type: "provider-session.detach",
               commandId: CommandId.make(
                 `command:system:delegated-task-release:${resultRunId}:${session.id}`,
@@ -16662,7 +16880,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             node.id === request.nodeId && node.runId !== null && resultRunIds.has(node.runId),
         )
       ) {
-        yield* dispatchWithReceipt({
+        yield* asSystem(dispatchWithReceipt)({
           type: "thread.user-input.dismiss",
           commandId: CommandId.make(`command:system:delegated-task-question:${request.id}`),
           threadId: childThreadId,
@@ -17441,6 +17659,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
+      case "thread.share.set":
+      case "thread.share.remove":
+      case "thread.share.leave":
+      case "thread.collaboration.kind.set":
+        yield* dispatchThreadCollaboration(command, events);
+        break;
       default:
         return yield* dispatchUnsupported(command);
     }
@@ -17454,10 +17678,193 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
   });
 
+  /** Server follow-ups act for nobody: they pass no access check and stamp no author. */
+  const asSystem =
+    <Args extends ReadonlyArray<unknown>, A, E, R>(
+      dispatch: (...args: Args) => Effect.Effect<A, E, R>,
+    ) =>
+    (...args: Args) =>
+      dispatch(...args).pipe(Effect.provideService(CommandAccessActor, { kind: "system" }));
+
+  /** Collaborators and fenced agents; the owner and the server act on every thread. */
+  const isRestrictedActor = (actor: ThreadAccessActor) =>
+    actor.kind === "collaborator" || actor.kind === "fenced_thread";
+
+  const authorizeActor = (
+    actor: ThreadAccessActor,
+    command: OrchestrationV2ServerCommand,
+    cascadeIds: ReadonlyArray<ThreadId>,
+  ): Effect.Effect<CommandAuthorization> =>
+    Option.match(threadAccess, {
+      onNone: () => Effect.succeed("deny" as const),
+      onSome: (access) =>
+        access
+          .authorizeCommand(actor, command, cascadeIds)
+          .pipe(Effect.orElseSucceed(() => "deny" as const)),
+    });
+
+  const accessDenied = (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    detail?: string,
+  ) =>
+    new OrchestratorThreadAccessDeniedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      ...(detail === undefined ? {} : { detail }),
+    });
+
+  const collaboratorCeiling = (collaboratorId: CollaboratorId) =>
+    Option.match(threadAccess, {
+      onNone: () => Effect.undefined,
+      onSome: (access) => access.runtimeModeCeiling(collaboratorId),
+    });
+
+  /**
+   * The server stamps who sent a prompt on a shared thread, and only for a person: the owner or a
+   * collaborator's own client or peer link. An internal re-dispatch carries its original stamp.
+   */
+  const promptAttribution = Effect.fnUntraced(function* (
+    actor: ThreadAccessActor,
+    command: OrchestrationV2ServerCommand,
+  ) {
+    if (actor.kind === "system") {
+      return command.type === "message.dispatch"
+        ? { author: command.author, editedBy: command.editedBy }
+        : {};
+    }
+    if (Option.isNone(threadAccess)) return {};
+    const person = yield* threadAccess.value
+      .attribution(actor)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    return person === undefined ? {} : { author: person };
+  });
+
+  /** Collaboration state a planned command needs that its decider does not know about. */
+  const collaboratePlan = Effect.fnUntraced(function* <
+    Plan extends { readonly events: ReadonlyArray<OrchestrationV2DomainEvent> },
+  >(actor: ThreadAccessActor, command: OrchestrationV2ServerCommand, planned: Plan) {
+    let events = planned.events;
+    const ceiling =
+      actor.kind === "collaborator" ? yield* collaboratorCeiling(actor.collaboratorId) : undefined;
+    if (actor.kind === "collaborator" && command.type === "thread.create") {
+      const now = yield* DateTime.now;
+      events = events.map((event) =>
+        event.type === "thread.created" && event.threadId === command.threadId
+          ? {
+              ...event,
+              payload: {
+                ...event.payload,
+                runtimeMode: isRuntimeModeAbove(event.payload.runtimeMode, ceiling)
+                  ? ceiling!
+                  : event.payload.runtimeMode,
+                collaboration: ThreadCollaboration.borrowedBy(actor.collaboratorId, now),
+              },
+            }
+          : event,
+      );
+    }
+    const messageId =
+      command.type === "message.dispatch"
+        ? command.messageId
+        : command.type === "thread.create"
+          ? command.initialMessage?.messageId
+          : undefined;
+    const stamps =
+      messageId !== undefined || command.type === "queued-run.edit"
+        ? yield* promptAttribution(actor, command)
+        : {};
+    if (stamps.author !== undefined || stamps.editedBy !== undefined) {
+      // Only shared threads carry attribution, so private threads send no extra bytes.
+      const created = events.find(
+        (event) => event.type === "thread.created" && event.threadId === commandThreadId(command),
+      );
+      const collaboration =
+        created?.type === "thread.created"
+          ? created.payload.collaboration
+          : (yield* findThread(commandThreadId(command)))?.collaboration;
+      if (collaboration !== undefined) {
+        events =
+          command.type === "queued-run.edit"
+            ? stamps.author === undefined
+              ? events
+              : ThreadCollaboration.stampEditor(events, stamps.author)
+            : ThreadCollaboration.stampAuthor(events, messageId!, stamps);
+      }
+    }
+    if (ceiling !== undefined && command.type === "message.dispatch") {
+      events = events.map((event) =>
+        event.type === "run.created" && event.threadId === command.threadId
+          ? { ...event, payload: { ...event.payload, runtimeModeCeiling: ceiling } }
+          : event,
+      );
+    }
+    // An edit makes the prompt partly the editor's, so the run keeps the lower of both ceilings.
+    if (ceiling !== undefined && command.type === "queued-run.edit") {
+      const lowered = (run: OrchestrationV2Run): OrchestrationV2Run =>
+        isRuntimeModeAbove(ceiling, run.runtimeModeCeiling)
+          ? run
+          : { ...run, runtimeModeCeiling: ceiling };
+      if (
+        events.some((event) => event.type === "run.updated" && event.payload.id === command.runId)
+      ) {
+        events = events.map((event) =>
+          event.type === "run.updated" && event.payload.id === command.runId
+            ? { ...event, payload: lowered(event.payload) }
+            : event,
+        );
+      } else {
+        const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
+        const run = runs.find((candidate) => candidate.id === command.runId);
+        if (run !== undefined && lowered(run) !== run) {
+          events = [
+            ...events,
+            yield* makeEvent(command, {
+              type: "run.updated",
+              threadId: command.threadId,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: yield* DateTime.now,
+              payload: lowered(run),
+            }),
+          ];
+        }
+      }
+    }
+    return events === planned.events ? planned : { ...planned, events };
+  });
+
+  /** A collaborator's ceiling, judged like the managed one: by the work the plan would start. */
+  const refuseAboveCollaboratorCeiling = Effect.fnUntraced(function* (
+    actor: ThreadAccessActor,
+    command: OrchestrationV2ServerCommand,
+    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  ) {
+    if (actor.kind !== "collaborator") return;
+    const ceiling = yield* collaboratorCeiling(actor.collaboratorId);
+    if (ceiling === undefined) return;
+    const runtimeModes = new Map<ThreadId, RuntimeMode>();
+    for (const threadId of threadsStartingWork(events)) {
+      const thread = yield* findThread(threadId);
+      if (thread !== null) runtimeModes.set(threadId, thread.runtimeMode);
+    }
+    if (runtimeModeCeilingRefusal(ceiling, events, runtimeModes) === undefined) return;
+    return yield* accessDenied(
+      command,
+      `Your access allows agents to run in ${ceiling} mode at most. Ask the owner to lower this thread's mode.`,
+    );
+  });
+
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
     receipt: CommandReceiptV2,
   ) {
+    // A receipt for another thread would name it; restricted callers learn only that the id is taken.
+    if (
+      isRestrictedActor(yield* CommandAccessActor) &&
+      receipt.threadId !== commandThreadId(command)
+    ) {
+      return yield* accessDenied(command, "That command id was already used.");
+    }
     if (receipt.status === "rejected") {
       return yield* new OrchestratorCommandPreviouslyRejectedError({
         commandId: command.commandId,
@@ -17518,6 +17925,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "orchestration_v2.thread_id": commandThreadId(command),
     });
 
+    // Grants are checked under the lock and before any receipt, so a refusal records nothing and
+    // a replayed id cannot reach a thread the caller lost.
+    const actor = yield* CommandAccessActor;
+    const restricted = isRestrictedActor(actor);
+    if (restricted) {
+      const decision = yield* authorizeActor(actor, command, cascadeIds);
+      if (decision === "ignore") {
+        const sequence = yield* mapDispatchError(command)(
+          eventSink.latestSequence({ threadId: commandThreadId(command) }),
+        );
+        return { sequence, storedEvents: [] } satisfies OrchestratorV2DispatchResult;
+      }
+      if (decision === "deny") return yield* accessDenied(command);
+    }
+
     const existingReceipt = yield* commandReceipts.getByCommandId(command.commandId).pipe(
       Effect.mapError(
         (cause) =>
@@ -17564,7 +17986,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
+      Effect.flatMap((planned) => collaboratePlan(actor, command, planned)),
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
+      Effect.tap((planned) => refuseAboveCollaboratorCeiling(actor, command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
           planned.events.length > 0 ||
@@ -17581,6 +18005,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "subagent.stop" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
+          // Unsharing someone already gone, or setting the kind it has, changes nothing.
+          command.type === "thread.share.remove" ||
+          command.type === "thread.collaboration.kind.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -17594,7 +18021,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes the user can change; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorThreadAccessDeniedError"
           ) {
             return yield* cause;
           }
@@ -17718,15 +18146,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(plan.updateDelegatedCompletionOnlyRunId === undefined
           ? {}
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
+        ...(restricted
+          ? {
+              authorize: authorizeActor(actor, command, cascadeIds).pipe(
+                Effect.map((decision) => decision === "allow"),
+              ),
+            }
+          : {}),
       })
       .pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause,
-            }),
+        Effect.mapError((cause) =>
+          isCommandRefused(cause.cause)
+            ? accessDenied(command)
+            : new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
         ),
       );
 
@@ -17739,6 +18175,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // A concurrent command with this id for another thread can commit first,
     // under that thread's lock; its receipt is not this command's result.
+    if (restricted && committed.receipt.threadId !== commandThreadId(command)) {
+      return yield* accessDenied(command, "That command id was already used.");
+    }
     if (committed.receipt.threadId !== commandThreadId(command)) {
       return yield* new OrchestratorCommandIdConflictError({
         commandId: command.commandId,
@@ -18192,7 +18631,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal),
               );
             for (const queued of pending) {
-              yield* dispatchWithReceiptEffect({
+              yield* asSystem(dispatchWithReceiptEffect)({
                 type: "queued-message.promote-to-steer",
                 commandId: CommandId.make(
                   `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,

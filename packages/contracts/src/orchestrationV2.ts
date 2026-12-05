@@ -51,6 +51,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import {
+  CollaboratorAccessLevel,
   CollaboratorId,
   MessageAuthorAttribution,
   ThreadAccess,
@@ -994,6 +995,8 @@ export const OrchestrationV2Run = Schema.Struct({
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
+  /** The highest mode a collaborator who queued this run may have it start in. */
+  runtimeModeCeiling: Schema.optionalKey(RuntimeMode),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   /**
@@ -3868,6 +3871,9 @@ export const OrchestrationV2Command = Schema.Union([
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+    /** Server re-dispatches only; the server replaces these on every person's send. */
+    author: OrchestrationV2ConversationMessage.fields.author,
+    editedBy: OrchestrationV2ConversationMessage.fields.editedBy,
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
@@ -4093,6 +4099,33 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
+  }),
+  /** Shares the thread with a collaborator, or changes their level. */
+  Schema.Struct({
+    type: Schema.Literal("thread.share.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    collaboratorId: CollaboratorId,
+    access: CollaboratorAccessLevel,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.share.remove"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    collaboratorId: CollaboratorId,
+  }),
+  /** A collaborator removing their own direct share. */
+  Schema.Struct({
+    type: Schema.Literal("thread.share.leave"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    collaboratorId: CollaboratorId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.collaboration.kind.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    kind: ThreadCollaborationKind,
   }),
 ]);
 export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;

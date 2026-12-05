@@ -2,12 +2,19 @@
 import * as NodeFSP from "node:fs/promises";
 
 import {
+  type ChatAttachment,
   type CollaboratorAccessLevel,
   type CollaboratorId,
   deriveCollaboratorInitials,
+  isRuntimeModeAbove,
+  type MessageAuthorAttribution,
   type OrchestrationV2AppThread,
+  type OrchestrationMessageContext,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  type RunId,
+  type RuntimeMode,
   THREAD_PARTICIPANT_BADGE_LIMIT,
   type ThreadAccess,
   type ThreadCollaborationState,
@@ -26,8 +33,16 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import {
+  parseThreadSegmentFromAttachmentId,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
 import * as CollaboratorService from "./CollaboratorService.ts";
 import type { ThreadAccessActor } from "./CommandAccessActor.ts";
+import {
+  collaboratorCommandRequirement,
+  isCollaboratorCommand,
+} from "./collaboratorCommandPolicy.ts";
 
 /** A thread the actor cannot see at all resolves to `none`. */
 export type EffectiveThreadAccess = ThreadAccess | "none";
@@ -75,6 +90,18 @@ export class ThreadAccessError extends Schema.TaggedError<ThreadAccessError>()(
     return "Failed to resolve thread access.";
   }
 }
+
+/** Whether a command runs for an actor, is a silent no-op (a collaborator's read marks), or is refused. */
+export type CommandAuthorization = "allow" | "ignore" | "deny";
+
+const COMMAND_THREAD_FIELDS = ["threadId", "sourceThreadId", "targetThreadId", "parentThreadId"];
+
+/** Every thread a command names, for the fence check. */
+const commandThreadIds = (command: OrchestrationV2ServerCommand): ReadonlyArray<ThreadId> =>
+  COMMAND_THREAD_FIELDS.flatMap((field) => {
+    const value: unknown = (command as Record<string, unknown>)[field];
+    return typeof value === "string" ? [value as ThreadId] : [];
+  });
 
 /** The viewer-specific collaboration fields of a thread shell; all absent on private threads. */
 export type ThreadShellCollaborationFields = Pick<
@@ -128,6 +155,39 @@ export class ThreadAccessService extends Context.Service<
       collaboratorId: CollaboratorId,
       cwd: string,
     ) => Effect.Effect<Option.Option<ThreadId>, ThreadAccessError>;
+    /**
+     * Grants and revocation for one command, rechecked under the thread lock and again at commit.
+     * `cascadeIds` are the side chats and subagents an archive, unarchive or delete also changes.
+     */
+    readonly authorizeCommand: (
+      actor: ThreadAccessActor,
+      command: OrchestrationV2ServerCommand,
+      cascadeIds?: ReadonlyArray<ThreadId>,
+    ) => Effect.Effect<CommandAuthorization, ThreadAccessError>;
+    /** Who a person's prompt is from; none for the server and agents acting for someone. */
+    readonly attribution: (
+      actor: ThreadAccessActor,
+    ) => Effect.Effect<MessageAuthorAttribution | undefined, ThreadAccessError>;
+    /**
+     * Why the owner may not share at `access`, or nothing. A level turned off in Settings stays
+     * allowed on a share that already has it.
+     */
+    readonly shareRefusal: (
+      collaboratorId: CollaboratorId,
+      access: CollaboratorAccessLevel,
+      currentAccess: CollaboratorAccessLevel | undefined,
+    ) => Effect.Effect<
+      | "disabled"
+      | "collaborator_not_found"
+      | "collaborator_revoked"
+      | "access_level_disabled"
+      | undefined,
+      ThreadAccessError
+    >;
+    /** The collaborator's live ceiling; none when they have none. */
+    readonly runtimeModeCeiling: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<RuntimeMode | undefined>;
     /** Shell fields for this viewer; empty for an owner's private thread. */
     readonly decorateShell: (
       actor: ThreadAccessActor,
@@ -238,8 +298,206 @@ const make = Effect.gen(function* () {
     } satisfies ThreadParticipantBadge;
   });
 
+  const canLaunchInProject = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    projectId: ProjectId,
+  ) {
+    return (yield* sharedThreads(collaboratorId)).some(
+      ({ thread, access }) =>
+        thread.projectId === projectId &&
+        thread.archivedAt === null &&
+        threadAccessAtLeast(access, "read_fork"),
+    );
+  });
+
+  const liveCeiling = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
+    const collaborator = yield* collaborators.get(collaboratorId);
+    return Option.isSome(collaborator) ? collaborator.value.runtimeModeCeiling : undefined;
+  });
+
+  const queuedRunAuthor = Effect.fnUntraced(
+    function* (threadId: ThreadId, runId: RunId) {
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+        runIds: [runId],
+      });
+      const run = runs[0];
+      if (run === undefined) return undefined;
+      const messages = yield* projections.getMessagesById(threadId, [run.userMessageId]);
+      return messages.get(run.userMessageId)?.author;
+    },
+    Effect.mapError((cause) => new ThreadAccessError({ cause })),
+  );
+
+  const ownsQueuedRun = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const author = yield* queuedRunAuthor(threadId, runId);
+    return author?.kind === "collaborator" && author.collaboratorId === collaboratorId;
+  });
+
+  /**
+   * What a collaborator's prompt may carry: files stored for this thread, and context only from
+   * threads they can read. Their own new uploads were checked when claimed.
+   */
+  const promptContentAllowed = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    threadId: ThreadId,
+    content: {
+      readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+      readonly context?: OrchestrationMessageContext | undefined;
+      readonly sourcePlanRef?: { readonly threadId: ThreadId } | undefined;
+    },
+  ) {
+    const segment = toSafeThreadAttachmentSegment(threadId);
+    const attachmentIds = new Set<string>();
+    for (const attachment of content.attachments ?? []) {
+      if (parseThreadSegmentFromAttachmentId(attachment.id) !== segment) return false;
+      attachmentIds.add(attachment.id);
+    }
+    const readable = (id: ThreadId) =>
+      resolveForCollaborator(collaboratorId, id).pipe(Effect.map((access) => access !== "none"));
+    if (content.sourcePlanRef !== undefined && !(yield* readable(content.sourcePlanRef.threadId))) {
+      return false;
+    }
+    for (const record of content.context?.records ?? []) {
+      if ((record.kind === "image" || record.kind === "file") && "attachmentId" in record) {
+        if (content.attachments !== undefined && !attachmentIds.has(record.attachmentId)) {
+          return false;
+        }
+      } else if (record.kind === "thread" && "threadId" in record) {
+        if (!(yield* readable(record.threadId))) return false;
+      } else if (record.kind === "response" && "citation" in record) {
+        if (!(yield* readable(record.citation.threadId))) return false;
+        for (const subagent of record.subagents ?? []) {
+          if (subagent.environmentId === undefined && !(yield* readable(subagent.threadId))) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  });
+
+  /** Per-command guards beyond the level, for a collaborator already holding it. */
+  const collaboratorGuard = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    command: OrchestrationV2ServerCommand,
+    level: CollaboratorAccessLevel,
+  ) {
+    switch (command.type) {
+      case "thread.share.leave":
+        return command.collaboratorId === collaboratorId;
+      case "message.dispatch":
+        return yield* promptContentAllowed(collaboratorId, command.threadId, command);
+      case "queued-run.edit":
+        if (!(yield* promptContentAllowed(collaboratorId, command.threadId, command))) return false;
+        if (threadAccessAtLeast(level, "write_full")) return true;
+        return yield* ownsQueuedRun(collaboratorId, command.threadId, command.runId);
+      case "queued-run.cancel": {
+        if (threadAccessAtLeast(level, "write_full")) return true;
+        return yield* ownsQueuedRun(collaboratorId, command.threadId, command.runId);
+      }
+      case "runtime-request.respond":
+      case "thread.user-input.dismiss": {
+        const request = yield* projections
+          .getRuntimeRequest(command.threadId, command.requestId)
+          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+        if (request === undefined) return false;
+        if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") return false;
+        // Below full access a collaborator may answer questions, never approve tools.
+        return (
+          request.kind === "user_input" ||
+          !isRuntimeModeAbove("full-access", yield* liveCeiling(collaboratorId))
+        );
+      }
+      case "thread.runtime-mode.set":
+        return !isRuntimeModeAbove(command.runtimeMode, yield* liveCeiling(collaboratorId));
+      default:
+        return true;
+    }
+  });
+
+  const authorizeCommand: ThreadAccessService["Service"]["authorizeCommand"] = Effect.fn(
+    "ThreadAccessService.authorizeCommand",
+  )(function* (actor, command, cascadeIds = []) {
+    switch (actor.kind) {
+      case "system":
+      case "owner":
+        return "allow";
+      case "fenced_thread": {
+        if (command.type === "thread.create") return "deny";
+        for (const threadId of [...commandThreadIds(command), ...cascadeIds]) {
+          if (!(yield* isWithinFence(actor.rootThreadId, threadId))) return "deny";
+        }
+        return "allow";
+      }
+      case "collaborator":
+        break;
+    }
+    const { collaboratorId } = actor;
+    if (!isCollaboratorCommand(command)) return "deny";
+    const requirement = collaboratorCommandRequirement(command);
+    switch (requirement.kind) {
+      case "ignore":
+      case "deny":
+        return requirement.kind;
+      case "launch":
+        return (yield* isActive(collaboratorId)) &&
+          (yield* canLaunchInProject(collaboratorId, requirement.projectId)) &&
+          (command.type !== "thread.create" ||
+            command.initialMessage === undefined ||
+            (yield* promptContentAllowed(collaboratorId, command.threadId, command.initialMessage)))
+          ? "allow"
+          : "deny";
+      case "threads":
+        break;
+    }
+    let commandLevel: CollaboratorAccessLevel | undefined;
+    for (const grant of requirement.grants) {
+      const access = yield* resolveForCollaborator(collaboratorId, grant.threadId);
+      if (access === "none" || !threadAccessAtLeast(access, grant.minimum)) return "deny";
+      commandLevel ??= access;
+    }
+    for (const threadId of cascadeIds) {
+      const access = yield* resolveForCollaborator(collaboratorId, threadId);
+      if (access === "none" || !threadAccessAtLeast(access, "write_full")) return "deny";
+    }
+    if (commandLevel === undefined) return "deny";
+    return (yield* collaboratorGuard(collaboratorId, command, commandLevel)) ? "allow" : "deny";
+  });
+
   return ThreadAccessService.of({
     resolve,
+    authorizeCommand,
+    attribution: Effect.fn("ThreadAccessService.attribution")(function* (actor) {
+      if (actor.kind === "owner") return { ...(yield* ownerBadge), via: "client" as const };
+      if (actor.kind !== "collaborator" || actor.via === "local_agent") return undefined;
+      const collaborator = yield* collaborators.get(actor.collaboratorId);
+      if (Option.isNone(collaborator)) return undefined;
+      return {
+        kind: "collaborator" as const,
+        collaboratorId: actor.collaboratorId,
+        name: collaborator.value.name,
+        initials: collaborator.value.initials,
+        via: actor.via,
+      };
+    }),
+    runtimeModeCeiling: liveCeiling,
+    shareRefusal: Effect.fn("ThreadAccessService.shareRefusal")(
+      function* (collaboratorId, access, currentAccess) {
+        const current = yield* settings;
+        if (!current.collaboratorSharingEnabled) return "disabled";
+        const collaborator = yield* collaborators.get(collaboratorId);
+        if (Option.isNone(collaborator)) return "collaborator_not_found";
+        if (collaborator.value.revokedAt !== undefined) return "collaborator_revoked";
+        if (access !== currentAccess && !current.enabledShareAccessLevels.includes(access)) {
+          return "access_level_disabled";
+        }
+        return undefined;
+      },
+    ),
     allows: Effect.fn("ThreadAccessService.allows")(function* (actor, threadId, minimum) {
       const access = yield* resolve(actor, threadId);
       return access !== "none" && threadAccessAtLeast(access, minimum);
@@ -251,16 +509,7 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    canLaunchInProject: Effect.fn("ThreadAccessService.canLaunchInProject")(
-      function* (collaboratorId, projectId) {
-        return (yield* sharedThreads(collaboratorId)).some(
-          ({ thread, access }) =>
-            thread.projectId === projectId &&
-            thread.archivedAt === null &&
-            threadAccessAtLeast(access, "read_fork"),
-        );
-      },
-    ),
+    canLaunchInProject: Effect.fn("ThreadAccessService.canLaunchInProject")(canLaunchInProject),
     visibleRootFor: Effect.fn("ThreadAccessService.visibleRootFor")(
       function* (collaboratorId, target) {
         const shared = yield* sharedThreads(collaboratorId);

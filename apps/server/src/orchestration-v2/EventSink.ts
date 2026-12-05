@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -12,6 +13,8 @@ import {
   RuntimeRequestId,
   NodeId,
   type ProjectId,
+  type ThreadCollaborationShare,
+  type ThreadCollaborationState,
   ThreadId,
 } from "@t3tools/contracts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
@@ -33,6 +36,8 @@ import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventS
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
+import * as CollaboratorService from "../collaboration/CollaboratorService.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
@@ -68,6 +73,16 @@ export class EventSinkStreamError extends Schema.TaggedError<EventSinkStreamErro
   }
 }
 
+/** `authorize` refused at commit; the whole transaction, receipt included, rolled back. */
+export class EventSinkCommandRefusedError extends Schema.TaggedError<EventSinkCommandRefusedError>()(
+  "EventSinkCommandRefusedError",
+  { commandId: CommandId },
+) {
+  override get message(): string {
+    return `Command ${this.commandId} lost its access before it committed.`;
+  }
+}
+
 export const EventSinkV2Error = Schema.Union([EventSinkWriteError, EventSinkStreamError]);
 export type EventSinkV2Error = typeof EventSinkV2Error.Type;
 
@@ -83,6 +98,28 @@ const CurrentProviderBatch = Context.Reference<ProviderBatchPublication | undefi
   { defaultValue: () => undefined },
 );
 // Projecting `provider-thread.updated` also rewrites its app thread's row.
+/** Thread lifecycle events, which carry the whole thread. */
+const carriesThread = (
+  event: OrchestrationV2DomainEvent,
+): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
+  event.type.startsWith("thread.") && "lineage" in event.payload && "projectId" in event.payload;
+
+/** What the share cache should hold for a committed event's thread; undefined leaves it alone. */
+const committedCollaboration = (
+  event: OrchestrationV2DomainEvent,
+): ThreadCollaborationState | null | undefined => {
+  switch (event.type) {
+    case "thread.collaboration-updated":
+      return event.payload.collaboration;
+    case "thread.created":
+      return event.payload.collaboration;
+    case "thread.deleted":
+      return event.payload.collaboration === undefined ? undefined : null;
+    default:
+      return undefined;
+  }
+};
+
 const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
   events.flatMap((event) =>
     event.type === "provider-thread.updated" && event.payload.appThreadId !== null
@@ -221,6 +258,11 @@ export interface EventSinkV2Shape {
     };
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /**
+     * Rechecked first inside the transaction; false fails with EventSinkCommandRefusedError and
+     * writes nothing, not even a rejected receipt.
+     */
+    readonly authorize?: Effect.Effect<boolean>;
   }) => Effect.Effect<
     {
       readonly receipt: CommandReceiptStore.CommandReceiptV2;
@@ -295,6 +337,9 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const shareIndex = yield* Collaborators.make;
+    // Present wherever collaborators exist; tests without them have no cache to keep in step.
+    const collaborators = yield* Effect.serviceOption(CollaboratorService.CollaboratorService);
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
     const liveEventsByType = new Map<
       OrchestrationV2DomainEvent["type"],
@@ -317,6 +362,23 @@ const layerBase: Layer.Layer<
         .getThread(threadId)
         .pipe(Effect.map((thread) => thread.lineage.relationshipToParent === "subagent")),
     );
+    // Subscribers filter by the share cache, so it moves before they hear of the commit.
+    const syncShareCache = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
+      Option.match(collaborators, {
+        onNone: () => Effect.void,
+        onSome: (service) =>
+          Effect.forEach(
+            events,
+            ({ event }) => {
+              const collaboration = committedCollaboration(event);
+              return collaboration === undefined
+                ? Effect.void
+                : service.applyThreadCollaboration(event.threadId, collaboration);
+            },
+            { discard: true },
+          ),
+      });
+
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -325,6 +387,7 @@ const layerBase: Layer.Layer<
       runOutcomes
         .record(outcomes)
         .pipe(
+          Effect.andThen(syncShareCache(events)),
           Effect.andThen(eventStore.publishCommitted(events)),
           Effect.andThen(publishLiveEvents(events)),
         );
@@ -404,6 +467,33 @@ const layerBase: Layer.Layer<
         });
       });
 
+    // A subagent keeps its parent's MCP fence, so delegating cannot step outside it.
+    const inheritFence = Effect.fnUntraced(function* (
+      event: Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
+    ) {
+      const { lineage, collaboration } = event.payload;
+      if (
+        lineage.relationshipToParent !== "subagent" ||
+        lineage.parentThreadId === null ||
+        collaboration?.mcpFence !== undefined
+      ) {
+        return event;
+      }
+      const parent = (yield* projectionStore.findThread(lineage.parentThreadId))?.collaboration;
+      if (parent?.mcpFence === undefined) return event;
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          collaboration: {
+            kind: parent.kind,
+            mcpFence: parent.mcpFence,
+            shares: collaboration?.shares ?? [],
+          },
+        },
+      };
+    });
+
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
@@ -426,10 +516,46 @@ const layerBase: Layer.Layer<
                   event.payload.id === moveTurnItemToEnd,
                 )
                 .pipe(Effect.map((payload) => ({ ...event, payload })))
-            : Effect.succeed(event),
+            : event.type === "thread.created"
+              ? inheritFence(event)
+              : Effect.succeed(event),
         { concurrency: 1 },
       );
     };
+
+    /**
+     * Keeps projection_thread_shares and each affected collaborator's visibility watermark in the
+     * commit's transaction. Threads never shared skip every query.
+     */
+    const projectShares = Effect.fnUntraced(function* (stored: OrchestrationV2StoredEvent) {
+      const { event, sequence } = stored;
+      const replace = (shares: ReadonlyArray<ThreadCollaborationShare>) =>
+        shareIndex.replaceThreadShares({ threadId: event.threadId, shares, sequence });
+      switch (event.type) {
+        case "thread.collaboration-updated":
+          yield* replace(event.payload.collaboration?.shares ?? []);
+          return;
+        case "thread.created":
+          if ((event.payload.collaboration?.shares.length ?? 0) > 0) {
+            yield* replace(event.payload.collaboration!.shares);
+          }
+          return;
+        case "thread.deleted":
+          if ((event.payload.collaboration?.shares.length ?? 0) > 0) yield* replace([]);
+          return;
+      }
+      if (!carriesThread(event)) return;
+      const shares = event.payload.collaboration?.shares ?? [];
+      if (shares.length === 0) return;
+      // A move changes which project the shared row shows under.
+      const before = yield* projectionStore.findThread(event.threadId);
+      if (before !== null && before.projectId !== event.payload.projectId) {
+        yield* shareIndex.advanceVisibilityWatermarks({
+          collaboratorIds: shares.map((share) => share.collaboratorId),
+          sequence,
+        });
+      }
+    });
 
     // The enclosing write or commit span already traces this projection bookkeeping.
     const recordProjectedSequence = Effect.fnUntraced(function* (sequence: number) {
@@ -458,9 +584,12 @@ const layerBase: Layer.Layer<
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
-        yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
-          concurrency: 1,
-        });
+        yield* Effect.forEach(
+          storedEvents,
+          (stored) =>
+            projectShares(stored).pipe(Effect.andThen(projectionStore.apply(stored.event))),
+          { concurrency: 1 },
+        );
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
           const batch = yield* CurrentProviderBatch;
@@ -804,6 +933,9 @@ const layerBase: Layer.Layer<
       const result = yield* commitThenPublish(
         [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {
+          if (input.authorize !== undefined && !(yield* input.authorize)) {
+            return yield* new EventSinkCommandRefusedError({ commandId: input.commandId });
+          }
           const reserved = yield* commandReceipts.insertIfAbsent({
             commandId: input.commandId,
             threadId: input.threadId,

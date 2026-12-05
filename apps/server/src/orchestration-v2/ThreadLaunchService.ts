@@ -69,6 +69,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -1479,6 +1480,8 @@ const make = Effect.gen(function* () {
       ),
       Effect.ignoreCause,
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(input.commandId))),
+      // Its follow-ups (progress, metadata, release, fail) are the server's, not the launcher's.
+      Effect.provideService(CommandAccessActor, { kind: "system" }),
       Effect.forkIn(preparationScope),
     );
   });

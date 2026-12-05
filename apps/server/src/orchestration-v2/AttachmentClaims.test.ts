@@ -5,7 +5,14 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts";
+import {
+  ChatAttachmentId,
+  CollaboratorId,
+  ProjectId,
+  ThreadId,
+  type ChatAttachment,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -17,10 +24,14 @@ import {
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
 } from "../attachmentStore.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import * as ServerConfig from "../config.ts";
+import * as AttachmentUploads from "../persistence/AttachmentUploads.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   attachmentIsPendingUpload,
   claimPendingAttachments,
+  forgetAcceptedUploads,
   releaseClaimedAttachments,
 } from "./AttachmentClaims.ts";
 
@@ -283,5 +294,78 @@ describe("AttachmentClaims", () => {
       const config = yield* ServerConfig.ServerConfig;
       expect(NodeFS.readdirSync(config.attachmentsDir)).toHaveLength(1);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("lets a collaborator send only uploads they made for this thread or its draft", () =>
+    Effect.gen(function* () {
+      const uploads = yield* AttachmentUploads.AttachmentUploadRepository;
+      const bob = CollaboratorId.make("collab:bob");
+      const carol = CollaboratorId.make("collab:carol");
+      const project = ProjectId.make("project:uploads");
+      const bytes = new Uint8Array([137, 80, 78, 71]);
+      const stage = Effect.fn("test.stageOwned")(function* (
+        owner: CollaboratorId | null,
+        target: { readonly threadId?: string; readonly projectId?: ProjectId },
+      ) {
+        const attachment = yield* stagePendingUpload({
+          name: "a.png",
+          bytes,
+          mimeType: "image/png",
+        });
+        yield* uploads.record({
+          attachmentId: attachment.id,
+          ownerCollaboratorId: owner,
+          targetThreadId: target.threadId === undefined ? null : ThreadId.make(target.threadId),
+          targetProjectId: target.projectId ?? null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+        });
+        return attachment;
+      });
+      const asBob = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provideService(CommandAccessActor, {
+            kind: "collaborator",
+            collaboratorId: bob,
+            via: "client",
+          }),
+        );
+      const claim = (
+        attachment: ChatAttachment,
+        threadId = "thread-uploads",
+        projectId?: ProjectId,
+      ) => claimPendingAttachments({ threadId, projectId, attachments: [attachment] });
+
+      const own = yield* stage(bob, { threadId: "thread-uploads" });
+      const claimed = yield* asBob(claim(own));
+      yield* releaseClaimedAttachments(claimed.claimedPaths);
+      // Someone else's upload, one for another thread, and one with no record are all refused.
+      for (const foreign of [
+        yield* stage(carol, { threadId: "thread-uploads" }),
+        yield* stage(bob, { threadId: "thread-other" }),
+        yield* stagePendingUpload({ name: "a.png", bytes, mimeType: "image/png" }),
+      ]) {
+        expect(Exit.isFailure(yield* Effect.exit(asBob(claim(foreign))))).toBe(true);
+      }
+      // A draft upload goes only into a new thread of the project it was made for.
+      const draft = yield* stage(bob, { projectId: project });
+      expect(Exit.isFailure(yield* Effect.exit(asBob(claim(draft, "thread-new"))))).toBe(true);
+      const launched = yield* asBob(claim(draft, "thread-new", project));
+      yield* releaseClaimedAttachments(launched.claimedPaths);
+      // The owner is never checked.
+      const unrecorded = yield* stagePendingUpload({ name: "a.png", bytes, mimeType: "image/png" });
+      yield* releaseClaimedAttachments((yield* claim(unrecorded)).claimedPaths);
+
+      // Once a send is accepted the upload is the message's, and its record ends.
+      yield* forgetAcceptedUploads([own]);
+      expect(Option.isNone(yield* uploads.get(own.id))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        layerTest.pipe(
+          Layer.provideMerge(
+            AttachmentUploads.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          ),
+        ),
+      ),
+    ),
   );
 });

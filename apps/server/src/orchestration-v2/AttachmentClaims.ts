@@ -5,7 +5,9 @@ import {
   type ChatAttachment,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { CollaboratorId, ProjectId } from "@t3tools/contracts";
 import { isSvgAttachment } from "@t3tools/shared/image";
 
 import {
@@ -14,7 +16,9 @@ import {
   planAttachmentClaim,
   resolveAttachmentPath,
 } from "../attachmentStore.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import * as ServerConfig from "../config.ts";
+import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
@@ -63,13 +67,60 @@ export const releaseClaimedAttachments = Effect.fn("AttachmentClaims.releaseClai
   },
 );
 
+/**
+ * A collaborator sends only uploads they made for this thread, or for a new thread's draft in its
+ * project. The owner and the server skip this, and with it every query.
+ */
+const requireOwnedUploads = Effect.fn("AttachmentClaims.requireOwnedUploads")(function* (
+  collaboratorId: CollaboratorId,
+  input: {
+    readonly threadId: string;
+    readonly projectId?: ProjectId | undefined;
+    readonly attachments: ReadonlyArray<ChatAttachment>;
+  },
+) {
+  const uploads = yield* Effect.serviceOption(AttachmentUploadRepository);
+  for (const attachment of input.attachments) {
+    if (!attachmentIsPendingUpload(attachment)) continue;
+    const upload = Option.isNone(uploads)
+      ? Option.none()
+      : yield* uploads.value.get(attachment.id).pipe(Effect.orElseSucceed(() => Option.none()));
+    const owned =
+      Option.isSome(upload) &&
+      upload.value.ownerCollaboratorId === collaboratorId &&
+      (upload.value.targetThreadId === input.threadId ||
+        (upload.value.targetThreadId === null &&
+          input.projectId !== undefined &&
+          upload.value.targetProjectId === input.projectId));
+    if (!owned) {
+      return yield* new AttachmentClaimError({
+        message: `Attachment '${attachment.name}' cannot be sent: it was not uploaded for this thread.`,
+      });
+    }
+  }
+});
+
+/** An accepted upload is the message's now, so its upload record ends. */
+export const forgetAcceptedUploads = Effect.fn("AttachmentClaims.forgetAcceptedUploads")(function* (
+  sent: ReadonlyArray<ChatAttachment>,
+) {
+  const pending = sent.filter(attachmentIsPendingUpload).map((attachment) => attachment.id);
+  if (pending.length === 0) return;
+  const uploads = yield* Effect.serviceOption(AttachmentUploadRepository);
+  if (Option.isSome(uploads)) yield* uploads.value.removeMany(pending).pipe(Effect.ignore);
+});
+
 /** Copies preserve the pending retry source after failed bootstrap; the pending sweep reclaims it. */
 export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingAttachments")(
   function* (input: {
     readonly threadId: string;
+    /** For a launch, whose uploads were made for a draft in this project. */
+    readonly projectId?: ProjectId | undefined;
     readonly attachments: ReadonlyArray<ChatAttachment>;
   }) {
     yield* validateAttachmentLimits(input.attachments);
+    const actor = yield* CommandAccessActor;
+    if (actor.kind === "collaborator") yield* requireOwnedUploads(actor.collaboratorId, input);
     if (
       new Set(input.attachments.map((attachment) => attachment.id)).size !==
       input.attachments.length

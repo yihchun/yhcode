@@ -293,7 +293,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       for (const match of ['"needle"', null]) {
         const plan = yield* sql<{
           readonly detail: string;
-        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectIds: null, excludedThreadIds: "[]" })}`;
+        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectIds: null, excludedThreadIds: "[]", allowedThreadIds: null })}`;
         assert.isFalse(
           plan.some((row) => row.detail.includes("TEMP B-TREE")),
           plan.map((row) => row.detail).join("\n"),
@@ -1308,6 +1308,7 @@ it.effect.each([true, false])(
           hitLimit: 2000,
           projectIds: null,
           excludedThreadIds: "[]",
+          allowedThreadIds: null,
         })}`;
         assert.deepEqual(new Set(candidates.map((row) => row.threadId)), new Set([resume, marks]));
       }
@@ -1980,4 +1981,49 @@ it.effect("searches on the reader worker while the writer is busy", () =>
       );
     }).pipe(Effect.provide(layerFile));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([true, false])(
+  "ThreadSearch keeps full recall on a collaborator's threads behind newer private traffic (indexed: %s)",
+  (indexed) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const sql = yield* SqlClient.SqlClient;
+      const project = ProjectId.make("project:osprey");
+      const shared = ThreadId.make("thread:osprey-shared");
+      const busy = ThreadId.make("thread:osprey-private");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(shared, project),
+          message(shared, "osprey-shared", "user", "osprey deploy is red"),
+          thread(busy, project),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      if (!indexed) {
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_update`;
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_delete`;
+        yield* sql`DROP TABLE orchestration_v2_message_search`;
+      }
+      // Past both windows: the newest 10,000 index hits and the newest 20,000 messages.
+      yield* sql`
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20001)
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        SELECT 'osprey-private-' || i, ${busy}, 'assistant', 0, ${DateTime.formatIso(at(5))},
+          ${DateTime.formatIso(at(5))}, json_object('text', 'osprey deploy notes')
+        FROM n
+      `;
+      const threadIds = (allowedThreadIds?: ReadonlySet<ThreadId>) =>
+        search
+          .search({ query: "osprey deploy is", allowedThreadIds })
+          .pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
+      // The owner's search stays bounded by the host-wide windows.
+      assert.deepEqual(yield* threadIds(), []);
+      assert.deepEqual(yield* threadIds(new Set([shared])), [shared]);
+    }).pipe(Effect.provide(layerTest)),
 );

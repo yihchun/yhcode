@@ -742,4 +742,18 @@ describe("skipUnchangedThreadShells", () => {
         expect(sent).toEqual([1, 3]);
       }),
   );
+
+  it.effect("sends a share change even when the shell it refetches looks unchanged", () =>
+    Effect.gen(function* () {
+      // Sharing leaves updatedAt alone, so only the receipt tells the share dialog it landed.
+      const sent = yield* run([
+        ...projected([[1, "turn-item.updated"]]),
+        ...projected([
+          [2, "thread.collaboration-updated"],
+          [3, "turn-item.updated"],
+        ]),
+      ]);
+      expect(sent).toEqual([1, 3]);
+    }),
+  );
 });

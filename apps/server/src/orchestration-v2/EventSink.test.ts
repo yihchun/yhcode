@@ -10,11 +10,14 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EventSink from "./EventSink.ts";
+import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -112,4 +115,138 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
     const missing = yield* projections.getThread(targetId).pipe(Effect.flip);
     assert.instanceOf(missing, ProjectionStore.ProjectionStoreThreadNotFoundError);
   }).pipe(Effect.provide(layer)),
+);
+
+// Exposes the database and receipts, which the collaboration tests read back.
+const layerWithStores = EventSink.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      EventStore.layer,
+      CommandReceiptStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
+  Layer.provideMerge(Sqlite.layerMemory),
+);
+
+const appThread = (
+  id: string,
+  now: DateTime.Utc,
+  extra: Partial<OrchestrationV2AppThread> = {},
+): OrchestrationV2AppThread => {
+  const threadId = ThreadId.make(id);
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  return {
+    id: threadId,
+    projectId: ProjectId.make("project"),
+    title: id,
+    createdBy: "user",
+    creationSource: "web",
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    deletedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    ...extra,
+  };
+};
+
+it.effect("rolls a refused commit back whole, receipt included, so the id stays usable", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const thread = appThread("refused-thread", now);
+    const commit = (authorized: boolean) =>
+      sink.commitCommand({
+        commandId: CommandId.make("refused"),
+        commandType: "thread.create",
+        threadId: thread.id,
+        acceptedAt: now,
+        effects: [],
+        events: [
+          {
+            id: EventId.make("refused-created"),
+            type: "thread.created",
+            threadId: thread.id,
+            occurredAt: now,
+            payload: thread,
+          },
+        ],
+        authorize: Effect.succeed(authorized),
+      });
+
+    const refused = yield* commit(false).pipe(Effect.flip);
+    assert.instanceOf(refused.cause, EventSink.EventSinkCommandRefusedError);
+    assert.isTrue(Option.isNone(yield* receipts.getByCommandId(CommandId.make("refused"))));
+    assert.isNull(yield* projections.findThread(thread.id));
+
+    const accepted = yield* commit(true);
+    assert.isTrue(accepted.committed);
+    assert.equal(accepted.receipt.status, "accepted");
+  }).pipe(Effect.provide(layerWithStores)),
+);
+
+it.effect("gives a subagent its parent's MCP fence and indexes only shared threads", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const fence = { kind: "thread_subagents" as const, rootThreadId: ThreadId.make("fenced") };
+    const created = (thread: OrchestrationV2AppThread) =>
+      sink.write({
+        events: [
+          {
+            id: EventId.make(`${thread.id}-created`),
+            type: "thread.created",
+            threadId: thread.id,
+            occurredAt: now,
+            payload: thread,
+          },
+        ],
+      });
+    const parent = appThread("fenced", now, {
+      collaboration: { kind: "collaboration", mcpFence: fence, shares: [] },
+    });
+    yield* created(parent);
+    yield* created(
+      appThread("fenced-child", now, {
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent",
+        },
+      }),
+    );
+    yield* created(
+      appThread("fenced-fork", now, {
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "fork",
+        },
+      }),
+    );
+    assert.deepEqual(
+      (yield* projections.getThread(ThreadId.make("fenced-child"))).collaboration?.mcpFence,
+      fence,
+    );
+    // A fork is the forker's own thread; it carries what its fork plan gave it, nothing more.
+    assert.isUndefined((yield* projections.getThread(ThreadId.make("fenced-fork"))).collaboration);
+    // A fence with nobody shared adds no share rows.
+    assert.deepEqual(yield* sql`SELECT * FROM projection_thread_shares`, []);
+  }).pipe(Effect.provide(layerWithStores)),
 );

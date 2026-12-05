@@ -1,6 +1,7 @@
 import type {
   CollaboratorAccessLevel,
   OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -45,6 +46,10 @@ const COLLABORATOR_COMMAND_POLICY = {
   "thread.interaction-mode.set": "write_content",
   "provider.switch": "write_content",
   "thread.runtime-mode.set": "write_content",
+  // Display state only.
+  "thread.collaboration.kind.set": "write_content",
+  // Any visible thread; the orchestrator also requires the collaborator to be leaving themselves.
+  "thread.share.leave": "read",
 
   "thread.settle": "write_full",
   "thread.unsettle": "write_full",
@@ -86,7 +91,14 @@ const COLLABORATOR_COMMAND_POLICY = {
   "delegated_task.completion-delivery.acknowledge": "deny",
   "delegated_task.completion-delivery.dispose": "deny",
   "thread.created.record": "deny",
+  "thread.share.set": "deny",
+  "thread.share.remove": "deny",
 } as const satisfies Record<OrchestrationV2Command["type"], CollaboratorCommandRule>;
+
+/** Server-internal commands have no rule: a collaborator may never send one. */
+export const isCollaboratorCommand = (
+  command: OrchestrationV2ServerCommand,
+): command is OrchestrationV2Command => Object.hasOwn(COLLABORATOR_COMMAND_POLICY, command.type);
 
 /** The grants a collaborator needs for one command, with the ids it names resolved. */
 export type CollaboratorCommandRequirement =

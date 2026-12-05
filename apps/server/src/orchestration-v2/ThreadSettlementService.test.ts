@@ -728,6 +728,15 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
               ),
           ),
         ),
+      getThreadWorktreePaths: () =>
+        options.projections?.getThreadWorktreePaths?.() ??
+        Effect.succeed(
+          (options.currentThreads ?? []).flatMap((thread) =>
+            thread.deletedAt === null && thread.archivedAt === null && thread.worktreePath !== null
+              ? [{ threadId: thread.id, worktreePath: thread.worktreePath }]
+              : [],
+          ),
+        ),
       getThread: (threadId) => {
         if (options.projections) return options.projections.getThread(threadId);
         const thread = options.currentThreads?.find((candidate) => candidate.id === threadId);
@@ -2621,6 +2630,38 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         yield* fixture.publishEvent(settledEvent(sideChat));
         yield* fixture.publishEvent(settledEvent(own));
         assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, own.id);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("skips the settle script while another live thread still works in the checkout", () =>
+    Effect.gen(function* () {
+      // A collaborator's borrowed thread or an unrelated launch can share a checkout with no
+      // parent link between them; the last of them to settle runs the script.
+      const owner = appThread("checkout-owner", "settled", "/worktrees/shared-checkout");
+      const borrowed = appThread("checkout-borrowed", "active", "/worktrees/shared-checkout");
+      const marker = appThread("checkout-marker", "settled", "/worktrees/marker");
+      const currentThreads = [owner, borrowed, marker];
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([]),
+        currentThreads,
+        existingWorktreePaths: ["/worktrees/shared-checkout", "/worktrees/marker"],
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* fixture.publishEvent(settledEvent(owner));
+        yield* fixture.publishEvent(settledEvent(marker));
+        // Events run in order, so the marker's run comes first only if the owner's was skipped.
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
+        currentThreads[1] = {
+          ...borrowed,
+          settledOverride: "settled",
+          settledAt: borrowed.updatedAt,
+        };
+        yield* fixture.publishEvent(settledEvent(currentThreads[1]));
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, borrowed.id);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

@@ -33,6 +33,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -461,6 +462,8 @@ export const layerExecutor: Layer.Layer<
                         ...(message.linkedSender === undefined
                           ? {}
                           : { linkedSender: message.linkedSender }),
+                        ...(message.author === undefined ? {} : { author: message.author }),
+                        ...(message.editedBy === undefined ? {} : { editedBy: message.editedBy }),
                       })
                       .pipe(
                         // A disabled instance cannot retry this completed turn; its result stands.
@@ -1116,6 +1119,8 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
       const runWorker = Effect.gen(function* () {
         while (true) {
           const attempt = yield* worker.runOnce(claimLimits).pipe(
+            // Outbox effects are the server's follow-ups; none acts for whoever queued it.
+            Effect.provideService(CommandAccessActor, { kind: "system" }),
             Effect.map((worked) => (worked ? ("worked" as const) : ("idle" as const))),
             Effect.catchCause((cause) =>
               Effect.logWarning("Orchestration effect worker failed", cause).pipe(

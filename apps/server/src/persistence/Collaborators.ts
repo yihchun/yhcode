@@ -146,7 +146,7 @@ function toRepositoryError(operation: string) {
 const sameShare = (a: CollaboratorThreadShareRow, b: ThreadCollaborationShare) =>
   a.access === b.access && a.grantedAt === b.grantedAt && a.updatedAt === b.updatedAt;
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const selectCollaborators = sql`

@@ -272,6 +272,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           ),
         ),
       ),
+      Effect.tap(() => AttachmentClaims.forgetAcceptedUploads(command.attachments ?? [])),
       Effect.tapError((error) =>
         dispatchWasNotAccepted(error)
           ? AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths)
@@ -287,6 +288,7 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
   const claimed = yield* AttachmentClaims.claimPendingAttachments(input);
   return yield* threads.sendToThread({ ...input, attachments: claimed.attachments }).pipe(
     Effect.tap((result) => releaseUnusedClaims(claimed.claimedPaths, result.message.attachments)),
+    Effect.tap(() => AttachmentClaims.forgetAcceptedUploads(input.attachments)),
     Effect.tapError((error) =>
       dispatchWasNotAccepted(error)
         ? AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths)
@@ -310,8 +312,10 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
   }
   const claimed = yield* AttachmentClaims.claimPendingAttachments({
     threadId: input.threadId,
+    projectId: input.projectId,
     attachments: input.initialMessage.attachments,
   });
+  const sent = input.initialMessage.attachments;
   return yield* launches
     .launch({
       ...input,
@@ -336,6 +340,7 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
           result.projection.messages.flatMap((message) => message.attachments),
         ),
       ),
+      Effect.tap(() => AttachmentClaims.forgetAcceptedUploads(sent)),
       Effect.tapError((error) => {
         if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
