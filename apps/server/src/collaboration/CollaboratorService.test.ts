@@ -30,6 +30,8 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CollaboratorService from "./CollaboratorService.ts";
 
+/** While set, a stored change is not published, as a file edit the watcher has yet to see. */
+const changesUnseen = { value: false };
 // The test settings publish no changes; the service watches them, so this one does.
 const settingsLayer = (collaboratorSharingEnabled: boolean) =>
   Layer.effect(
@@ -40,7 +42,13 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
       return {
         ...base,
         updateSettings: (patch: Parameters<typeof base.updateSettings>[0]) =>
-          base.updateSettings(patch).pipe(Effect.tap((next) => PubSub.publish(changes, next))),
+          base
+            .updateSettings(patch)
+            .pipe(
+              Effect.tap((next) =>
+                changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
+              ),
+            ),
         streamChanges: Stream.fromPubSub(changes),
         subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
       };
@@ -494,6 +502,102 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           "SessionTokenRevokedError",
         );
       }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
+    );
+
+    it.effect(
+      "signs out before turning sharing on over a turn-off the watcher has yet to see",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* CollaboratorService.CollaboratorService;
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+          const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+          const session = yield* auth.createBrowserSession(
+            link.credential,
+            metadata,
+            undefined,
+            COLLABORATOR_ACCESS_CAPABILITY,
+          );
+          changesUnseen.value = true;
+          yield* Effect.addFinalizer(() => Effect.sync(() => (changesUnseen.value = false)));
+          yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+
+          yield* service.setSharingEnabled(
+            true,
+            settings.updateSettings({ collaboratorSharingEnabled: true }),
+          );
+          expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+          expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+            "SessionTokenRevokedError",
+          );
+          expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("signs out on turning sharing off even after a turn-on it has yet to see", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        yield* service.setSharingEnabled(
+          false,
+          settings.updateSettings({ collaboratorSharingEnabled: false }),
+        );
+        changesUnseen.value = true;
+        yield* Effect.addFinalizer(() => Effect.sync(() => (changesUnseen.value = false)));
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+
+        yield* service.setSharingEnabled(
+          false,
+          settings.updateSettings({ collaboratorSharingEnabled: false }),
+        );
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("keeps a sign-out owed when turning sharing off is interrupted after storing", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const stored = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const disable = yield* service
+          .setSharingEnabled(
+            false,
+            settings.updateSettings({ collaboratorSharingEnabled: false }).pipe(
+              Effect.tap(() => Deferred.succeed(stored, undefined)),
+              Effect.tap(() => Deferred.await(release)),
+            ),
+          )
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Deferred.await(stored);
+        const interrupting = yield* Fiber.interrupt(disable).pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(interrupting);
+
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(false);
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+        expect(yield* repository.signOutPending).toBe(true);
+        expect(yield* service.admitsCollaborators).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
 
     it.effect("sees sharing turned off between its first settings read and its watch", () =>

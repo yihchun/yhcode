@@ -775,6 +775,11 @@ export class EnvironmentAuth extends Context.Service<
     /** Whether the last sign-out failed and none has succeeded since, restarts included. */
     readonly collaboratorSignOutPending: Effect.Effect<boolean>;
     /**
+     * Records a sign-out as owed, durably, before the change that owes it: no collaborator gets
+     * in until a sign-out succeeds. Kept in memory even when storing it fails.
+     */
+    readonly markCollaboratorSignOutPending: Effect.Effect<void, ServerAuthInternalError>;
+    /**
      * The one gate for every collaborator check: sharing is on and no sign-out is pending.
      * Sessions, signed asset and upload URLs and socket calls all consult it.
      */
@@ -2162,16 +2167,19 @@ export const make = Effect.gen(function* () {
     return { sessions: revokedSessions, pairingLinks };
   });
 
+  const persistPending = (pending: boolean) =>
+    collaborators
+      .setSignOutPending(pending)
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+  const markCollaboratorSignOutPending = Ref.set(signOutPending, true).pipe(
+    Effect.andThen(persistPending(true)),
+  );
+
   const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.fn(
     "EnvironmentAuth.signOutCollaborators",
   )(function* (collaboratorIds) {
-    yield* Ref.set(signOutPending, true);
-    const persistPending = (pending: boolean) =>
-      collaborators
-        .setSignOutPending(pending)
-        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
     // Recorded before the cascade, so a crash part way through still keeps everyone out.
-    yield* persistPending(true);
+    yield* markCollaboratorSignOutPending;
     const revoked = yield* sql
       .withTransaction(
         Effect.forEach(collaboratorIds, revokeByCollaboratorId).pipe(
@@ -2230,6 +2238,7 @@ export const make = Effect.gen(function* () {
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     signOutCollaborators,
     collaboratorSignOutPending: Ref.get(signOutPending),
+    markCollaboratorSignOutPending,
     collaboratorsAdmitted: collaboratorSharingEnabled,
     issueMcpClientSession,
     consumeMcpApprovalCode,

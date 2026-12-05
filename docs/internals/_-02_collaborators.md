@@ -44,8 +44,9 @@ builds on.
   sharing check, and redemption and session issuance compare it inside their transactions. A code
   or sign-in that raced a sharing off-and-on is refused. Until a failed sign-out succeeds, no
   collaborator gets in whatever the setting says. That pending state is stored before the cascade
-  and cleared in its transaction, so it survives a restart, which retries it before admitting
-  anyone. Sessions, socket calls and signed asset and upload URLs all ask the same gate
+  (and before `false`, when the owner turns sharing off) and cleared in its transaction, so it
+  survives a restart, which retries it before admitting anyone. Turning sharing on signs everyone
+  out first when the stored switch is off, so a hand edit the watcher has not seen is not skipped. Sessions, socket calls and signed asset and upload URLs all ask the same gate
   (`EnvironmentAuth.collaboratorsAdmitted`), never the setting alone.
 - **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
   for a collaborator who was revoked or signed out by turning sharing off, is answered with
