@@ -28,6 +28,13 @@ const layer = Layer.mock(ThreadAccessService)({
       threadId === fullThread || (threadId === contentThread && minimum !== "write_full"),
     ),
   canLaunchInProject: (_collaboratorId, projectId) => Effect.succeed(projectId === sharedProject),
+  visibleThreads: () =>
+    Effect.succeed(
+      new Map([
+        [contentThread, { access: "write_content" as const, projectId: sharedProject }],
+        [fullThread, { access: "write_full" as const, projectId: sharedProject }],
+      ]),
+    ),
   visibleRootFor: (_collaboratorId, path) =>
     Effect.succeed(
       path === "/work/shared"
@@ -180,6 +187,24 @@ it.effect("launches only where the collaborator may, into shared folders, as a w
       (yield* prepareClientLaunch(
         asBob,
         launch({ reuseExistingThread: true, threadId: ThreadId.make("thread:other") }),
+      ))._tag,
+    ).toBe("deny");
+    // A reused thread launches only in its own project and into a folder shared there.
+    const secretProject = ProjectId.make("project:secret");
+    expect(
+      (yield* prepareClientLaunch(
+        asBob,
+        launch({ reuseExistingThread: true, threadId: contentThread, projectId: secretProject }),
+      ))._tag,
+    ).toBe("deny");
+    expect(
+      (yield* prepareClientLaunch(
+        asBob,
+        launch({
+          reuseExistingThread: true,
+          threadId: contentThread,
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/secret" },
+        }),
       ))._tag,
     ).toBe("deny");
   }).pipe(Effect.provide(layer)),

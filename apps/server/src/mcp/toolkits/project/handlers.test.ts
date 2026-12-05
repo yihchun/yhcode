@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  CollaboratorId,
   EnvironmentId,
   GitCommandError,
   ProjectId,
@@ -41,6 +42,8 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import { CollaboratorService } from "../../../collaboration/CollaboratorService.ts";
+import { ThreadAccessService } from "../../../collaboration/ThreadAccessService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
@@ -71,6 +74,9 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** The client is this collaborator's Peer Link. */
+  readonly collaboratorId?: CollaboratorId;
+  readonly ensureScratchProject?: ManagedProjectFolders.ManagedProjectFolders["Service"]["ensureScratchProject"];
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -129,6 +135,9 @@ const clientLaunchHarness = (input: {
               label: "Claude Code",
               access: input.runtimeModeCeiling,
               ...(input.linked ? { linked: true } : {}),
+              ...(input.collaboratorId === undefined
+                ? {}
+                : { collaboratorId: input.collaboratorId }),
               hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
@@ -205,6 +214,9 @@ const clientLaunchHarness = (input: {
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
       isScratchProject: () => Effect.succeed(false),
+      ...(input.ensureScratchProject === undefined
+        ? {}
+        : { ensureScratchProject: input.ensureScratchProject }),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
   ).pipe(
@@ -940,6 +952,72 @@ it.effect("a launch binds only an existing checkout that is one of the project's
       code: "invalid_request",
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a collaborator's launch is refused before any scratch, folder or Git work", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const sideEffects: Array<string> = [];
+    const bob = CollaboratorId.make("collab:bob");
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      collaboratorId: bob,
+      ensureScratchProject: Effect.sync(() => {
+        sideEffects.push("scratch");
+        return { projectId: ProjectId.make("project:scratch") } as never;
+      }),
+      checkWorktreeBase: () => Effect.sync(() => void sideEffects.push("checkWorktreeBase")),
+    });
+    const sharedWorktree = "/projects/client-target/shared";
+    const collaboration = Layer.mergeAll(
+      Layer.mock(ThreadAccessService)({
+        resolve: () => Effect.succeed("none"),
+        isActive: () => Effect.succeed(true),
+        canLaunchInProject: (_collaboratorId, candidate) => Effect.succeed(candidate === projectId),
+        visibleRootFor: (_collaboratorId, path) =>
+          Effect.succeed(
+            path === sharedWorktree ? Option.some({ projectId, rootPath: path }) : Option.none(),
+          ),
+      }),
+      Layer.mock(CollaboratorService)({
+        mcpFence: () => Effect.succeedNone,
+        subscribeChanges: Effect.succeed(Stream.never),
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+          Layer.provide(Layer.merge(dependencies, collaboration)),
+        ),
+      ),
+    );
+    const launch = (params: Record<string, unknown>) =>
+      toolkit.handle("t3_thread_launch", { title: "Fix", ...params } as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((parts) => parts.at(-1)?.result),
+      );
+    expect(yield* launch({ scratch: true })).toMatchObject({ code: "capability_denied" });
+    expect(
+      yield* launch({
+        projectId: ProjectId.make("project:unshared"),
+        workspaceStrategy: { type: "worktree", baseRef: "main" },
+      }),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(
+      yield* launch({
+        projectId,
+        workspaceStrategy: {
+          type: "existing_worktree",
+          worktreePath: "/projects/client-target/owners",
+        },
+      }),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(sideEffects).toEqual([]);
+    expect(launched).toEqual([]);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a launch into a new worktree creates nothing when its base ref has no commit", () =>

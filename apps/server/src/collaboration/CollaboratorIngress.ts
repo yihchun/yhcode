@@ -125,6 +125,29 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
   },
 );
 
+/**
+ * Why a collaborator may not start a thread in this project and folder, or nothing. Callers run it
+ * before any project, folder or Git work, so a refused launch leaves nothing behind.
+ */
+export const collaboratorLaunchRefusal = Effect.fn("CollaboratorIngress.collaboratorLaunchRefusal")(
+  function* (
+    actor: Extract<ThreadAccessActor, { kind: "collaborator" }>,
+    target: { readonly projectId: ProjectId; readonly worktreePath?: string | undefined },
+  ): Effect.fn.Return<string | undefined, ThreadAccessError, ThreadAccessService> {
+    const access = yield* ThreadAccessService;
+    if (!(yield* access.canLaunchInProject(actor.collaboratorId, target.projectId))) {
+      return "Nothing in this project is shared with you at a level that can start threads.";
+    }
+    if (
+      target.worktreePath !== undefined &&
+      !(yield* isVisibleRootOf(access, actor.collaboratorId, target.projectId, target.worktreePath))
+    ) {
+      return "That folder is not shared with you in this project.";
+    }
+    return undefined;
+  },
+);
+
 export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientLaunch")(function* (
   actor: ThreadAccessActor,
   input: OrchestrationV2ThreadLaunchInput,
@@ -135,27 +158,35 @@ export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientL
 > {
   if (actor.kind !== "collaborator") return dispatch(input);
   const access = yield* ThreadAccessService;
-  const { collaboratorId } = actor;
+  const worktreePath =
+    input.workspaceStrategy.type === "existing_worktree"
+      ? input.workspaceStrategy.worktreePath
+      : undefined;
   if (input.reuseExistingThread === true) {
+    const reused =
+      input.threadId === undefined
+        ? undefined
+        : (yield* access.visibleThreads(actor.collaboratorId)).get(input.threadId);
     if (
       input.threadId === undefined ||
+      reused === undefined ||
+      reused.projectId !== input.projectId ||
       !(yield* access.allows(actor, input.threadId, "write_content"))
     ) {
       return deny("That thread does not exist or is not shared with you.");
     }
-  } else if (!(yield* access.canLaunchInProject(collaboratorId, input.projectId))) {
-    return deny("Nothing in this project is shared with you at a level that can start threads.");
-  }
-  if (
-    input.workspaceStrategy.type === "existing_worktree" &&
-    !(yield* isVisibleRootOf(
-      access,
-      collaboratorId,
-      input.projectId,
-      input.workspaceStrategy.worktreePath,
-    ))
-  ) {
-    return deny("That folder is not shared with you in this project.");
+    if (
+      worktreePath !== undefined &&
+      !(yield* isVisibleRootOf(access, actor.collaboratorId, input.projectId, worktreePath))
+    ) {
+      return deny("That folder is not shared with you in this project.");
+    }
+  } else {
+    const refusal = yield* collaboratorLaunchRefusal(actor, {
+      projectId: input.projectId,
+      worktreePath,
+    });
+    if (refusal !== undefined) return deny(refusal);
   }
   const { creationSource: _creationSource, ...rest } = input;
   return dispatch(rest);

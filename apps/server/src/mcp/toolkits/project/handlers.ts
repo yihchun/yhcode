@@ -17,6 +17,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { collaboratorLaunchRefusal } from "../../../collaboration/CollaboratorIngress.ts";
+import { CommandAccessActor } from "../../../collaboration/CommandAccessActor.ts";
+import { ThreadAccessService } from "../../../collaboration/ThreadAccessService.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -276,6 +279,36 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
           });
+        // Before any project, folder or Git work, so a refused launch leaves nothing behind.
+        const actor = yield* CommandAccessActor;
+        if (
+          actor.kind === "fenced_thread" ||
+          (actor.kind === "collaborator" && input.scratch === true)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "This thread or client cannot start threads there.",
+          });
+        if (actor.kind === "collaborator") {
+          // The restricted-call wrapper provides it for every collaborator call.
+          const access = yield* Effect.serviceOption(ThreadAccessService);
+          if (Option.isNone(access)) return yield* unavailable();
+          const refusal = yield* collaboratorLaunchRefusal(actor, {
+            projectId: yield* resolveProjectId(context, input.projectId),
+            worktreePath:
+              input.workspaceStrategy?.type === "existing_worktree"
+                ? input.workspaceStrategy.worktreePath
+                : undefined,
+          }).pipe(
+            Effect.provideService(ThreadAccessService, access.value),
+            Effect.mapError(unavailable),
+          );
+          if (refusal !== undefined)
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: refusal,
+            });
+        }
         const projectId =
           input.scratch === true
             ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
