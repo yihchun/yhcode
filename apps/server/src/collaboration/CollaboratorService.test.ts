@@ -242,8 +242,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           shares: [{ collaboratorId: bob.id, access: "read_fork", grantedAt: at, updatedAt: at }],
         });
         expect([...(yield* service.directShares(bob.id))]).toEqual([[thread, "read_fork"]]);
+        expect([...(yield* service.sharedThreadIds)]).toEqual([thread]);
         yield* service.applyThreadCollaboration(thread, null);
         expect((yield* service.directShares(bob.id)).size).toBe(0);
+        expect((yield* service.sharedThreadIds).size).toBe(0);
         expect(yield* Fiber.join(changes)).toEqual([
           { type: "shares.updated", threadId: thread, collaboratorIds: [bob.id] },
           { type: "shares.updated", threadId: thread, collaboratorIds: [bob.id] },

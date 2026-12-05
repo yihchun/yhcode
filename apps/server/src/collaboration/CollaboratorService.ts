@@ -139,6 +139,22 @@ const persistenceFailed = (cause: unknown) =>
     Effect.andThen(Effect.fail(new CollaboratorError({ reason: "persistence_failed" }))),
   );
 
+// Every owner shell update asks; the share map is replaced, never edited, when shares change.
+const sharedThreadIdsCache = new WeakMap<
+  Directory["sharesByCollaborator"],
+  ReadonlySet<ThreadId>
+>();
+const sharedThreadIdsOf = (sharesByCollaborator: Directory["sharesByCollaborator"]) => {
+  const cached = sharedThreadIdsCache.get(sharesByCollaborator);
+  if (cached !== undefined) return cached;
+  const ids = new Set<ThreadId>();
+  for (const shares of sharesByCollaborator.values()) {
+    for (const threadId of shares.keys()) ids.add(threadId);
+  }
+  sharedThreadIdsCache.set(sharesByCollaborator, ids);
+  return ids;
+};
+
 const withShares = (
   directory: Directory,
   threadId: ThreadId,
@@ -464,13 +480,7 @@ const make = Effect.gen(function* () {
       return Option.fromNullishOr((yield* Ref.get(directory)).fences.get(threadId));
     }),
     sharedThreadIds: Ref.get(directory).pipe(
-      Effect.map((current) => {
-        const ids = new Set<ThreadId>();
-        for (const shares of current.sharesByCollaborator.values()) {
-          for (const threadId of shares.keys()) ids.add(threadId);
-        }
-        return ids;
-      }),
+      Effect.map((current) => sharedThreadIdsOf(current.sharesByCollaborator)),
     ),
     applyThreadCollaboration,
     announceThreadMoved,

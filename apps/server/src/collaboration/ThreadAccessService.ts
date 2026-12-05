@@ -535,9 +535,12 @@ const make = Effect.gen(function* () {
     if (shared.length === 0) return Option.none();
     const resolved = yield* realPath(target);
     const candidates = new Map<string, ProjectId>();
+    // Shared threads often share a project; read each project's root once.
+    const roots = new Map<ProjectId, Option.Option<string>>();
     for (const { thread } of shared) {
       if (thread.worktreePath !== null) candidates.set(thread.worktreePath, thread.projectId);
-      const root = yield* projectRoot(thread.projectId);
+      const root = roots.get(thread.projectId) ?? (yield* projectRoot(thread.projectId));
+      roots.set(thread.projectId, root);
       if (Option.isSome(root)) candidates.set(root.value, thread.projectId);
     }
     for (const [root, projectId] of candidates) {
