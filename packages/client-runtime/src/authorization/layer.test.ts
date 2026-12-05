@@ -237,6 +237,7 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
               deviceType: "mobile",
               os: "test",
             },
+            collaboratorAccess: true,
           }),
         ),
       ),

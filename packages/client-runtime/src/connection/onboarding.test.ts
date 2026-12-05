@@ -43,16 +43,18 @@ import * as ConnectionProfileStore from "./profileStore.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 
-const layerClientPresentation = Layer.succeed(
-  ClientCapabilities.ClientPresentation,
-  ClientCapabilities.ClientPresentation.of({
-    metadata: {
-      label: "T3 Code Test",
-      deviceType: "desktop",
-      os: "Test OS",
-    },
-  }),
-);
+const layerClientPresentation = (collaboratorAccess: boolean) =>
+  Layer.succeed(
+    ClientCapabilities.ClientPresentation,
+    ClientCapabilities.ClientPresentation.of({
+      metadata: {
+        label: "T3 Code Test",
+        deviceType: "desktop",
+        os: "Test OS",
+      },
+      collaboratorAccess,
+    }),
+  );
 
 function layerPairingHttp(
   calls: Array<{ readonly url: string; readonly init: RequestInit }>,
@@ -65,6 +67,7 @@ function layerPairingHttp(
     readonly grantScopes?: ReadonlyArray<AuthEnvironmentScope>;
     readonly exchangeGate?: { readonly reached: () => void; readonly release: Promise<void> };
     readonly accessTokenRenewal?: boolean;
+    readonly collaboratorAccess?: boolean;
   },
 ) {
   const grantScopes = options?.grantScopes ?? AuthStandardClientScopes;
@@ -175,7 +178,7 @@ function layerPairingOnboarding(
   savedCredential?: BearerConnectionCredential,
 ) {
   const dependencies = Layer.mergeAll(
-    layerClientPresentation,
+    layerClientPresentation(options?.collaboratorAccess ?? true),
     layerPairingHttp(calls, options),
     Layer.mock(Persistence.ConnectionTargetStore)({
       list: Effect.succeed([]),
@@ -288,6 +291,23 @@ describe("connection onboarding", () => {
       expect(tokenParams.get("client_label")).toBe("T3 Code Test");
       expect(tokenParams.get("client_device_type")).toBe("desktop");
       expect(tokenParams.get("client_os")).toBe("Test OS");
+      expect(tokenParams.get("capabilities")).toContain("collaborator-access-v1");
+    }),
+  );
+
+  it.effect("a client without collaborator UI never offers to spend a collaborator's code", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      yield* preparePairingRegistration(PAIRING_INPUT).pipe(
+        Effect.provide(layerPairingOnboarding({ collaboratorAccess: false }, calls)),
+      );
+      const tokenRequest = calls.find((call) => call.url.endsWith("/oauth/token"));
+      const tokenBody =
+        tokenRequest?.init.body instanceof Uint8Array
+          ? new TextDecoder().decode(tokenRequest.init.body)
+          : String(tokenRequest?.init.body);
+      const capabilities = new URLSearchParams(tokenBody).get("capabilities");
+      expect(capabilities).toBe("settingsSecretReferences,httpUsageLimitSources");
     }),
   );
 

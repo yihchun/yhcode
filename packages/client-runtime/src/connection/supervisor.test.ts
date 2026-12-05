@@ -2262,6 +2262,7 @@ describe("EnvironmentSupervisor", () => {
             }),
             Layer.succeed(ClientCapabilities.ClientPresentation, {
               metadata: { label: "Test client", deviceType: "desktop" },
+              collaboratorAccess: true,
             }),
             ConnectionCredentialStore.layerMemory(),
           ),

@@ -66,6 +66,11 @@ export class ClientPresentation extends Context.Service<
   ClientPresentation,
   {
     readonly metadata: AuthClientPresentationMetadata;
+    /**
+     * Whether this client shows a collaborator only what is shared with them. Only such a client
+     * advertises it, so a host never spends a collaborator's code on one that would not.
+     */
+    readonly collaboratorAccess: boolean;
   }
 >()("@t3tools/client-runtime/platform/capabilities/ClientPresentation") {}
 

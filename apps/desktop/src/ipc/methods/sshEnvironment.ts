@@ -1,3 +1,4 @@
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import {
   bootstrapRemoteBearerSession,
   fetchRemoteSessionState,
@@ -206,6 +207,7 @@ export const bootstrapSshBearerSession = DesktopIpc.makeIpcMethod({
       bootstrapRemoteBearerSession({
         httpBaseUrl: resolvedHttpBaseUrl,
         credential,
+        capabilities: clientCapabilities(true),
       }),
     )(httpBaseUrl);
   }),

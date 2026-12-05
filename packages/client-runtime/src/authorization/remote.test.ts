@@ -12,6 +12,7 @@ import {
   resolveRemoteDpopWebSocketConnectionUrl,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
+import { clientCapabilities } from "../connection/compatibility.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RpcHttp from "../rpc/http.ts";
 
@@ -95,6 +96,7 @@ describe("remote environment authorization", () => {
         httpBaseUrl: "https://remote.example.com/",
         credential: "one-time-credential",
         dpopProof: "token-proof",
+        capabilities: clientCapabilities(true),
         clientMetadata: {
           label: "T3 Code Mobile",
           deviceType: "mobile",
@@ -143,6 +145,7 @@ describe("remote environment authorization", () => {
         httpBaseUrl: "https://remote.example.com/",
         credential: "pairing-token",
         scopes: ["orchestration:read"],
+        capabilities: clientCapabilities(true),
       }).pipe(provideRemoteHttp(fetch.fetchFn));
 
       expectFetchCall(fetch.calls, 1, {

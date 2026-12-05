@@ -180,6 +180,8 @@ const layerCapabilities = Layer.succeedContext(
           os: Platform.OS === "android" ? "Android" : "iOS",
           surface: "mobile",
         },
+        // No collaborator UI here: a host keeps collaborator codes for clients that have one.
+        collaboratorAccess: false,
       }),
     ),
     Context.add(

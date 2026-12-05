@@ -210,6 +210,7 @@ const layerCapabilities = Layer.effectContext(
         ClientCapabilities.ClientPresentation,
         ClientCapabilities.ClientPresentation.of({
           metadata: authClientMetadata(Constants.expoConfig?.version),
+          collaboratorAccess: true,
         }),
       ),
       Context.add(

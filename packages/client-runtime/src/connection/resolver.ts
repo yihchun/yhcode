@@ -53,6 +53,7 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
   appendOrchestrationProtocol,
+  clientCapabilities,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
@@ -440,6 +441,9 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const capabilities = clientCapabilities(
+    (yield* ClientCapabilities.ClientPresentation).collaboratorAccess,
+  );
   const primary = yield* makePrimaryBroker();
   const pinnedTls = yield* makePinnedTlsBroker();
   const bearer = yield* makeBearerBroker(pinnedTls);
@@ -500,7 +504,7 @@ export const make = Effect.gen(function* () {
     return {
       ...prepared,
       descriptor,
-      socketUrl: appendOrchestrationProtocol(prepared.socketUrl),
+      socketUrl: appendOrchestrationProtocol(prepared.socketUrl, capabilities),
     };
   });
 

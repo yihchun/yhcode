@@ -11,6 +11,7 @@ import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   type ConnectionAttemptError,
+  clientCapabilities,
   ConnectionTransientError,
   Connectivity,
   mapRemoteEnvironmentError,
@@ -546,6 +547,7 @@ const layerCapabilities = Layer.effectContext(
   Effect.sync(() => {
     const presentation = ClientCapabilities.ClientPresentation.of({
       metadata: currentClientMetadata(),
+      collaboratorAccess: true,
     });
     const cloudSession = ClientCapabilities.CloudSession.of({
       identity: Effect.sync(() =>
@@ -768,6 +770,7 @@ const loadSecondaryConnectionRegistration = Effect.fn(
     credential: entry.bootstrapToken,
     scopes: AuthStandardClientScopes,
     clientMetadata: currentClientMetadata(),
+    capabilities: clientCapabilities(true),
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
   // Desktop operations need the pool backend id to reach the owning instance; RPC uses the environment id.
   const connectionId = desktopLocalConnectionId(entry.id);

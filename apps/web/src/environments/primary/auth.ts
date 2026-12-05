@@ -1,4 +1,4 @@
-import { CLIENT_CAPABILITIES } from "@t3tools/client-runtime/connection";
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type {
   AuthBrowserSessionResult,
@@ -250,7 +250,7 @@ async function exchangeBootstrapCredential(credential: string): Promise<AuthBrow
         PrimaryEnvironmentHttpClient.pipe(
           Effect.flatMap((client) =>
             client.auth.browserSession({
-              payload: { credential, capabilities: CLIENT_CAPABILITIES },
+              payload: { credential, capabilities: clientCapabilities(true) },
             }),
           ),
         ),

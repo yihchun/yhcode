@@ -1,3 +1,4 @@
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
 import type { RemoteEnvironmentRequestError } from "@t3tools/client-runtime/rpc";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
@@ -110,6 +111,8 @@ export const make = Effect.gen(function* () {
           return yield* bootstrapRemoteBearerSession({
             httpBaseUrl: config.httpBaseUrl.href,
             credential,
+            // Desktop runs the web UI, which shows a collaborator only what is shared.
+            capabilities: clientCapabilities(true),
             clientMetadata: {
               label: "T3 Code Desktop",
               deviceType: "desktop",

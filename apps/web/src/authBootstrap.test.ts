@@ -1,4 +1,4 @@
-import { CLIENT_CAPABILITIES } from "@t3tools/client-runtime/connection";
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentAuthInvalidError,
   type AuthBrowserSessionResult,
@@ -165,7 +165,7 @@ describe("resolveInitialServerAuthGateState", () => {
 
     expect(testApi.calls.session).toBe(2);
     expect(testApi.calls.browserSession).toEqual([
-      { credential: "desktop-bootstrap-token", capabilities: CLIENT_CAPABILITIES },
+      { credential: "desktop-bootstrap-token", capabilities: clientCapabilities(true) },
     ]);
   });
 
@@ -229,7 +229,7 @@ describe("resolveInitialServerAuthGateState", () => {
       vi.advanceTimersByTimeAsync(1_000),
     ]);
     expect(testApi.calls.browserSession).toEqual([
-      { credential: "desktop-bootstrap-token", capabilities: CLIENT_CAPABILITIES },
+      { credential: "desktop-bootstrap-token", capabilities: clientCapabilities(true) },
     ]);
   });
 
@@ -285,7 +285,7 @@ describe("resolveInitialServerAuthGateState", () => {
       await submitServerAuthCredential(token!);
 
       expect(testApi.calls.browserSession).toEqual([
-        { credential: "replacement-token", capabilities: CLIENT_CAPABILITIES },
+        { credential: "replacement-token", capabilities: clientCapabilities(true) },
       ]);
       await expect(fetchSessionState()).resolves.toMatchObject({
         authenticated: true,
@@ -364,7 +364,7 @@ describe("resolveInitialServerAuthGateState", () => {
         await rejected;
         await expect(resolveInitialServerAuthGateState()).resolves.toEqual(requiresAuth);
         expect(testApi.calls.browserSession).toEqual([
-          { credential: "invalid-replacement", capabilities: CLIENT_CAPABILITIES },
+          { credential: "invalid-replacement", capabilities: clientCapabilities(true) },
         ]);
         await expect(fetchSessionState()).resolves.toEqual(existingSession);
 
@@ -438,7 +438,7 @@ describe("resolveInitialServerAuthGateState", () => {
     await expect(explicitPairing).resolves.toEqual(rejectedState);
     await expect(laterCaller).resolves.toEqual(rejectedState);
     expect(testApi.calls.browserSession).toEqual([
-      { credential: "reusable-token", capabilities: CLIENT_CAPABILITIES },
+      { credential: "reusable-token", capabilities: clientCapabilities(true) },
     ]);
     expect(testApi.calls.session).toBe(2);
   });
@@ -470,7 +470,7 @@ describe("resolveInitialServerAuthGateState", () => {
       auth: LOOPBACK_AUTH,
     });
     expect(testApi.calls.browserSession).toEqual([
-      { credential: "rejected-token", capabilities: CLIENT_CAPABILITIES },
+      { credential: "rejected-token", capabilities: clientCapabilities(true) },
     ]);
   });
 });

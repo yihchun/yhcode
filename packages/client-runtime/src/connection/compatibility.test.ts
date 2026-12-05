@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   appendOrchestrationProtocol,
+  clientCapabilities,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 
@@ -26,7 +27,10 @@ describe("orchestration protocol compatibility", () => {
     ).toBeNull();
 
     const socketUrl = new URL(
-      appendOrchestrationProtocol("wss://host.test/ws?wsTicket=secret&connectionMethod=relay"),
+      appendOrchestrationProtocol(
+        "wss://host.test/ws?wsTicket=secret&connectionMethod=relay",
+        clientCapabilities(true),
+      ),
     );
     expect(socketUrl.searchParams.get("orchestrationProtocol")).toBe(
       String(ORCHESTRATION_PROTOCOL_VERSION),

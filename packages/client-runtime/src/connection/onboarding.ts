@@ -54,7 +54,7 @@ import {
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import { actorFields } from "./actor.ts";
-import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
+import { clientCapabilities, orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
 
 export interface PairingConnectionInput {
@@ -325,6 +325,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
       httpBaseUrl: target.httpBaseUrl,
       credential: target.credential,
       clientMetadata: presentation.metadata,
+      capabilities: clientCapabilities(presentation.collaboratorAccess),
       dpopProof: dpopProof.value,
     }).pipe(
       // A rejected pairing code carries no DPoP reason; only a reported DPoP failure gets its hint.
@@ -350,6 +351,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
     httpBaseUrl: target.httpBaseUrl,
     credential: target.credential,
     clientMetadata: presentation.metadata,
+    capabilities: clientCapabilities(presentation.collaboratorAccess),
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
 
   return {

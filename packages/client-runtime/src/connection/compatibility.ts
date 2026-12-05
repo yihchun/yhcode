@@ -45,15 +45,17 @@ function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
 }
 
 /** What this client understands, sent on the socket and when it redeems a pairing code. */
-export const CLIENT_CAPABILITIES = [
-  SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-  COLLABORATOR_ACCESS_CAPABILITY,
-].join(",");
+export function clientCapabilities(collaboratorAccess: boolean): string {
+  return [
+    SETTINGS_SECRET_REFERENCES_CAPABILITY,
+    HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+    ...(collaboratorAccess ? [COLLABORATOR_ACCESS_CAPABILITY] : []),
+  ].join(",");
+}
 
-export function appendOrchestrationProtocol(socketUrl: string): string {
+export function appendOrchestrationProtocol(socketUrl: string, capabilities: string): string {
   const url = new URL(socketUrl);
   url.searchParams.set(ORCHESTRATION_PROTOCOL_QUERY_PARAM, String(ORCHESTRATION_PROTOCOL_VERSION));
-  url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, CLIENT_CAPABILITIES);
+  url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, capabilities);
   return url.toString();
 }

@@ -1,3 +1,4 @@
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
 // @effect-diagnostics nodeBuiltinImport:off - `node:net` runs the local loopback TCP-to-TLS forward.
 import * as NodeNet from "node:net";
 
@@ -49,6 +50,9 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopPinnedTlsStore from "./DesktopPinnedTlsStore.ts";
+
+// The pairing is redeemed for the web UI this app runs, which shows collaborators only their shares.
+const DESKTOP_CLIENT_CAPABILITIES = clientCapabilities(true);
 
 export class DesktopPinnedTlsError extends Schema.TaggedError<DesktopPinnedTlsError>()(
   "DesktopPinnedTlsError",
@@ -748,12 +752,14 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             httpBaseUrl: pending.forward.localHttpBaseUrl,
             credential,
             ...(input.clientMetadata !== undefined ? { clientMetadata: input.clientMetadata } : {}),
+            capabilities: DESKTOP_CLIENT_CAPABILITIES,
             dpopProof: input.dpopProof,
           })
         : bootstrapRemoteBearerSession({
             httpBaseUrl: pending.forward.localHttpBaseUrl,
             credential,
             ...(input.clientMetadata !== undefined ? { clientMetadata: input.clientMetadata } : {}),
+            capabilities: DESKTOP_CLIENT_CAPABILITIES,
           })
     ).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),

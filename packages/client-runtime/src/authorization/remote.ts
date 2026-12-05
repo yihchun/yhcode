@@ -14,7 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { CLIENT_CAPABILITIES } from "../connection/compatibility.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import {
@@ -123,6 +122,8 @@ export const exchangeRemoteDpopAccessToken = Effect.fn(
   readonly credentialType?: typeof AuthEnvironmentBootstrapTokenType | typeof AuthAccessTokenType;
   readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   readonly clientMetadata?: AuthClientPresentationMetadata;
+  /** `clientCapabilities(...)`: what the redeemed session's client understands. */
+  readonly capabilities: string;
   readonly dpopProof: string;
   readonly timeoutMs?: number;
 }) {
@@ -139,7 +140,7 @@ export const exchangeRemoteDpopAccessToken = Effect.fn(
         requested_token_type: AuthAccessTokenType,
         ...(input.scopes ? { scope: encodeOAuthScope(input.scopes) } : {}),
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
-        capabilities: CLIENT_CAPABILITIES,
+        capabilities: input.capabilities,
       },
     }),
   );
@@ -153,6 +154,8 @@ export const bootstrapRemoteBearerSession = Effect.fn(
   readonly credential: string;
   readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   readonly clientMetadata?: AuthClientPresentationMetadata;
+  /** `clientCapabilities(...)`: what the redeemed session's client understands. */
+  readonly capabilities: string;
   readonly timeoutMs?: number;
 }) {
   const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
@@ -168,7 +171,7 @@ export const bootstrapRemoteBearerSession = Effect.fn(
         requested_token_type: AuthAccessTokenType,
         ...(input.scopes ? { scope: encodeOAuthScope(input.scopes) } : {}),
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
-        capabilities: CLIENT_CAPABILITIES,
+        capabilities: input.capabilities,
       },
     }),
   );

@@ -47,7 +47,10 @@ describe("SSH route onboarding", () => {
     Effect.gen(function* () {
       const settlements: boolean[] = [];
       const dependencies = Layer.mergeAll(
-        Layer.succeed(ClientCapabilities.ClientPresentation, { metadata: {} }),
+        Layer.succeed(ClientCapabilities.ClientPresentation, {
+          metadata: {},
+          collaboratorAccess: true,
+        }),
         FetchHttpClient.layer,
         Layer.mock(Persistence.ConnectionTargetStore)({
           list: Effect.succeed([saved]),
