@@ -62,6 +62,12 @@ collaborator's reads stay inside the roots of the threads shared with them. Sign
 normally checked only at mint time; a URL minted for a collaborator carries their grant and is
 checked again on every use.
 
+An attachment is signed for a collaborator only with the thread that shows it, matched against
+everything that thread displays, a fork's inherited history included. Clients build every
+attachment resource with `attachmentAssetResource` so the thread is never left out. A
+collaborator's own pending upload, and images they inline before sending, are theirs alone until
+a message to the thread (or new thread's project) they named claims them.
+
 ## Peer links
 
 - **A collaborator's link acts as that collaborator.** A Peer Link code minted for a collaborator
