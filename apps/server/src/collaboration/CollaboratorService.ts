@@ -250,6 +250,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  // The settings layer stores the debt itself as soon as it sees sharing off, so the row, not
+  // EnvironmentAuth's mirror, says whether one is owed. Unreadable means owed.
+  const signOutOwed = repository.signOutPending.pipe(Effect.orElseSucceed(() => true));
+
   // Subscribed before the first read, so a change between the two still reaches `watchSettings`.
   const settingsChanges = yield* serverSettings.subscribeChanges;
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
@@ -257,34 +261,31 @@ const make = Effect.gen(function* () {
   // Settings may have been edited while the server was down; sharing off always means signed out,
   // and settings that cannot be read may be off. A sign-out that failed before a restart is
   // retried before any collaborator is let back in.
-  if (
-    previousSettings?.collaboratorSharingEnabled !== true ||
-    (yield* environmentAuth.collaboratorSignOutPending)
-  ) {
+  if (previousSettings?.collaboratorSharingEnabled !== true || (yield* signOutOwed)) {
     yield* signOutAll.pipe(
       Effect.catchCause((cause) =>
         Effect.logError("Could not sign collaborators out; they stay signed out.", { cause }),
       ),
     );
   }
-  const signOutAfterDisable = Effect.gen(function* () {
-    yield* signOutAll.pipe(
-      Effect.catchCause((cause) =>
-        Effect.logError("Could not sign collaborators out after sharing was turned off.", {
-          cause,
-        }),
-      ),
-    );
-    yield* bumpDirectoryVersion.pipe(Effect.ignore);
-    yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
-  });
+  const announceSignOut = Effect.suspend(() => bumpDirectoryVersion).pipe(
+    Effect.ignore,
+    Effect.andThen(PubSub.publish(changesPubSub, { type: "sharing.disabled" })),
+  );
+  const signOutAfterDisable = signOutAll.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Could not sign collaborators out after sharing was turned off.", {
+        cause,
+      }),
+    ),
+    Effect.andThen(announceSignOut),
+  );
   // Given the switch as stored on disk, which a hand edit may have turned off with the watcher
   // yet to act on it; a sign-out it owes must not be skipped by storing `true` first.
   const settleBeforeEnable = Effect.fn("CollaboratorService.settleBeforeEnable")(function* (
     stored: ServerSettingsValue,
   ) {
-    if (stored.collaboratorSharingEnabled && !(yield* environmentAuth.collaboratorSignOutPending))
-      return;
+    if (stored.collaboratorSharingEnabled && !(yield* signOutOwed)) return;
     yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
   });
   // The debt is stored before `false` is, and both or neither happen, so an interruption
@@ -328,7 +329,8 @@ const make = Effect.gen(function* () {
 
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them. A change may be
-  // delivered after a later one was acted on, so the switch is read again under the lock.
+  // delivered after a later one was acted on, so the switch is read again under the lock; a
+  // turn-off that a later edit hid is still owed, from the row.
   const watchSharing = Effect.fn("CollaboratorService.watchSharing")(function* (
     settings: ServerSettingsValue,
   ) {
@@ -338,28 +340,32 @@ const make = Effect.gen(function* () {
     );
     const before = sharingSeen;
     sharingSeen = enabled;
-    if (!enabled && (before ?? true)) yield* signOutAfterDisable;
-    // A sign-out that failed is retried before sharing comes back; if it fails again, sharing
-    // goes back off, so a restart signs everyone out instead of reviving their credentials.
-    if (before !== true && enabled && (yield* environmentAuth.collaboratorSignOutPending)) {
-      yield* signOutAll.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Could not sign collaborators out; collaborator sharing stays off.", {
-            cause,
-          }).pipe(
-            Effect.andThen(
-              serverSettings
-                .updateSettings({ collaboratorSharingEnabled: false })
-                .pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logError("Could not turn collaborator sharing back off.", { cause }),
-                  ),
+    const owed = yield* signOutOwed;
+    if (!enabled) {
+      if ((before ?? true) || owed) yield* signOutAfterDisable;
+      return;
+    }
+    if (!owed) return;
+    // A sign-out still owed is settled before sharing stays on; if it fails again, sharing goes
+    // back off, so a restart signs everyone out instead of reviving their credentials.
+    yield* signOutAll.pipe(
+      Effect.andThen(announceSignOut),
+      Effect.catchCause((cause) =>
+        Effect.logError("Could not sign collaborators out; collaborator sharing stays off.", {
+          cause,
+        }).pipe(
+          Effect.andThen(
+            serverSettings
+              .updateSettings({ collaboratorSharingEnabled: false })
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logError("Could not turn collaborator sharing back off.", { cause }),
                 ),
-            ),
+              ),
           ),
         ),
-      );
-    }
+      ),
+    );
   }, sharingLock.withPermits(1));
   const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
     const previous = previousSettings;

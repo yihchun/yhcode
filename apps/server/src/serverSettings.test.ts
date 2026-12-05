@@ -38,6 +38,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
+import * as Collaborators from "./persistence/Collaborators.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ServerSettingsModule from "./serverSettings.ts";
@@ -566,6 +567,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(seen, [false]);
         assert.equal((yield* serverSettings.getSettings).collaboratorSharingEnabled, false);
       }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("stores a sign-out owed when it sees sharing off, before a later edit hides it", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const collaborators = yield* Collaborators.make;
+      yield* serverSettings.updateSettings({ collaboratorSharingEnabled: true });
+      yield* collaborators.setSignOutPending(false);
+
+      yield* writeFileStringAtomically({
+        filePath: config.settingsPath,
+        contents: `{ "collaboratorSharingEnabled": false }`,
+      });
+      // Read from disk, as the file watcher's reload does, then turned back on by hand.
+      yield* Effect.flip(
+        serverSettings.updateSettings({ collaboratorSharingEnabled: true }, () =>
+          Effect.fail("refused" as const),
+        ),
+      );
+      yield* writeFileStringAtomically({
+        filePath: config.settingsPath,
+        contents: `{ "collaboratorSharingEnabled": true }`,
+      });
+      assert.equal(yield* collaborators.signOutPending, true);
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("refuses to save over a settings file it cannot parse", () =>

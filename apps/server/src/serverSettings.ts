@@ -59,6 +59,7 @@ import {
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as Collaborators from "./persistence/Collaborators.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -345,7 +346,8 @@ export class ServerSettingsService extends Context.Service<
 
     /**
      * `beforeWrite` runs under the write lock on the settings just read from disk, before the
-     * patch applies; if it fails, nothing is stored.
+     * patch applies; if it fails, the patch is not stored (reading may already have saved a
+     * migration of a legacy file).
      */
     readonly updateSettings: <E = never>(
       patch: ServerSettingsPatch,
@@ -1174,10 +1176,28 @@ const make = Effect.gen(function* () {
     return { settings: migrated, parseFailure };
   });
 
-  const settingsCache = yield* Cache.makeWith((_key: typeof cacheKey) => loadSettingsFromDisk, {
-    capacity: 1,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
-  });
+  // Every turn-off seen here owes collaborators a sign-out, stored before the change is published,
+  // so a hand edit back on before CollaboratorService acts (or a restart) cannot skip it.
+  const collaborators = yield* Collaborators.make;
+  let sharingSeenOff = false;
+  const recordSharing = (settings: ServerSettings) =>
+    settings.collaboratorSharingEnabled || sharingSeenOff
+      ? Effect.sync(() => (sharingSeenOff = !settings.collaboratorSharingEnabled))
+      : collaborators.setSignOutPending(true).pipe(
+          Effect.tap(() => Effect.sync(() => (sharingSeenOff = true))),
+          Effect.catchCause((cause) =>
+            Effect.logError("Could not record that collaborators must be signed out.", { cause }),
+          ),
+        );
+
+  const settingsCache = yield* Cache.makeWith(
+    (_key: typeof cacheKey) =>
+      loadSettingsFromDisk.pipe(Effect.tap(({ settings }) => recordSharing(settings))),
+    {
+      capacity: 1,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+    },
+  );
 
   const getSettingsFromCache = Cache.get(settingsCache, cacheKey).pipe(
     Effect.map((loaded) => loaded.settings),
@@ -1548,6 +1568,7 @@ const make = Effect.gen(function* () {
               settings: next,
               parseFailure: Option.none(),
             });
+            yield* recordSharing(next);
             materialized = { source: next, value: toEffective(materializedExit.value) };
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),

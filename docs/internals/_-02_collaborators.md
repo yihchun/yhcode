@@ -44,7 +44,8 @@ builds on.
   sharing check, and redemption and session issuance compare it inside their transactions. A code
   or sign-in that raced a sharing off-and-on is refused. Until a failed sign-out succeeds, no
   collaborator gets in whatever the setting says. That pending state is stored before the cascade
-  (and before `false`, when the owner turns sharing off) and cleared in its transaction, so it
+  (before `false`, when the owner turns sharing off, and by the settings layer whenever it reads
+  or writes `false`, so a hand edit back on cannot hide it) and cleared in its transaction, so it
   survives a restart, which retries it before admitting anyone. Turning sharing on decides whether
   to sign everyone out from the file it reloads under the settings write lock, not the cached
   settings, so a hand edit to `false` that nothing has seen yet still signs them out. Sessions,

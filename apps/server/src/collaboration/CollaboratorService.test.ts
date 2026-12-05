@@ -556,6 +556,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
 
+    it.effect("signs out for a turn-off a later edit back on hid before it was acted on", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        // The settings layer stores the debt as it sees `false`; by the time the watcher reads
+        // the switch again, a hand edit has turned it back on.
+        cachedSettings.value = yield* settings.getSettings;
+        yield* Effect.addFinalizer(() => Effect.sync(() => (cachedSettings.value = undefined)));
+        const signedOut = yield* service.changes.pipe(
+          Stream.filter((change) => change.type === "sharing.disabled"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false }, () =>
+          repository.setSignOutPending(true).pipe(Effect.orDie),
+        );
+        yield* Fiber.join(signedOut);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        expect(yield* repository.signOutPending).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
     it.effect("signs out on turning sharing off even after a turn-on it has yet to see", () =>
       Effect.gen(function* () {
         const service = yield* CollaboratorService.CollaboratorService;
