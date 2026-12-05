@@ -7351,16 +7351,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND json_valid(held.payload_json)
           AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
           AND json_extract(held.payload_json, '$.messageId') = ${sql.literal(messageIdColumn)}
-          AND json_extract(held_run.payload_json, '$.startedAt') IS NULL
           AND (
-            held_run.status = 'cancelled'
-            OR ${shownAs === "inherited" ? 1 : 0} = 1 AND (
-              held_run.status = 'queued'
-              OR held_run.status = 'rolled_back' AND EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
-                WHERE attempt.run_id = held_run.run_id AND attempt.status = 'cancelled'
-              )
+            json_extract(held_run.payload_json, '$.startedAt') IS NULL AND (
+              held_run.status = 'cancelled'
+              OR ${shownAs === "inherited" ? 1 : 0} = 1
+                AND held_run.status = 'rolled_back' AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
+                  WHERE attempt.run_id = held_run.run_id AND attempt.status = 'cancelled'
+                )
             )
+            -- The reader holds a queued run's input back even once it had started.
+            OR ${shownAs === "inherited" ? 1 : 0} = 1 AND held_run.status = 'queued'
           )
       )`,
     });

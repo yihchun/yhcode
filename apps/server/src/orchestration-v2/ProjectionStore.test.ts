@@ -12219,8 +12219,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const now = yield* DateTime.now;
       const projectId = ProjectId.make("project:projection-fork-held-queue");
 
-      for (const heldStatus of ["queued", "cancelled"] as const) {
-        const prefix = `projection-fork-held-queue:${heldStatus}`;
+      // A run back in the queue after it started still holds its input back from a fork.
+      for (const [heldStatus, heldStarted] of [
+        ["queued", false],
+        ["cancelled", false],
+        ["queued", true],
+      ] as const) {
+        const prefix = `projection-fork-held-queue:${heldStatus}${heldStarted ? ":requeued" : ""}`;
         const sourceThreadId = ThreadId.make(`thread:${prefix}:source`);
         const targetThreadId = ThreadId.make(`thread:${prefix}:target`);
         const heldRunId = RunId.make(`run:${prefix}:held`);
@@ -12295,7 +12300,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               activeAttemptId: runId === heldRunId ? heldAttemptId : null,
               status,
               requestedAt: now,
-              startedAt: runId === heldRunId ? null : now,
+              startedAt: runId === heldRunId && !heldStarted ? null : now,
               completedAt: status === "queued" ? null : now,
               checkpointId: null,
               contextHandoffId: null,
@@ -12384,7 +12389,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           text: "delivered steer",
           inputIntent: "queued_turn",
         });
-        const fileOf = (ordinal: number) => `held-queue-${heldStatus}-${ordinal}`;
+        const fileOf = (ordinal: number) =>
+          `held-queue-${heldStatus}${heldStarted ? "-requeued" : ""}-${ordinal}`;
         for (const [runId, ordinal] of [
           [heldRunId, 100],
           [answeredRunId, 201],
