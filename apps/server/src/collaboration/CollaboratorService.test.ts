@@ -5,6 +5,7 @@ import {
   CollaboratorId,
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ServerSettingsValue,
+  ServerSettingsError,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -133,6 +134,28 @@ const racingSettingsLayer = (input: {
       };
     }),
   ).pipe(Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled: true })));
+
+/** While set, every settings read fails, as an unreadable settings file would. */
+const settingsUnreadable = { value: false };
+const unreadableAtStartLayer = Layer.effect(
+  ServerSettings.ServerSettingsService,
+  Effect.gen(function* () {
+    const base = yield* ServerSettings.ServerSettingsService;
+    return {
+      ...base,
+      getSettings: Effect.suspend(() =>
+        settingsUnreadable.value
+          ? Effect.fail(
+              new ServerSettingsError({
+                settingsPath: "<memory>",
+                operation: "read-file",
+              }),
+            )
+          : base.getSettings,
+      ),
+    };
+  }),
+).pipe(Layer.provide(settingsLayer(true)));
 
 const metadata = { deviceType: "desktop" as const };
 const thread = ThreadId.make("thread:shared");
@@ -353,6 +376,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         );
         const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
         expect(fresh.collaboratorId).toBe(bob.id);
+      }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
+    );
+
+    it.effect("signs out when sharing goes off after settings could not be read at start", () => {
+      settingsUnreadable.value = true;
+      return Effect.gen(function* () {
+        settingsUnreadable.value = false;
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        const signedOut = yield* service.changes.pipe(
+          Stream.filter((change) => change.type === "sharing.disabled"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+        yield* Fiber.join(signedOut);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerWithSettings(unreadableAtStartLayer)));
+    });
+
+    it.effect("finishes a sign-out still owed before sharing may be turned on", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* service.create({ name: "Bob", defaultAccess: "read" });
+        yield* service.settlePendingSignOut;
+
+        signOutFailures.remaining = 2;
+        const off = yield* service.changes.pipe(
+          Stream.filter((change) => change.type === "sharing.disabled"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+        yield* Fiber.join(off);
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+        // Still failing: turning sharing on must be refused before it is stored.
+        expect((yield* Effect.flip(service.settlePendingSignOut)).reason).toBe(
+          "persistence_failed",
+        );
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+        yield* service.settlePendingSignOut;
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
       }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
     );
 

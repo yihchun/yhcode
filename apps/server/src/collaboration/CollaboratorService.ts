@@ -100,6 +100,12 @@ export class CollaboratorService extends Context.Service<
     readonly directoryVersion: Effect.Effect<number>;
     /** Sharing is on and no sign-out of collaborators is pending; see EnvironmentAuth. */
     readonly admitsCollaborators: Effect.Effect<boolean>;
+    /**
+     * Finishes a sign-out still owed, if any. Turning sharing on waits for it: the setting is
+     * stored before this service sees it, and a debt kept only in memory would not survive a
+     * restart, which would then revive the collaborators' credentials.
+     */
+    readonly settlePendingSignOut: Effect.Effect<void, CollaboratorError>;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -237,10 +243,11 @@ const make = Effect.gen(function* () {
   const settingsChanges = yield* serverSettings.subscribeChanges;
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
   let previousSettings = Option.getOrUndefined(initialSettings);
-  // Settings may have been edited while the server was down; sharing off always means signed out.
-  // A sign-out that failed before a restart is retried before any collaborator is let back in.
+  // Settings may have been edited while the server was down; sharing off always means signed out,
+  // and settings that cannot be read may be off. A sign-out that failed before a restart is
+  // retried before any collaborator is let back in.
   if (
-    previousSettings?.collaboratorSharingEnabled === false ||
+    previousSettings?.collaboratorSharingEnabled !== true ||
     (yield* environmentAuth.collaboratorSignOutPending)
   ) {
     yield* signOutAll.pipe(
@@ -254,8 +261,9 @@ const make = Effect.gen(function* () {
   const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
     const previous = previousSettings;
     previousSettings = settings;
-    if (previous === undefined) return;
-    if (previous.collaboratorSharingEnabled && !settings.collaboratorSharingEnabled) {
+    // Unread settings may have been on: a first change that turns sharing off still signs out.
+    const wasEnabled = previous?.collaboratorSharingEnabled ?? true;
+    if (wasEnabled && !settings.collaboratorSharingEnabled) {
       yield* signOutAll.pipe(
         Effect.catchCause((cause) =>
           Effect.logError("Could not sign collaborators out after sharing was turned off.", {
@@ -269,7 +277,7 @@ const make = Effect.gen(function* () {
     // A sign-out that failed is retried before sharing comes back; if it fails again, sharing
     // goes back off, so a restart signs everyone out instead of reviving their credentials.
     if (
-      !previous.collaboratorSharingEnabled &&
+      previous?.collaboratorSharingEnabled !== true &&
       settings.collaboratorSharingEnabled &&
       (yield* environmentAuth.collaboratorSignOutPending)
     ) {
@@ -292,6 +300,7 @@ const make = Effect.gen(function* () {
       );
     }
     if (
+      previous === undefined ||
       previous.ownerDisplayName !== settings.ownerDisplayName ||
       previous.ownerInitials !== settings.ownerInitials
     ) {
@@ -493,6 +502,10 @@ const make = Effect.gen(function* () {
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
+    settlePendingSignOut: Effect.gen(function* () {
+      if (!(yield* environmentAuth.collaboratorSignOutPending)) return;
+      yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
+    }),
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

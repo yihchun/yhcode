@@ -112,6 +112,7 @@ import {
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
+  ServerSettingsError,
   type ServerProvider,
   serverProviderDeltas,
   type FilesystemBrowseFailure,
@@ -3653,6 +3654,18 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            if (patch.collaboratorSharingEnabled === true && Option.isSome(collaboration)) {
+              yield* collaboration.value.collaborators.settlePendingSignOut.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ServerSettingsError({
+                      settingsPath: config.settingsPath,
+                      operation: "write-file",
+                      cause,
+                    }),
+                ),
+              );
+            }
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
