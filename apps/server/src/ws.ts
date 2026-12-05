@@ -2269,7 +2269,15 @@ export const layerWsRpc = (
             });
       const prepareLaunch = (input: OrchestrationV2ThreadLaunchInput) =>
         accessActor.kind === "collaborator"
-          ? withCollaboration(prepareClientLaunch(accessActor, input))
+          ? threadLaunch
+              .launchedThreadId(input.commandId)
+              .pipe(
+                Effect.flatMap((launched) =>
+                  withCollaboration(
+                    prepareClientLaunch(accessActor, input, Option.getOrUndefined(launched)),
+                  ),
+                ),
+              )
           : Effect.succeed<IngressDecision<OrchestrationV2ThreadLaunchInput>>({
               _tag: "dispatch",
               command: input,

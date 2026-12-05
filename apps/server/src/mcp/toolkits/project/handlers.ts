@@ -303,10 +303,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             Effect.provideService(ThreadAccessService, access.value),
             Effect.mapError(unavailable),
           );
+
           if (refusal !== undefined)
             return yield* new OrchestratorMcpFailure({
               code: "capability_denied",
               message: refusal,
+            });
+          // A retry resumes and reports the thread its first launch made, so it must still be theirs.
+          const relaunched =
+            input.clientRequestId === undefined
+              ? null
+              : yield* context.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
+          if (
+            relaunched !== null &&
+            !(yield* access.value
+              .allows(actor, threadId, "write_content")
+              .pipe(Effect.mapError(unavailable)))
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: "Thread not found.",
             });
         }
         const projectId =

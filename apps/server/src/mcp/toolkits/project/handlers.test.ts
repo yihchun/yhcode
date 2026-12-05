@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
@@ -17,7 +18,7 @@ import {
   type OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -227,7 +228,7 @@ const clientLaunchHarness = (input: {
         Layer.provide(NodeServices.layer),
       ),
     ),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer)),
   );
   return { projectId, modelSelection, projectDefaults, dependencies: layerDependencies };
 };
@@ -973,6 +974,7 @@ it.effect("a collaborator's launch is refused before any scratch, folder or Git 
     const collaboration = Layer.mergeAll(
       Layer.mock(ThreadAccessService)({
         resolve: () => Effect.succeed("none"),
+        allows: () => Effect.succeed(false),
         isActive: () => Effect.succeed(true),
         canLaunchInProject: (_collaboratorId, candidate) => Effect.succeed(candidate === projectId),
         visibleRootFor: (_collaboratorId, path) =>
@@ -1017,6 +1019,20 @@ it.effect("a collaborator's launch is refused before any scratch, folder or Git 
     ).toMatchObject({ code: "capability_denied" });
     expect(sideEffects).toEqual([]);
     expect(launched).toEqual([]);
+
+    // Bob's earlier launch with this key made a thread since unshared: a retry must not report it.
+    const key = "bobs-launch";
+    const digest = NodeCrypto.createHash("sha256")
+      .update(JSON.stringify(["client:session-1", key]))
+      .digest("hex");
+    launched.push({
+      threadId: ThreadId.make(`mcp:launch:${digest}`),
+      projectId,
+    } as ThreadLaunch.ThreadLaunchInput);
+    expect(yield* launch({ projectId, clientRequestId: key })).toMatchObject({
+      code: "thread_not_found",
+    });
+    expect(launched).toHaveLength(1);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

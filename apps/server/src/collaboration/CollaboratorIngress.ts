@@ -148,9 +148,14 @@ export const collaboratorLaunchRefusal = Effect.fn("CollaboratorIngress.collabor
   },
 );
 
+/**
+ * `launchedThreadId` is the thread an earlier launch with this command id made: a retry resumes it
+ * and answers with its projection, so it must still be the collaborator's to change.
+ */
 export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientLaunch")(function* (
   actor: ThreadAccessActor,
   input: OrchestrationV2ThreadLaunchInput,
+  launchedThreadId?: ThreadId,
 ): Effect.fn.Return<
   IngressDecision<OrchestrationV2ThreadLaunchInput>,
   ThreadAccessError,
@@ -158,6 +163,12 @@ export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientL
 > {
   if (actor.kind !== "collaborator") return dispatch(input);
   const access = yield* ThreadAccessService;
+  if (
+    launchedThreadId !== undefined &&
+    !(yield* access.allows(actor, launchedThreadId, "write_content"))
+  ) {
+    return deny("That thread does not exist or is not shared with you.");
+  }
   const worktreePath =
     input.workspaceStrategy.type === "existing_worktree"
       ? input.workspaceStrategy.worktreePath

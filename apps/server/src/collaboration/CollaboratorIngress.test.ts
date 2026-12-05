@@ -209,3 +209,12 @@ it.effect("launches only where the collaborator may, into shared folders, as a w
     ).toBe("deny");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("refuses a launch retry once the thread it made is no longer the collaborator's", () =>
+  Effect.gen(function* () {
+    // The first launch made thread:other, since unshared; a retry would answer with its projection.
+    const retry = yield* prepareClientLaunch(asBob, launch(), ThreadId.make("thread:other"));
+    expect(retry._tag).toBe("deny");
+    expect((yield* prepareClientLaunch(asBob, launch(), contentThread))._tag).toBe("dispatch");
+  }).pipe(Effect.provide(layer)),
+);

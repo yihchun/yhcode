@@ -292,6 +292,10 @@ export class ThreadLaunchService extends Context.Service<
      * A person's worktree request runs in the folder when the project is a plain folder with no
      * repository to check out; agents keep the not-a-repository error from `checkWorktreeBase`.
      */
+    /** The thread a launch with this command id already created, which a retry resumes. */
+    readonly launchedThreadId: (
+      commandId: CommandId,
+    ) => Effect.Effect<Option.Option<ThreadId>, CommandReceiptStore.CommandReceiptStoreV2Error>;
     readonly resolveClientWorkspaceStrategy: (
       input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy">,
     ) => Effect.Effect<ThreadLaunchWorkspaceStrategy>;
@@ -1934,6 +1938,9 @@ const make = Effect.gen(function* () {
 
   return ThreadLaunchService.of({
     launch,
+    launchedThreadId: Effect.fn("ThreadLaunchService.launchedThreadId")(function* (commandId) {
+      return Option.map(yield* receipts.getByCommandId(commandId), (receipt) => receipt.threadId);
+    }),
     checkWorktreeBase,
     isNonGitProject,
     childWorktreeRepositories,
