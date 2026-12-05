@@ -387,6 +387,8 @@ interface TerminalViewer {
 }
 
 interface PersistHistoryRequest {
+  threadId: string;
+  terminalId: string;
   history: BoundedTerminalHistory;
   immediate: boolean;
 }
@@ -1740,8 +1742,8 @@ function encodedHistoryThreadPart(threadId: string): string {
   return `terminal_${Base64Url.encode(threadId)}`;
 }
 
-function hashId(id: string): string {
-  return NodeCrypto.createHash("sha256").update(id).digest("base64url");
+function hashId(id: string, encoding: "base64url" | "hex" = "base64url"): string {
+  return NodeCrypto.createHash("sha256").update(id).digest(encoding);
 }
 
 // "." is outside the base64url alphabet, so a hashed name can never collide with an encoded one.
@@ -2253,7 +2255,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const historyPath = (threadId: string, terminalId: string) => {
+  // Lowercase hex, so no two ids share a file on a case-insensitive filesystem. "." is outside
+  // the base64url alphabet of the older names, so none of them can be mistaken for one of these.
+  const historyFileStem = (threadId: string, terminalId: string) =>
+    path.join(
+      logsDir,
+      `terminal_.${hashId(threadId, "hex")}${
+        terminalId === DEFAULT_TERMINAL_ID ? "" : `_${hashId(terminalId, "hex")}`
+      }`,
+    );
+  const historyPath = (threadId: string, terminalId: string) =>
+    `${historyFileStem(threadId, terminalId)}.log`;
+  // Records the folder a history was written in, so a reopen elsewhere never replays it.
+  const workspaceRecordPath = (threadId: string, terminalId: string) =>
+    `${historyFileStem(threadId, terminalId)}.cwd`;
+
+  const olderHistoryPath = (threadId: string, terminalId: string) => {
     const encoded = encodedHistoryPath(threadId, terminalId);
     if (path.basename(encoded).length <= MAX_HISTORY_FILENAME_BYTES) return encoded;
     return path.join(
@@ -2271,20 +2288,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const hasLegacyHistoryName = (threadId: string) =>
     !legacySafeThreadId(threadId).toLowerCase().startsWith("terminal_");
 
+  /** Every file a terminal's history may be in, older names (only ever deleted) included. */
   const historyPaths = (threadId: string, terminalId: string) => [
     ...new Set([
       historyPath(threadId, terminalId),
-      encodedHistoryPath(threadId, terminalId),
+      workspaceRecordPath(threadId, terminalId),
+      ...[olderHistoryPath(threadId, terminalId), encodedHistoryPath(threadId, terminalId)].flatMap(
+        (logPath) => [logPath, logPath.replace(/\.log$/, ".cwd")],
+      ),
       ...(terminalId === DEFAULT_TERMINAL_ID && hasLegacyHistoryName(threadId)
         ? [path.join(logsDir, legacyHistoryName(threadId))]
         : []),
     ]),
   ];
 
-  // Records the folder a history was written in, so a reopen elsewhere never replays it. Named
-  // like the history itself, so it fits the same filename limit.
-  const workspaceRecordPath = (threadId: string, terminalId: string) =>
-    historyPath(threadId, terminalId).replace(/\.log$/, ".cwd");
   const workspaceRecord = (cwd: string, worktreePath: string | null) =>
     JSON.stringify({ cwd, worktreePath });
 
@@ -2567,18 +2584,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     never
   >({
     merge: (current, next) => ({
-      history: next.history,
+      ...next,
       immediate: current.immediate || next.immediate,
     }),
-    process: Effect.fn("terminal.persistHistoryWorker")(function* (sessionKey, request) {
+    process: Effect.fn("terminal.persistHistoryWorker")(function* (_sessionKey, request) {
       if (!request.immediate) {
         yield* Effect.sleep(DEFAULT_PERSIST_DEBOUNCE_MS);
       }
-
-      const [threadId, terminalId] = sessionKey.split("\u0000");
-      if (!threadId || !terminalId) {
-        return;
-      }
+      const { threadId, terminalId } = request;
 
       const update = request.history.persistenceUpdate(
         request.immediate ? undefined : persistedHistory.get(request.history),
@@ -2612,6 +2625,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     history: BoundedTerminalHistory,
   ) {
     yield* persistWorker.enqueue(toSessionKey(threadId, terminalId), {
+      threadId,
+      terminalId,
       history,
       immediate: false,
     });
@@ -2630,6 +2645,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     history: BoundedTerminalHistory,
   ) {
     yield* persistWorker.enqueue(toSessionKey(threadId, terminalId), {
+      threadId,
+      terminalId,
       history,
       immediate: true,
     });
@@ -2684,72 +2701,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
-    const nextPath = historyPath(threadId, terminalId);
-    for (const sourcePath of historyPaths(threadId, terminalId)) {
-      const migrating = sourcePath !== nextPath;
-      const operation = migrating ? "migrate" : "read";
-      if (
-        !(yield* historyExists(sourcePath).pipe(
-          Effect.mapError(
-            (cause) => new TerminalHistoryError({ operation, threadId, terminalId, cause }),
-          ),
-        ))
-      )
-        continue;
-      const { history: raw, truncated } = yield* readHistoryTail(sourcePath).pipe(
+    const filePath = historyPath(threadId, terminalId);
+    const fail = (operation: "read" | "truncate") => (cause: unknown) =>
+      new TerminalHistoryError({ operation, threadId, terminalId, cause });
+    if (!(yield* fileSystem.exists(filePath).pipe(Effect.mapError(fail("read"))))) {
+      return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
+    }
+    const { history: raw, truncated } = yield* readHistoryTail(filePath).pipe(
+      Effect.scoped,
+      Effect.mapError(fail("read")),
+    );
+    const history = new BoundedTerminalHistory(historyLineLimit, raw, historyByteLimit);
+    const capped = history.value();
+    if (truncated || capped !== raw) {
+      yield* Effect.gen(function* () {
+        const temporaryPath = yield* fileSystem.makeTempFileScoped({
+          directory: logsDir,
+          prefix: ".history-",
+        });
+        yield* fileSystem.writeFileString(temporaryPath, capped);
+        yield* fileSystem.rename(temporaryPath, filePath);
+      }).pipe(
         Effect.scoped,
-        Effect.mapError(
-          (cause) => new TerminalHistoryError({ operation, threadId, terminalId, cause }),
+        Effect.mapError(fail("truncate")),
+        Effect.catch((error) =>
+          Effect.logWarning("failed to compact terminal history", {
+            threadId,
+            terminalId,
+            error,
+          }),
         ),
       );
-      const history = new BoundedTerminalHistory(historyLineLimit, raw, historyByteLimit);
-      const capped = history.value();
-      if (migrating || truncated || capped !== raw) {
-        const write = Effect.gen(function* () {
-          const temporaryPath = yield* fileSystem.makeTempFileScoped({
-            directory: logsDir,
-            prefix: ".history-",
-          });
-          yield* fileSystem.writeFileString(temporaryPath, capped);
-          yield* fileSystem.rename(temporaryPath, nextPath);
-        }).pipe(
-          Effect.scoped,
-          Effect.mapError(
-            (cause) =>
-              new TerminalHistoryError({
-                operation: migrating ? "migrate" : "truncate",
-                threadId,
-                terminalId,
-                cause,
-              }),
-          ),
-        );
-        yield* migrating
-          ? write
-          : write.pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("failed to compact terminal history", {
-                  threadId,
-                  terminalId,
-                  error,
-                }),
-              ),
-            );
-      }
-      if (migrating) {
-        yield* fileSystem.remove(sourcePath, { force: true }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("failed to remove legacy terminal history", {
-              threadId,
-              terminalId,
-              error,
-            }),
-          ),
-        );
-      }
-      return history;
     }
-    return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
+    return history;
   });
 
   /** Whether every copy of the history, and the record of its folder, is gone. */
@@ -2757,23 +2741,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
-    const removed = yield* Effect.forEach(
-      [...historyPaths(threadId, terminalId), workspaceRecordPath(threadId, terminalId)],
-      (filePath) =>
-        Effect.gen(function* () {
-          if (yield* historyExists(filePath)) {
-            yield* fileSystem.remove(filePath, { force: true });
-          }
-          return true;
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("failed to delete terminal history", {
-              threadId,
-              terminalId,
-              error,
-            }).pipe(Effect.as(false)),
-          ),
+    const removed = yield* Effect.forEach(historyPaths(threadId, terminalId), (filePath) =>
+      Effect.gen(function* () {
+        if (yield* historyExists(filePath)) {
+          yield* fileSystem.remove(filePath, { force: true });
+        }
+        return true;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("failed to delete terminal history", {
+            threadId,
+            terminalId,
+            error,
+          }).pipe(Effect.as(false)),
         ),
+      ),
     );
     return removed.every(Boolean);
   });
@@ -2802,7 +2784,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
     threadId: string,
   ) {
-    const threadParts = [encodedHistoryThreadPart(threadId), hashedHistoryThreadPart(threadId)];
+    const threadParts = [
+      `terminal_.${hashId(threadId, "hex")}`,
+      encodedHistoryThreadPart(threadId),
+      hashedHistoryThreadPart(threadId),
+    ];
     const entries = yield* fileSystem
       .readDirectory(logsDir, { recursive: false })
       .pipe(Effect.orElseSucceed(() => [] as Array<string>));
@@ -4507,6 +4493,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         // A drain waits for the key to go idle, which never happens while the shell keeps
         // printing; every reader of the file flushes it first.
         yield* persistWorker.enqueue(toSessionKey(input.threadId, terminalId), {
+          threadId: input.threadId,
+          terminalId,
           history: session.history,
           immediate: true,
         });

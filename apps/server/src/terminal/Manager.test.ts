@@ -1,5 +1,7 @@
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- names history files as the manager does.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -243,9 +245,10 @@ function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInpu
   };
 }
 
+const sha256Hex = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 const historyLogPath = (logsDir: string, threadId = "thread-1") =>
   Effect.service(Path.Path).pipe(
-    Effect.map(({ join }) => join(logsDir, `terminal_${Base64Url.encode(threadId)}.log`)),
+    Effect.map(({ join }) => join(logsDir, `terminal_.${sha256Hex(threadId)}.log`)),
   );
 
 /** Records that the history at `historyPath` was written where `openInput` opens by default. */
@@ -604,8 +607,10 @@ it("stops holding a control sequence that outgrows its limit", () => {
 it.layer(
   Layer.mergeAll(
     NodeServices.layer,
-    NodeCrypto.layer,
-    ProcessRunner.layer.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    NodePlatformCrypto.layer,
+    ProcessRunner.layer.pipe(
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
+    ),
   ),
   { excludeTestServices: true },
 )("TerminalManager", (it) => {
@@ -1512,16 +1517,8 @@ it.layer(
     }),
   );
 
-  const pathExists = (filePath: string) =>
-    Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.exists(filePath));
-
   const readFileString = (filePath: string) =>
     Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.readFileString(filePath));
-
-  const writeFileString = (filePath: string, contents: string) =>
-    Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) =>
-      fs.writeFileString(filePath, contents),
-    );
 
   it.effect("handles an exit replayed during subscription after publishing startup", () =>
     Effect.gen(function* () {
@@ -2881,24 +2878,57 @@ it.layer(
       }),
   );
 
-  it.effect("keeps reading and deleting history at an encoded path that already fit", () =>
+  it.effect("drops history saved under its older mixed-case name instead of replaying it", () =>
     Effect.gen(function* () {
       const threadId = "x".repeat(48);
       const { manager, logsDir } = yield* createManager();
       const fs = yield* FileSystem.FileSystem;
-      const logPath = yield* historyLogPath(logsDir, threadId);
+      const path = yield* Path.Path;
+      const logPath = path.join(logsDir, `terminal_${Base64Url.encode(threadId)}.log`);
       yield* fs.makeDirectory(logsDir, { recursive: true });
       yield* fs.writeFileString(logPath, "before upgrade\n");
       yield* recordHistoryFolder(logPath);
 
-      expect((yield* manager.open(openInput({ threadId }))).history).toBe("before upgrade\n");
-      // A long terminal id pushes only this terminal's name past the limit, so the thread's
-      // history is split across both forms and deleting the thread must remove both.
-      yield* manager.open(openInput({ threadId, terminalId: "t".repeat(128) }));
+      expect((yield* manager.open(openInput({ threadId }))).history).toBe("");
+      expect(yield* fs.exists(logPath)).toBe(false);
+      expect(yield* fs.exists(logPath.replace(/\.log$/, ".cwd"))).toBe(false);
 
       yield* manager.close({ threadId, deleteHistory: true });
-      expect(yield* fs.exists(logPath)).toBe(false);
       expect(yield* fs.readDirectory(logsDir)).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps terminal ids that differ only in letter case in separate history files", () =>
+    Effect.gen(function* () {
+      // Their base64url names, "MDBH" and "MDBh", are one file on a case-insensitive filesystem.
+      const { manager, ptyAdapter, logsDir } = yield* createManager();
+      const fs = yield* FileSystem.FileSystem;
+      yield* manager.open(openInput({ terminalId: "00G" }));
+      yield* manager.open(openInput({ terminalId: "00a" }));
+      ptyAdapter.processes[0]!.emitData("upper\n");
+      ptyAdapter.processes[1]!.emitData("lower\n");
+      yield* manager.close({ threadId: "thread-1" });
+
+      const names = yield* fs.readDirectory(logsDir);
+      expect(names).toHaveLength(4);
+      expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(4);
+      expect((yield* manager.open(openInput({ terminalId: "00G" }))).history).toBe("upper\n");
+    }),
+  );
+
+  it.effect("saves a terminal whose id holds a NUL under that id, not the id before it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      yield* manager.open(openInput({ terminalId: "a" }));
+      yield* manager.close({ threadId: "thread-1", terminalId: "a" });
+      yield* manager.open(openInput({ terminalId: "a\u0000b" }));
+      ptyAdapter.processes[1]!.emitData("other terminal\n");
+      yield* manager.close({ threadId: "thread-1", terminalId: "a\u0000b" });
+
+      expect((yield* manager.open(openInput({ terminalId: "a" }))).history).toBe("");
+      expect((yield* manager.open(openInput({ terminalId: "a\u0000b" }))).history).toBe(
+        "other terminal\n",
+      );
     }),
   );
 
@@ -3033,74 +3063,12 @@ it.layer(
       yield* manager.open(openInput({ threadId }));
       ptyAdapter.processes[0]!.emitData("current\n");
       yield* manager.close({ threadId });
-      const oldPath = yield* historyLogPath(logsDir, threadId);
+      const oldPath = `${logsDir}/terminal_${Base64Url.encode(threadId)}.log`;
       yield* fs.writeFileString(oldPath, "stale\n");
 
       expect((yield* manager.open(openInput({ threadId }))).history).toBe("current\n");
       yield* manager.close({ threadId, terminalId: DEFAULT_TERMINAL_ID, deleteHistory: true });
       expect(yield* fs.readDirectory(logsDir)).toEqual([]);
-    }),
-  );
-
-  it.effect("retains encoded history if migration cannot write the bounded file", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      let failNextWrite = false;
-      const limited = FileSystem.FileSystem.of({
-        ...fs,
-        writeFileString: (filePath, data, options) => {
-          if (!failNextWrite) return fs.writeFileString(filePath, data, options);
-          failNextWrite = false;
-          return fs.writeFileString(filePath, "partial").pipe(
-            Effect.andThen(
-              Effect.fail(
-                PlatformError.systemError({
-                  _tag: "Unknown",
-                  module: "FileSystem",
-                  method: "writeFileString",
-                  cause: { code: "ENOSPC" },
-                }),
-              ),
-            ),
-          );
-        },
-      });
-      const { manager, logsDir } = yield* createManager().pipe(
-        Effect.provideService(FileSystem.FileSystem, limited),
-      );
-      const threadId = "f".repeat(100);
-      // Recorded in this folder, with only an older copy of its history left.
-      yield* manager.open(openInput({ threadId }));
-      yield* manager.close({ threadId });
-      for (const name of histories(yield* fs.readDirectory(logsDir))) {
-        yield* fs.remove(`${logsDir}/${name}`);
-      }
-      const oldPath = yield* historyLogPath(logsDir, threadId);
-      yield* fs.writeFileString(oldPath, "preserve me\n");
-      failNextWrite = true;
-
-      expect(Exit.isFailure(yield* Effect.exit(manager.open(openInput({ threadId }))))).toBe(true);
-      expect(yield* fs.readFileString(oldPath)).toBe("preserve me\n");
-      expect(histories(yield* fs.readDirectory(logsDir))).toHaveLength(1);
-      expect((yield* manager.open(openInput({ threadId }))).history).toBe("preserve me\n");
-    }),
-  );
-
-  it.effect("migrates legacy transcript filenames to terminal-scoped history path on open", () =>
-    Effect.gen(function* () {
-      const { manager, logsDir } = yield* createManager();
-      const path = yield* Path.Path;
-      const legacyPath = path.join(logsDir, "thread-1.log");
-      const nextPath = yield* historyLogPath(logsDir);
-      yield* writeFileString(legacyPath, "legacy-line\n");
-      yield* recordHistoryFolder(nextPath);
-
-      const snapshot = yield* manager.open(openInput());
-
-      assert.equal(snapshot.history, "legacy-line\n");
-      expect(yield* pathExists(nextPath)).toBe(true);
-      expect(yield* readFileString(nextPath)).toBe("legacy-line\n");
-      expect(yield* pathExists(legacyPath)).toBe(false);
     }),
   );
 
