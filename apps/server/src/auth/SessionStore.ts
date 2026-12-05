@@ -1393,7 +1393,8 @@ const make = Effect.gen(function* () {
         return Option.none<string>();
       }
       const now = yield* DateTime.now;
-      const rowHoldsDeadline = parsed.plk === 1;
+      // Peer-link and DPoP sessions have short-lived or sliding tokens backed by the row deadline.
+      const rowHoldsDeadline = parsed.plk === 1 || parsed.jkt !== undefined;
       if (!rowHoldsDeadline && parsed.exp <= now.epochMilliseconds) {
         return Option.none<string>();
       }

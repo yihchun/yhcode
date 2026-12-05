@@ -223,6 +223,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "old_server":
       return new ConnectionBlockedError({
         reason: "configuration",
+        failureCause: "pinned_tls_old_server",
         detail: m(
           msg(
             "This server does not support encrypted direct connections on this port. Upgrade the server or connect over HTTPS.",
@@ -304,6 +305,15 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
       return new ConnectionTransientError({
         reason: "remote-unavailable",
         detail: m(msg("Too many key-pin attempts. Wait a moment and try again.")),
+      });
+    case "store_corrupt":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The stored pinned TLS keys could not be read. Remove and re-add this environment to pair again.",
+          ),
+        ),
       });
     case "storage_unavailable":
       return new ConnectionTransientError({
@@ -688,7 +698,7 @@ const layerCapabilities = Layer.effectContext(
               Effect.tryPromise({
                 try: () => pinnedTlsBridge.getPosture(environmentId),
                 catch: pinnedTlsGatewayError,
-              }).pipe(Effect.orElseSucceed(() => null)),
+              }),
           };
 
     return Context.make(ClientCapabilities.CloudSession, cloudSession).pipe(

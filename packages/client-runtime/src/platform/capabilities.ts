@@ -131,7 +131,7 @@ export interface PinnedTlsEnvironmentGatewayService {
   ) => Effect.Effect<DesktopPinnedTlsPosture | null>;
   readonly getPosture: (
     environmentId: EnvironmentId,
-  ) => Effect.Effect<DesktopPinnedTlsPosture | null>;
+  ) => Effect.Effect<DesktopPinnedTlsPosture | null, ConnectionAttemptError>;
 }
 
 /**

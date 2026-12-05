@@ -169,7 +169,7 @@ const make = Effect.gen(function* () {
             ? Effect.succeed<string | null>(null)
             : Effect.fail(
                 new DesktopPinnedTlsStoreError({
-                  reason: "load_failed",
+                  reason: "storage_unavailable",
                   message: "Could not read the desktop pinned TLS store.",
                   cause: error,
                 }),
@@ -203,6 +203,37 @@ const make = Effect.gen(function* () {
       loaded = true;
       return state;
     },
+  );
+
+  // Explicit recovery path for permanent corruption/re-keyed keychain (`load_failed` only;
+  // never quarantine when OS secure storage is merely transiently unavailable).
+  const loadOrRecoverCorruptUnlocked: Effect.Effect<
+    PinnedTlsStorePayload,
+    DesktopPinnedTlsStoreError
+  > = loadUnlocked.pipe(
+    Effect.catchIf(
+      (error) => error.reason === "load_failed",
+      (loadError) =>
+        Effect.gen(function* () {
+          const nowMs = yield* Clock.currentTimeMillis;
+          const suffix = (yield* random.uuidV4()).slice(0, 8);
+          const backupPath = `${storePath}.corrupt-${nowMs}-${suffix}`;
+          yield* fileSystem
+            .rename(storePath, backupPath)
+            .pipe(
+              Effect.catch((error) =>
+                error.reason._tag === "NotFound" ? Effect.void : Effect.fail(loadError),
+              ),
+            );
+          yield* Effect.logWarning(
+            "Quarantined unreadable desktop pinned TLS store for recovery.",
+            { storePath, backupPath },
+          );
+          state = EMPTY_PAYLOAD;
+          loaded = true;
+          return state;
+        }),
+    ),
   );
 
   const persistUnlocked = Effect.fn("desktop.pinnedTlsStore.persist")(function* (
@@ -260,7 +291,11 @@ const make = Effect.gen(function* () {
   const savePin: DesktopPinnedTlsStore["Service"]["savePin"] = (input) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const current = yield* loadUnlocked;
+        const isGuardedCas =
+          input.expectedCurrentPin !== undefined ||
+          input.expectedPinKey !== undefined ||
+          input.expectedSessionId !== undefined;
+        const current = yield* isGuardedCas ? loadUnlocked : loadOrRecoverCorruptUnlocked;
         const existing = current.pins[input.environmentId];
         if (
           input.expectedCurrentPin !== undefined &&
@@ -350,7 +385,7 @@ const make = Effect.gen(function* () {
   const deletePin: DesktopPinnedTlsStore["Service"]["deletePin"] = (environmentId) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const current = yield* loadUnlocked;
+        const current = yield* loadOrRecoverCorruptUnlocked;
         if (!(environmentId in current.pins)) return;
         const nextPins = { ...current.pins };
         delete nextPins[environmentId];
@@ -368,7 +403,7 @@ const make = Effect.gen(function* () {
   ) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const current = yield* loadUnlocked;
+        const current = yield* loadOrRecoverCorruptUnlocked;
         const nowMs = yield* Clock.currentTimeMillis;
         const existing = current.codeDeadlines[codeHash];
         if (existing !== undefined) {

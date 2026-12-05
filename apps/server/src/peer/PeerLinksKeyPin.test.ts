@@ -1,9 +1,11 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Adversarial TLS server tests construct raw sockets and servers.
+// @effect-diagnostics nodeBuiltinImport:off - Adversarial TLS server tests construct raw sockets and servers.
 import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import type * as NodeTls from "node:tls";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   AuthSessionId,
+  EnvironmentId,
   OrchestratorMcpFailure,
   PEER_LINK_THREAD_STREAM_ROUTE,
   ThreadId,
@@ -645,6 +647,157 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const failed = yield* a.links.resolve(box.environmentId).pipe(Effect.flip);
           expect(failed.reason).toBe("unreachable");
           expect(yield* Ref.get(b.bearers)).toEqual([]);
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect(
+    "fails closed on malformed, unknown-alg, or partial pin rows across resolve/list/unlink and supports multi-origin re-pin and algorithm upgrade",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // 1. Plain HTTP trap server: MUST receive zero requests from any malformed/partial pin row.
+          const trapRequests = yield* Ref.make<Array<string>>([]);
+          const trapUrl = yield* serveCustom((req) =>
+            Ref.update(trapRequests, (seen) => [...seen, `${req.method} ${req.url}`]).pipe(
+              Effect.as(HttpServerResponse.jsonUnsafe(box)),
+            ),
+          );
+
+          const b = yield* makePeer(box);
+          const dbCtx = yield* Sqlite.layerMemory.pipe(Layer.build);
+          const dbLayer = Layer.succeedContext(dbCtx);
+          const secretsCtx = yield* ServerSecretStore.layer.pipe(
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-corrupt-secrets-" }),
+            ),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.build,
+          );
+          const secretStore = Context.get(secretsCtx, ServerSecretStore.ServerSecretStore);
+          const secrets = Layer.succeedContext(
+            secretsCtx,
+          ) as unknown as typeof ServerSecretStore.layer;
+          const laptopClient = yield* makeLaptopWith(dbLayer, {}, secrets);
+
+          // Seed three corrupted / future-alg / partial-pin rows that also contain a plaintext trap URL.
+          const validCert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const futureAlgPin = {
+            certDerBase64: Base64.encode(validCert.certDer),
+            alg: "ml-dsa-87",
+            pin: computeCertPin(validCert.certDer),
+            pqKem: true,
+          };
+          const corruptCases = [
+            {
+              envId: "env-corrupt-json",
+              secret: "peer-secret-corrupt-json",
+              urlsJson: JSON.stringify([trapUrl]),
+              pinnedUrlsJson: JSON.stringify([b.url]),
+              keyPinJson: "{not valid json",
+            },
+            {
+              envId: "env-future-alg",
+              secret: "peer-secret-future-alg",
+              urlsJson: JSON.stringify([trapUrl]),
+              pinnedUrlsJson: JSON.stringify([b.url]),
+              keyPinJson: JSON.stringify(futureAlgPin),
+            },
+            {
+              envId: "env-partial-pin",
+              secret: "peer-secret-partial-pin",
+              urlsJson: JSON.stringify([trapUrl]),
+              pinnedUrlsJson: JSON.stringify([b.url]),
+              keyPinJson: null,
+            },
+          ] as const;
+
+          for (const item of corruptCases) {
+            yield* secretStore.set(
+              item.secret,
+              new TextEncoder().encode("must-never-send-in-plaintext"),
+            );
+            yield* laptopClient.sql`
+              INSERT INTO peer_environment_links (
+                environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json,
+                pin_key_secret_name, access, linked_at, expires_at
+              ) VALUES (
+                ${item.envId}, ${item.secret}, ${item.envId}, ${item.urlsJson},
+                ${item.pinnedUrlsJson}, ${item.keyPinJson}, NULL,
+                'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+              )
+            `;
+          }
+
+          // list() MUST report unreachable with no transport and send zero plaintext bytes.
+          const listed = yield* laptopClient.links.list;
+          for (const item of corruptCases) {
+            const envId = EnvironmentId.make(item.envId);
+            const entry = listed.find((row) => row.environmentId === envId);
+            expect(entry?.status).toBe("unreachable");
+            expect(entry?.transport).toBeUndefined();
+
+            // resolve() MUST fail closed without falling open to trapUrl or upgrading.
+            const resolvedErr = yield* laptopClient.links.resolve(envId).pipe(Effect.flip);
+            expect(resolvedErr.reason).toBe("unreachable");
+
+            // unlink() MUST delete locally and MUST NOT send revokeAtPeer over plaintext trapUrl.
+            yield* laptopClient.links.unlink(envId);
+          }
+          expect(yield* Ref.get(trapRequests)).toEqual([]);
+
+          // 2. Multi-origin peer link with an unreachable first URL MUST still re-pin on cert
+          // rotation and upgrade p256 -> ml-dsa-65 via the reachable second URL.
+          const closedPort = yield* Effect.promise(async () => {
+            const srv = NodeNet.createServer();
+            await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+            const port = (srv.address() as NodeNet.AddressInfo).port;
+            await new Promise<void>((resolve) => srv.close(() => resolve()));
+            return port;
+          });
+          const unreachableUrl = `http://127.0.0.1:${closedPort}`;
+
+          // Pair initially as a P-256-only client against dual-cert peer B.
+          const p256Client = yield* makeLaptopWith(
+            dbLayer,
+            { supportedAlgorithms: ["p256"] },
+            secrets,
+          );
+          const linked = yield* linkTo(p256Client.links, b, "auto");
+          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+
+          // Replace stored pin with a stale P-256 cert and place unreachableUrl BEFORE b.url.
+          const staleP256 = generateSelfSignedTlsIdentity("p256");
+          yield* p256Client.sql`
+            UPDATE peer_environment_links
+            SET pinned_urls_json = ${JSON.stringify([unreachableUrl, b.url])},
+                key_pin_json = ${JSON.stringify(storedPinFrom(staleP256, true))}
+            WHERE environment_id = ${box.environmentId}
+          `;
+
+          // Fresh P-256 client rotates pin via b.url despite unreachableUrl being first.
+          const p256AfterRotate = yield* makeLaptopWith(
+            dbLayer,
+            { supportedAlgorithms: ["p256"] },
+            secrets,
+          );
+          const rotated = yield* p256AfterRotate.links.resolve(box.environmentId);
+          expect(rotated.link.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(rotated.url).toBe(b.url);
+
+          // Now upgrade client runtime to ML-DSA-65 + P-256: multi-origin probe MUST upgrade to ml-dsa-65 via b.url!
+          const mldsaClient = yield* makeLaptopWith(
+            dbLayer,
+            { supportedAlgorithms: ["ml-dsa-65", "p256"] },
+            secrets,
+          );
+          const upgraded = yield* mldsaClient.links.resolve(box.environmentId);
+          expect(upgraded.link.transport).toEqual({
+            mode: "pinned",
+            alg: "ml-dsa-65",
+            pqKem: true,
+          });
+          expect(upgraded.url).toBe(b.url);
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

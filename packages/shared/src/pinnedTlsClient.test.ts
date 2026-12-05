@@ -6,6 +6,7 @@ import { AUTH_KEY_PIN_PATH, EnvironmentId, type TlsIdentityAlgorithm } from "@t3
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
@@ -23,9 +24,12 @@ import {
   detectNodeTlsCapabilities,
   fetchAndVerifyLearnedPin,
   OPENSSL_HYBRID_PQ_ECDH_CURVE,
+  PinnedTlsError,
   PREFERRED_TLS13_CIPHERS,
 } from "./pinnedTlsClient.ts";
 import { generateSelfSignedTlsIdentity } from "./selfSignedCert.ts";
+
+const isPinnedTlsError = Schema.is(PinnedTlsError);
 
 interface MockTlsServerOptions {
   readonly environmentId: EnvironmentId;
@@ -634,6 +638,96 @@ describe("pinnedTlsClient", () => {
           } else {
             expect(learnedResult.failure.reason).toBe("connect_failed");
           }
+        }),
+      ),
+  );
+
+  it.live(
+    "classifies ml-dsa-65 pinned socket against a P-256-only server as algorithm_downgrade and HTTP 500 during bootstrap as connect_failed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const envId = EnvironmentId.make("env-classify");
+          const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const p256 = generateSelfSignedTlsIdentity("p256");
+
+          // 1. Client pinned to ml-dsa-65 connecting to a P-256-only server (e.g. Electron/BoringSSL)
+          // fails TLS handshake with algorithm_downgrade.
+          const p256OnlyServer = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockTlsHttpServer({
+                environmentId: envId,
+                identities: [p256],
+                advertisedAlgorithms: ["p256"],
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const ctx = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              createPinnedTlsContext({
+                certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
+                alg: "ml-dsa-65",
+                pin: computeCertPin(mldsa.certDer),
+                pqKem: true,
+              }),
+            ),
+            (pinned) => Effect.sync(() => pinned.destroy()),
+          );
+          const handshakeErr = yield* Effect.tryPromise({
+            try: () => ctx.openSocket({ host: "127.0.0.1", port: p256OnlyServer.port }),
+            catch: (cause) =>
+              isPinnedTlsError(cause)
+                ? cause
+                : new PinnedTlsError({
+                    reason: "tls_handshake_failed",
+                    message: String(cause),
+                  }),
+          }).pipe(Effect.flip);
+          expect(handshakeErr).toMatchObject({
+            _tag: "PinnedTlsError",
+            reason: "algorithm_downgrade",
+          });
+
+          // 2. HTTP 500 on POST /api/auth/key-pin is classified as transient connect_failed, not old_server.
+          const server500 = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const httpSrv = NodeHttp.createServer((_req, res) => {
+                res.writeHead(500);
+                res.end("internal error");
+              });
+              const tlsSrv = NodeTls.createServer(
+                {
+                  minVersion: "TLSv1.3",
+                  maxVersion: "TLSv1.3",
+                  ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                  ciphers: PREFERRED_TLS13_CIPHERS,
+                  cert: mldsa.certPem,
+                  key: mldsa.privateKeyPem,
+                },
+                (tlsSocket) => {
+                  httpSrv.emit("connection", tlsSocket);
+                },
+              );
+              await new Promise<void>((resolve) => tlsSrv.listen(0, "127.0.0.1", resolve));
+              const port = (tlsSrv.address() as NodeNet.AddressInfo).port;
+              return {
+                baseUrl: `http://127.0.0.1:${port}`,
+                close: async () => {
+                  await new Promise<void>((resolve) => tlsSrv.close(() => resolve()));
+                  httpSrv.close();
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const err500 = yield* Effect.flip(
+            bootstrapKeyPin({
+              baseUrl: server500.baseUrl,
+              credential: { kind: "pairing-code", code: "ABCDEFGHJKLMNPQRSTUV" },
+            }),
+          );
+          expect(err500.reason).toBe("connect_failed");
         }),
       ),
   );

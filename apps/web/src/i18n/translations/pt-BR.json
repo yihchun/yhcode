@@ -8457,6 +8457,7 @@
   "60eaa942035a3ab7": "A fixação de chave foi recusada porque o TLS não terminou diretamente no servidor de destino.",
   "b4bd3626db473a1d": ["Pareamento recusado: ", ["message"]],
   "c297114964218efd": "Muitas tentativas de fixação de chave. Aguarde um momento e tente novamente.",
+  "e6e5ad41c2d5da8f": "Não foi possível ler as chaves TLS fixadas armazenadas. Remova e adicione novamente este ambiente para parear de novo.",
   "057d6d40fcbcfc04": "O armazenamento seguro do sistema está temporariamente indisponível para credenciais TLS fixadas.",
   "aaf7a6c34cd0edf1": ["Não foi possível alcançar o ambiente via TLS fixado: ", ["message"]],
   "7961921fa0027283": "O ambiente SSH não emitiu uma credencial de pareamento.",

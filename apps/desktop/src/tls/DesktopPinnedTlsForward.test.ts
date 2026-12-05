@@ -29,6 +29,7 @@ import {
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
@@ -1000,6 +1001,277 @@ describe("DesktopPinnedTlsForward", () => {
             expect(redeemErr.reason).toBe("claim_invalid");
             assert.isTrue(Option.isNone(yield* store.getPin(envB)));
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "recovers permanently corrupt pin stores via forgetEnvironment or fresh pairing without wiping on read",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-corrupt-",
+          });
+          const userdataDir = path.join(baseDir, "userdata");
+          const storePath = path.join(userdataDir, "pinned-tls-pins.json");
+          const envId = EnvironmentId.make("env-corrupt-store");
+          const code = "CDEFGHJK23456789MNPR";
+          const cert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [cert],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* fs.makeDirectory(userdataDir, { recursive: true });
+          yield* fs.writeFileString(storePath, "{corrupt json\n");
+
+          // 1. Read paths fail closed with store_corrupt and NEVER quarantine the file on disk.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            const postureErr = yield* forward.getPosture(envId).pipe(Effect.flip);
+            expect(postureErr.reason).toBe("store_corrupt");
+
+            const ensureErr = yield* forward
+              .ensureForward({ environmentId: envId, remoteHttpBaseUrl: box.origin })
+              .pipe(Effect.flip);
+            expect(ensureErr.reason).toBe("store_corrupt");
+
+            const pinErr = yield* store.getPin(envId).pipe(Effect.flip);
+            expect(pinErr.reason).toBe("load_failed");
+            expect(yield* fs.exists(storePath)).toBe(true);
+
+            // 2. Explicit forgetEnvironment quarantines the corrupt file and restores a healthy store.
+            yield* forward.forgetEnvironment(envId);
+            expect(yield* forward.getPosture(envId)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          const filesAfterForget = yield* fs.readDirectory(userdataDir);
+          expect(
+            filesAfterForget.some((name) => name.startsWith("pinned-tls-pins.json.corrupt-")),
+          ).toBe(true);
+
+          // 3. Fresh pairing against a permanently corrupt store also quarantines and succeeds cleanly.
+          yield* fs.writeFileString(storePath, "{corrupt again\n");
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: code,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim!,
+              pairingCode: code,
+            });
+            const saved = Option.getOrThrow(yield* store.getPin(envId));
+            expect(saved.pin.pin).toBe(computeCertPin(cert.certDer));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "guards interleaved claim rollback, forgetEnvironment during in-flight syncReportedPins, and multi-origin p256 -> ml-dsa-65 upgrades",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-races-",
+          });
+
+          // 1. Interleaved claims A & B on same environment: releasing claim A MUST NOT erase claim B.
+          const envInterleaved = EnvironmentId.make("env-interleaved-claims");
+          const codeInterleaved = "EFGHJKLM23456789QRST";
+          const certA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envInterleaved,
+                identities: [certA],
+                pairingCode: codeInterleaved,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            const claimA = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: codeInterleaved,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA.forwardClaim!,
+              pairingCode: codeInterleaved,
+            });
+
+            // Rotate cert and pair claim B, retaining claim B.
+            box.replaceIdentities([certB]);
+            const claimB = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: codeInterleaved,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB.forwardClaim!,
+              pairingCode: codeInterleaved,
+            });
+            yield* forward.finishForwardClaim(claimB.forwardClaim!, true);
+
+            // Releasing stale claim A afterwards MUST leave claim B's pin and context intact.
+            yield* forward.finishForwardClaim(claimA.forwardClaim!, false);
+            const expectedPinB = computeCertPin(certB.certDer);
+            expect((yield* forward.getPosture(envInterleaved))?.pin).toBe(expectedPinB);
+            expect(Option.getOrThrow(yield* store.getPin(envInterleaved)).pin.pin).toBe(
+              expectedPinB,
+            );
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 2. forgetEnvironment while syncReportedPins({ viaTrustedHttps: true }) is probing MUST NOT resurrect pin.
+          const envRace = EnvironmentId.make("env-sync-forget-race");
+          const certRace = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const pinRace = computeCertPin(certRace.certDer);
+          let markConnArrived!: () => void;
+          const connArrived = new Promise<void>((resolve) => {
+            markConnArrived = resolve;
+          });
+          let releaseHandshake!: () => void;
+          const handshakeGate = new Promise<void>((resolve) => {
+            releaseHandshake = resolve;
+          });
+          const gatedTlsContext = NodeTls.createSecureContext({
+            minVersion: "TLSv1.3",
+            maxVersion: "TLSv1.3",
+            ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+            ciphers: PREFERRED_TLS13_CIPHERS,
+            cert: certRace.certPem,
+            key: certRace.privateKeyPem,
+          });
+          const gatedServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const srv = NodeNet.createServer((rawSocket) => {
+                rawSocket.pause();
+                markConnArrived();
+                void handshakeGate.then(() => {
+                  if (rawSocket.destroyed) return;
+                  const tlsSocket = new NodeTls.TLSSocket(rawSocket, {
+                    isServer: true,
+                    secureContext: gatedTlsContext,
+                  });
+                  tlsSocket.on("error", () => {});
+                  rawSocket.resume();
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const syncFiber = yield* Effect.forkChild(
+              forward.syncReportedPins({
+                environmentId: envRace,
+                remoteHttpBaseUrls: [gatedServer.origin],
+                reportedPins: [{ alg: "ml-dsa-65", pin: pinRace }],
+                viaTrustedHttps: true,
+              }),
+            );
+            yield* Effect.promise(() => connArrived);
+            yield* forward.forgetEnvironment(envRace);
+            releaseHandshake();
+            const syncResult = yield* Fiber.join(syncFiber);
+            expect(syncResult).toBeNull();
+            expect(yield* forward.getPosture(envRace)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envRace)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 3. Multi-origin syncReportedPins p256 -> ml-dsa-65 upgrade with an unreachable first URL
+          // succeeds via the reachable second URL.
+          const envMulti = EnvironmentId.make("env-multi-origin-upgrade");
+          const codeMulti = "FGHJKLMN23456789STUV";
+          const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const p256 = generateSelfSignedTlsIdentity("p256");
+          const dualBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envMulti,
+                identities: [mldsa, p256],
+                pairingCode: codeMulti,
+                sessionId: AuthSessionId.make("sess-multi-upgrade"),
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const closedPort = yield* Effect.promise(async () => {
+            const srv = NodeNet.createServer();
+            await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+            const port = (srv.address() as NodeNet.AddressInfo).port;
+            await new Promise<void>((resolve) => srv.close(() => resolve()));
+            return port;
+          });
+          const unreachableOrigin = `http://127.0.0.1:${closedPort}`;
+
+          // Pair as P-256-only first to persist P-256 pin + pinKey.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: dualBox.origin,
+              pairingCode: codeMulti,
+              claimForward: false,
+            });
+            expect(bootstrapped.posture.alg).toBe("p256");
+            yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim!,
+              pairingCode: codeMulti,
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })));
+
+          // Upgrade runtime to ML-DSA-65 + P-256 and pass [unreachableOrigin, dualBox.origin].
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const upgraded = yield* forward.syncReportedPins({
+              environmentId: envMulti,
+              remoteHttpBaseUrls: [unreachableOrigin, dualBox.origin],
+              reportedPins: [
+                { alg: "ml-dsa-65", pin: computeCertPin(mldsa.certDer) },
+                { alg: "p256", pin: computeCertPin(p256.certDer) },
+              ],
+              viaTrustedHttps: false,
+            });
+            expect(upgraded?.alg).toBe("ml-dsa-65");
+            expect(upgraded?.pin).toBe(computeCertPin(mldsa.certDer));
+            expect(Option.getOrThrow(yield* store.getPin(envMulti)).pin.alg).toBe("ml-dsa-65");
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, { supportedAlgorithms: ["ml-dsa-65", "p256"] }),
+            ),
+          );
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

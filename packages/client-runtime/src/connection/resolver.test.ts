@@ -14,6 +14,9 @@ import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
+  BearerConnectionProfile,
+  DpopConnectionCredential,
+  PinnedTlsConnectionProfile,
   type ConnectionCatalogEntry,
   SshConnectionProfile,
   type ConnectionCredential,
@@ -21,7 +24,10 @@ import {
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
+  BearerConnectionTarget,
+  ConnectionBlockedError,
   ConnectionTransientError,
+  PinnedTlsConnectionTarget,
   PrimaryConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
@@ -59,8 +65,10 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly credentials?: ReadonlyArray<readonly [string, ConnectionCredential]>;
   readonly authorizeBearer?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeBearer"];
   readonly authorizeDpop?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeDpop"];
+  readonly authorizeDirectDpop?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeDirectDpop"];
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
+  readonly pinnedTls?: Partial<ClientCapabilities.PinnedTlsEnvironmentGatewayService>;
   readonly descriptorProtocolVersion?: number | null | undefined;
 }) => {
   const profiles = new Map(
@@ -108,7 +116,20 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
           },
         })),
     authorizeDpopHttp: () => Effect.die("unused"),
-    authorizeDirectDpop: () => Effect.die("unused"),
+    authorizeDirectDpop:
+      options?.authorizeDirectDpop ??
+      ((input) =>
+        Effect.succeed({
+          environmentId: input.expectedEnvironmentId,
+          label: "Authorized direct DPoP environment",
+          httpBaseUrl: input.httpBaseUrl,
+          socketUrl: `${input.wsBaseUrl}/ws?wsTicket=direct-dpop`,
+          httpAuthorization: {
+            _tag: "Dpop" as const,
+            accessToken: "dpop-access-token",
+            expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
+          },
+        })),
     authorizeDirectDpopHttp: () => Effect.die("unused"),
     rememberCheckedDescriptor: () => Effect.void,
     renewDpopBeforeExpiry: () => Effect.die("unused"),
@@ -165,6 +186,22 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     ),
     Layer.succeed(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
     Layer.succeed(ClientCapabilities.SshEnvironmentGateway, ssh),
+    ...(options?.pinnedTls !== undefined
+      ? [
+          Layer.succeed(ClientCapabilities.PinnedTlsEnvironmentGateway, {
+            isAvailable: true,
+            bootstrapPairing: () => Effect.die("unused"),
+            redeemPairing: () => Effect.die("unused"),
+            releaseForwardClaim: () => Effect.void,
+            ensureForward: () => Effect.die("unused"),
+            disconnect: () => Effect.void,
+            forgetEnvironment: () => Effect.void,
+            syncReportedPins: () => Effect.succeed(null),
+            getPosture: () => Effect.succeed(null),
+            ...options.pinnedTls,
+          }),
+        ]
+      : []),
   );
 
   return Effect.succeed(ConnectionResolver.layer.pipe(Layer.provide(layerDependencies)));
@@ -356,6 +393,153 @@ describe("ConnectionResolver", () => {
           );
         }
         expect(yield* permissions.get(entry)).toBe(scenario === "changed" ? "off" : "read-write");
+      }),
+  );
+
+  it.effect(
+    "fails closed on pinned TLS store/transport errors during legacy bearer resolution and falls back only on pinned_tls_old_server",
+    () =>
+      Effect.gen(function* () {
+        const target = new BearerConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "LAN Box",
+          connectionId: "lan-1",
+        });
+        const profile = new BearerConnectionProfile({
+          connectionId: "lan-1",
+          environmentId: ENVIRONMENT_ID,
+          label: "LAN Box",
+          httpBaseUrl: "http://10.0.0.5:3773",
+          wsBaseUrl: "ws://10.0.0.5:3773",
+        });
+        const entry = catalogEntry(target, Option.some(profile));
+
+        // 1. Store unavailable on getPosture MUST fail loudly with zero plain-HTTP calls.
+        const authCalls1: Array<string> = [];
+        const storageUnavailable = new ConnectionTransientError({
+          reason: "remote-unavailable",
+          detail: "OS secure storage unavailable",
+        });
+        const layer1 = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: (input) => {
+            authCalls1.push(input.httpBaseUrl);
+            return Effect.die("must not send plaintext bearer");
+          },
+          pinnedTls: {
+            getPosture: () => Effect.fail(storageUnavailable),
+          },
+        });
+        const broker1 = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer1));
+        expect(yield* Effect.flip(broker1.prepare(entry))).toBe(storageUnavailable);
+        expect(authCalls1).toEqual([]);
+
+        // 2. Non-old_server failure on ensureForward (e.g. connect_failed or certificate_rejected) MUST NOT fall back.
+        const certRejected = new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "Certificate mismatch",
+        });
+        const layer2 = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () => Effect.die("must not send plaintext bearer"),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.fail(certRejected),
+          },
+        });
+        const broker2 = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer2));
+        expect(yield* Effect.flip(broker2.prepare(entry))).toBe(certRejected);
+
+        // 3. Explicit pinned_tls_old_server falls back to plain HTTP for pre-upgrade legacy servers.
+        const authCalls3: Array<string> = [];
+        const oldServerError = new ConnectionBlockedError({
+          reason: "configuration",
+          failureCause: "pinned_tls_old_server",
+          detail: "Old server",
+        });
+        const layer3 = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: (input) =>
+            Effect.sync(() => {
+              authCalls3.push(input.httpBaseUrl);
+              return {
+                environmentId: input.expectedEnvironmentId,
+                label: "LAN Box",
+                httpBaseUrl: input.httpBaseUrl,
+                socketUrl: `${input.wsBaseUrl}/ws?wsTicket=legacy`,
+                httpAuthorization: { _tag: "Bearer" as const, token: input.bearerToken },
+              };
+            }),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.fail(oldServerError),
+          },
+        });
+        const broker3 = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer3));
+        const fallback = yield* broker3.prepare(entry);
+        expect(fallback.target._tag).toBe("BearerConnectionTarget");
+        expect(authCalls3).toEqual(["http://10.0.0.5:3773"]);
+
+        // 4. Legacy DPoP credential upgrades to PinnedTlsConnectionTarget via ensureForward.
+        const dpopForwardCalls: Array<string | undefined> = [];
+        const layer4 = yield* makeDependencies({
+          credentials: [
+            [
+              "lan-1",
+              new DpopConnectionCredential({
+                accessToken: "dpop-legacy-token",
+                expiresAtEpochMs: 1,
+              }),
+            ],
+          ],
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: (input) => {
+              dpopForwardCalls.push(input.bearerToken);
+              return Effect.succeed({
+                localHttpBaseUrl: "http://127.0.0.1:49999",
+                localWsBaseUrl: "ws://127.0.0.1:49999",
+                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:abc" },
+              });
+            },
+          },
+        });
+        const broker4 = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer4));
+        const upgraded = yield* broker4.prepare(entry);
+        expect(upgraded.target).toEqual(
+          new PinnedTlsConnectionTarget({
+            environmentId: ENVIRONMENT_ID,
+            label: "LAN Box",
+            connectionId: "lan-1",
+          }),
+        );
+        expect(upgraded.httpBaseUrl).toBe("http://127.0.0.1:49999");
+        expect(dpopForwardCalls).toEqual(["dpop-legacy-token"]);
+
+        // 5. Crash resilience: BearerConnectionTarget with already-upgraded PinnedTlsConnectionProfile
+        // delegates to the pinned TLS broker instead of failing with a configuration error.
+        const upgradedProfile = new PinnedTlsConnectionProfile({
+          connectionId: "lan-1",
+          environmentId: ENVIRONMENT_ID,
+          label: "LAN Box",
+          httpBaseUrl: "http://10.0.0.5:3773",
+          wsBaseUrl: "ws://10.0.0.5:3773",
+        });
+        const layer5 = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          pinnedTls: {
+            ensureForward: () =>
+              Effect.succeed({
+                localHttpBaseUrl: "http://127.0.0.1:48888",
+                localWsBaseUrl: "ws://127.0.0.1:48888",
+                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:abc" },
+              }),
+          },
+        });
+        const broker5 = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer5));
+        const healed = yield* broker5.prepare(catalogEntry(target, Option.some(upgradedProfile)));
+        expect(healed.target._tag).toBe("PinnedTlsConnectionTarget");
+        expect(healed.httpBaseUrl).toBe("http://127.0.0.1:48888");
       }),
   );
 });

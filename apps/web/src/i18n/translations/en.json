@@ -8279,6 +8279,7 @@
   "60eaa942035a3ab7": "Key pinning was refused because TLS did not terminate directly on the target server.",
   "b4bd3626db473a1d": ["Pairing was rejected: ", ["message"]],
   "c297114964218efd": "Too many key-pin attempts. Wait a moment and try again.",
+  "e6e5ad41c2d5da8f": "The stored pinned TLS keys could not be read. Remove and re-add this environment to pair again.",
   "057d6d40fcbcfc04": "OS secure storage is temporarily unavailable for pinned TLS credentials.",
   "aaf7a6c34cd0edf1": ["Could not reach the environment over pinned TLS: ", ["message"]],
   "7961921fa0027283": "The SSH environment did not issue a pairing credential.",

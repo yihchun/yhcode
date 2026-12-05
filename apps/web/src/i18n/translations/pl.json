@@ -9330,6 +9330,7 @@
   "60eaa942035a3ab7": "Odrzucono przypięcie klucza, ponieważ TLS nie kończył się bezpośrednio na serwerze docelowym.",
   "b4bd3626db473a1d": ["Parowanie zostało odrzucone: ", ["message"]],
   "c297114964218efd": "Zbyt wiele prób przypięcia klucza. Poczekaj chwilę i spróbuj ponownie.",
+  "e6e5ad41c2d5da8f": "Nie udało się odczytać zapisanych kluczy przypiętego TLS. Usuń i dodaj to środowisko ponownie, aby sparować je jeszcze raz.",
   "057d6d40fcbcfc04": "Bezpieczny magazyn systemu operacyjnego jest chwilowo niedostępny dla poświadczeń przypiętego TLS.",
   "aaf7a6c34cd0edf1": ["Nie udało się połączyć ze środowiskiem przez przypięty TLS: ", ["message"]],
   "7961921fa0027283": "Środowisko SSH nie wydało poświadczenia parowania.",

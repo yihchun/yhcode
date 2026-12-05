@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,
+  DesktopPinnedTlsEnsureForwardResult,
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -138,7 +139,11 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
   });
 });
 
-const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* () {
+const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* (
+  pinnedTlsBroker: (
+    entry: ConnectionCatalogEntry & { readonly target: PinnedTlsConnectionTarget },
+  ) => Effect.Effect<PreparedConnection, ConnectionAttemptError>,
+) {
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
   const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
@@ -150,6 +155,17 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     const profile = yield* Effect.fromOption(entry.profile, () =>
       profileMissingError(target.connectionId),
     );
+    // Recover seamlessly if a prior crash occurred between upgrading the profile and updating routes.
+    if (isPinnedTlsProfile(profile)) {
+      return yield* pinnedTlsBroker({
+        ...entry,
+        target: new PinnedTlsConnectionTarget({
+          environmentId: target.environmentId,
+          label: target.label,
+          connectionId: target.connectionId,
+        }),
+      });
+    }
     if (!isBearerProfile(profile)) {
       return yield* new ConnectionBlockedError({
         reason: "configuration",
@@ -180,8 +196,8 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       ),
     );
     // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims
-    // (supporting both Bearer and DPoP tokens). Once a pin is already stored for the environment,
-    // never silently fall back to plain HTTP.
+    // (supporting both Bearer and DPoP tokens). Fail closed on any error other than an explicit
+    // pre-upgrade `pinned_tls_old_server` response; never downgrade once a pin or store error exists.
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
@@ -208,7 +224,15 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
             remoteHttpBaseUrl: profile.httpBaseUrl,
             bearerToken: sessionToken,
           })
-          .pipe(Effect.option);
+          .pipe(
+            Effect.asSome,
+            Effect.catchIf(
+              (error) =>
+                error._tag === "ConnectionBlockedError" &&
+                error.failureCause === "pinned_tls_old_server",
+              () => Effect.succeed(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
+            ),
+          );
         if (Option.isSome(upgraded)) {
           httpBaseUrl = upgraded.value.localHttpBaseUrl;
           wsBaseUrl = upgraded.value.localWsBaseUrl;
@@ -413,8 +437,8 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 /** @public */
 export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
-  const bearer = yield* makeBearerBroker();
   const pinnedTls = yield* makePinnedTlsBroker();
+  const bearer = yield* makeBearerBroker(pinnedTls);
   const relay = yield* makeRelayBroker();
   const ssh = yield* makeSshBroker();
   const httpClient = yield* HttpClient.HttpClient;

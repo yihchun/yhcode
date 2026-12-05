@@ -118,6 +118,8 @@ export const getPinnedTlsPosture = DesktopIpc.makeIpcMethod({
   result: Schema.NullOr(DesktopPinnedTlsPostureSchema),
   handler: Effect.fn("desktop.ipc.pinnedTls.getPosture")(function* (environmentId) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-    return yield* pinnedTls.getPosture(environmentId);
+    return yield* pinnedTls
+      .getPosture(environmentId)
+      .pipe(Effect.mapError(encodeIpcPinnedTlsError));
   }),
 });

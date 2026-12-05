@@ -1086,29 +1086,47 @@ export const make = Effect.gen(function* () {
           const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
           if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
           let upgradedProfile: PinnedTlsConnectionProfile | null = null;
+          let previousBearerProfile: BearerConnectionProfile | null = null;
+          let changed = false;
           const nextRoutes = connectionRoutes(entry).map((route): ConnectionRoute => {
             if (
               connectionRouteId(route.target) !== routeId ||
               route.target._tag !== "BearerConnectionTarget" ||
-              Option.isNone(route.profile) ||
-              !isBearerConnectionProfile(route.profile.value)
+              Option.isNone(route.profile)
             ) {
               return route;
             }
-            const oldProfile = route.profile.value;
+            const currentProfile = route.profile.value;
+            if (isPinnedTlsConnectionProfile(currentProfile)) {
+              // Complete migration if an earlier crash persisted the profile before routes.
+              changed = true;
+              return {
+                target: new PinnedTlsConnectionTarget({
+                  environmentId: route.target.environmentId,
+                  label: route.target.label,
+                  connectionId: route.target.connectionId,
+                }),
+                profile: Option.some(currentProfile),
+              };
+            }
+            if (!isBearerConnectionProfile(currentProfile)) {
+              return route;
+            }
             const profile = new PinnedTlsConnectionProfile({
-              connectionId: oldProfile.connectionId,
-              environmentId: oldProfile.environmentId,
-              label: oldProfile.label,
-              httpBaseUrl: oldProfile.httpBaseUrl,
-              wsBaseUrl: oldProfile.wsBaseUrl,
-              ...(oldProfile.learned !== undefined ? { learned: oldProfile.learned } : {}),
-              ...(oldProfile.authorization !== undefined
-                ? { authorization: oldProfile.authorization }
+              connectionId: currentProfile.connectionId,
+              environmentId: currentProfile.environmentId,
+              label: currentProfile.label,
+              httpBaseUrl: currentProfile.httpBaseUrl,
+              wsBaseUrl: currentProfile.wsBaseUrl,
+              ...(currentProfile.learned !== undefined ? { learned: currentProfile.learned } : {}),
+              ...(currentProfile.authorization !== undefined
+                ? { authorization: currentProfile.authorization }
                 : {}),
-              ...(oldProfile.network !== undefined ? { network: oldProfile.network } : {}),
+              ...(currentProfile.network !== undefined ? { network: currentProfile.network } : {}),
             });
+            previousBearerProfile = currentProfile;
             upgradedProfile = profile;
+            changed = true;
             return {
               target: new PinnedTlsConnectionTarget({
                 environmentId: route.target.environmentId,
@@ -1118,10 +1136,20 @@ export const make = Effect.gen(function* () {
               profile: Option.some(profile),
             };
           });
-          if (upgradedProfile === null) return Option.none<ConnectionCatalogEntry>();
+          if (!changed) return Option.none<ConnectionCatalogEntry>();
           const next = entryWithRoutes(entry, nextRoutes);
-          yield* profiles.put(upgradedProfile);
-          yield* registrations.setRoutes(environmentId, persistedRoutes(next));
+          if (upgradedProfile !== null) {
+            yield* profiles.put(upgradedProfile);
+          }
+          yield* registrations
+            .setRoutes(environmentId, persistedRoutes(next))
+            .pipe(
+              Effect.onError(() =>
+                previousBearerProfile !== null
+                  ? profiles.put(previousBearerProfile).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
+            );
           const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
           if (lease !== undefined) {
             yield* SubscriptionRef.update(serviceScopes, (current) =>

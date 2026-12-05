@@ -106,6 +106,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_not_enabled",
   "approval_pending",
   "plaintext_opt_in_required",
+  "pinned_tls_old_server",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

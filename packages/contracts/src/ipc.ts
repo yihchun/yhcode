@@ -524,6 +524,7 @@ export const DesktopPinnedTlsErrorReasonSchema = Schema.Literals([
   "pin_missing",
   "forward_failed",
   "storage_unavailable",
+  "store_corrupt",
 ]);
 export type DesktopPinnedTlsErrorReason = typeof DesktopPinnedTlsErrorReasonSchema.Type;
 
