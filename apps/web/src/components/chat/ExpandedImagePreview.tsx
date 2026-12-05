@@ -1,4 +1,5 @@
 import type { SnapShotSource } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
@@ -7,6 +8,7 @@ import type {
   AssetResource,
   EnvironmentId,
   ScopedThreadRef,
+  ThreadId,
 } from "@t3tools/contracts";
 import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-react";
@@ -114,21 +116,22 @@ export async function resolveMarkdownMediaPreview(input: {
 
 export function buildAttachmentVideoAsset(
   environmentId: EnvironmentId,
+  threadId: ThreadId | null,
   attachment: Pick<ChatFileAttachment, "id" | "name" | "mimeType">,
 ): NonNullable<MediaActionSource["asset"]> {
   return {
     environmentId,
-    resource: {
-      _tag: "attachment" as const,
+    resource: attachmentAssetResource(threadId, {
       attachmentId: attachment.id,
       fileName: attachment.name,
       mimeType: videoMimeType(attachment) ?? attachment.mimeType,
-    },
+    }),
   };
 }
 
 export function buildAttachmentVideoPreview(
   environmentId: EnvironmentId,
+  threadId: ThreadId | null,
   attachment: ChatFileAttachment,
 ): ExpandedImagePreview | null {
   if (!isVideoAttachment(attachment)) return null;
@@ -136,7 +139,7 @@ export function buildAttachmentVideoPreview(
   const asset =
     attachment.downloadable === false
       ? undefined
-      : buildAttachmentVideoAsset(environmentId, attachment);
+      : buildAttachmentVideoAsset(environmentId, threadId, attachment);
   if (src === null && asset === undefined) return null;
   return {
     images: [

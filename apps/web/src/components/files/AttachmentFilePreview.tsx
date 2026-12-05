@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -176,13 +177,12 @@ export function AttachmentFilePreview(props: {
   // rebuild `asset` on every render, so the attachment resource derives only from its fields.
   const assetResource = props.asset && "resource" in props.asset ? props.asset.resource : null;
   const attachmentResource = attachmentId
-    ? {
-        _tag: "attachment" as const,
+    ? attachmentAssetResource(props.threadRef?.threadId ?? null, {
         attachmentId,
         fileName: props.name,
         mimeType: props.mimeType,
-        disposition: "inline" as const,
-      }
+        disposition: "inline",
+      })
     : null;
   const resource = assetResource ?? attachmentResource;
   const downloadResource = resource

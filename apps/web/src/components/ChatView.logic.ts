@@ -1,4 +1,5 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg, plural, part } from "gt-react";
@@ -638,6 +639,7 @@ export function resolveTerminalWorktreePath(input: {
 export async function resolveFileAttachmentUrl(input: {
   attachment: ChatFileAttachment;
   environmentId: EnvironmentId;
+  threadId: ThreadId;
   httpBaseUrl: string;
   createAssetUrl: (input: {
     environmentId: EnvironmentId;
@@ -648,12 +650,11 @@ export async function resolveFileAttachmentUrl(input: {
   const result = await input.createAssetUrl({
     environmentId: input.environmentId,
     input: {
-      resource: {
-        _tag: "attachment",
+      resource: attachmentAssetResource(input.threadId, {
         attachmentId: attachment.id,
         fileName: attachment.name,
         mimeType: videoMimeType(attachment) ?? attachment.mimeType,
-      },
+      }),
     },
   });
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
@@ -665,6 +666,7 @@ export async function resolveFileAttachmentUrl(input: {
 export async function prepareRevertedMessageAttachments(input: {
   message: ChatMessage;
   environmentId: EnvironmentId;
+  threadId: ThreadId;
   httpBaseUrl: string;
   createAssetUrl: Parameters<typeof resolveFileAttachmentUrl>[0]["createAssetUrl"];
 }): Promise<File[]> {
@@ -676,12 +678,11 @@ export async function prepareRevertedMessageAttachments(input: {
       const result = await input.createAssetUrl({
         environmentId: input.environmentId,
         input: {
-          resource: {
-            _tag: "attachment",
+          resource: attachmentAssetResource(input.threadId, {
             attachmentId: attachment.id,
             fileName: attachment.name,
             mimeType: attachment.mimeType,
-          },
+          }),
         },
       });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);

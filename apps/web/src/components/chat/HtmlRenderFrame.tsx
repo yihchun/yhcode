@@ -1,4 +1,5 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFileName,
@@ -55,13 +56,12 @@ export function HtmlRenderFrame(props: {
   );
   const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
   const fileName = htmlRenderFileName(title);
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(props.threadRef?.threadId ?? null, {
     attachmentId,
     fileName,
     mimeType: "text/html",
-    disposition: "inline" as const,
-  };
+    disposition: "inline",
+  });
   // The frame keeps the first URL it loads, so later mints do not reload the page.
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
   const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);

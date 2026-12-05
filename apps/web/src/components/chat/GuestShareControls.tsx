@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -261,7 +262,7 @@ export function GuestPendingMessages({
   const images = pending.flatMap((message) => message.attachments ?? []).filter(isImageAttachment);
   const imageUrls = useAssetUrls(
     threadRef.environmentId,
-    images.map((image) => ({ _tag: "attachment" as const, attachmentId: image.id })),
+    images.map((image) => attachmentAssetResource(threadRef.threadId, { attachmentId: image.id })),
   );
   const imageUrlById = new Map(
     images.flatMap((image, index) => {

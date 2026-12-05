@@ -6,11 +6,11 @@ import {
   resolvedQuestionDraftKeys,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
-import type {
-  EnvironmentId,
-  RuntimeRequestId,
-  ScopedThreadRef,
-  ThreadContextRecord,
+import {
+  type EnvironmentId,
+  type RuntimeRequestId,
+  type ScopedThreadRef,
+  type ThreadContextRecord,
   ThreadId,
 } from "@t3tools/contracts";
 import { create } from "zustand";
@@ -37,6 +37,17 @@ export function questionAttachmentDraftPrefix(
   threadId: ThreadId,
 ): string {
   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
+}
+
+/** The thread a question's attachment draft answers in, or null for any other draft. */
+export function questionAttachmentDraftThreadId(draftId: string): ThreadId | null {
+  const encoded = /^[^:]*:question-(%22(?:[^%]|%(?!22))*%22)-/.exec(draftId)?.[1];
+  if (encoded === undefined) return null;
+  try {
+    return ThreadId.make(JSON.parse(decodeURIComponent(encoded)));
+  } catch {
+    return null;
+  }
 }
 
 export function questionAttachmentDraftId(

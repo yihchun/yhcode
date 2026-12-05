@@ -1,9 +1,12 @@
+import { ShownThreadContext } from "./shownThread";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import type {
   EnvironmentId,
   UserInputAttachmentAnswerPayload,
   UserInputAttachments,
 } from "@t3tools/contracts";
 import { Image } from "expo-image";
+import { use } from "react";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
@@ -18,7 +21,9 @@ function AnswerFile(props: {
   environmentId: EnvironmentId;
   attachment: UserInputAttachments[string][number];
 }) {
-  const resource = { _tag: "attachment", attachmentId: props.attachment.id } as const;
+  const resource = attachmentAssetResource(use(ShownThreadContext), {
+    attachmentId: props.attachment.id,
+  });
   const url = useAssetUrl(props.environmentId, resource);
   return (
     <Pressable

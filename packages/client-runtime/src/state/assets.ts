@@ -5,6 +5,7 @@ import {
   AssetResource,
   EnvironmentId,
   type ProjectCloneSnapshot,
+  type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
@@ -55,6 +56,20 @@ function parseAssetCollectionKey(
   } catch (cause) {
     throw new InvalidAssetCollectionKeyError({ key, cause });
   }
+}
+
+export type AttachmentAssetResource = Extract<AssetResource, { readonly _tag: "attachment" }>;
+
+/**
+ * An attachment's resource as `threadId` shows it. A collaborator's host signs a file only for a
+ * thread shared with them that shows it, so pass the thread on screen; null only where none
+ * shows it yet, such as a pending upload or a new thread's draft.
+ */
+export function attachmentAssetResource(
+  threadId: ThreadId | null,
+  attachment: Omit<AttachmentAssetResource, "_tag" | "threadId">,
+): AttachmentAssetResource {
+  return { _tag: "attachment", ...attachment, ...(threadId === null ? {} : { threadId }) };
 }
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {

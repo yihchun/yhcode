@@ -1,3 +1,4 @@
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { requireNativeModule } from "expo";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
@@ -9,6 +10,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   COMPOSER_CONTEXT_MAX_RECORDS,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   decodeComposerContextClipboardHtml,
@@ -164,7 +166,12 @@ export async function importComposerContextClipboard(
       try {
         if (existingCount + attachments.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
           throw new Error(m(msg("Attachment limit reached")));
-        const file = await importAttachment(record, fragment.source.environmentId, signal);
+        const file = await importAttachment(
+          record,
+          fragment.source.environmentId,
+          copied?.source.threadId ?? null,
+          signal,
+        );
         attachments.push(file);
         records.push({ ...record, attachmentId: file.id });
       } catch (error) {
@@ -196,6 +203,8 @@ export async function importComposerContextClipboard(
 async function importAttachment(
   record: Extract<ComposerContextRecord, { attachmentId: string }>,
   environmentId: EnvironmentId,
+  /** The thread it was copied from: a collaborator's host signs it only for that thread. */
+  sourceThreadId: ThreadId | null,
   signal: AbortSignal,
 ): Promise<DraftComposerAttachment> {
   await waitForComposerDraftsLoaded();
@@ -237,7 +246,10 @@ async function importAttachment(
     assetEnvironment.createUrl({
       environmentId,
       input: {
-        resource: { _tag: "attachment", attachmentId: record.attachmentId, fileName: record.name },
+        resource: attachmentAssetResource(sourceThreadId, {
+          attachmentId: record.attachmentId,
+          fileName: record.name,
+        }),
       },
     }),
     { refresh: true, reportFailure: false },

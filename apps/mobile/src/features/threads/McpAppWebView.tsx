@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
@@ -139,14 +140,13 @@ export function ThreadMcpApp(props: {
     systemColors: systemColorsActive,
     platform: Platform.OS,
   });
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(props.threadId, {
     attachmentId: app.attachmentId,
     fileName: mcpAppFileName(app),
     mimeType: "text/html",
-    disposition: "inline" as const,
-    renderIntent: "mcp-app" as const,
-  };
+    disposition: "inline",
+    renderIntent: "mcp-app",
+  });
   const asset = useAssetUrlState(props.environmentId, resource);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [generation, setGeneration] = useState(0);

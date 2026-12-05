@@ -49,6 +49,7 @@ export function useAttachmentPreviewHandoff(input: AttachmentPreviewHandoffInput
             : [],
         ),
     handoffByMessageId,
+    threadId,
   );
   const serverAttachmentUrls = useAssetUrls(environmentId, serverAttachmentResources);
   const serverAttachmentUrlById = new Map(

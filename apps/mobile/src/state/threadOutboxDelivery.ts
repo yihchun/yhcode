@@ -1,3 +1,4 @@
+import { queuedMessageUploadTarget } from "../lib/composerAttachmentUploadQueue";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -286,7 +287,11 @@ export const prepareQueuedMessageAttachments = Effect.fn("ThreadOutbox.prepareAt
       attachments: queuedMessage.attachments,
       supportsImageUploads: true,
       uploadAttachment: (attachment) =>
-        uploadComposerAttachmentShared(queuedMessage.environmentId, attachment),
+        uploadComposerAttachmentShared(
+          queuedMessage.environmentId,
+          attachment,
+          queuedMessageUploadTarget(queuedMessage),
+        ),
       persistUploadedReferences: Effect.fn("ThreadOutbox.persistUploadedReferences")(function* (
         draftAttachments: ReadonlyArray<DraftComposerAttachment>,
       ) {

@@ -1,5 +1,6 @@
 import { Button } from "../../components/ui/Button";
-import type { ChatAttachment, EnvironmentId } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
+import type { ChatAttachment, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
@@ -33,6 +34,7 @@ export function ComposerQueuedEditBanner(props: {
 
 export function ComposerQueuedEditAttachments(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly disabled: boolean;
   readonly onRemove: (attachmentId: string) => void;
@@ -50,6 +52,7 @@ export function ComposerQueuedEditAttachments(props: {
         <QueuedEditAttachmentChip
           key={attachment.id}
           environmentId={props.environmentId}
+          threadId={props.threadId}
           attachment={attachment}
           disabled={props.disabled}
           onRemove={props.onRemove}
@@ -61,6 +64,7 @@ export function ComposerQueuedEditAttachments(props: {
 
 function QueuedEditAttachmentChip(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly attachment: ChatAttachment;
   readonly disabled: boolean;
   readonly onRemove: (attachmentId: string) => void;
@@ -68,13 +72,12 @@ function QueuedEditAttachmentChip(props: {
   const gt = useGT();
   const { attachment } = props;
   const isImage = attachment.mimeType.startsWith("image/");
-  const resource = {
-    _tag: "attachment",
+  const resource = attachmentAssetResource(props.threadId, {
     attachmentId: attachment.id,
     fileName: attachment.name,
     mimeType: attachment.mimeType,
     disposition: "inline",
-  } as const;
+  });
   const url = useAssetUrl(props.environmentId, isImage ? resource : null);
 
   return (

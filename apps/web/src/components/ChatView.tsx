@@ -1784,6 +1784,7 @@ export default function ChatView(props: ChatViewProps) {
       const url = await resolveFileAttachmentUrl({
         attachment,
         environmentId,
+        threadId,
         httpBaseUrl: connection.httpBaseUrl,
         createAssetUrl: createAttachmentAssetUrl,
       });

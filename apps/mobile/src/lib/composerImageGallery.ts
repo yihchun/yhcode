@@ -12,7 +12,13 @@ export function composerImageGallery(
     if (attachment.type !== "image" && imageMimeType(attachment) === null) return [];
     if (environmentId !== undefined && attachment.uploadedAttachmentId) {
       return [
-        remoteAttachmentImageSource(environmentId, attachment.uploadedAttachmentId, attachment),
+        // A pending upload: the host checks it is this collaborator's own, so no thread.
+        remoteAttachmentImageSource(
+          environmentId,
+          null,
+          attachment.uploadedAttachmentId,
+          attachment,
+        ),
       ];
     }
     if (isFileBackedComposerAttachment(attachment)) {

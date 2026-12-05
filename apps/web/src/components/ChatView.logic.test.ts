@@ -1801,6 +1801,7 @@ describe("prepareRevertedMessageAttachments", () => {
         ],
       },
       environmentId: EnvironmentId.make("rewind-images"),
+      threadId: ThreadId.make("rewind-thread"),
       httpBaseUrl: "http://localhost",
       createAssetUrl: async () =>
         AsyncResult.success({ relativeUrl: "/attachment/image.png", expiresAt: 0 }),

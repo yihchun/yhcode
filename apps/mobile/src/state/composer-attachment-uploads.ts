@@ -18,8 +18,12 @@ import {
 import {
   composerAttachmentUploadKey,
   composerDraftEnvironmentId,
+  composerDraftUploadTarget,
   canUploadComposerAttachment,
+  queuedMessageUploadTarget,
+  type ComposerAttachmentUploadRequest,
   type ComposerAttachmentUploadState,
+  type ComposerAttachmentUploadTarget,
 } from "../lib/composerAttachmentUploadQueue";
 import { appAtomRegistry } from "./atom-registry";
 import { assetEnvironment } from "./assets";
@@ -72,11 +76,6 @@ export function retryComposerAttachmentUpload(environmentId: EnvironmentId, atta
   uploadQueue?.retry(composerAttachmentUploadKey(environmentId, attachmentId));
 }
 
-type ComposerAttachmentUploadRequest = {
-  readonly environmentId: EnvironmentId;
-  readonly attachment: DraftComposerAttachment;
-};
-
 export function composerAttachmentUploadRequests(input: {
   readonly drafts: Readonly<Record<string, Pick<ComposerDraft, "attachments" | "project">>>;
   readonly queuedMessagesByThreadKey: Parameters<typeof flattenQueuedThreadMessages>[0];
@@ -95,21 +94,32 @@ export function composerAttachmentUploadRequests(input: {
   const uploadable = (
     environmentId: EnvironmentId | null,
     attachments: ReadonlyArray<DraftComposerAttachment>,
-  ): ReadonlyArray<ComposerAttachmentUploadRequest> =>
-    environmentId === null ||
-    !input.connectedEnvironmentIds.has(environmentId) ||
-    !input.operableEnvironmentIds.has(environmentId)
-      ? []
-      : attachments
-          .filter((attachment) =>
-            canUploadComposerAttachment(attachment, input.serverConfigs.get(environmentId)),
-          )
-          .map((attachment) => ({ environmentId, attachment }));
+    target: (environmentId: EnvironmentId) => ComposerAttachmentUploadTarget | null,
+  ): ReadonlyArray<ComposerAttachmentUploadRequest> => {
+    if (
+      environmentId === null ||
+      !input.connectedEnvironmentIds.has(environmentId) ||
+      !input.operableEnvironmentIds.has(environmentId)
+    ) {
+      return [];
+    }
+    const uploadTarget = target(environmentId);
+    return attachments
+      .filter((attachment) =>
+        canUploadComposerAttachment(attachment, input.serverConfigs.get(environmentId)),
+      )
+      .map((attachment) => ({
+        environmentId,
+        attachment,
+        ...(uploadTarget === null ? {} : { target: uploadTarget }),
+      }));
+  };
   return [
     ...Object.entries(input.drafts).flatMap(([key, draft]) =>
       uploadable(
         composerDraftEnvironmentId(key, input.knownEnvironmentIds, queued, draft),
         draft.attachments,
+        (environmentId) => composerDraftUploadTarget(key, environmentId, queued, draft),
       ),
     ),
     // Sending mid-upload hands the attachment to the outbox; requesting it here keeps that
@@ -122,6 +132,7 @@ export function composerAttachmentUploadRequests(input: {
             message.attachments.filter(
               (attachment) => attachment.uploadedAttachmentId === undefined,
             ),
+            () => queuedMessageUploadTarget(message),
           ),
     ),
   ];
@@ -249,14 +260,14 @@ const createComposerUploadRegistry = () =>
     concurrencyPerEnvironment: 3,
     onChange: (states) => appAtomRegistry.set(composerAttachmentUploadsAtom, states),
     // The file stays on disk while its upload reads it, even if its draft lets go meanwhile.
-    upload: ({ environmentId, attachment }, reportProgress) =>
+    upload: ({ environmentId, attachment, target }, reportProgress) =>
       Effect.acquireUseRelease(
         Effect.sync(() =>
           isFileBackedComposerAttachment(attachment)
             ? retainComposerAttachmentFileForPreview(attachment)
             : undefined,
         ),
-        () => uploadComposerAttachment(environmentId, attachment, reportProgress),
+        () => uploadComposerAttachment(environmentId, attachment, target, reportProgress),
         (release) => Effect.sync(() => release?.()),
       ),
     onUploaded: recordComposerAttachmentUpload,
@@ -269,9 +280,13 @@ function composerAttachmentUploads() {
 
 /** Every send uploads through here, so it joins the composer's upload of the same attachment. */
 export const uploadComposerAttachmentShared = Effect.fn("ComposerAttachments.uploadForSend")(
-  function* (environmentId: EnvironmentId, attachment: DraftComposerAttachment) {
+  function* (
+    environmentId: EnvironmentId,
+    attachment: DraftComposerAttachment,
+    target: ComposerAttachmentUploadTarget,
+  ) {
     const uploads = composerAttachmentUploads();
-    const request = { environmentId, attachment };
+    const request = { environmentId, attachment, target };
     const key = composerAttachmentUploadKey(environmentId, attachment.id);
     // An upload that finished earlier can outlive the server's pending-upload sweep.
     const finishedEarlier = uploads.status(key)?.status === "ready";

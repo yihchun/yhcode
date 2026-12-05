@@ -1,4 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { ShownThreadContext } from "../features/threads/shownThread";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { T, useGT } from "gt-react-native";
 import { m } from "../i18n/messages";
 
@@ -9,7 +11,7 @@ import * as Dialog from "./ui/Dialog";
 import type { ComposerContextRecord, EnvironmentId } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
-import { useId, useState } from "react";
+import { use, useId, useState } from "react";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { composerAttachmentInlineUri, isFileBackedComposerAttachment } from "../lib/composerImages";
 import {
@@ -31,11 +33,10 @@ export function ComposerContextAttachment(props: {
   const gt = useGT();
   const { record, attachment } = props;
   const shareSourceIdentifier = useId();
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(use(ShownThreadContext), {
     attachmentId: record.attachmentId,
     fileName: record.name,
-  };
+  });
   const local = attachment?.fileUri
     ? (attachment as DraftComposerAttachment & { fileUri: string })
     : undefined;

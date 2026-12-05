@@ -562,7 +562,9 @@ export function useThreadComposerState(input: {
           attachments: draft.attachments,
           supportsImageUploads: capabilities !== undefined,
           uploadAttachment: (attachment) =>
-            uploadComposerAttachmentShared(thread.environmentId, attachment),
+            uploadComposerAttachmentShared(thread.environmentId, attachment, {
+              threadId: thread.id,
+            }),
         }),
       ),
     );
@@ -736,7 +738,9 @@ export function useThreadComposerState(input: {
               attachments,
               supportsImageUploads: true,
               uploadAttachment: (attachment) =>
-                uploadComposerAttachmentShared(thread.environmentId, attachment),
+                uploadComposerAttachmentShared(thread.environmentId, attachment, {
+                  threadId: thread.id,
+                }),
             }),
           );
           if (prepared.status !== "ready") return false;

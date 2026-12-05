@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { messageAuthorLabel } from "@t3tools/client-runtime/collaboration";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -79,12 +80,12 @@ export interface QueuedRunsControlHandle {
 
 type ThreadQueueProjection = Parameters<typeof deriveThreadQueueWorkflowState>[0];
 
-function queuedImageResources(projection: ThreadQueueProjection | undefined) {
+function queuedImageResources(projection: ThreadQueueProjection | undefined, threadId: ThreadId) {
   if (!projection) return [];
   return deriveThreadQueueWorkflowState(projection).queuedRuns.flatMap(({ attachments }) =>
     attachments.flatMap((attachment) =>
       isImageAttachment(attachment)
-        ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
+        ? [attachmentAssetResource(threadId, { attachmentId: attachment.id })]
         : [],
     ),
   );
@@ -126,7 +127,7 @@ export function QueuedRunsControl({
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
-  const queuedImageAttachmentResources = queuedImageResources(projection);
+  const queuedImageAttachmentResources = queuedImageResources(projection, props.threadId);
   const queuedImageAttachmentUrls = useAssetUrls(
     props.environmentId,
     queuedImageAttachmentResources,

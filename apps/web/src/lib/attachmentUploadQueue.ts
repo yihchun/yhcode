@@ -27,12 +27,14 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
 import {
+  composerUploadTarget,
   DraftId,
   useComposerDraftStore,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type ComposerThreadTarget,
 } from "../composerDraftStore";
+import { questionAttachmentDraftThreadId } from "../questionAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
@@ -120,6 +122,16 @@ function resolveCurrentFileDraftTarget(job: DraftFileOwner): ComposerThreadTarge
     }
   }
   return undefined;
+}
+
+/** The thread or new thread's project an upload is for; a collaborator's host needs one. */
+function uploadTargetOf(job: UploadJob) {
+  if (job.draftTarget === undefined) return {};
+  const target = composerUploadTarget(job.draftTarget);
+  if (target !== null) return target;
+  const questionThreadId =
+    typeof job.draftTarget === "string" ? questionAttachmentDraftThreadId(job.draftTarget) : null;
+  return questionThreadId === null ? {} : { threadId: questionThreadId };
 }
 
 /** Persist background completions even when no composer is mounted. */
@@ -278,6 +290,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       name: job.image.name,
       mimeType,
       sizeBytes: file.size,
+      ...uploadTargetOf(job),
     },
     resolveUploadUrl: (relativeUrl) => {
       if (!canOperate(job.environmentId)) return null;

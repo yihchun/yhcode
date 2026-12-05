@@ -279,6 +279,7 @@ function UserMessageElementDetails({
 
 interface UserMessageContextRenderContext {
   environmentId: import("@t3tools/contracts").EnvironmentId;
+  threadId: import("@t3tools/contracts").ThreadId | null;
   reference: ChatMarkdownContextReference;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
@@ -415,7 +416,11 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             name={label}
             svgPreview={
               isSvgAttachment(attachment)
-                ? { environmentId: context.environmentId, attachmentId: attachment.id }
+                ? {
+                    environmentId: context.environmentId,
+                    attachmentId: attachment.id,
+                    ...(context.threadId === null ? {} : { threadId: context.threadId }),
+                  }
                 : undefined
             }
             size={size}
@@ -560,7 +565,7 @@ export function UserMessageContextReferenceChip(props: {
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
 }) {
-  const { resolvedTheme, activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const { resolvedTheme, activeThreadEnvironmentId, threadRef } = use(TimelineRowCtx);
   const m = useMessages();
   const locale = useFormattingLocale();
   const copyMarkdown = formatComposerContextReference({
@@ -570,6 +575,7 @@ export function UserMessageContextReferenceChip(props: {
   });
   return userMessageContextPresentationRegistry.render(props.reference.kind, props.record, {
     environmentId: activeThreadEnvironmentId,
+    threadId: threadRef?.threadId ?? null,
     reference: props.reference,
     annotationImage: props.annotationImage,
     attachment: props.attachment,

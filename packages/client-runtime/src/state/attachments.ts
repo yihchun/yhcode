@@ -1,7 +1,7 @@
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   WS_METHODS,
-  type AttachmentCreateUploadUrlInput,
+  type AttachmentCreateUploadUrlRequest,
   type AttachmentCreateUploadUrlResult,
   type AttachmentDeleteInput,
   type EnvironmentId,
@@ -93,7 +93,7 @@ export function verifyPersistedAttachmentUpload<A, E>(input: {
 }
 
 type AttachmentCreateUploadUrlCommand<E> = AtomCommand<
-  { readonly environmentId: EnvironmentId; readonly input: AttachmentCreateUploadUrlInput },
+  { readonly environmentId: EnvironmentId; readonly input: AttachmentCreateUploadUrlRequest },
   AttachmentCreateUploadUrlResult,
   E
 >;
@@ -137,7 +137,8 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
   readonly createUploadUrl: AttachmentCreateUploadUrlCommand<E>;
   readonly remove: AttachmentRemoveCommand<RE>;
   readonly environmentId: EnvironmentId;
-  readonly upload: AttachmentCreateUploadUrlInput;
+  /** Names the thread, or a new thread's project, it is for: a collaborator's host needs one. */
+  readonly upload: AttachmentCreateUploadUrlRequest;
   readonly resolveUploadUrl: (relativeUrl: string) => string | null;
   /** Sends the bytes; interrupting it aborts the transfer. */
   readonly transport: (url: string) => Effect.Effect<void, TE>;

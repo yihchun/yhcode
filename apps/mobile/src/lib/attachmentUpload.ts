@@ -1,3 +1,4 @@
+import type { ComposerAttachmentUploadTarget } from "./composerAttachmentUploadQueue";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   isAssetAttachmentNotFoundFailure,
@@ -295,6 +296,8 @@ function requireUploadAccess(environmentId: EnvironmentId): void {
 export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(function* (
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
+  /** The thread, or new thread's project, it is for: a collaborator's host needs one. */
+  target: ComposerAttachmentUploadTarget | undefined,
   onProgress?: (progress: number) => void,
 ) {
   yield* Effect.try({
@@ -338,7 +341,7 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
     createUploadUrl: attachmentEnvironment.createUploadUrl,
     remove: attachmentEnvironment.remove,
     environmentId,
-    upload: attachmentUploadInput(attachment),
+    upload: { ...attachmentUploadInput(attachment), ...target },
     // Resolve at transfer time; reconnects may change the base URL.
     resolveUploadUrl: (relativeUrl) => {
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return null;

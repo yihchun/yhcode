@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -6,7 +7,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
 import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import { fetch } from "expo/fetch";
@@ -95,6 +96,8 @@ export function useAttachmentDocument(input: {
   readonly sizeBytes: number;
   readonly attachmentId: string;
   readonly environmentId: EnvironmentId | null;
+  /** The thread showing it; null for a draft's pending upload. */
+  readonly threadId: ThreadId | null;
   readonly attachment: FileBackedComposerAttachment | null;
 }) {
   const resolve = useMessages();
@@ -107,13 +110,12 @@ export function useAttachmentDocument(input: {
   const shareController = useRef<AbortController | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the in-flight attachment share download when the component unmounts
   useEffect(() => () => shareController.current?.abort(), []);
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(input.threadId, {
     attachmentId: input.attachmentId,
     fileName: input.name,
     mimeType: input.mimeType,
-    disposition: "inline" as const,
-  };
+    disposition: "inline",
+  });
   const environmentId = input.attachment ? null : input.environmentId;
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const [rendered, setRendered] = useState(true);

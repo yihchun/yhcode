@@ -1,4 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
@@ -213,13 +214,12 @@ export function ThreadHtmlRender(props: {
   const { attachmentId, title } = props.render;
   const height = htmlRenderFrameHeight(props.render, props.frameWidth);
   const fileName = htmlRenderFileName(title);
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(props.threadId, {
     attachmentId,
     fileName,
     mimeType: "text/html",
-    disposition: "inline" as const,
-  };
+    disposition: "inline",
+  });
   const asset = useAssetUrlState(props.environmentId, resource);
   const refresh = useRefreshAssetUrl(props.environmentId, resource);
   // Signed URLs are re-minted periodically; following them would reload the page.

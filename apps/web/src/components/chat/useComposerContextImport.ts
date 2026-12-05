@@ -1,4 +1,5 @@
 import { msg } from "gt-react";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { m } from "~/i18n/messages";
 import {
   ConnectionBlockedError,
@@ -16,6 +17,7 @@ import {
   type ComposerContextRecord,
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   type ComposerFileAttachment,
@@ -179,6 +181,7 @@ export function useComposerContextImport(input: {
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
     sourceEnvironmentId: EnvironmentId,
+    sourceThreadId: ThreadId | null,
     releaseQuestionPreparation: () => void,
   ) => {
     const fail = (reason: string) => {
@@ -196,9 +199,12 @@ export function useComposerContextImport(input: {
         fail(m(msg("The environment it came from is not connected.")));
         return;
       }
+      // A collaborator's host signs it only for the thread it was copied from.
       const result = await createAssetUrl({
         environmentId: sourceEnvironmentId,
-        input: { resource: { _tag: "attachment", attachmentId: record.attachmentId } },
+        input: {
+          resource: attachmentAssetResource(sourceThreadId, { attachmentId: record.attachmentId }),
+        },
       });
       const url =
         result._tag === "Success"
@@ -304,6 +310,7 @@ export function useComposerContextImport(input: {
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
     sourceEnvironmentId: EnvironmentId,
+    sourceThreadId: ThreadId | null,
   ) => {
     // The chip lands in the draft immediately while these bytes are still downloading. Count
     // the transfer against its own draft so a send cannot snapshot a message whose chip has no
@@ -323,6 +330,7 @@ export function useComposerContextImport(input: {
       record,
       localId,
       sourceEnvironmentId,
+      sourceThreadId,
       releaseQuestionPreparation,
     ).finally(() => {
       releaseQuestionPreparation();
@@ -334,6 +342,7 @@ export function useComposerContextImport(input: {
     records: ReadonlyArray<ComposerContextRecord>,
     sourceEnvironmentId: EnvironmentId | null,
     threadDraftTarget = attachmentDraftTarget,
+    sourceThreadId: ThreadId | null = null,
   ): ReadonlyMap<string, string> => {
     const rewritten = new Map<string, string>();
     const dependentAttachmentLocalIds = new Map<string, string>();
@@ -499,7 +508,7 @@ export function useComposerContextImport(input: {
           if (sourceEnvironmentId === null) break;
           const localId = dependentAttachmentLocalIds.get(record.contextId) ?? randomUUID();
           rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, localId));
-          void importAttachmentRecord(record, localId, sourceEnvironmentId);
+          void importAttachmentRecord(record, localId, sourceEnvironmentId, sourceThreadId);
           break;
         }
         default:
@@ -511,7 +520,12 @@ export function useComposerContextImport(input: {
   const importContextFragment = (
     fragment: ComposerContextClipboardFragment,
   ): ReadonlyMap<string, string> =>
-    importContextRecords(fragment.records, fragment.source.environmentId);
+    importContextRecords(
+      fragment.records,
+      fragment.source.environmentId,
+      attachmentDraftTarget,
+      fragment.source.threadId ?? null,
+    );
   const importContextFragmentStable = useStableCallback(importContextFragment);
 
   return {

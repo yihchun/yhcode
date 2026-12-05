@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -122,14 +123,13 @@ export function McpAppFrame(props: {
     };
   };
 
-  const resource = {
-    _tag: "attachment" as const,
+  const resource = attachmentAssetResource(props.threadId, {
     attachmentId: app.attachmentId,
     fileName: mcpAppFileName(app),
     mimeType: "text/html",
-    disposition: "inline" as const,
-    renderIntent: "mcp-app" as const,
-  };
+    disposition: "inline",
+    renderIntent: "mcp-app",
+  });
   // The frame keeps its first URL: a re-minted one would reload the app.
   const [src, setSrc] = useState<string | null>(null);
   const asset = useLongLivedAssetUrl(src === null ? props.environmentId : null, resource);

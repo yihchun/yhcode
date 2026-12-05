@@ -13,6 +13,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { messageAuthorLabel } from "@t3tools/client-runtime/collaboration";
 import { useAtomValue } from "@effect/atom-react";
 import { collaboratorEnvironment } from "~/state/collaborators";
@@ -214,7 +215,11 @@ function UserVideoAttachment({
   const asset =
     downloadable === false
       ? null
-      : buildAttachmentVideoAsset(environmentId, { id, mimeType, name });
+      : buildAttachmentVideoAsset(environmentId, ctx.threadRef?.threadId ?? null, {
+          id,
+          mimeType,
+          name,
+        });
   const resource = asset?.resource ?? null;
   const assetUrl = useAssetUrlState(ctx.activeThreadEnvironmentId, resource);
   const refreshAssetUrl = useAssetUrlRefresh(ctx.activeThreadEnvironmentId, resource);
@@ -244,7 +249,11 @@ function UserVideoAttachment({
       label={file.name}
       preload="visible"
       onOpen={() => {
-        const preview = buildAttachmentVideoPreview(ctx.activeThreadEnvironmentId, file);
+        const preview = buildAttachmentVideoPreview(
+          ctx.activeThreadEnvironmentId,
+          ctx.threadRef?.threadId ?? null,
+          file,
+        );
         if (preview) ctx.onImageExpand(preview);
       }}
       className="block aspect-[4/3] w-full"
@@ -527,7 +536,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     (row.message.senderThreadId === undefined
       ? null
       : scopeThreadRef(ctx.activeThreadEnvironmentId, row.message.senderThreadId));
-  const resources = selectMessageImageResources(row.message.attachments);
+  const resources = selectMessageImageResources(
+    row.message.attachments,
+    ctx.threadRef?.threadId ?? null,
+  );
   const previewUrls = useAssetUrls(ctx.activeThreadEnvironmentId, resources);
   const [projectPreviews] = useState(createMessageAttachmentPreviewProjector);
   const previewUrlsById = new Map(
@@ -783,7 +795,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           }}
           onOpenFile={onFileOpen}
           onExpandVideo={(file) => {
-            const preview = buildAttachmentVideoPreview(ctx.activeThreadEnvironmentId, file);
+            const preview = buildAttachmentVideoPreview(
+              ctx.activeThreadEnvironmentId,
+              ctx.threadRef?.threadId ?? null,
+              file,
+            );
             if (preview) onImageExpand(preview);
           }}
         />
@@ -1056,13 +1072,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                     name={file.name}
                     variant={audioOnly ? "bubble" : "chip"}
                     environmentId={ctx.activeThreadEnvironmentId}
-                    resource={{
-                      _tag: "attachment",
+                    resource={attachmentAssetResource(ctx.threadRef?.threadId ?? null, {
                       attachmentId: file.id,
                       fileName: file.name,
                       mimeType: file.mimeType,
                       disposition: "inline",
-                    }}
+                    })}
                     onOpen={() => ctx.onFileOpen(file)}
                   />
                 ))}

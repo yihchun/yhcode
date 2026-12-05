@@ -1,4 +1,4 @@
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type ServerConfig, ThreadId } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 import { msg } from "gt-react-native";
@@ -7,9 +7,64 @@ import { m, type MessageResolver } from "../i18n/messages";
 import { parseLegacyNewTaskDraftKey } from "../state/new-task-draft-key";
 import type { DraftComposerAttachment } from "./composerImages";
 
+/** Where an upload will be sent: a collaborator's host accepts one only for a thread or project. */
+export type ComposerAttachmentUploadTarget =
+  | { readonly threadId: ThreadId }
+  | { readonly projectId: ProjectId };
+
 export interface ComposerAttachmentUploadRequest {
   readonly environmentId: EnvironmentId;
   readonly attachment: DraftComposerAttachment;
+  readonly target?: ComposerAttachmentUploadTarget | undefined;
+}
+
+/** A queued message's uploads go to its thread, or its project while that thread waits to be made. */
+export function queuedMessageUploadTarget(message: {
+  readonly threadId: ThreadId;
+  readonly creation?: { readonly projectId: ProjectId } | undefined;
+}): ComposerAttachmentUploadTarget {
+  return message.creation
+    ? { projectId: message.creation.projectId }
+    : { threadId: message.threadId };
+}
+
+const QUESTION_DRAFT_THREAD = /^question-(%22(?:[^%]|%(?!22))*%22)-/;
+const QUEUED_EDIT_DRAFT_MARKER = "~queued-edit~";
+
+/** Where a draft's uploads go, read from its key; null when the key names neither. */
+export function composerDraftUploadTarget(
+  draftKey: string,
+  environmentId: EnvironmentId,
+  queuedMessages: ReadonlyArray<
+    Parameters<typeof queuedMessageUploadTarget>[0] & {
+      readonly messageId: string;
+    }
+  >,
+  draft?: { readonly project?: { readonly projectId: ProjectId } },
+): ComposerAttachmentUploadTarget | null {
+  if (draftKey.startsWith("pending-task:")) {
+    const message = queuedMessages.find(
+      (candidate) => `pending-task:${candidate.messageId}` === draftKey,
+    );
+    return message === undefined ? null : queuedMessageUploadTarget(message);
+  }
+  if (draftKey.startsWith("new-task:")) {
+    if (draft?.project) return { projectId: draft.project.projectId };
+    const legacy = parseLegacyNewTaskDraftKey(draftKey);
+    return legacy === null ? null : { projectId: ProjectId.make(legacy.projectId) };
+  }
+  if (!draftKey.startsWith(`${environmentId}:`)) return null;
+  const local = draftKey.slice(environmentId.length + 1);
+  const question = QUESTION_DRAFT_THREAD.exec(local)?.[1];
+  if (question !== undefined) {
+    try {
+      return { threadId: ThreadId.make(JSON.parse(decodeURIComponent(question))) };
+    } catch {
+      return null;
+    }
+  }
+  const edit = local.indexOf(QUEUED_EDIT_DRAFT_MARKER);
+  return { threadId: ThreadId.make(edit === -1 ? local : local.slice(0, edit)) };
 }
 
 export type ComposerAttachmentUploadState = AttachmentUploadStatus;

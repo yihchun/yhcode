@@ -1,4 +1,4 @@
-import { ApprovalRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ApprovalRequestId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -12,8 +12,10 @@ import {
   composerAttachmentsStillUploading,
   composerAttachmentUploadKey,
   composerDraftEnvironmentId,
+  composerDraftUploadTarget,
   type ComposerAttachmentUploadRequest,
 } from "./composerAttachmentUploadQueue";
+import { queuedEditDraftKey } from "../state/queued-edit-draft-key";
 
 const environmentId = EnvironmentId.make("environment-1");
 function request(id: string, environment = environmentId): ComposerAttachmentUploadRequest {
@@ -137,5 +139,38 @@ describe("draft upload scope and offline submission", () => {
       composerAttachmentsStillUploading({ ...input, states: { [key]: { status: "ready" } } }),
     ).toBe(false);
     expect(composerAttachmentsStillUploading({ ...input, serverConfig: null })).toBe(false);
+  });
+});
+
+describe("composerDraftUploadTarget", () => {
+  // A collaborator's host takes an upload only for a thread or a new thread's project.
+  it("names the thread or new thread's project a draft's uploads are for", () => {
+    const threadId = ThreadId.make("thread:with:colons");
+    const projectId = ProjectId.make("project-1");
+    const threadKey = `${environmentId}:${threadId}`;
+    const target = (
+      key: string,
+      draft?: { readonly project?: { readonly projectId: ProjectId } },
+    ) =>
+      composerDraftUploadTarget(
+        key,
+        environmentId,
+        [
+          {
+            messageId: "queued",
+            threadId: ThreadId.make("pending-thread"),
+            creation: { projectId },
+          },
+        ],
+        draft,
+      );
+    expect(target(threadKey)).toEqual({ threadId });
+    expect(target(queuedEditDraftKey(threadKey, "run-1"))).toEqual({ threadId });
+    expect(
+      target(questionAttachmentDraftKey(environmentId, threadId, "request-1", "question-1")),
+    ).toEqual({ threadId });
+    expect(target("new-task:draft-1", { project: { projectId } })).toEqual({ projectId });
+    expect(target("pending-task:queued")).toEqual({ projectId });
+    expect(target("new-task:draft-2")).toBeNull();
   });
 });

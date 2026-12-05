@@ -1,18 +1,15 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import type { FilePreviewItem, FilePreviewSource } from "../components/ui/FilePreviewModal.types";
 
 export function remoteAttachmentImageSource(
   environmentId: EnvironmentId,
+  threadId: ThreadId | null,
   attachmentId: string,
   { name, mimeType }: { readonly name: string; readonly mimeType: string },
 ) {
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId,
-    fileName: name,
-    mimeType,
-  };
+  const resource = attachmentAssetResource(threadId, { attachmentId, fileName: name, mimeType });
   return {
     kind: "image",
     name,

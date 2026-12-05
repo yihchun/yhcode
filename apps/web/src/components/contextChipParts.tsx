@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestContextMetadata } from "@t3tools/contracts";
+import type { EnvironmentId, PullRequestContextMetadata, ThreadId } from "@t3tools/contracts";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { useGT } from "gt-react";
 import { CircleDashedIcon, FilmIcon, ImageIcon } from "lucide-react";
 import {
@@ -208,6 +209,8 @@ export function FileChip(props: {
         file?: Blob | null | undefined;
         environmentId?: EnvironmentId | undefined;
         attachmentId?: string | undefined;
+        /** The thread showing it; none for a pending upload. */
+        threadId?: ThreadId | undefined;
       }
     | undefined;
 }) {
@@ -255,13 +258,12 @@ function SvgFileChip(props: ComponentProps<typeof FileChip>) {
   const asset = useAssetUrlState(
     preview?.file ? null : (preview?.environmentId ?? null),
     preview?.attachmentId
-      ? {
-          _tag: "attachment",
+      ? attachmentAssetResource(preview.threadId ?? null, {
           attachmentId: preview.attachmentId,
           fileName: props.name,
           mimeType: "image/svg+xml",
           disposition: "inline",
-        }
+        })
       : null,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates an object URL for the local SVG file and revokes it on cleanup

@@ -205,6 +205,7 @@ export async function rewindToMessage(input: {
     const files = await prepareRevertedMessageAttachments({
       message,
       environmentId,
+      threadId: input.threadId,
       httpBaseUrl: connection.httpBaseUrl,
       createAssetUrl: input.createAssetUrl,
     });

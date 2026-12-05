@@ -1,4 +1,4 @@
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "@effect/vitest";
 import { beforeEach, vi } from "vite-plus/test";
@@ -140,6 +140,7 @@ function prepare(
       uploadComposerAttachment(
         input.environmentId,
         attachment,
+        { threadId: uploadThreadId },
         input.onUploadProgress
           ? (progress) => input.onUploadProgress?.(attachment.id, progress)
           : undefined,
@@ -149,6 +150,7 @@ function prepare(
 import type { DraftComposerAttachment } from "./composerImages";
 
 const environmentId = EnvironmentId.make("environment-1");
+const uploadThreadId = ThreadId.make("thread-1");
 const MINTED_ID = "pending-00000000-0000-4000-8000-000000000001-pdf";
 
 const image = {
@@ -475,6 +477,8 @@ describe("prepareTurnAttachments", () => {
             name: largeImage.name,
             mimeType: "image/png",
             sizeBytes: largeImage.sizeBytes,
+            // A collaborator's host takes an upload only for the thread it names.
+            threadId: uploadThreadId,
           },
         }),
       );

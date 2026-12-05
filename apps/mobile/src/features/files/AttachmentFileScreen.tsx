@@ -62,6 +62,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     sizeBytes,
     attachmentId: params.attachmentId,
     environmentId,
+    threadId: params.threadId ? ThreadId.make(params.threadId) : null,
     attachment: localAttachment,
   });
   const [nativeOpen, setNativeOpen] = useState(false);

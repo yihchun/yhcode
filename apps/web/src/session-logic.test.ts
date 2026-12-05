@@ -2038,6 +2038,9 @@ describe("image asset requests", () => {
     attachments: [image],
   };
 
+  // A collaborator's host signs a file only for the thread that shows it.
+  const shownThread = ThreadId.make("thread-shown");
+
   it("requests the whole row's gallery and crops without signing local preview IDs", () => {
     const attachments = Object.freeze([
       image,
@@ -2051,11 +2054,11 @@ describe("image asset requests", () => {
       image,
     ]);
 
-    expect(selectMessageImageResources(attachments)).toEqual([
-      { _tag: "attachment", attachmentId: "image" },
-      { _tag: "attachment", attachmentId: "second" },
-      { _tag: "attachment", attachmentId: "crop" },
-      { _tag: "attachment", attachmentId: "provided" },
+    expect(selectMessageImageResources(attachments, shownThread)).toEqual([
+      { _tag: "attachment", attachmentId: "image", threadId: shownThread },
+      { _tag: "attachment", attachmentId: "second", threadId: shownThread },
+      { _tag: "attachment", attachmentId: "crop", threadId: shownThread },
+      { _tag: "attachment", attachmentId: "provided", threadId: shownThread },
     ]);
   });
 
@@ -2082,15 +2085,19 @@ describe("image asset requests", () => {
       attachments: [{ ...image, id: "assistant-image" }],
     };
     expect(
-      selectHandoffImageResources([history, message, offscreen, empty, assistant], {
-        [message.id]: ["blob:message"],
-        [offscreen.id]: ["blob:offscreen", "blob:crop"],
-        [empty.id]: [],
-        [assistant.id]: ["blob:unused"],
-      }),
+      selectHandoffImageResources(
+        [history, message, offscreen, empty, assistant],
+        {
+          [message.id]: ["blob:message"],
+          [offscreen.id]: ["blob:offscreen", "blob:crop"],
+          [empty.id]: [],
+          [assistant.id]: ["blob:unused"],
+        },
+        shownThread,
+      ),
     ).toEqual([
-      { _tag: "attachment", attachmentId: "image" },
-      { _tag: "attachment", attachmentId: "crop" },
+      { _tag: "attachment", attachmentId: "image", threadId: shownThread },
+      { _tag: "attachment", attachmentId: "crop", threadId: shownThread },
     ]);
   });
 
@@ -2102,18 +2109,18 @@ describe("image asset requests", () => {
       server(message, () => undefined),
       () => "blob:pending",
     );
-    expect(selectMessageImageResources(pending.attachments)).toEqual([]);
-    expect(selectHandoffImageResources([message], { [message.id]: ["blob:pending"] })).toEqual([
-      { _tag: "attachment", attachmentId: image.id },
-    ]);
+    expect(selectMessageImageResources(pending.attachments, shownThread)).toEqual([]);
+    expect(
+      selectHandoffImageResources([message], { [message.id]: ["blob:pending"] }, shownThread),
+    ).toEqual([{ _tag: "attachment", attachmentId: image.id, threadId: shownThread }]);
 
     const ready = server(message, () => "https://server.test/image");
-    expect(selectMessageImageResources(handoff(ready, () => "blob:pending").attachments)).toEqual(
-      [],
-    );
+    expect(
+      selectMessageImageResources(handoff(ready, () => "blob:pending").attachments, shownThread),
+    ).toEqual([]);
     const released = server(message, () => undefined);
-    expect(selectMessageImageResources(released.attachments)).toEqual([
-      { _tag: "attachment", attachmentId: image.id },
+    expect(selectMessageImageResources(released.attachments, shownThread)).toEqual([
+      { _tag: "attachment", attachmentId: image.id, threadId: shownThread },
     ]);
     const displayed = row(released, () => "https://server.test/image");
     expect(displayed).toEqual(ready);

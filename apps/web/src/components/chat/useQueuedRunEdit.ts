@@ -1,4 +1,5 @@
 import { msg } from "gt-react";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -246,7 +247,9 @@ export function useQueuedRunEdit(input: {
 
   const imageResources = (editing?.existingAttachments ?? [])
     .filter((attachment) => attachment.type === "image")
-    .map((attachment) => ({ _tag: "attachment" as const, attachmentId: attachment.id }));
+    .map((attachment) =>
+      attachmentAssetResource(routeThreadRef.threadId, { attachmentId: attachment.id }),
+    );
   const imageUrls = useAssetUrls(environmentId, imageResources);
   const urlByAttachmentId = new Map(
     imageResources.map((resource, index) => [resource.attachmentId, imageUrls[index] ?? null]),

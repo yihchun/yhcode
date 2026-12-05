@@ -1685,6 +1685,22 @@ function getComposerDraftState(
   return state.draftsByThreadKey[threadKey] ?? null;
 }
 
+/**
+ * Where an upload for this draft will be sent: its thread, or its project while it is a new
+ * thread's draft. A collaborator's host accepts an upload only for one of those.
+ */
+export function composerUploadTarget(
+  target: ComposerThreadTarget,
+): { readonly threadId: ThreadId } | { readonly projectId: ProjectId } | null {
+  const live = resolveLiveComposerDraftTarget(target) ?? target;
+  if (typeof live !== "string") return { threadId: live.threadId };
+  const state = composerDraftStore.getState();
+  const draftThread = state.draftThreadsByThreadKey[live];
+  if (draftThread !== undefined) return { projectId: draftThread.projectId };
+  const threadId = resolveComposerThreadId(state, live);
+  return threadId === null ? null : { threadId };
+}
+
 /** Where a draft lives now: its thread once promoted, or null once it was discarded. */
 export function resolveLiveComposerDraftTarget(
   target: ComposerThreadTarget,

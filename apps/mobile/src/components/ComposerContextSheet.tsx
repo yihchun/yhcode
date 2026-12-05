@@ -1,4 +1,6 @@
 import { T, useGT, useMessages, Var, select } from "gt-react-native";
+import { ShownThreadContext } from "../features/threads/shownThread";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 
 import { Button } from "./ui/Button";
 import * as Dialog from "./ui/Dialog";
@@ -17,7 +19,7 @@ import { useFormattingLocale } from "../i18n/formattingLocale";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { videoMimeType } from "@t3tools/shared/video";
-import { useState } from "react";
+import { use, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReviewCommentCard, useReviewCommentColors } from "../features/review/ReviewCommentCard";
@@ -122,6 +124,8 @@ export function ComposerContextSheet(props: {
   const reviewColors = useReviewCommentColors();
   const insets = useSafeAreaInsets();
   const { themeId, themeAppearance } = useAppearancePreferences();
+  // The thread whose message holds the record, when the sheet opens from a feed.
+  const shownThreadId = use(ShownThreadContext);
   const terminalTheme = getMobileTerminalTheme(themeId, themeAppearance);
   const record = props.record;
   const localAttachment =
@@ -135,12 +139,11 @@ export function ComposerContextSheet(props: {
   if (record && !("payload" in record) && (record.kind === "image" || record.kind === "file")) {
     const mimeType = videoMimeType(record) ?? record.mimeType;
     const previewKind = filePreviewKind(record, { richDocuments: false });
-    const resource = {
-      _tag: "attachment" as const,
+    const resource = attachmentAssetResource(shownThreadId, {
       attachmentId: record.attachmentId,
       fileName: record.name,
       mimeType,
-    };
+    });
     const remoteSource = props.environmentId
       ? { environmentId: props.environmentId, resource }
       : null;
@@ -186,6 +189,7 @@ export function ComposerContextSheet(props: {
                 props.records ?? [],
                 props.attachments ?? [],
                 props.environmentId,
+                shownThreadId,
               ),
               actionsSource: { name: record.name, mimeType, ...source },
             }}

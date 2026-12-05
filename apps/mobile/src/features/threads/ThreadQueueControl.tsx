@@ -1,4 +1,5 @@
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -352,6 +353,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                   >
                     <QueueAttachmentThumbnails
                       environmentId={target.environmentId}
+                      threadId={target.threadId}
                       attachments={attachments}
                       onPressPreview={setPreviewFile}
                     />
@@ -481,11 +483,14 @@ function QueueRowSwipeable(props: {
 
 function QueueAttachmentThumbnails(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly onPressPreview: (source: FilePreviewSource) => void;
 }) {
   const images = props.attachments.filter((attachment) => attachment.mimeType.startsWith("image/"));
-  const gallery = images.map((attachment) => queueImagePreview(props.environmentId, attachment));
+  const gallery = images.map((attachment) =>
+    queueImagePreview(props.environmentId, props.threadId, attachment),
+  );
   const shown = images.slice(0, THUMBNAIL_LIMIT);
   const overflow = props.attachments.length - shown.length;
   if (props.attachments.length === 0) return null;
@@ -495,10 +500,11 @@ function QueueAttachmentThumbnails(props: {
         <QueueAttachmentThumbnail
           key={attachment.id}
           environmentId={props.environmentId}
+          threadId={props.threadId}
           attachment={attachment}
           onPress={() =>
             props.onPressPreview({
-              ...queueImagePreview(props.environmentId, attachment),
+              ...queueImagePreview(props.environmentId, props.threadId, attachment),
               gallery,
             })
           }
@@ -515,18 +521,21 @@ function QueueAttachmentThumbnails(props: {
   );
 }
 
-function queueAttachmentResource(attachment: ChatAttachment) {
-  return {
-    _tag: "attachment",
+function queueAttachmentResource(threadId: ThreadId, attachment: ChatAttachment) {
+  return attachmentAssetResource(threadId, {
     attachmentId: attachment.id,
     fileName: attachment.name,
     mimeType: attachment.mimeType,
     disposition: "inline",
-  } as const;
+  });
 }
 
-function queueImagePreview(environmentId: EnvironmentId, attachment: ChatAttachment) {
-  const resource = queueAttachmentResource(attachment);
+function queueImagePreview(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  attachment: ChatAttachment,
+) {
+  const resource = queueAttachmentResource(threadId, attachment);
   return {
     kind: "image",
     environmentId,
@@ -544,10 +553,11 @@ function queueImagePreview(environmentId: EnvironmentId, attachment: ChatAttachm
 
 function QueueAttachmentThumbnail(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly attachment: ChatAttachment;
   readonly onPress: () => void;
 }) {
-  const resource = queueAttachmentResource(props.attachment);
+  const resource = queueAttachmentResource(props.threadId, props.attachment);
   const url = useAssetUrl(props.environmentId, resource);
   const gt = useGT();
   return (

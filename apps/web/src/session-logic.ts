@@ -1,6 +1,7 @@
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
@@ -847,6 +848,7 @@ const EMPTY_IMAGE_RESOURCES = Object.freeze<ReadonlyArray<AttachmentResource>>([
 
 export function selectMessageImageResources(
   attachments: ChatMessage["attachments"],
+  threadId: ThreadId | null,
 ): ReadonlyArray<AttachmentResource> {
   const attachmentIds = new Set<string>();
   for (const attachment of attachments ?? []) {
@@ -857,12 +859,15 @@ export function selectMessageImageResources(
   }
   return attachmentIds.size === 0
     ? EMPTY_IMAGE_RESOURCES
-    : Array.from(attachmentIds, (attachmentId) => ({ _tag: "attachment", attachmentId }));
+    : Array.from(attachmentIds, (attachmentId) =>
+        attachmentAssetResource(threadId, { attachmentId }),
+      );
 }
 
 export function selectHandoffImageResources(
   messages: ReadonlyArray<Pick<ChatMessage, "id" | "role" | "attachments">> | undefined,
   handoffs: Readonly<Record<string, ReadonlyArray<string>>>,
+  threadId: ThreadId,
 ): ReadonlyArray<AttachmentResource> {
   if (Object.keys(handoffs).length === 0) return EMPTY_IMAGE_RESOURCES;
   const attachmentIds = new Set<string>();
@@ -874,7 +879,9 @@ export function selectHandoffImageResources(
   }
   return attachmentIds.size === 0
     ? EMPTY_IMAGE_RESOURCES
-    : Array.from(attachmentIds, (attachmentId) => ({ _tag: "attachment", attachmentId }));
+    : Array.from(attachmentIds, (attachmentId) =>
+        attachmentAssetResource(threadId, { attachmentId }),
+      );
 }
 
 export function createMessageAttachmentPreviewProjector() {

@@ -867,7 +867,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (file.uploadedAttachmentId === undefined || file.uploadEnvironmentId !== environmentId) {
           return;
         }
-        const persistedPreview = buildAttachmentVideoPreview(environmentId, {
+        // A pending upload needs no thread; the host checks it is this collaborator's own.
+        const persistedPreview = buildAttachmentVideoPreview(environmentId, null, {
           type: "file",
           id: file.uploadedAttachmentId,
           name: file.name,
@@ -883,7 +884,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!queuedFile || !isQueuedFileAttachment(queuedFile) || !isVideoAttachment(queuedFile)) {
         return;
       }
-      const persistedPreview = buildAttachmentVideoPreview(environmentId, queuedFile);
+      const persistedPreview = buildAttachmentVideoPreview(
+        environmentId,
+        routeThreadRef.threadId,
+        queuedFile,
+      );
       if (persistedPreview) onExpandImage(persistedPreview);
     },
     openPullRequest: (event: React.MouseEvent<HTMLElement>, url: string) => {
