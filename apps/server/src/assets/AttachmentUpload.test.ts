@@ -464,6 +464,85 @@ describe("AttachmentUpload", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("keeps an earlier upload when a retry loses access while publishing", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const issued = yield* issueAttachmentUploadUrl(uploadInput);
+      const claims = yield* validateAttachmentUploadToken(
+        issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+      );
+      if (!claims) throw new Error("Expected upload claims");
+      expect(yield* storeAttachmentUpload(claims, new Uint8Array(6))).toEqual({ ok: true });
+      const published = NodeFS.readdirSync(config.attachmentsDir);
+
+      // The retry's publish finds the earlier file, but access ends first.
+      const retried = yield* storeAttachmentUpload(claims, new Uint8Array(6), {
+        lost: Effect.void,
+        stillAllowed: Effect.succeed(true),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fileSystem,
+          link: () =>
+            Effect.yieldNow.pipe(
+              Effect.repeat({ times: 10 }),
+              Effect.andThen(
+                Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "AlreadyExists",
+                    module: "FileSystem",
+                    method: "link",
+                  }),
+                ),
+              ),
+            ),
+        }),
+      );
+      expect(retried).toMatchObject({ ok: false, status: 404 });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual(published);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("removes a partial copy it made so a retry can publish", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const issued = yield* issueAttachmentUploadUrl(uploadInput);
+      const claims = yield* validateAttachmentUploadToken(
+        issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+      );
+      if (!claims) throw new Error("Expected upload claims");
+
+      // Without hard links the copy fails after its first bytes.
+      const failed = yield* storeAttachmentUpload(claims, new Uint8Array(6)).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fileSystem,
+          link: () =>
+            Effect.fail(
+              PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "link" }),
+            ),
+          stream: (file, options) =>
+            file.endsWith(".part")
+              ? Stream.make(new Uint8Array([1, 2])).pipe(
+                  Stream.concat(
+                    Stream.fail(
+                      PlatformError.systemError({
+                        _tag: "Unknown",
+                        module: "FileSystem",
+                        method: "read",
+                      }),
+                    ),
+                  ),
+                )
+              : fileSystem.stream(file, options),
+        }),
+      );
+      expect(failed).toMatchObject({ ok: false, status: 500 });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+      expect(yield* storeAttachmentUpload(claims, new Uint8Array(6))).toEqual({ ok: true });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("deletes pending uploads without deleting thread-owned copies", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

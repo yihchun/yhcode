@@ -208,6 +208,8 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   let receivedBytes = 0;
+  let createdFinal = false;
+  let keepFinal = false;
   const bodyStream = body instanceof Uint8Array ? Stream.make(body) : body;
   return yield* Effect.gen(function* () {
     yield* fileSystem.makeDirectory(path.dirname(finalPath), { recursive: true });
@@ -235,20 +237,32 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         detail: `Body was ${receivedBytes} bytes, expected ${claims.sizeBytes}.`,
       } satisfies StoreAttachmentUploadResult;
     }
-    // Publishing without replacement keeps an upload and its cached text immutable.
-    const publish = fileSystem.link(partPath, finalPath).pipe(
+    // Publishing without replacement keeps an upload and its cached text immutable. Each step
+    // that creates `finalPath` records it before it can be interrupted, so cleanup removes only a
+    // file this attempt made.
+    const markCreated = Effect.sync(() => {
+      createdFinal = true;
+    });
+    const copyExclusive = Effect.scoped(
+      Effect.gen(function* () {
+        const file = yield* Effect.uninterruptible(
+          fileSystem.open(finalPath, { flag: "wx" }).pipe(Effect.tap(() => markCreated)),
+        );
+        yield* fileSystem.stream(partPath).pipe(Stream.runForEach((chunk) => file.writeAll(chunk)));
+        return true;
+      }),
+    ).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "AlreadyExists",
+        () => Effect.succeed(false),
+      ),
+    );
+    const publish = Effect.uninterruptible(
+      fileSystem.link(partPath, finalPath).pipe(Effect.tap(() => markCreated)),
+    ).pipe(
       Effect.as(true),
       Effect.catch((error) =>
-        error.reason._tag === "AlreadyExists"
-          ? Effect.succeed(false)
-          : fileSystem.stream(partPath).pipe(
-              Stream.run(fileSystem.sink(finalPath, { flag: "wx" })),
-              Effect.as(true),
-              Effect.catchIf(
-                (error) => error.reason._tag === "AlreadyExists",
-                () => Effect.succeed(false),
-              ),
-            ),
+        error.reason._tag === "AlreadyExists" ? Effect.succeed(false) : copyExclusive,
       ),
     );
     const published =
@@ -257,11 +271,9 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         : yield* Effect.raceFirst(publish, access.lost.pipe(Effect.as("lost" as const)));
     // Access can end while the file is published; a collaborator's upload then takes it back.
     if (published === "lost" || (access !== undefined && !(yield* access.stillAllowed))) {
-      if (published !== false) {
-        yield* fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore);
-      }
       return { ok: false, status: 404, detail: "Not Found" } satisfies StoreAttachmentUploadResult;
     }
+    keepFinal = true;
     if (!published) {
       if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
@@ -296,7 +308,15 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
       ),
     ),
     Effect.ensuring(
-      fileSystem.remove(partPath, { force: true }).pipe(Effect.orElseSucceed(() => undefined)),
+      Effect.suspend(() =>
+        createdFinal && !keepFinal
+          ? fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore)
+          : Effect.void,
+      ).pipe(
+        Effect.andThen(
+          fileSystem.remove(partPath, { force: true }).pipe(Effect.orElseSucceed(() => undefined)),
+        ),
+      ),
     ),
   );
 });
