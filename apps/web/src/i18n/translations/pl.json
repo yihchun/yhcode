@@ -9331,7 +9331,7 @@
   "b4bd3626db473a1d": ["Parowanie zostało odrzucone: ", ["message"]],
   "c297114964218efd": "Zbyt wiele prób przypięcia klucza. Poczekaj chwilę i spróbuj ponownie.",
   "1398818a601a7a29": "Zapisany plik kluczy przypiętego TLS jest uszkodzony. Usuń plik pinned-tls-pins.json z folderu danych T3 Code i ponownie sparuj środowiska.",
-  "057d6d40fcbcfc04": "Bezpieczny magazyn systemu operacyjnego jest chwilowo niedostępny dla poświadczeń przypiętego TLS.",
+  "1ca82683dc18421d": "Bezpieczny magazyn systemu operacyjnego jest chwilowo niedostępny dla poświadczeń przypiętego TLS. Jeśli pęk kluczy systemu został zresetowany, usuń plik pinned-tls-pins.json z folderu danych T3 Code i sparuj ponownie.",
   "aaf7a6c34cd0edf1": ["Nie udało się połączyć ze środowiskiem przez przypięty TLS: ", ["message"]],
   "7961921fa0027283": "Środowisko SSH nie wydało poświadczenia parowania.",
   "5f186df546f1f73c": [

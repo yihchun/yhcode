@@ -232,6 +232,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     EnvironmentId,
     Option.Option<DesktopPinnedTlsStore.StoredDesktopTlsPinEntry>
   >();
+  // Epoch installed by an unretained claim rollback, so a still-pending earlier claim can restore
+  // itself on retain if only rolled-back claims intervened.
+  const lastRollbackEpoch = new Map<EnvironmentId, number>();
   const forwards = new Map<string, ManagedLoopbackServer>();
   const pendingClaims = new Map<string, PendingPairingClaim>();
   const repinInFlight = new Map<string, Promise<PinnedTlsContext | null>>();
@@ -380,6 +383,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
 
             bumpEpoch(environmentId);
             retainedEntryBaseline.delete(environmentId);
+            lastRollbackEpoch.delete(environmentId);
             const nextContext = buildContextForPin(environmentId, repinned.value.pin);
             replaceContextForEnvironment(environmentId, nextContext);
             return nextContext;
@@ -791,7 +795,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     const finalPin = pending.context.pin;
     const sessionId = sessionIdFromToken(access.access_token);
     // Persist pin + pinKey inside main's safeStorage; never expose pinKey to the renderer.
-    yield* opLock.withPermits(1)(
+    const persistedPin = yield* opLock.withPermits(1)(
       Effect.gen(function* () {
         // Re-check claim validity under opLock in case finishForwardClaim(claim, false) ran in flight.
         if (pendingClaims.get(input.forwardClaim) !== pending || pending.redeemed) {
@@ -800,32 +804,43 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             message: "The pinned TLS pairing session was cancelled before completion.",
           });
         }
+        const currentStored = yield* store
+          .getPin(pending.environmentId)
+          .pipe(Effect.mapError(mapStoreError));
+        const effectivePin: StoredTlsPin =
+          Option.isSome(currentStored) && currentStored.value.pin.pqKem && !finalPin.pqKem
+            ? { ...finalPin, pqKem: true }
+            : finalPin;
         const committedEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry = {
-          pin: finalPin,
+          pin: effectivePin,
           ...(sessionId !== undefined ? { sessionId } : {}),
           ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
         };
-        // Snapshot the last retained entry only before the first unretained claim commits;
-        // consecutive unretained claims share that baseline so rolling both back never restores
-        // an abandoned claim's pin.
-        if (pending.keepClaimForCatalogSave && !retainedEntryBaseline.has(pending.environmentId)) {
-          const retainedBefore = yield* store
-            .getPin(pending.environmentId)
-            .pipe(Effect.mapError(mapStoreError));
-          retainedEntryBaseline.set(pending.environmentId, retainedBefore);
-        }
         yield* store
           .savePin({
             environmentId: pending.environmentId,
             entry: committedEntry,
           })
           .pipe(Effect.mapError(mapStoreError));
+        // Snapshot the last retained entry only after savePin succeeds and only before the first
+        // unretained claim commits; consecutive unretained claims share that baseline.
+        if (pending.keepClaimForCatalogSave && !retainedEntryBaseline.has(pending.environmentId)) {
+          retainedEntryBaseline.set(pending.environmentId, currentStored);
+        }
         pending.committedEntry = committedEntry;
         pending.committedEpoch = bumpEpoch(pending.environmentId);
+        lastRollbackEpoch.delete(pending.environmentId);
         if (!pending.keepClaimForCatalogSave) {
           retainedEntryBaseline.delete(pending.environmentId);
         }
-        replaceContextForEnvironment(pending.environmentId, pending.context);
+        const promotedContext =
+          effectivePin.pqKem !== pending.context.pin.pqKem
+            ? buildContextForPin(pending.environmentId, effectivePin)
+            : pending.context;
+        if (promotedContext !== pending.context) {
+          pending.context.destroy();
+        }
+        replaceContextForEnvironment(pending.environmentId, promotedContext);
         pending.activatePromotedContext();
         const key = forwardMapKey(pending.environmentId, pending.remote.origin);
         const previousForward = forwards.get(key);
@@ -837,6 +852,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         if (!pending.keepClaimForCatalogSave) {
           pendingClaims.delete(input.forwardClaim);
         }
+        return effectivePin;
       }),
     );
 
@@ -845,7 +861,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       token_type: access.token_type,
       expires_in: access.expires_in,
       ...(sessionId !== undefined ? { session_id: sessionId } : {}),
-      posture: postureOf(finalPin),
+      posture: postureOf(persistedPin),
     } satisfies DesktopPinnedTlsRedeemPairingResult;
   });
 
@@ -859,12 +875,32 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         pendingClaims.delete(claim);
         if (retain) {
           if (pending.redeemed && pending.committedEntry !== undefined) {
-            if (pending.committedEpoch === currentEpoch(pending.environmentId)) {
-              retainedEntryBaseline.delete(pending.environmentId);
-            } else if (retainedEntryBaseline.has(pending.environmentId)) {
+            const envId = pending.environmentId;
+            const epoch = currentEpoch(envId);
+            if (pending.committedEpoch === epoch) {
+              retainedEntryBaseline.delete(envId);
+              lastRollbackEpoch.delete(envId);
+            } else if (retainedEntryBaseline.has(envId)) {
               // This claim succeeded while a newer unretained claim sits on top of it: advance
               // the rollback baseline so rolling back the newer claim restores this retained pin.
-              retainedEntryBaseline.set(pending.environmentId, Option.some(pending.committedEntry));
+              retainedEntryBaseline.set(envId, Option.some(pending.committedEntry));
+            } else if (lastRollbackEpoch.get(envId) === epoch) {
+              // Only unretained rollback(s) intervened since this claim redeemed: re-apply this
+              // retained claim to disk and memory so catalog and pin store stay synchronized.
+              const restored = yield* store
+                .savePin({
+                  environmentId: envId,
+                  entry: pending.committedEntry,
+                })
+                .pipe(Effect.orElseSucceed(() => false));
+              if (restored) {
+                bumpEpoch(envId);
+                lastRollbackEpoch.delete(envId);
+                replaceContextForEnvironment(
+                  envId,
+                  buildContextForPin(envId, pending.committedEntry.pin),
+                );
+              }
             }
           }
           return;
@@ -901,7 +937,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             .pipe(Effect.orElseSucceed(() => false));
           if (restoredSaved) {
             retainedEntryBaseline.delete(pending.environmentId);
-            bumpEpoch(pending.environmentId);
+            const nextEpoch = bumpEpoch(pending.environmentId);
+            lastRollbackEpoch.set(pending.environmentId, nextEpoch);
             const restored = buildContextForPin(pending.environmentId, baseline.value.pin);
             replaceContextForEnvironment(pending.environmentId, restored);
           }
@@ -912,7 +949,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           );
           if (deleted) {
             retainedEntryBaseline.delete(pending.environmentId);
-            bumpEpoch(pending.environmentId);
+            const nextEpoch = bumpEpoch(pending.environmentId);
+            lastRollbackEpoch.set(pending.environmentId, nextEpoch);
             replaceContextForEnvironment(pending.environmentId, null);
           }
         }
@@ -1017,6 +1055,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             .pipe(Effect.mapError(mapStoreError));
           bumpEpoch(input.environmentId);
           retainedEntryBaseline.delete(input.environmentId);
+          lastRollbackEpoch.delete(input.environmentId);
         }
         const managed = yield* ensureManagedForward(input.environmentId, remote, stored.pin);
         const ctx = envContexts.get(input.environmentId);
@@ -1123,6 +1162,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           }
           bumpEpoch(input.environmentId);
           retainedEntryBaseline.delete(input.environmentId);
+          lastRollbackEpoch.delete(input.environmentId);
           const nextContext = buildContextForPin(input.environmentId, verified.value);
           replaceContextForEnvironment(input.environmentId, nextContext);
           return postureOf(verified.value);
@@ -1217,9 +1257,18 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         }
         yield* closeForwardsUnlocked({ environmentId });
         retainedEntryBaseline.delete(environmentId);
+        lastRollbackEpoch.delete(environmentId);
         bumpEpoch(environmentId);
         replaceContextForEnvironment(environmentId, null);
-        yield* store.deletePin(environmentId).pipe(Effect.ignore);
+        yield* store.deletePin(environmentId).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Could not remove stored TLS pin while forgetting environment.", {
+              environmentId,
+              reason: error.reason,
+            }),
+          ),
+          Effect.ignore,
+        );
       }),
     );
   });

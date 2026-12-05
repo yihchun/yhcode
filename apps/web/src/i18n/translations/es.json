@@ -8434,7 +8434,7 @@
   "b4bd3626db473a1d": ["Emparejamiento rechazado: ", ["message"]],
   "c297114964218efd": "Demasiados intentos de fijación de clave. Espera un momento e inténtalo de nuevo.",
   "1398818a601a7a29": "El archivo de claves TLS fijadas guardadas está dañado. Elimina pinned-tls-pins.json de la carpeta de datos de T3 Code y vuelve a emparejar tus entornos.",
-  "057d6d40fcbcfc04": "El almacenamiento seguro del sistema no está disponible temporalmente para las credenciales TLS fijadas.",
+  "1ca82683dc18421d": "El almacenamiento seguro del sistema no está disponible temporalmente para las credenciales TLS fijadas. Si se restableció el llavero del sistema, elimina pinned-tls-pins.json de la carpeta de datos de T3 Code y vuelve a emparejar.",
   "aaf7a6c34cd0edf1": ["No se pudo conectar con el entorno mediante TLS fijado: ", ["message"]],
   "7961921fa0027283": "El entorno SSH no emitió una credencial de emparejamiento.",
   "5f186df546f1f73c": [

@@ -8280,7 +8280,7 @@
   "b4bd3626db473a1d": ["Pairing was rejected: ", ["message"]],
   "c297114964218efd": "Too many key-pin attempts. Wait a moment and try again.",
   "1398818a601a7a29": "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your T3 Code data folder and pair your environments again.",
-  "057d6d40fcbcfc04": "OS secure storage is temporarily unavailable for pinned TLS credentials.",
+  "1ca82683dc18421d": "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your T3 Code data folder and pair again.",
   "aaf7a6c34cd0edf1": ["Could not reach the environment over pinned TLS: ", ["message"]],
   "7961921fa0027283": "The SSH environment did not issue a pairing credential.",
   "5f186df546f1f73c": [

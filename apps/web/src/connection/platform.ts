@@ -318,7 +318,11 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "storage_unavailable":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: m(msg("OS secure storage is temporarily unavailable for pinned TLS credentials.")),
+        detail: m(
+          msg(
+            "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your T3 Code data folder and pair again.",
+          ),
+        ),
       });
     case "connect_failed":
     case "forward_failed":

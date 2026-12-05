@@ -123,8 +123,6 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly assertWithinCodeDeadline: (
       codeHash: string,
     ) => Effect.Effect<void, PinnedTlsError | DesktopPinnedTlsStoreError>;
-    /** Explicitly quarantines a structurally corrupt store file (`load_failed` only). */
-    readonly resetCorruptStore: Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
   }
 >()("@t3tools/desktop/tls/DesktopPinnedTlsStore") {}
 
@@ -435,37 +433,6 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const resetCorruptStore: DesktopPinnedTlsStore["Service"]["resetCorruptStore"] = lock.withPermits(
-    1,
-  )(
-    loadUnlocked.pipe(
-      Effect.as(false),
-      Effect.catchIf(
-        (error) => error.reason === "load_failed",
-        (loadError) =>
-          Effect.gen(function* () {
-            const nowMs = yield* Clock.currentTimeMillis;
-            const suffix = (yield* random.uuidV4()).slice(0, 8);
-            const backupPath = `${storePath}.corrupt-${nowMs}-${suffix}`;
-            yield* fileSystem
-              .rename(storePath, backupPath)
-              .pipe(
-                Effect.catch((error) =>
-                  error.reason._tag === "NotFound" ? Effect.void : Effect.fail(loadError),
-                ),
-              );
-            yield* Effect.logWarning(
-              "Quarantined corrupt desktop pinned TLS store after explicit reset.",
-              { storePath, backupPath },
-            );
-            state = EMPTY_PAYLOAD;
-            loaded = true;
-            return true;
-          }),
-      ),
-    ),
-  );
-
   return DesktopPinnedTlsStore.of({
     getPin,
     savePin,
@@ -474,7 +441,6 @@ const make = Effect.gen(function* () {
     deletePin,
     checkAndStartCodeDeadline,
     assertWithinCodeDeadline,
-    resetCorruptStore,
   });
 });
 

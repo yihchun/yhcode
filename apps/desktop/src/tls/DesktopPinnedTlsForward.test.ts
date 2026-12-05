@@ -23,6 +23,7 @@ import {
   encodePinKey,
 } from "@t3tools/shared/keyPin";
 import {
+  CLASSICAL_ECDH_CURVE,
   OPENSSL_HYBRID_PQ_ECDH_CURVE,
   PREFERRED_TLS13_CIPHERS,
 } from "@t3tools/shared/pinnedTlsClient";
@@ -1014,7 +1015,7 @@ describe("DesktopPinnedTlsForward", () => {
   );
 
   it.effect(
-    "classifies blank/corrupt stores separately from keychain decrypt denials and quarantines only via explicit resetCorruptStore",
+    "classifies blank/corrupt stores separately from keychain decrypt denials without auto-quarantining",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1053,18 +1054,13 @@ describe("DesktopPinnedTlsForward", () => {
                 },
               },
             });
-            // Explicit reset on a healthy store returns false and leaves the file intact.
-            expect(yield* store.resetCorruptStore).toBe(false);
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
 
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
             // Keychain decrypt denial while isEncryptionAvailable=true is storage_unavailable, NOT store_corrupt.
             const postureErr = yield* forward.getPosture(envId).pipe(Effect.flip);
             expect(postureErr.reason).toBe("storage_unavailable");
-            const resetErr = yield* store.resetCorruptStore.pipe(Effect.flip);
-            expect(resetErr.reason).toBe("storage_unavailable");
             expect(yield* fs.exists(storePath)).toBe(true);
           }).pipe(Effect.provide(makeDesktopLayers(baseDir, { decryptFails: true })));
 
@@ -1108,8 +1104,8 @@ describe("DesktopPinnedTlsForward", () => {
             ).toBe("store_corrupt");
             expect(yield* fs.exists(storePath)).toBe(true);
 
-            // 4. Explicit resetCorruptStore quarantines to .corrupt-* and restores a clean store.
-            expect(yield* store.resetCorruptStore).toBe(true);
+            // 4. Removing the corrupt store file manually restores a clean store and lets pairing succeed.
+            yield* fs.remove(storePath);
             expect(yield* forward.getPosture(envId)).toBeNull();
             assert.isTrue(Option.isNone(yield* store.getPin(envId)));
 
@@ -1125,11 +1121,6 @@ describe("DesktopPinnedTlsForward", () => {
             const saved = Option.getOrThrow(yield* store.getPin(envId));
             expect(saved.pin.pin).toBe(computeCertPin(cert.certDer));
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
-
-          const filesAfterReset = yield* fs.readDirectory(userdataDir);
-          expect(
-            filesAfterReset.some((name) => name.startsWith("pinned-tls-pins.json.corrupt-")),
-          ).toBe(true);
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );
@@ -1472,6 +1463,172 @@ describe("DesktopPinnedTlsForward", () => {
             releasePlainProbe();
             const ensured = yield* Fiber.join(ensureFiber);
             expect(ensured.posture.pin).toBe(concurrentPin);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 6. Mixed-order concurrent claims:
+          // (a) B fails then A retains -> A is restored cleanly on disk and in memory.
+          // (b) A retains over an already-ratcheted pqKem:true pin (negotiating classical KEM),
+          //     then B fails -> A is restored with pqKem:true preserved (never cleared to false).
+          const envMixed = EnvironmentId.make("env-mixed-claims");
+          const codeMixed = "HJKLMNPQ23456789UVWX";
+          const certM0 = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certMA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certMB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const mixedBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envMixed,
+                identities: [certM0],
+                pairingCode: codeMixed,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          // Use CLASSICAL_ECDH_CURVE on bootstrap so claims negotiate pqKem:false against an existing pqKem:true store pin.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Seed retained pqKem:true pin M0.
+            yield* store.savePin({
+              environmentId: envMixed,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(certM0.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: computeCertPin(certM0.certDer),
+                  pqKem: true,
+                },
+              },
+            });
+
+            // (a) Claim A redeems, Claim B redeems, B rolls back FIRST, then A retains -> A wins with pqKem:true.
+            mixedBox.replaceIdentities([certMA]);
+            const claimA1 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            const redeemedA1 = yield* forward.redeemPairing({
+              forwardClaim: claimA1.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+            expect(redeemedA1.posture.pqKem).toBe(true);
+
+            mixedBox.replaceIdentities([certMB]);
+            const claimB1 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB1.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            yield* forward.finishForwardClaim(claimB1.forwardClaim!, false);
+            yield* forward.finishForwardClaim(claimA1.forwardClaim!, true);
+            const pinMA = computeCertPin(certMA.certDer);
+            expect(yield* forward.getPosture(envMixed)).toMatchObject({
+              pin: pinMA,
+              pqKem: true,
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envMixed)).pin).toMatchObject({
+              pin: pinMA,
+              pqKem: true,
+            });
+
+            // (b) Claim A2 redeems, Claim B2 redeems, A2 retains while B2 is pending, then B2 rolls back -> A2 wins with pqKem:true.
+            mixedBox.replaceIdentities([certM0]);
+            const claimA2 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA2.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            mixedBox.replaceIdentities([certMB]);
+            const claimB2 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB2.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            yield* forward.finishForwardClaim(claimA2.forwardClaim!, true);
+            yield* forward.finishForwardClaim(claimB2.forwardClaim!, false);
+            const pinM0 = computeCertPin(certM0.certDer);
+            expect(yield* forward.getPosture(envMixed)).toMatchObject({
+              pin: pinM0,
+              pqKem: true,
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envMixed)).pin).toMatchObject({
+              pin: pinM0,
+              pqKem: true,
+            });
+          }).pipe(
+            Effect.provide(makeDesktopLayers(baseDir, { ecdhCurveOverride: CLASSICAL_ECDH_CURVE })),
+          );
+
+          // 7. In-flight legacy ensureForward probe fails old_server after concurrent forgetEnvironment
+          // bumps epoch -> MUST fail closed with pin_missing (never return old_server).
+          const envEpochRace = EnvironmentId.make("env-ensure-epoch-race");
+          let markEpochProbeArrived!: () => void;
+          const epochProbeArrived = new Promise<void>((resolve) => {
+            markEpochProbeArrived = resolve;
+          });
+          let releaseEpochProbe!: () => void;
+          const epochProbeGate = new Promise<void>((resolve) => {
+            releaseEpochProbe = resolve;
+          });
+          const gatedEpochPlainServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const sockets = new Set<NodeNet.Socket>();
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("error", () => {});
+                socket.resume();
+                socket.once("close", () => sockets.delete(socket));
+                markEpochProbeArrived();
+                void epochProbeGate.then(() => {
+                  if (socket.destroyed) return;
+                  socket.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => {
+                  for (const s of sockets) s.destroy();
+                  return new Promise<void>((resolve) => srv.close(() => resolve()));
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const fiber = yield* Effect.forkChild(
+              forward.ensureForward({
+                environmentId: envEpochRace,
+                remoteHttpBaseUrl: gatedEpochPlainServer.origin,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-epoch-race")),
+              }),
+            );
+            yield* Effect.promise(() => epochProbeArrived);
+            yield* forward.forgetEnvironment(envEpochRace);
+            releaseEpochProbe();
+            const err = yield* Fiber.join(fiber).pipe(Effect.flip);
+            expect(err.reason).toBe("pin_missing");
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
         }).pipe(Effect.provide(NodeServices.layer)),
       ),

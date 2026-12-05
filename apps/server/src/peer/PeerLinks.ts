@@ -1349,11 +1349,10 @@ const make = Effect.gen(function* () {
     repinInFlight.set(flightKey, flight);
 
     const work: Effect.Effect<RepinOutcome> = Effect.gen(function* () {
-      const freshRowOpt = yield* readRow(input.environmentId).pipe(
-        Effect.orElseSucceed(Option.none),
-      );
-      if (Option.isNone(freshRowOpt)) return { _tag: "DefinitiveFailure" };
-      const freshRow = freshRowOpt.value;
+      const freshRowRes = yield* readRow(input.environmentId).pipe(Effect.result);
+      if (Result.isFailure(freshRowRes)) return { _tag: "TransientFailure" };
+      if (Option.isNone(freshRowRes.success)) return { _tag: "DefinitiveFailure" };
+      const freshRow = freshRowRes.success.value;
       if (freshRow.pin_key_secret_name === null) return { _tag: "DefinitiveFailure" };
       const freshPinState = rowPinState(freshRow);
       if (freshPinState._tag === "Invalid") return { _tag: "DefinitiveFailure" };
@@ -1361,11 +1360,10 @@ const make = Effect.gen(function* () {
 
       const sessionId = sessionIdFromToken(input.token);
       if (sessionId === undefined) return { _tag: "DefinitiveFailure" };
-      const pinKeyBytes = yield* secrets
-        .get(freshRow.pin_key_secret_name)
-        .pipe(Effect.orElseSucceed(Option.none));
-      if (Option.isNone(pinKeyBytes)) return { _tag: "DefinitiveFailure" };
-      const pinKey = new TextDecoder().decode(pinKeyBytes.value);
+      const pinKeyRes = yield* secrets.get(freshRow.pin_key_secret_name).pipe(Effect.result);
+      if (Result.isFailure(pinKeyRes)) return { _tag: "TransientFailure" };
+      if (Option.isNone(pinKeyRes.success)) return { _tag: "DefinitiveFailure" };
+      const pinKey = new TextDecoder().decode(pinKeyRes.success.value);
 
       const repinned = yield* bootstrapKeyPin({
         baseUrl: input.url,
@@ -1406,11 +1404,10 @@ const make = Effect.gen(function* () {
         RETURNING environment_id
       `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ environment_id: string }>));
       if (updatedRows.length === 0) {
-        const latestRow = yield* readRow(input.environmentId).pipe(
-          Effect.orElseSucceed(Option.none),
-        );
-        if (Option.isNone(latestRow)) return { _tag: "DefinitiveFailure" };
-        const latestState = rowPinState(latestRow.value);
+        const latestRowRes = yield* readRow(input.environmentId).pipe(Effect.result);
+        if (Result.isFailure(latestRowRes)) return { _tag: "TransientFailure" };
+        if (Option.isNone(latestRowRes.success)) return { _tag: "DefinitiveFailure" };
+        const latestState = rowPinState(latestRowRes.success.value);
         return latestState._tag === "Pinned"
           ? { _tag: "Pinned", pin: latestState.pin }
           : { _tag: "DefinitiveFailure" };

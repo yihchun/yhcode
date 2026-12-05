@@ -8493,7 +8493,7 @@
   "b4bd3626db473a1d": ["Kopplung wurde abgelehnt: ", ["message"]],
   "c297114964218efd": "Zu viele Key-Pin-Versuche. Warte einen Moment und versuche es erneut.",
   "1398818a601a7a29": "Die gespeicherte Datei für gepinnte TLS-Schlüssel ist beschädigt. Lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple deine Umgebungen erneut.",
-  "057d6d40fcbcfc04": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar.",
+  "1ca82683dc18421d": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar. Falls dein System-Schlüsselbund zurückgesetzt wurde, lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple erneut.",
   "aaf7a6c34cd0edf1": [
     "Die Umgebung konnte über gepinntes TLS nicht erreicht werden: ",
     ["message"]

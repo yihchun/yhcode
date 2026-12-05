@@ -8380,7 +8380,7 @@
   "b4bd3626db473a1d": ["Parkopplingen avvisades: ", ["message"]],
   "c297114964218efd": "För många försök till nyckelfästning. Vänta en stund och försök igen.",
   "1398818a601a7a29": "Den sparade filen med fästa TLS-nycklar är skadad. Ta bort pinned-tls-pins.json från din T3 Code-datamapp och parkoppla dina miljöer igen.",
-  "057d6d40fcbcfc04": "Operativsystemets säkra lagring är tillfälligt otillgänglig för fästa TLS-uppgifter.",
+  "1ca82683dc18421d": "Operativsystemets säkra lagring är tillfälligt otillgänglig för fästa TLS-uppgifter. Om operativsystemets nyckelring återställdes, ta bort pinned-tls-pins.json från din T3 Code-datamapp och parkoppla igen.",
   "aaf7a6c34cd0edf1": ["Kunde inte nå miljön via fäst TLS: ", ["message"]],
   "7961921fa0027283": "SSH-miljön utfärdade ingen parkopplingsuppgift.",
   "5f186df546f1f73c": [

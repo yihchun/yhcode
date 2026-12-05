@@ -6,12 +6,18 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   AuthSessionId,
   EnvironmentId,
+  normalizePairingCode,
   OrchestratorMcpFailure,
   PEER_LINK_THREAD_STREAM_ROUTE,
   ThreadId,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
-import { computeCertPin, type StoredTlsPin } from "@t3tools/shared/keyPin";
+import {
+  computeCertPin,
+  computeKeyPinMac,
+  deriveKeyPinKey,
+  type StoredTlsPin,
+} from "@t3tools/shared/keyPin";
 import { OPENSSL_HYBRID_PQ_ECDH_CURVE } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
 import { describe, expect, it } from "@effect/vitest";
@@ -21,10 +27,13 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -38,9 +47,11 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { attachTlsSniffer } from "../tlsSniffer.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -55,6 +66,8 @@ import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerThreadRelay from "./PeerThreadRelay.ts";
 
 const PingResult = Schema.Struct({ pong: Schema.Boolean });
+const KeyPinNonceBody = Schema.Struct({ nonce: Schema.String });
+const decodeKeyPinNonceBody = Schema.decodeUnknownOption(KeyPinNonceBody);
 const PingToolkit = Toolkit.make(
   Tool.make("ping", {
     description: "Returns pong.",
@@ -917,6 +930,232 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           yield* mldsaClient.links.resolve(upgradeDenyEnv.environmentId);
           yield* mldsaClient.links.resolve(upgradeDenyEnv.environmentId);
           expect(yield* Ref.get(denyKeyPinCount)).toBe(1);
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect(
+    "skips only network-unreachable http:// alternates on https://-primary peer links while surfacing wrong_environment and TLS policy errors",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const b = yield* makePeer(box);
+          const otherPeer = yield* makePeer(other);
+          const httpsOrigin = b.url.replace("http://", "https://");
+
+          const closedPort = yield* Effect.promise(async () => {
+            const srv = NodeNet.createServer();
+            await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+            const port = (srv.address() as NodeNet.AddressInfo).port;
+            await new Promise<void>((resolve) => srv.close(() => resolve()));
+            return port;
+          });
+          const unreachableAlt = `http://127.0.0.1:${closedPort}`;
+          const oldPlainAlt = yield* serveCustom(() =>
+            Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+          );
+
+          const wrongEnvPairing = yield* b.auth.issuePairingCredential({
+            access: "auto",
+            purpose: "peer-link",
+          });
+          const normalizedWrongEnvCode = normalizePairingCode(wrongEnvPairing.credential);
+          if (normalizedWrongEnvCode === undefined) {
+            return yield* Effect.die("expected valid pairing code");
+          }
+          const wrongEnvCert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const wrongEnvAlt = yield* serveCustom(
+            (req) =>
+              Effect.gen(function* () {
+                const body = yield* req.json.pipe(Effect.orElseSucceed(() => undefined));
+                const parsed = decodeKeyPinNonceBody(body);
+                if (Option.isNone(parsed)) {
+                  return HttpServerResponse.empty({ status: 400 });
+                }
+                const nonce = Buffer.from(parsed.value.nonce, "base64url");
+                const key = deriveKeyPinKey(normalizedWrongEnvCode.normalized, nonce);
+                const mac = computeKeyPinMac({
+                  key,
+                  environmentId: other.environmentId,
+                  pin: computeCertPin(wrongEnvCert.certDer),
+                  algorithms: ["ml-dsa-65"],
+                });
+                return HttpServerResponse.jsonUnsafe({
+                  environmentId: other.environmentId,
+                  algorithms: ["ml-dsa-65"],
+                  mac: mac ?? "",
+                });
+              }),
+            {
+              minVersion: "TLSv1.3",
+              maxVersion: "TLSv1.3",
+              ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              cert: wrongEnvCert.certPem,
+              key: wrongEnvCert.privateKeyPem,
+            },
+          );
+
+          const rewrittenHttpClient = Layer.effect(
+            HttpClient.HttpClient,
+            Effect.map(HttpClient.HttpClient, (base) =>
+              HttpClient.make((req) =>
+                base.execute(
+                  req.url.startsWith(httpsOrigin)
+                    ? req.pipe(
+                        HttpClientRequest.setUrl(req.url.replace(httpsOrigin, b.url)),
+                        HttpClientRequest.setHeader("x-forwarded-proto", "https"),
+                      )
+                    : req,
+                ),
+              ),
+            ),
+          ).pipe(Layer.provide(FetchHttpClient.layer));
+
+          const linksCtx = yield* PeerLinks.layer.pipe(
+            Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+            Layer.provide(Sqlite.layerMemory),
+            Layer.provide(Layer.mergeAll(ServerSecretStore.layer, rewrittenHttpClient)),
+            Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
+            Layer.provide(
+              Layer.succeed(ServerEnvironment.ServerEnvironment, {
+                getEnvironmentId: Effect.succeed(laptop.environmentId),
+                getDescriptor: Effect.succeed(laptop),
+              }),
+            ),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-https-alt-" })),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.fresh,
+            Layer.build,
+          );
+          const links = Context.get(linksCtx, PeerLinks.PeerLinks);
+
+          // 1. Plain-HTTP non-TLS alternate (`old_server`) MUST be surfaced, not silently skipped.
+          const oldServerPairing = yield* b.auth.issuePairingCredential({
+            access: "auto",
+            purpose: "peer-link",
+          });
+          const oldServerErr = yield* links
+            .link({
+              url: httpsOrigin,
+              alternateUrls: [oldPlainAlt],
+              pairingCode: oldServerPairing.credential,
+              access: "auto",
+            })
+            .pipe(Effect.flip);
+          expect(oldServerErr.reason).toBe("unreachable");
+          expect(oldServerErr.message).toContain("Nothing was sent in clear");
+
+          // 2. Alternate answering with a valid MAC for a different environmentId MUST surface wrong_environment (`answeredAs`).
+          const wrongEnvErr = yield* links
+            .link({
+              url: httpsOrigin,
+              alternateUrls: [wrongEnvAlt],
+              pairingCode: wrongEnvPairing.credential,
+              access: "auto",
+            })
+            .pipe(Effect.flip);
+          expect(wrongEnvErr.reason).toBe("unreachable");
+          expect(wrongEnvErr.answeredAs).toBe(other.environmentId);
+
+          // 3. Alternate rejecting the pairing code (401) MUST surface `pairing_rejected`.
+          const rejectPairing = yield* b.auth.issuePairingCredential({
+            access: "auto",
+            purpose: "peer-link",
+          });
+          const rejectErr = yield* links
+            .link({
+              url: httpsOrigin,
+              alternateUrls: [otherPeer.url],
+              pairingCode: rejectPairing.credential,
+              access: "auto",
+            })
+            .pipe(Effect.flip);
+          expect(rejectErr.reason).toBe("pairing_rejected");
+
+          // 4. Network-unreachable alternate (`connect_failed`) IS dropped so the working https:// primary succeeds.
+          const okPairing = yield* b.auth.issuePairingCredential({
+            access: "auto",
+            purpose: "peer-link",
+          });
+          const linked = yield* links.link({
+            url: httpsOrigin,
+            alternateUrls: [unreachableAlt],
+            pairingCode: okPairing.credential,
+            access: "auto",
+          });
+          expect(linked.urls).toEqual([httpsOrigin]);
+          expect(linked.transport).toEqual({ mode: "https" });
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect(
+    "does not mark p256 -> ml-dsa-65 upgrade definitively checked when reading pinKey fails transiently",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const b = yield* makePeer(box);
+          const sharedDb = yield* Sqlite.layerMemory.pipe(Layer.build);
+          const dbLayer = Layer.succeedContext(sharedDb);
+          const secretsCtx = yield* ServerSecretStore.layer.pipe(
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-transient-pinkey-" }),
+            ),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.build,
+          );
+          const realSecrets = Context.get(secretsCtx, ServerSecretStore.ServerSecretStore);
+          const baseSecretsLayer = Layer.succeedContext(
+            secretsCtx,
+          ) as unknown as typeof ServerSecretStore.layer;
+
+          // Pair initially as P-256-only so pin_key_secret_name is stored alongside the P-256 pin.
+          const p256Client = yield* makeLaptopWith(
+            dbLayer,
+            { supportedAlgorithms: ["p256"] },
+            baseSecretsLayer,
+          );
+          const linked = yield* linkTo(p256Client.links, b, "auto");
+          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+
+          // Wrap secrets so the first pin-key read fails transiently, then succeeds on retry.
+          let failNextPinKeyRead = true;
+          const flakySecretsLayer = Layer.succeed(ServerSecretStore.ServerSecretStore, {
+            ...realSecrets,
+            get: (name) =>
+              name.startsWith("peer-link-pin-") && failNextPinKeyRead
+                ? Effect.sync(() => {
+                    failNextPinKeyRead = false;
+                  }).pipe(
+                    Effect.flatMap(() =>
+                      Effect.fail(
+                        new ServerSecretStore.SecretStoreReadError({
+                          resource: `secret ${name}`,
+                          cause: new Error("EIO"),
+                        }),
+                      ),
+                    ),
+                  )
+                : realSecrets.get(name),
+          }) as unknown as typeof ServerSecretStore.layer;
+
+          const mldsaClient = yield* makeLaptopWith(
+            dbLayer,
+            { supportedAlgorithms: ["ml-dsa-65", "p256"] },
+            flakySecretsLayer,
+          );
+
+          // First resolve stays on P-256 due to transient secret-read failure (must NOT mark checked).
+          const first = yield* mldsaClient.links.resolve(box.environmentId);
+          expect(first.link.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+
+          // Second resolve retries tryRepinWithPinKey and upgrades to ML-DSA-65!
+          const second = yield* mldsaClient.links.resolve(box.environmentId);
+          expect(second.link.transport).toEqual({
+            mode: "pinned",
+            alg: "ml-dsa-65",
+            pqKem: true,
+          });
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

@@ -8481,7 +8481,7 @@
   "b4bd3626db473a1d": ["Appairage refusé : ", ["message"]],
   "c297114964218efd": "Trop de tentatives d'épinglage de clé. Patientez un instant puis réessayez.",
   "1398818a601a7a29": "Le fichier des clés TLS épinglées enregistrées est corrompu. Supprimez pinned-tls-pins.json de votre dossier de données T3 Code et appairez vos environnements à nouveau.",
-  "057d6d40fcbcfc04": "Le stockage sécurisé du système est temporairement indisponible pour les identifiants TLS épinglés.",
+  "1ca82683dc18421d": "Le stockage sécurisé du système est temporairement indisponible pour les identifiants TLS épinglés. Si le trousseau du système a été réinitialisé, supprimez pinned-tls-pins.json de votre dossier de données T3 Code et appairez à nouveau.",
   "aaf7a6c34cd0edf1": ["Impossible de joindre l'environnement via TLS épinglé : ", ["message"]],
   "7961921fa0027283": "L’environnement SSH n’a pas émis d’identifiant d’appairage.",
   "5f186df546f1f73c": [
