@@ -132,14 +132,18 @@ const ImportRequestMarker = Schema.Struct({
   requestId: Schema.optionalKey(Schema.String),
   sourceDbPath: Schema.optionalKey(Schema.String),
   overwrite: Schema.optionalKey(Schema.Boolean),
+  preserveTargetOwnerSessions: Schema.optionalKey(Schema.Boolean),
   attempts: Schema.optionalKey(Schema.Int),
   backupDir: Schema.optionalKey(Schema.String),
-  phase: Schema.optionalKey(Schema.Literals(["pending", "swapping", "applied"])),
+  hadTargetDb: Schema.optionalKey(Schema.Boolean),
+  installedWithoutBackup: Schema.optionalKey(Schema.Array(Schema.String)),
+  phase: Schema.optionalKey(Schema.Literals(["pending", "swapping", "rolling-back", "applied"])),
 });
 const decodeImportRequestMarker = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ImportRequestMarker),
 );
 const encodeImportRequestMarker = Schema.encodeEffect(Schema.fromJsonString(ImportRequestMarker));
+const encodeImportRequestMarkerSync = Schema.encodeSync(Schema.fromJsonString(ImportRequestMarker));
 
 const LastAppliedImport = Schema.Struct({
   requestId: Schema.String,
@@ -283,73 +287,128 @@ const withZeroTouchSourceTarget = Effect.fn("T3CodeMigration.withZeroTouchSource
       return yield* use(sqliteOpenTarget(sourceDbPath, true));
     }
 
-    const copied = yield* Effect.tryPromise({
-      try: async () => {
+    const attemptOutcome = yield* Effect.acquireRelease(
+      Effect.sync(() => {
         const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "yhcode-t3-ro-"));
         try {
-          try {
-            NodeFS.chmodSync(tempDir, 0o700);
-          } catch {
-            // Ignore on platforms without POSIX chmod.
-          }
-          const tempDbPath = NodePath.join(tempDir, "statev2.sqlite");
-          const copiedMain = await copyRegularFileNoFollowAsync(sourceDbPath, tempDbPath, 0o600);
-          if (!copiedMain) {
-            throw new T3MigrationError({
-              reason: `No regular T3 Code database was found at ${sourceDbPath}.`,
-            });
-          }
-          const copiedWal = await copyRegularFileNoFollowAsync(walPath, `${tempDbPath}-wal`, 0o600);
-          if (!copiedWal) {
-            NodeFS.rmSync(tempDir, { recursive: true, force: true });
+          NodeFS.chmodSync(tempDir, 0o700);
+        } catch {
+          // Ignore on platforms without POSIX chmod.
+        }
+        return {
+          tempDir,
+          controller: new AbortController(),
+          inFlightCopy: null as Promise<unknown> | null,
+        };
+      }),
+      (resource) =>
+        Effect.sync(() => {
+          resource.controller.abort();
+        }).pipe(
+          Effect.andThen(
+            resource.inFlightCopy === null
+              ? Effect.void
+              : Effect.promise(() =>
+                  resource.inFlightCopy!.then(
+                    () => undefined,
+                    () => undefined,
+                  ),
+                ),
+          ),
+          Effect.andThen(
+            Effect.sync(() => {
+              try {
+                NodeFS.rmSync(resource.tempDir, { recursive: true, force: true });
+              } catch {
+                // Best-effort cleanup of read-only staging directory.
+              }
+            }),
+          ),
+        ),
+    ).pipe(
+      Effect.flatMap((resource) =>
+        Effect.gen(function* () {
+          const tempDbPath = NodePath.join(resource.tempDir, "statev2.sqlite");
+          const copied = yield* Effect.tryPromise({
+            try: (effectSignal) => {
+              const onAbort = () => resource.controller.abort();
+              if (effectSignal.aborted) {
+                resource.controller.abort();
+              } else {
+                effectSignal.addEventListener("abort", onAbort, { once: true });
+              }
+              const copyPromise = (async () => {
+                try {
+                  const signal = resource.controller.signal;
+                  const copiedMain = await copyRegularFileNoFollowAsync(
+                    sourceDbPath,
+                    tempDbPath,
+                    0o600,
+                    signal,
+                  );
+                  if (!copiedMain) {
+                    throw new T3MigrationError({
+                      reason: `No regular T3 Code database was found at ${sourceDbPath}.`,
+                    });
+                  }
+                  const copiedWal = await copyRegularFileNoFollowAsync(
+                    walPath,
+                    `${tempDbPath}-wal`,
+                    0o600,
+                    signal,
+                  );
+                  if (!copiedWal) {
+                    return {
+                      consistent: false as const,
+                      becameLive: ServerOwnership.isServerOwnershipHeld(runtimePath),
+                    };
+                  }
+                  await copyRegularFileNoFollowAsync(shmPath, `${tempDbPath}-shm`, 0o600, signal);
+                  const heldAfter = ServerOwnership.isServerOwnershipHeld(runtimePath);
+                  const dbAfter = statRegularFileIdentity(sourceDbPath);
+                  const walAfter = statRegularFileIdentity(walPath);
+                  if (
+                    heldAfter ||
+                    !sameFileIdentity(dbBefore, dbAfter) ||
+                    !sameFileIdentity(walBefore, walAfter)
+                  ) {
+                    return { consistent: false as const, becameLive: heldAfter };
+                  }
+                  return { consistent: true as const };
+                } finally {
+                  effectSignal.removeEventListener("abort", onAbort);
+                }
+              })();
+              resource.inFlightCopy = copyPromise;
+              return copyPromise;
+            },
+            catch: (cause) =>
+              isMigrationError(cause)
+                ? cause
+                : new T3MigrationError({
+                    reason: `Could not stage read-only copy of ${sourceDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+                  }),
+          });
+
+          if (!copied.consistent) {
             return {
-              consistent: false as const,
-              becameLive: ServerOwnership.isServerOwnershipHeld(runtimePath),
+              done: false as const,
+              becameLive: copied.becameLive,
             };
           }
-          await copyRegularFileNoFollowAsync(shmPath, `${tempDbPath}-shm`, 0o600);
-          const heldAfter = ServerOwnership.isServerOwnershipHeld(runtimePath);
-          const dbAfter = statRegularFileIdentity(sourceDbPath);
-          const walAfter = statRegularFileIdentity(walPath);
-          if (
-            heldAfter ||
-            !sameFileIdentity(dbBefore, dbAfter) ||
-            !sameFileIdentity(walBefore, walAfter)
-          ) {
-            NodeFS.rmSync(tempDir, { recursive: true, force: true });
-            return { consistent: false as const, becameLive: heldAfter };
-          }
-          return { consistent: true as const, tempDir, tempDbPath };
-        } catch (cause) {
-          try {
-            NodeFS.rmSync(tempDir, { recursive: true, force: true });
-          } catch {
-            // Best-effort cleanup of failed read-only staging directory.
-          }
-          throw cause;
-        }
-      },
-      catch: (cause) =>
-        isMigrationError(cause)
-          ? cause
-          : new T3MigrationError({
-              reason: `Could not stage read-only copy of ${sourceDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-            }),
-    });
-
-    if (!copied.consistent) {
-      if (copied.becameLive) {
-        return yield* use(sqliteOpenTarget(sourceDbPath, false));
-      }
-      continue;
-    }
-
-    return yield* Effect.acquireRelease(Effect.succeed(copied), ({ tempDir }) =>
-      Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true })),
-    ).pipe(
-      Effect.flatMap(({ tempDbPath }) => use(sqliteOpenTarget(tempDbPath, false))),
+          const value = yield* use(sqliteOpenTarget(tempDbPath, false));
+          return { done: true as const, value };
+        }),
+      ),
       Effect.scoped,
     );
+
+    if (attemptOutcome.done) {
+      return attemptOutcome.value;
+    }
+    if (attemptOutcome.becameLive) {
+      return yield* use(sqliteOpenTarget(sourceDbPath, false));
+    }
   }
 
   if (ServerOwnership.isServerOwnershipHeld(runtimePath)) {
@@ -1026,7 +1085,7 @@ const scrubSharedCredentials = Effect.fnUntraced(function* (
           for (const row of affectedRuns) {
             yield* sql`
               UPDATE workflow_steps
-              SET status = 'cancelled',
+              SET status = 'failed',
                   detail = 'Cancelled during T3 Code migration.',
                   ended_at = ${options.nowIso}
               WHERE run_id = ${row.run_id} AND status = 'running'
@@ -1259,13 +1318,40 @@ const sanitizeExportedDatabase = Effect.fn("T3CodeMigration.sanitizeExportedData
         }
         if (tables.has("orchestration_v2_projection_runs")) {
           const runCols = yield* tableColumnSet("orchestration_v2_projection_runs");
-          if (runCols.has("status") && runCols.has("payload_json")) {
+          if (runCols.has("status") && runCols.has("payload_json") && runCols.has("completed_at")) {
             yield* sql`
               UPDATE orchestration_v2_projection_runs
-              SET payload_json = json_remove(payload_json, '$.restartContinuationOfRunId')
-              WHERE status = 'starting'
-                AND json_valid(payload_json)
-                AND json_extract(payload_json, '$.restartContinuationOfRunId') IS NOT NULL
+              SET status = 'cancelled',
+                  completed_at = COALESCE(completed_at, ${nowIso}),
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      json_remove(payload_json, '$.restartContinuationOfRunId'),
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
+            `;
+          } else if (runCols.has("status") && runCols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_runs
+              SET status = 'cancelled',
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      json_remove(payload_json, '$.restartContinuationOfRunId'),
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
+            `;
+          } else if (runCols.has("status")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_runs
+              SET status = 'cancelled'
+              WHERE status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
             `;
           }
         }
@@ -1322,7 +1408,7 @@ const sanitizeExportedDatabase = Effect.fn("T3CodeMigration.sanitizeExportedData
 const assertSafeTargetDbLeaf = (targetDbPath: string, sourceDbPath?: string): void => {
   const sourceIdentities: Array<{ readonly dev: number; readonly ino: number }> = [];
   if (sourceDbPath !== undefined) {
-    for (const candidate of [sourceDbPath, `${sourceDbPath}-wal`]) {
+    for (const candidate of [sourceDbPath, `${sourceDbPath}-wal`, `${sourceDbPath}-shm`]) {
       try {
         const stat = NodeFS.lstatSync(candidate);
         if (!stat.isSymbolicLink() && stat.isFile()) {
@@ -1356,6 +1442,11 @@ const assertSafeTargetDbLeaf = (targetDbPath: string, sourceDbPath?: string): vo
     ) {
       throw new T3MigrationError({
         reason: `Refusing migration: target database file ${candidate} aliases the T3 Code source database.`,
+      });
+    }
+    if (stat.nlink > 1) {
+      throw new T3MigrationError({
+        reason: `Refusing migration: target database file ${candidate} has multiple hard links (nlink=${stat.nlink}).`,
       });
     }
   }
@@ -1587,9 +1678,13 @@ export const writeAllToHandle = async (
   },
   buffer: Buffer,
   length: number,
+  signal?: AbortSignal,
 ): Promise<void> => {
   let offset = 0;
   while (offset < length) {
+    if (signal?.aborted) {
+      throw new Error("File copy aborted.");
+    }
     const { bytesWritten } = await handle.write(buffer, offset, length - offset);
     if (bytesWritten <= 0) {
       throw new Error("Short write made no progress while copying file.");
@@ -1625,7 +1720,11 @@ const copyRegularFileNoFollowAsync = async (
   srcPath: string,
   dstPath: string,
   mode = 0o600,
+  signal?: AbortSignal,
 ): Promise<boolean> => {
+  if (signal?.aborted) {
+    throw new Error("File copy aborted.");
+  }
   let srcHandle: NodeFSP.FileHandle;
   try {
     srcHandle = await NodeFSP.open(srcPath, NodeFS.constants.O_RDONLY | O_NOFOLLOW);
@@ -1636,6 +1735,9 @@ const copyRegularFileNoFollowAsync = async (
   }
   let dstHandle: NodeFSP.FileHandle | undefined;
   try {
+    if (signal?.aborted) {
+      throw new Error("File copy aborted.");
+    }
     const stat = await srcHandle.stat();
     if (!stat.isFile()) return false;
     dstHandle = await NodeFSP.open(
@@ -1648,10 +1750,19 @@ const copyRegularFileNoFollowAsync = async (
     );
     let position = 0;
     while (true) {
+      if (signal?.aborted) {
+        throw new Error("File copy aborted.");
+      }
       const { bytesRead } = await srcHandle.read(buffer, 0, buffer.length, position);
       if (bytesRead === 0) break;
-      await writeAllToHandle(dstHandle, buffer, bytesRead);
+      if (signal?.aborted) {
+        throw new Error("File copy aborted.");
+      }
+      await writeAllToHandle(dstHandle, buffer, bytesRead, signal);
       position += bytesRead;
+    }
+    if (signal?.aborted) {
+      throw new Error("File copy aborted.");
     }
     try {
       await dstHandle.chmod(mode);
@@ -1771,9 +1882,20 @@ const copyPathLosslessForMove = (src: string, dst: string, depth = 0): void => {
 };
 
 /** Moves a file or directory, falling back to an atomic temp-sibling lossless copy + rename across filesystems (`EXDEV`). */
-const movePathSafe = (src: string, dst: string): void => {
+export const movePathSafe = (
+  src: string,
+  dst: string,
+  options?: {
+    readonly onDestinationPublished?: () => void;
+    readonly renameSync?: typeof NodeFS.renameSync;
+    readonly rmSync?: typeof NodeFS.rmSync;
+  },
+): void => {
+  const renameSync = options?.renameSync ?? NodeFS.renameSync;
+  const rmSync = options?.rmSync ?? NodeFS.rmSync;
   try {
-    NodeFS.renameSync(src, dst);
+    renameSync(src, dst);
+    options?.onDestinationPublished?.();
     return;
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException)?.code !== "EXDEV") throw cause;
@@ -1784,16 +1906,17 @@ const movePathSafe = (src: string, dst: string): void => {
   );
   try {
     copyPathLosslessForMove(src, tempDst);
-    NodeFS.renameSync(tempDst, dst);
+    renameSync(tempDst, dst);
   } catch (copyError) {
     try {
-      NodeFS.rmSync(tempDst, { recursive: true, force: true });
+      rmSync(tempDst, { recursive: true, force: true });
     } catch {
       // Best-effort cleanup of incomplete destination copy.
     }
     throw copyError;
   }
-  NodeFS.rmSync(src, { recursive: true, force: true });
+  options?.onDestinationPublished?.();
+  rmSync(src, { recursive: true, force: true });
 };
 
 const buildFallbackImportSettingsJson = async (
@@ -2105,6 +2228,17 @@ const writeMarkerAtomic = Effect.fnUntraced(function* (markerPath: string, paylo
   yield* fs.rename(tempMarker, markerPath);
 });
 
+const writeMarkerAtomicSync = (markerPath: string, payload: string): void => {
+  const tempMarker = `${markerPath}.tmp`;
+  NodeFS.writeFileSync(tempMarker, payload, { mode: 0o600 });
+  try {
+    NodeFS.chmodSync(tempMarker, 0o600);
+  } catch {
+    // Ignore on platforms without POSIX chmod.
+  }
+  NodeFS.renameSync(tempMarker, markerPath);
+};
+
 const findLatestBackupDir = (stateDir: string): string | null => {
   try {
     const candidates = NodeFS.readdirSync(stateDir, { withFileTypes: true })
@@ -2126,11 +2260,20 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
   readonly overwrite: boolean;
   readonly sourceDbPath?: string | undefined;
   readonly resume?: {
-    readonly phase: "pending" | "swapping";
+    readonly phase: "pending" | "swapping" | "rolling-back";
     readonly backupDir?: string | undefined;
+    readonly hadTargetDb?: boolean | undefined;
+    readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
     readonly onEnterSwapping: (
       backupDir: string,
     ) => Effect.Effect<void, T3MigrationError, FileSystem.FileSystem>;
+    readonly onEnterRollingBackSync?: (
+      backupDir: string,
+      context: {
+        readonly hadTargetDb: boolean;
+        readonly installedWithoutBackup: ReadonlyArray<string>;
+      },
+    ) => void;
     readonly onRollbackRestored?: () => void;
     readonly onApplied: () => Effect.Effect<void, T3MigrationError, FileSystem.FileSystem>;
   };
@@ -2141,10 +2284,11 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
   const stagedDbPath = path.join(stagedUserdata, "statev2.sqlite");
   const targetDbPath = path.join(input.targetStateDir, "statev2.sqlite");
   const resumingSwap = input.resume?.phase === "swapping";
+  const resumingRollback = input.resume?.phase === "rolling-back";
 
   let backupDir: string;
-  let hadTargetDbBeforeSwap = false;
-  if (resumingSwap) {
+  let hadTargetDbBeforeSwap = input.resume?.hadTargetDb ?? false;
+  if (resumingSwap || resumingRollback) {
     if (input.resume?.backupDir === undefined) {
       return yield* new T3MigrationError({
         reason: "Cannot resume interrupted T3 Code migration without a recorded backup directory.",
@@ -2210,9 +2354,77 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
     })),
   ];
 
+  const dbSlot = allSlots[0]!;
+  const allowedTargets = new Set(allSlots.map((slot) => slot.target));
+
+  const performRollbackSync = (
+    targetsToRemoveWithoutBackup: ReadonlyArray<string>,
+    expectTargetDb: boolean,
+  ): boolean => {
+    let allRestored = true;
+    for (const target of targetsToRemoveWithoutBackup) {
+      if (!allowedTargets.has(target)) continue;
+      const slot = allSlots.find((candidate) => candidate.target === target);
+      if (slot === undefined || NodeFS.existsSync(slot.backup)) continue;
+      try {
+        NodeFS.rmSync(slot.target, { recursive: true, force: true });
+        if (slot.isDb) {
+          for (const suffix of ["-wal", "-shm"]) {
+            NodeFS.rmSync(`${slot.target}${suffix}`, { force: true });
+          }
+        }
+      } catch {
+        allRestored = false;
+      }
+    }
+    for (const slot of allSlots.toReversed()) {
+      if (!NodeFS.existsSync(slot.backup)) continue;
+      try {
+        NodeFS.rmSync(slot.target, { recursive: true, force: true });
+        if (slot.isDb) {
+          for (const suffix of ["-wal", "-shm"]) {
+            NodeFS.rmSync(`${slot.target}${suffix}`, { force: true });
+          }
+        }
+        movePathSafe(slot.backup, slot.target);
+      } catch {
+        allRestored = false;
+      }
+    }
+    if (allSlots.some((slot) => NodeFS.existsSync(slot.backup))) {
+      allRestored = false;
+    }
+    if (expectTargetDb && statRegularFileIdentity(targetDbPath) === null) {
+      allRestored = false;
+    }
+    return allRestored;
+  };
+
   yield* Effect.try({
     try: () => {
-      const backedUp: Array<{ readonly target: string; readonly backup: string }> = [];
+      if (resumingRollback) {
+        const expectTargetDb = hadTargetDbBeforeSwap || NodeFS.existsSync(dbSlot.backup);
+        const allRestored = performRollbackSync(
+          input.resume?.installedWithoutBackup ?? [],
+          expectTargetDb,
+        );
+        if (!allRestored) {
+          throw new T3MigrationError({
+            reason: `Could not finish rolling back interrupted T3 Code migration. Your original data backup is preserved at ${backupDir}.`,
+          });
+        }
+        input.resume?.onRollbackRestored?.();
+        try {
+          NodeFS.rmSync(backupDir, { recursive: true, force: true });
+        } catch {
+          // Best-effort cleanup once every backed-up item has been restored.
+        }
+        throw new T3MigrationError({
+          reason: "Rolled back interrupted T3 Code migration and restored original YHcode data.",
+        });
+      }
+
+      const backedUpTargets = new Set<string>();
       const installed: Array<string> = [];
       let backupCreated = NodeFS.existsSync(backupDir);
       try {
@@ -2226,8 +2438,13 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
             } else {
               ensurePrivateDirectory(path.dirname(item.backup));
             }
-            movePathSafe(item.target, item.backup);
-            backedUp.push({ target: item.target, backup: item.backup });
+            movePathSafe(item.target, item.backup, {
+              onDestinationPublished: () => {
+                backedUpTargets.add(item.target);
+              },
+            });
+          } else if (NodeFS.existsSync(item.backup)) {
+            backedUpTargets.add(item.target);
           }
           if (item.isDb) {
             for (const suffix of ["-wal", "-shm"]) {
@@ -2239,8 +2456,11 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         // Loop 2: install every remaining staged item into its target location.
         for (const item of allSlots) {
           if (!NodeFS.existsSync(item.staged)) continue;
-          movePathSafe(item.staged, item.target);
-          installed.push(item.target);
+          movePathSafe(item.staged, item.target, {
+            onDestinationPublished: () => {
+              installed.push(item.target);
+            },
+          });
           if (item.isDb) {
             try {
               NodeFS.chmodSync(item.target, 0o600);
@@ -2258,32 +2478,30 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         }
       } catch (swapError) {
         if (!resumingSwap) {
-          let allRestored = true;
-          for (const target of installed) {
+          const installedWithoutBackup = installed.filter((target) => !backedUpTargets.has(target));
+          let persistedRollingBack = input.resume?.onEnterRollingBackSync === undefined;
+          if (!persistedRollingBack) {
             try {
-              NodeFS.rmSync(target, { recursive: true, force: true });
+              input.resume!.onEnterRollingBackSync!(backupDir, {
+                hadTargetDb: hadTargetDbBeforeSwap,
+                installedWithoutBackup,
+              });
+              persistedRollingBack = true;
             } catch {
-              allRestored = false;
+              persistedRollingBack = false;
             }
           }
-          for (const entry of backedUp.reverse()) {
-            try {
-              movePathSafe(entry.backup, entry.target);
-            } catch {
-              allRestored = false;
-            }
-          }
-          if (hadTargetDbBeforeSwap && statRegularFileIdentity(targetDbPath) === null) {
-            allRestored = false;
-          }
-          // Preserve backupDir intact if any rollback step failed so no user data is lost.
-          if (allRestored) {
-            input.resume?.onRollbackRestored?.();
-            if (backupCreated) {
-              try {
-                NodeFS.rmSync(backupDir, { recursive: true, force: true });
-              } catch {
-                // Best-effort cleanup once every item was restored.
+          if (persistedRollingBack) {
+            const allRestored = performRollbackSync(installedWithoutBackup, hadTargetDbBeforeSwap);
+            // Preserve backupDir intact if any rollback step failed so no user data is lost.
+            if (allRestored) {
+              input.resume?.onRollbackRestored?.();
+              if (backupCreated || NodeFS.existsSync(backupDir)) {
+                try {
+                  NodeFS.rmSync(backupDir, { recursive: true, force: true });
+                } catch {
+                  // Best-effort cleanup once every item was restored.
+                }
               }
             }
           }
@@ -2365,9 +2583,13 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
         const existingMarker = Option.isSome(existingRaw)
           ? yield* decodeImportRequestMarker(existingRaw.value).pipe(Effect.option)
           : Option.none();
-        if (Option.isSome(existingMarker) && existingMarker.value.phase === "swapping") {
+        if (
+          Option.isSome(existingMarker) &&
+          (existingMarker.value.phase === "swapping" ||
+            existingMarker.value.phase === "rolling-back")
+        ) {
           return yield* new T3MigrationError({
-            reason: `An interrupted T3 Code migration swap is still pending in ${verified.targetStateDir}${existingMarker.value.backupDir ? ` (backup at ${existingMarker.value.backupDir})` : ""}. Start YHcode once to complete recovery before running another import.`,
+            reason: `An interrupted T3 Code migration ${existingMarker.value.phase === "rolling-back" ? "rollback" : "swap"} is still pending in ${verified.targetStateDir}${existingMarker.value.backupDir ? ` (backup at ${existingMarker.value.backupDir})` : ""} (journal: ${files.request}). Start YHcode once to complete recovery before running another import.`,
           });
         }
       }
@@ -2408,8 +2630,10 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
       let rollbackRestored = false;
       let recordedBackup: string | undefined;
       const persistMarker = (next: {
-        readonly phase: "pending" | "swapping" | "applied";
+        readonly phase: "pending" | "swapping" | "rolling-back" | "applied";
         readonly backupDir?: string | undefined;
+        readonly hadTargetDb?: boolean | undefined;
+        readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
       }) =>
         encodeImportRequestMarker({
           stagingDir,
@@ -2417,9 +2641,14 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
           requestId,
           sourceDbPath: verified.sourceDbPath,
           overwrite,
+          preserveTargetOwnerSessions: false,
           attempts: 1,
           phase: next.phase,
           ...(next.backupDir === undefined ? {} : { backupDir: next.backupDir }),
+          ...(next.hadTargetDb === undefined ? {} : { hadTargetDb: next.hadTargetDb }),
+          ...(next.installedWithoutBackup === undefined
+            ? {}
+            : { installedWithoutBackup: next.installedWithoutBackup }),
         }).pipe(
           Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
           Effect.mapError(
@@ -2450,6 +2679,25 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
                     }),
                   ),
                 ),
+              onEnterRollingBackSync: (backupDir, context) => {
+                recordedBackup = backupDir;
+                writeMarkerAtomicSync(
+                  files.request,
+                  encodeImportRequestMarkerSync({
+                    stagingDir,
+                    requestedAt,
+                    requestId,
+                    sourceDbPath: verified.sourceDbPath,
+                    overwrite,
+                    preserveTargetOwnerSessions: false,
+                    attempts: 1,
+                    backupDir,
+                    hadTargetDb: context.hadTargetDb,
+                    installedWithoutBackup: context.installedWithoutBackup,
+                    phase: "rolling-back",
+                  }),
+                );
+              },
               onRollbackRestored: () => {
                 rollbackRestored = true;
               },
@@ -2795,10 +3043,30 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     // Re-check inside the ownership lock in case an exiting process just finished the swap.
     if (!(yield* fs.exists(files.request))) return;
 
+    const homeDir = yield* HostProcess.HomeDirectory;
+    const defaultSourceDbPath = path.join(homeDir, ".t3", "userdata", "statev2.sqlite");
+    const fallbackSourceDbPath = yield* resolveVerifiedPath(defaultSourceDbPath).pipe(
+      Effect.orElseSucceed(() => defaultSourceDbPath),
+    );
+
     const decodedMarker = yield* fs
       .readFileString(files.request)
       .pipe(Effect.flatMap(decodeImportRequestMarker), Effect.option);
     if (Option.isNone(decodedMarker)) {
+      const targetLeafCheck = yield* Effect.try({
+        try: () => assertSafeTargetDbLeaf(targetDbPath, fallbackSourceDbPath),
+        catch: (cause) =>
+          isMigrationError(cause)
+            ? cause
+            : new T3MigrationError({
+                reason: `Could not validate target database ${targetDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+              }),
+      }).pipe(Effect.result);
+      if (targetLeafCheck._tag === "Failure") {
+        const reason = `${targetLeafCheck.failure.reason} Leaving journal intact at ${files.request} and refusing to open ${targetDbPath}.`;
+        yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
+        return yield* new T3MigrationError({ reason });
+      }
       const backupCandidate = findLatestBackupDir(resolvedStateDir);
       if (statRegularFileIdentity(targetDbPath) === null && backupCandidate !== null) {
         const reason = `Corrupt T3 Code migration journal at ${files.request} while ${targetDbPath} is missing. Restore your backup from ${backupCandidate} before starting YHcode.`;
@@ -2821,6 +3089,30 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     const marker = decodedMarker.value;
     const phase = marker.phase ?? "pending";
     const overwrite = marker.overwrite ?? false;
+    const preserveTargetOwnerSessions = marker.preserveTargetOwnerSessions ?? true;
+    const effectiveSourceDbPath = marker.sourceDbPath ?? fallbackSourceDbPath;
+    const inCriticalPhase = phase === "swapping" || phase === "rolling-back";
+
+    // Refuse startup loudly if target database leaf files are symlinks, hard links, or alias source DB.
+    const preCheckLeaf = yield* Effect.try({
+      try: () => assertSafeTargetDbLeaf(targetDbPath, effectiveSourceDbPath),
+      catch: (cause) =>
+        isMigrationError(cause)
+          ? cause
+          : new T3MigrationError({
+              reason: `Could not validate target database ${targetDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+            }),
+    }).pipe(Effect.result);
+    if (preCheckLeaf._tag === "Failure") {
+      const reason = `${preCheckLeaf.failure.reason} Leaving journal intact at ${files.request} and refusing to open ${targetDbPath}.`;
+      yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
+      yield* Effect.logError("Refusing to open unsafe target database during T3 Code migration", {
+        reason,
+        markerPath: files.request,
+        targetDbPath,
+      });
+      return yield* new T3MigrationError({ reason });
+    }
 
     // Never trust arbitrary stagingDir paths from the marker file: must be a direct non-symlink child of stateDir.
     const expectedStaging = validateDirectChildDir(
@@ -2828,12 +3120,15 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       resolvedStateDir,
       marker.stagingDir,
       STAGING_DIR_PREFIX,
-      { mustExist: phase !== "applied" },
+      { mustExist: phase === "pending" || phase === "swapping" },
     );
     if (expectedStaging === null) {
-      if (phase === "swapping" && statRegularFileIdentity(targetDbPath) === null) {
+      if (
+        inCriticalPhase &&
+        (phase === "rolling-back" || statRegularFileIdentity(targetDbPath) === null)
+      ) {
         const backupHint = marker.backupDir ?? findLatestBackupDir(resolvedStateDir);
-        const reason = `T3 Code migration journal is in swapping state with a missing/invalid staging directory and ${targetDbPath} is absent.${backupHint ? ` Backup preserved at ${backupHint}.` : ""}`;
+        const reason = `T3 Code migration journal at ${files.request} is in ${phase} state with a missing/invalid staging directory.${backupHint ? ` Backup preserved at ${backupHint}.` : ""}`;
         yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
         return yield* new T3MigrationError({ reason });
       }
@@ -2851,7 +3146,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     if (phase === "applied") {
       if (statRegularFileIdentity(targetDbPath) === null) {
         const backupHint = marker.backupDir ?? findLatestBackupDir(resolvedStateDir);
-        const reason = `T3 Code migration marker reports applied, but ${targetDbPath} is missing.${backupHint ? ` Backup preserved at ${backupHint}.` : ""}`;
+        const reason = `T3 Code migration marker at ${files.request} reports applied, but ${targetDbPath} is missing.${backupHint ? ` Backup preserved at ${backupHint}.` : ""}`;
         yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
         return yield* new T3MigrationError({ reason });
       }
@@ -2882,9 +3177,12 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         { mustExist: false },
       );
       if (validatedBackup === null) {
-        if (phase === "swapping" && statRegularFileIdentity(targetDbPath) === null) {
+        if (
+          inCriticalPhase &&
+          (phase === "rolling-back" || statRegularFileIdentity(targetDbPath) === null)
+        ) {
           const fallbackBackup = findLatestBackupDir(resolvedStateDir);
-          const reason = `T3 Code migration journal has an invalid backup path while ${targetDbPath} is missing.${fallbackBackup ? ` Backup preserved at ${fallbackBackup}.` : ""}`;
+          const reason = `T3 Code migration journal at ${files.request} has an invalid backup path during ${phase}.${fallbackBackup ? ` Backup preserved at ${fallbackBackup}.` : ""}`;
           yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
           return yield* new T3MigrationError({ reason });
         }
@@ -2902,10 +3200,10 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
 
     const attempts = (marker.attempts ?? 0) + 1;
     if (attempts > MAX_IMPORT_APPLY_ATTEMPTS) {
-      if (phase === "swapping") {
-        // Never abandon an incomplete swap or allow SQLite to boot onto an empty/partial database.
+      if (inCriticalPhase) {
+        // Never abandon an incomplete swap/rollback or allow SQLite to boot onto an empty/partial database.
         const backupHint = expectedBackup ?? findLatestBackupDir(resolvedStateDir);
-        const reason = `T3 Code migration exceeded maximum recovery attempts during file swap. Leaving journal intact to protect your data.${backupHint ? ` Original backup is preserved at ${backupHint}.` : ""}`;
+        const reason = `T3 Code migration exceeded maximum recovery attempts during ${phase === "rolling-back" ? "rollback" : "file swap"}. Leaving journal intact at ${files.request} to protect your data.${backupHint ? ` Original backup is preserved at ${backupHint}.` : ""} After restoring your data, remove ${files.request} to allow YHcode to start.`;
         yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
         yield* Effect.logError(reason, {
           markerPath: files.request,
@@ -2926,8 +3224,10 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     }
 
     const persistMarker = (next: {
-      readonly phase: "pending" | "swapping" | "applied";
+      readonly phase: "pending" | "swapping" | "rolling-back" | "applied";
       readonly backupDir?: string | undefined;
+      readonly hadTargetDb?: boolean | undefined;
+      readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
     }) =>
       encodeImportRequestMarker({
         stagingDir: expectedStaging,
@@ -2935,9 +3235,14 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         ...(marker.requestId === undefined ? {} : { requestId: marker.requestId }),
         ...(marker.sourceDbPath === undefined ? {} : { sourceDbPath: marker.sourceDbPath }),
         overwrite,
+        preserveTargetOwnerSessions,
         attempts,
         phase: next.phase,
         ...(next.backupDir === undefined ? {} : { backupDir: next.backupDir }),
+        ...(next.hadTargetDb === undefined ? {} : { hadTargetDb: next.hadTargetDb }),
+        ...(next.installedWithoutBackup === undefined
+          ? {}
+          : { installedWithoutBackup: next.installedWithoutBackup }),
       }).pipe(
         Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
         Effect.mapError(
@@ -2948,24 +3253,31 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         ),
       );
 
-    yield* persistMarker({ phase, backupDir: expectedBackup });
+    yield* persistMarker({
+      phase,
+      backupDir: expectedBackup,
+      hadTargetDb: marker.hadTargetDb,
+      installedWithoutBackup: marker.installedWithoutBackup,
+    });
 
     yield* Effect.logInfo("Applying staged T3 Code migration while database is closed.", {
       attempts,
       phase,
     });
-    let enteredSwapping = phase === "swapping";
+    let enteredSwapping = inCriticalPhase;
     let rollbackRestored = false;
     const applyOutcome = yield* applyStagedImport({
       stagingDir: expectedStaging,
       targetStateDir: resolvedStateDir,
       targetBaseDir: resolvedBaseDir,
-      preserveTargetOwnerSessions: true,
+      preserveTargetOwnerSessions,
       overwrite,
-      sourceDbPath: marker.sourceDbPath,
+      sourceDbPath: effectiveSourceDbPath,
       resume: {
         phase,
         backupDir: expectedBackup,
+        hadTargetDb: marker.hadTargetDb,
+        installedWithoutBackup: marker.installedWithoutBackup,
         onEnterSwapping: (backupDir) =>
           persistMarker({ phase: "swapping", backupDir }).pipe(
             Effect.tap(() =>
@@ -2975,6 +3287,26 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
               }),
             ),
           ),
+        onEnterRollingBackSync: (backupDir, context) => {
+          enteredSwapping = true;
+          expectedBackup = backupDir;
+          writeMarkerAtomicSync(
+            files.request,
+            encodeImportRequestMarkerSync({
+              stagingDir: expectedStaging,
+              requestedAt: marker.requestedAt,
+              ...(marker.requestId === undefined ? {} : { requestId: marker.requestId }),
+              ...(marker.sourceDbPath === undefined ? {} : { sourceDbPath: marker.sourceDbPath }),
+              overwrite,
+              preserveTargetOwnerSessions,
+              attempts,
+              backupDir,
+              hadTargetDb: context.hadTargetDb,
+              installedWithoutBackup: context.installedWithoutBackup,
+              phase: "rolling-back",
+            }),
+          );
+        },
         onRollbackRestored: () => {
           rollbackRestored = true;
         },
@@ -3012,6 +3344,26 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     }
 
     const error = applyOutcome.failure;
+    const postCheckLeaf = yield* Effect.try({
+      try: () => assertSafeTargetDbLeaf(targetDbPath, effectiveSourceDbPath),
+      catch: (cause) =>
+        isMigrationError(cause)
+          ? cause
+          : new T3MigrationError({
+              reason: `Could not validate target database ${targetDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+            }),
+    }).pipe(Effect.result);
+    if (
+      postCheckLeaf._tag === "Failure" ||
+      error.message.includes("Refusing migration: target database file")
+    ) {
+      const baseReason =
+        postCheckLeaf._tag === "Failure" ? postCheckLeaf.failure.reason : error.message;
+      const reason = `${baseReason} Leaving journal intact at ${files.request} and refusing to open ${targetDbPath}.`;
+      yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
+      return yield* new T3MigrationError({ reason });
+    }
+
     if (!enteredSwapping || rollbackRestored) {
       yield* fs.remove(files.request, { force: true }).pipe(Effect.ignore);
       yield* Effect.sync(() => NodeFS.rmSync(expectedStaging, { recursive: true, force: true }));
@@ -3020,13 +3372,16 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       return;
     }
 
-    // Swap was partially applied and could not roll back cleanly: keep journal, staging, and backup intact
+    // Swap or rollback did not finish cleanly: keep journal, staging, and backup intact
     // and fail startup loudly so SQLite never opens an empty or partial database.
     const backupHint = expectedBackup ?? findLatestBackupDir(resolvedStateDir);
-    const reason =
+    const withBackup =
       backupHint !== null && !error.message.includes(backupHint)
         ? `${error.message} Original backup is preserved at ${backupHint}.`
         : error.message;
+    const reason = withBackup.includes(files.request)
+      ? withBackup
+      : `${withBackup} Journal preserved at ${files.request}.`;
     yield* fs.writeFileString(files.failure, reason).pipe(Effect.ignore);
     yield* Effect.logError("Staged T3 Code migration swap did not finish cleanly", {
       reason,
@@ -3310,6 +3665,7 @@ const make = Effect.gen(function* () {
             requestId,
             sourceDbPath: verified.sourceDbPath,
             overwrite: input.overwrite === true,
+            preserveTargetOwnerSessions: true,
             attempts: 0,
             phase: "pending",
           });

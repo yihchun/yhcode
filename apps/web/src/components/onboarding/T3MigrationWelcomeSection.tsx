@@ -114,9 +114,9 @@ function T3MigrationWelcomeContent({
           message: statusResult.value.lastFailure!,
         }));
       } else if (
-        (pendingRequestId !== null &&
-          statusResult.value.lastAppliedRequestId === pendingRequestId) ||
-        statusResult.value.targetHasData
+        pendingRequestId !== null
+          ? statusResult.value.lastAppliedRequestId === pendingRequestId
+          : statusResult.value.targetHasData
       ) {
         setRestartPhase("done");
         setStatusBeforeRestart(null);

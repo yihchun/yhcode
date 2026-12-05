@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - tests assert POSIX permissions, symlink behavior, and directory invariance.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -15,6 +16,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  WorkflowStep,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -23,9 +25,12 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -48,6 +53,51 @@ import * as OrchestrationEventStore from "./OrchestrationEventStore.ts";
 import * as T3CodeMigration from "./T3CodeMigration.ts";
 
 const NOW_ISO = "2026-10-01T12:00:00.000Z";
+
+const encodeWorkflowStepExit = Schema.encodeUnknownExit(WorkflowStep);
+
+const runAbortedWriteAllToHandleCheck = async (): Promise<{
+  readonly aborted: boolean;
+  readonly writes: number;
+}> => {
+  const abortController = new AbortController();
+  let writes = 0;
+  try {
+    await T3CodeMigration.writeAllToHandle(
+      {
+        write: async (_buf, _off, _len) => {
+          writes += 1;
+          abortController.abort();
+          return { bytesWritten: 4 };
+        },
+      },
+      Buffer.from("0123456789abcdef"),
+      16,
+      abortController.signal,
+    );
+    return { aborted: false, writes };
+  } catch (cause) {
+    return {
+      aborted: cause instanceof Error && cause.message.includes("aborted"),
+      writes,
+    };
+  }
+};
+
+const stepRowToWorkflowStep = (step: WorkflowStore.StepRow) => ({
+  name: step.name,
+  kind: step.kind,
+  status: step.status,
+  attempts: Number(step.attempts),
+  detail: step.detail,
+  threadId: step.thread_id,
+  environmentId: step.environment_id,
+  result: step.result_json === null ? null : WorkflowStore.jsonValue(step.result_json),
+  said: step.said,
+  ...(step.ahead === null ? {} : { ahead: Number(step.ahead) }),
+  startedAt: step.started_at,
+  endedAt: step.ended_at,
+});
 
 const seedRealSchemaDatabase = Effect.fn("test.seedRealSchemaDatabase")(function* (
   dbPath: string,
@@ -1532,6 +1582,7 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         }).pipe(Effect.flip);
         assert.equal(stuckErr._tag, "T3MigrationError");
         assert.include(stuckErr.reason, stuckBackup);
+        assert.include(stuckErr.reason, path.join(stuckState, "t3-import-requested.json"));
         assert.isTrue(yield* fs.exists(path.join(stuckState, "t3-import-requested.json")));
         assert.isTrue(yield* fs.exists(stuckBackup));
         assert.isTrue(yield* fs.exists(stuckStage));
@@ -2088,15 +2139,25 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           const wfStore = yield* WorkflowStore.WorkflowStore;
           assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
           assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
+          // R4-B1: every exported workflow step must encode cleanly through WorkflowStep (status = 'failed', never 'cancelled').
+          const exportedSteps = yield* wfStore.steps("wf-r3-export-active");
+          assert.isAtLeast(exportedSteps.length, 2);
+          for (const step of exportedSteps) {
+            assert.isTrue(Exit.isSuccess(encodeWorkflowStepExit(stepRowToWorkflowStep(step))));
+          }
+          assert.equal(exportedSteps.find((s) => s.name === "push")?.status, "failed");
+          assert.equal(exportedSteps.find((s) => s.name === END_STEP)?.status, "completed");
+
           const liveSessions = yield* sql<{ readonly status: string }>`
             SELECT status FROM orchestration_v2_projection_provider_sessions WHERE provider_session_id = 'ps-live-1'
           `;
           assert.equal(liveSessions[0]?.status, "stopped");
-          const contRuns = yield* sql<{ readonly ref: string | null }>`
-            SELECT json_extract(payload_json, '$.restartContinuationOfRunId') AS ref
+          const contRuns = yield* sql<{ readonly ref: string | null; readonly status: string }>`
+            SELECT status, json_extract(payload_json, '$.restartContinuationOfRunId') AS ref
             FROM orchestration_v2_projection_runs
             WHERE run_id = 'run-starting-cont'
           `;
+          assert.equal(contRuns[0]?.status, "cancelled");
           assert.isNull(contRuns[0]?.ref);
         }).pipe(
           Effect.provide(
@@ -2110,6 +2171,581 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
             ),
           ),
         );
+      }),
+  );
+
+  it.effect(
+    "Round 4 regressions: WorkflowStep encoding, interrupted rollback phase, EXDEV publish-before-rm, unattended export recovery, unsafe target fail-closed, interruptible WAL copy, and offline preserveTargetOwnerSessions",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r4-" }),
+        );
+
+        // R4-B1: Imported workflow steps use status='failed' (not 'cancelled') and encode cleanly through WorkflowStep.
+        const wfHome = path.join(root, "home-r4-wf");
+        const wfT3State = path.join(wfHome, ".t3", "userdata");
+        const wfT3Db = path.join(wfT3State, "statev2.sqlite");
+        const wfYhBase = path.join(wfHome, ".yhcode");
+        const wfYhState = path.join(wfYhBase, "userdata");
+        const wfYhDb = path.join(wfYhState, "statev2.sqlite");
+        yield* fs.makeDirectory(wfT3State, { recursive: true });
+        yield* seedRealSchemaDatabase(wfT3Db, { projectPrefix: "wf", threadPrefix: "wf" });
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            INSERT INTO workflow_runs (
+              run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at, ended_at
+            )
+            VALUES ('wf-r4-active', 'deploy', 1, 'wf-tag', 'ik-r4', 'Deploy R4', 'running', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO workflow_steps (
+              run_id, name, kind, status, attempts, started_at
+            )
+            VALUES ('wf-r4-active', 'build', 'agent', 'running', 1, ${NOW_ISO})
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: wfT3Db })));
+
+        yield* T3CodeMigration.importFromT3Offline({
+          targetBaseDir: wfYhBase,
+          targetStateDir: wfYhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, wfHome));
+
+        yield* Effect.gen(function* () {
+          const wfStore = yield* WorkflowStore.WorkflowStore;
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
+          const steps = yield* wfStore.steps("wf-r4-active");
+          assert.isAtLeast(steps.length, 2);
+          for (const step of steps) {
+            assert.isTrue(Exit.isSuccess(encodeWorkflowStepExit(stepRowToWorkflowStep(step))));
+          }
+          assert.equal(steps.find((s) => s.name === "build")?.status, "failed");
+          assert.equal(steps.find((s) => s.name === END_STEP)?.status, "completed");
+        }).pipe(
+          Effect.provide(
+            WorkflowStore.layer.pipe(
+              Layer.provide(MilestoneHub.layer),
+              Layer.provideMerge(NodeSqliteClient.layer({ filename: wfYhDb })),
+            ),
+          ),
+        );
+
+        // R4-B2: Interrupted rollback (`phase: "rolling-back"`) restores remaining backups, removes
+        // no-backup installed items, never installs staged companions, and never writes last-applied.
+        const rbBase = path.join(root, "r4-rollback");
+        const rbState = path.join(rbBase, "userdata");
+        const rbDb = path.join(rbState, "statev2.sqlite");
+        const rbStage = path.join(rbState, ".t3-import-staging-rb");
+        const rbBackup = path.join(rbState, "pre-t3-import-20261205-000000-abcdef");
+        yield* fs.makeDirectory(path.join(rbStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(rbBackup, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(rbState, "themes"), { recursive: true });
+        // Simulate crash mid-rollback: original DB already restored at rbDb, original settings still in backup,
+        // incoming settings still in staging, and incoming themes/ (no backup) still present at target.
+        yield* seedRealSchemaDatabase(rbDb, { projectPrefix: "orig-rb", threadPrefix: "orig-rb" });
+        yield* fs.writeFileString(
+          path.join(rbBackup, "userdata", "settings.json"),
+          '{"orig":true}',
+        );
+        yield* fs.writeFileString(
+          path.join(rbStage, "userdata", "settings.json"),
+          '{"incoming":true}',
+        );
+        yield* fs.writeFileString(path.join(rbState, "themes", "incoming.json"), '{"extra":true}');
+        yield* fs.writeFileString(
+          path.join(rbState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: rbStage,
+            requestedAt: 1,
+            requestId: "req-rb-interrupted",
+            overwrite: true,
+            attempts: 1,
+            backupDir: rbBackup,
+            hadTargetDb: true,
+            installedWithoutBackup: [path.join(rbState, "themes")],
+            phase: "rolling-back",
+          }),
+        );
+
+        yield* T3CodeMigration.runRequestedImport(rbState, rbBase, { onStartup: true });
+        assert.isFalse(yield* fs.exists(path.join(rbState, "t3-import-requested.json")));
+        assert.isFalse(yield* fs.exists(path.join(rbState, "t3-import-last-applied.json")));
+        assert.isTrue(yield* fs.exists(path.join(rbState, "t3-import-failed")));
+        assert.isFalse(yield* fs.exists(rbBackup));
+        assert.isFalse(yield* fs.exists(rbStage));
+        assert.isFalse(yield* fs.exists(path.join(rbState, "themes")));
+        assert.equal(
+          yield* fs.readFileString(path.join(rbState, "settings.json")),
+          '{"orig":true}',
+        );
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ readonly project_id: string }>`
+            SELECT project_id FROM projection_projects WHERE deleted_at IS NULL ORDER BY project_id
+          `;
+          assert.deepEqual(
+            rows.map((r) => r.project_id),
+            ["orig-rb-p1", "orig-rb-p2"],
+          );
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: rbDb, readonly: true })));
+
+        // R4-B2b: rolling-back at max attempts locks out startup loudly naming both backupDir and journal path.
+        const rbStuckBase = path.join(root, "r4-rollback-stuck");
+        const rbStuckState = path.join(rbStuckBase, "userdata");
+        const rbStuckStage = path.join(rbStuckState, ".t3-import-staging-rb-stuck");
+        const rbStuckBackup = path.join(rbStuckState, "pre-t3-import-20261205-000001-123456");
+        yield* fs.makeDirectory(path.join(rbStuckBackup, "userdata"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(rbStuckBackup, "userdata", "statev2.sqlite"),
+          "original-db",
+        );
+        yield* fs.writeFileString(
+          path.join(rbStuckState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: rbStuckStage,
+            requestedAt: 1,
+            overwrite: true,
+            attempts: 2,
+            backupDir: rbStuckBackup,
+            phase: "rolling-back",
+          }),
+        );
+        const rbStuckErr = yield* T3CodeMigration.runRequestedImport(rbStuckState, rbStuckBase, {
+          onStartup: true,
+        }).pipe(Effect.flip);
+        assert.equal(rbStuckErr._tag, "T3MigrationError");
+        assert.include(rbStuckErr.reason, rbStuckBackup);
+        assert.include(rbStuckErr.reason, path.join(rbStuckState, "t3-import-requested.json"));
+        assert.isTrue(yield* fs.exists(path.join(rbStuckState, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(rbStuckBackup));
+
+        // R4-B3: Cross-device EXDEV movePathSafe invokes onDestinationPublished BEFORE rmSync(src) throws.
+        const exdevRoot = path.join(root, "r4-exdev");
+        const exdevSrcDir = path.join(exdevRoot, "src-dir");
+        const exdevDstDir = path.join(exdevRoot, "dst-dir");
+        yield* fs.makeDirectory(exdevSrcDir, { recursive: true });
+        yield* fs.writeFileString(path.join(exdevSrcDir, "keep.txt"), "precious-data");
+        let renameAttempts = 0;
+        let publishedBeforeRm = false;
+        const rmErrMessage = yield* Effect.try({
+          try: () => {
+            T3CodeMigration.movePathSafe(exdevSrcDir, exdevDstDir, {
+              onDestinationPublished: () => {
+                publishedBeforeRm = true;
+              },
+              renameSync: (from, to) => {
+                renameAttempts += 1;
+                if (renameAttempts === 1) {
+                  const err = new Error(
+                    "EXDEV: cross-device link not permitted",
+                  ) as NodeJS.ErrnoException;
+                  err.code = "EXDEV";
+                  throw err;
+                }
+                NodeFS.renameSync(from, to);
+              },
+              rmSync: () => {
+                throw new Error("EACCES: simulated source cleanup failure");
+              },
+            });
+          },
+          catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+        }).pipe(Effect.flip);
+        assert.include(rmErrMessage, "simulated source cleanup");
+        assert.isTrue(publishedBeforeRm);
+        assert.equal(yield* fs.readFileString(path.join(exdevDstDir, "keep.txt")), "precious-data");
+
+        // R4-B4: Export cancels unstarted unattended (mcp / scheduledTask) runs so ProviderRuntimeRecovery.recover
+        // emits zero provider-turn.start and zero provider-runtime.continue effects on restored export.
+        const unattendedHome = path.join(root, "home-r4-unattended");
+        const unattendedBase = path.join(unattendedHome, ".yhcode");
+        const unattendedState = path.join(unattendedBase, "userdata");
+        const unattendedDb = path.join(unattendedState, "statev2.sqlite");
+        yield* fs.makeDirectory(unattendedState, { recursive: true });
+        const unattendedThreadId = ThreadId.make("exp-u-unattended");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations();
+          yield* sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('exp-u-p1', 'Unattended Project', '/tmp/exp-u', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          const validThreadPayload = JSON.stringify({
+            id: unattendedThreadId,
+            projectId: "exp-u-p1",
+            title: "Unattended Export Thread",
+            createdBy: "user",
+            creationSource: "web",
+            providerInstanceId: "codex",
+            modelSelection: { instanceId: "codex", model: "gpt-6" },
+            runtimeMode: "auto",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: unattendedThreadId,
+            },
+            forkedFrom: null,
+            createdAt: NOW_ISO,
+            updatedAt: NOW_ISO,
+            archivedAt: null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+          });
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              provider_instance_id, created_at, updated_at, archived_at, deleted_at, payload_json
+            )
+            VALUES (
+              ${unattendedThreadId}, 'exp-u-p1', 'Unattended Export Thread', 'codex', 'auto', 'default',
+              'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL, ${validThreadPayload}
+            )
+          `;
+          const mcpMsgId = MessageId.make("msg-mcp-unstarted");
+          const schedMsgId = MessageId.make("msg-sched-unstarted");
+          const mcpRunId = RunId.make("run-mcp-unstarted");
+          const schedRunId = RunId.make("run-sched-unstarted");
+          const mcpAttemptId = RunAttemptId.make("att-mcp-unstarted");
+          const schedAttemptId = RunAttemptId.make("att-sched-unstarted");
+          const mcpNodeId = NodeId.make("node-mcp-unstarted");
+          const schedNodeId = NodeId.make("node-sched-unstarted");
+          const mcpMessagePayload = JSON.stringify({
+            id: mcpMsgId,
+            threadId: unattendedThreadId,
+            runId: mcpRunId,
+            nodeId: mcpNodeId,
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            text: "MCP unattended prompt",
+            attachments: [],
+            streaming: false,
+            createdAt: NOW_ISO,
+            updatedAt: NOW_ISO,
+          });
+          const schedMessagePayload = JSON.stringify({
+            id: schedMsgId,
+            threadId: unattendedThreadId,
+            runId: schedRunId,
+            nodeId: schedNodeId,
+            role: "user",
+            createdBy: "user",
+            creationSource: "server",
+            scheduledTaskId: "sched-task-1",
+            text: "Scheduled unattended prompt",
+            attachments: [],
+            streaming: false,
+            createdAt: NOW_ISO,
+            updatedAt: NOW_ISO,
+          });
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_messages (
+              message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+            )
+            VALUES
+              (${mcpMsgId}, ${unattendedThreadId}, 'user', 0, ${NOW_ISO}, ${NOW_ISO}, ${mcpMessagePayload}),
+              (${schedMsgId}, ${unattendedThreadId}, 'user', 0, ${NOW_ISO}, ${NOW_ISO}, ${schedMessagePayload})
+          `;
+          const makeStartingRunPayload = (
+            id: RunId,
+            ordinal: number,
+            userMessageId: MessageId,
+            rootNodeId: NodeId,
+            activeAttemptId: RunAttemptId,
+          ) =>
+            JSON.stringify({
+              id,
+              threadId: unattendedThreadId,
+              ordinal,
+              providerInstanceId: "codex",
+              modelSelection: { instanceId: "codex", model: "gpt-6" },
+              providerThreadId: null,
+              userMessageId,
+              rootNodeId,
+              activeAttemptId,
+              status: "starting",
+              requestedAt: NOW_ISO,
+              startedAt: null,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            });
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id, status, requested_at, completed_at, payload_json
+            )
+            VALUES
+              (${mcpRunId}, ${unattendedThreadId}, 10, 'codex', 'codex', NULL, 'starting', ${NOW_ISO}, NULL, ${makeStartingRunPayload(mcpRunId, 10, mcpMsgId, mcpNodeId, mcpAttemptId)}),
+              (${schedRunId}, ${unattendedThreadId}, 11, 'codex', 'codex', NULL, 'starting', ${NOW_ISO}, NULL, ${makeStartingRunPayload(schedRunId, 11, schedMsgId, schedNodeId, schedAttemptId)})
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: unattendedDb })));
+
+        const runUnattendedRecovery = (dbFilename: string) =>
+          Effect.gen(function* () {
+            const commitEffects: Array<string> = [];
+            const resendEffects: Array<string> = [];
+            yield* Effect.flatMap(
+              ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
+              (recovery) => recovery.recover,
+            ).pipe(
+              Effect.provide(
+                ProviderRuntimeRecovery.layer.pipe(
+                  Layer.provide(
+                    ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+                  ),
+                  Layer.provide(
+                    Layer.mergeAll(
+                      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+                      EffectOutbox.layer,
+                      IdAllocator.layer,
+                      Layer.mock(EventSink.EventSinkV2)({
+                        commitCommand: (input) => {
+                          commitEffects.push(
+                            ...(input.effects ?? []).map((effect) => effect.request.type),
+                          );
+                          return Effect.succeed({
+                            committed: true,
+                            cancelledEffectCount: 0,
+                          } as never);
+                        },
+                        writeWithEffects: (input) => {
+                          resendEffects.push(
+                            ...(input.effects ?? []).map((effect) => effect.request.type),
+                          );
+                          return Effect.succeed({ committed: true } as never);
+                        },
+                      }),
+                      Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
+                        runRecoveryOnce: Effect.succeed(false),
+                      }),
+                    ),
+                  ),
+                  Layer.provideMerge(NodeSqliteClient.layer({ filename: dbFilename })),
+                ),
+              ),
+            );
+            return { commitEffects, resendEffects };
+          });
+
+        // Prove the unsanitized source DB WOULD emit provider-turn.start resends for both unattended runs.
+        const beforeExportRecovery = yield* runUnattendedRecovery(unattendedDb);
+        assert.deepEqual(beforeExportRecovery.resendEffects, [
+          "provider-turn.start",
+          "provider-turn.start",
+        ]);
+
+        const unattendedExportDir = path.join(root, "r4-unattended-export");
+        yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: unattendedBase,
+          sourceStateDir: unattendedState,
+          sourceDbPath: unattendedDb,
+          worktreesDir: path.join(unattendedBase, "worktrees"),
+          destinationDir: unattendedExportDir,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, unattendedHome));
+
+        const exportedUnattendedDb = path.join(unattendedExportDir, "userdata", "statev2.sqlite");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const runRows = yield* sql<{ readonly run_id: string; readonly status: string }>`
+            SELECT run_id, status FROM orchestration_v2_projection_runs
+            WHERE run_id IN ('run-mcp-unstarted', 'run-sched-unstarted')
+            ORDER BY run_id
+          `;
+          assert.deepEqual(runRows, [
+            { run_id: "run-mcp-unstarted", status: "cancelled" },
+            { run_id: "run-sched-unstarted", status: "cancelled" },
+          ]);
+        }).pipe(
+          Effect.provide(
+            NodeSqliteClient.layer({ filename: exportedUnattendedDb, readonly: true }),
+          ),
+        );
+        const afterExportRecovery = yield* runUnattendedRecovery(exportedUnattendedDb);
+        assert.deepEqual(afterExportRecovery.commitEffects, []);
+        assert.deepEqual(afterExportRecovery.resendEffects, []);
+
+        // R4-B5: Unsafe target DB leaf (symlink / hardlink / -shm alias / legacy journal omitting sourceDbPath)
+        // must fail runRequestedImport loudly and retain t3-import-requested.json so startup never opens SQLite.
+        const unsafeHome = path.join(root, "home-r4-unsafe");
+        const unsafeT3State = path.join(unsafeHome, ".t3", "userdata");
+        const unsafeT3Db = path.join(unsafeT3State, "statev2.sqlite");
+        yield* fs.makeDirectory(unsafeT3State, { recursive: true });
+        yield* seedRealSchemaDatabase(unsafeT3Db, { projectPrefix: "u-t3", threadPrefix: "u-t3" });
+        yield* fs.writeFileString(`${unsafeT3Db}-shm`, "source-shm-bytes");
+
+        // 5a: Symlinked targetDbPath with pending marker fails startup loudly and retains marker.
+        const symStartupBase = path.join(unsafeHome, ".yh-r4-sym");
+        const symStartupState = path.join(symStartupBase, "userdata");
+        const symStage = path.join(symStartupState, ".t3-import-staging-sym");
+        yield* fs.makeDirectory(path.join(symStage, "userdata"), { recursive: true });
+        yield* fs.symlink(unsafeT3Db, path.join(symStartupState, "statev2.sqlite"));
+        yield* fs.writeFileString(
+          path.join(symStartupState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: symStage,
+            requestedAt: 1,
+            overwrite: true,
+            phase: "pending",
+          }),
+        );
+        const symStartupErr = yield* T3CodeMigration.runRequestedImport(
+          symStartupState,
+          symStartupBase,
+          { onStartup: true },
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, unsafeHome), Effect.flip);
+        assert.equal(symStartupErr._tag, "T3MigrationError");
+        assert.include(symStartupErr.reason, "symlink");
+        assert.isTrue(yield* fs.exists(path.join(symStartupState, "t3-import-requested.json")));
+
+        // 5b: -shm hard-linked to source -shm with legacy marker omitting sourceDbPath fails startup loudly.
+        const shmStartupBase = path.join(unsafeHome, ".yh-r4-shm");
+        const shmStartupState = path.join(shmStartupBase, "userdata");
+        const shmStage = path.join(shmStartupState, ".t3-import-staging-shm");
+        yield* fs.makeDirectory(path.join(shmStage, "userdata"), { recursive: true });
+        yield* fs.writeFileString(path.join(shmStartupState, "statev2.sqlite"), "regular-db");
+        NodeFS.linkSync(`${unsafeT3Db}-shm`, path.join(shmStartupState, "statev2.sqlite-shm"));
+        yield* fs.writeFileString(
+          path.join(shmStartupState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: shmStage,
+            requestedAt: 1,
+            overwrite: true,
+            phase: "pending",
+          }),
+        );
+        const shmStartupErr = yield* T3CodeMigration.runRequestedImport(
+          shmStartupState,
+          shmStartupBase,
+          { onStartup: true },
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, unsafeHome), Effect.flip);
+        assert.equal(shmStartupErr._tag, "T3MigrationError");
+        assert.include(shmStartupErr.reason, "aliases");
+        assert.isTrue(yield* fs.exists(path.join(shmStartupState, "t3-import-requested.json")));
+
+        // 5c: Independent hard link (nlink > 1) unrelated to ~/.t3 also rejected.
+        const nlinkStartupBase = path.join(unsafeHome, ".yh-r4-nlink");
+        const nlinkStartupState = path.join(nlinkStartupBase, "userdata");
+        const nlinkStage = path.join(nlinkStartupState, ".t3-import-staging-nlink");
+        const externalTarget = path.join(root, "unrelated-hardlink-target.sqlite");
+        yield* fs.makeDirectory(path.join(nlinkStage, "userdata"), { recursive: true });
+        yield* fs.writeFileString(externalTarget, "unrelated-bytes");
+        NodeFS.linkSync(externalTarget, path.join(nlinkStartupState, "statev2.sqlite"));
+        yield* fs.writeFileString(
+          path.join(nlinkStartupState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: nlinkStage,
+            requestedAt: 1,
+            overwrite: true,
+            phase: "pending",
+          }),
+        );
+        const nlinkErr = yield* T3CodeMigration.runRequestedImport(
+          nlinkStartupState,
+          nlinkStartupBase,
+          { onStartup: true },
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, unsafeHome), Effect.flip);
+        assert.equal(nlinkErr._tag, "T3MigrationError");
+        assert.include(nlinkErr.reason, "hard links");
+        assert.isTrue(yield* fs.exists(path.join(nlinkStartupState, "t3-import-requested.json")));
+
+        // R4-B6: Interrupting offline WAL copy aborts async copy and leaves zero yhcode-t3-ro-* leaks in tmpdir.
+        const abortCheck = yield* Effect.promise(() => runAbortedWriteAllToHandleCheck());
+        assert.isTrue(abortCheck.aborted);
+        assert.equal(abortCheck.writes, 1);
+
+        const intHome = path.join(root, "home-r4-interrupt");
+        const intT3State = path.join(intHome, ".t3", "userdata");
+        const intT3Db = path.join(intT3State, "statev2.sqlite");
+        const intYhBase = path.join(intHome, ".yhcode");
+        const intYhState = path.join(intYhBase, "userdata");
+        yield* fs.makeDirectory(intT3State, { recursive: true });
+        yield* seedRealSchemaDatabase(intT3Db, { projectPrefix: "int", threadPrefix: "int" });
+        // Write a multi-MiB offline -wal sidecar so copyRegularFileNoFollowAsync runs multiple chunks.
+        NodeFS.writeFileSync(`${intT3Db}-wal`, Buffer.alloc(32 * 1024 * 1024, 0x41));
+        const listRoTmpDirs = () =>
+          NodeFS.readdirSync(NodeOS.tmpdir()).filter((entry) => entry.startsWith("yhcode-t3-ro-"));
+        const beforeRoDirs = new Set(listRoTmpDirs());
+        const importFiber = yield* T3CodeMigration.importFromT3Offline({
+          targetBaseDir: intYhBase,
+          targetStateDir: intYhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, intHome), Effect.forkChild);
+        // Poll on setImmediate until the private copy dir appears mid-copy, then interrupt immediately.
+        const sawCopyDir = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) => {
+              let polls = 0;
+              const check = () => {
+                const current = listRoTmpDirs().filter((name) => !beforeRoDirs.has(name));
+                if (current.length > 0) {
+                  resolve(true);
+                  return;
+                }
+                if (polls >= 20000) {
+                  resolve(false);
+                  return;
+                }
+                polls += 1;
+                setImmediate(check);
+              };
+              check();
+            }),
+        );
+        yield* Fiber.interrupt(importFiber);
+        assert.isTrue(sawCopyDir);
+        const leakedRoDirs = listRoTmpDirs().filter((name) => !beforeRoDirs.has(name));
+        assert.deepEqual(leakedRoDirs, []);
+
+        // R4-B7: Interrupted offline CLI pending journal (`preserveTargetOwnerSessions: false`) does NOT
+        // preserve target owner sessions when resumed by runRequestedImport, whereas legacy marker (omitted) does.
+        const cliHome = path.join(root, "home-r4-cli-sessions");
+        const cliBase = path.join(cliHome, ".yhcode");
+        const cliState = path.join(cliBase, "userdata");
+        const cliDb = path.join(cliState, "statev2.sqlite");
+        const cliStage = path.join(cliState, ".t3-import-staging-cli-off");
+        const cliStagedDb = path.join(cliStage, "userdata", "statev2.sqlite");
+        yield* fs.makeDirectory(path.join(cliStage, "userdata"), { recursive: true });
+        yield* seedRealSchemaDatabase(cliDb, { projectPrefix: "cli-old", threadPrefix: "cli-old" });
+        yield* seedRealSchemaDatabase(cliStagedDb, {
+          projectPrefix: "cli-new",
+          threadPrefix: "cli-new",
+        });
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM auth_sessions`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: cliStagedDb })));
+        yield* fs.writeFileString(
+          path.join(cliState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: cliStage,
+            requestedAt: 1,
+            requestId: "req-cli-offline-resume",
+            overwrite: true,
+            preserveTargetOwnerSessions: false,
+            attempts: 1,
+            phase: "pending",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(cliState, cliBase, { onStartup: true }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, cliHome),
+        );
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const sessions = yield* sql<{ readonly session_id: string }>`
+            SELECT session_id FROM auth_sessions
+          `;
+          assert.deepEqual(sessions, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: cliDb, readonly: true })));
       }),
   );
 });

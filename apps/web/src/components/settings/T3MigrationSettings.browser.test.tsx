@@ -481,3 +481,91 @@ it("lets the user skip first-run T3 Code migration on WelcomePage", async () => 
   await userEvent.click(page.getByRole("button", { name: "Skip" }));
   expect(screen.container.textContent).toBe("");
 });
+
+it("does not complete onboarding when pendingRequestId mismatches even if targetHasData is true", async () => {
+  for (const postReconnectStatus of [
+    { targetHasData: true, lastAppliedRequestId: "req-other" },
+    { targetHasData: true },
+  ]) {
+    resetState();
+    const registry = AtomRegistry.make();
+    const connectedAtom = state.connectedIds as Atom.Writable<ReadonlyArray<EnvironmentId>>;
+    registry.set(connectedAtom, [envId]);
+    state.importFromT3.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        restarting: true,
+        requestId: "req-expected",
+        projectCount: 3,
+        threadCount: 11,
+        copiedItems: ["statev2.sqlite"],
+      },
+    });
+    const onMigrated = vi.fn();
+    await using _screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <T3MigrationWelcomeSection environmentId={envId} isPrimary={true} onMigrated={onMigrated} />
+      </RegistryContext.Provider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
+    await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
+
+    state.importStatus = {
+      ...state.importStatus!,
+      ...postReconnectStatus,
+    };
+    await act(() => {
+      registry.set(connectedAtom, []);
+    });
+    await act(() => {
+      registry.set(connectedAtom, [envId]);
+    });
+    await vi.waitFor(() => {
+      expect(state.statusReads).toBeGreaterThanOrEqual(2);
+    });
+    expect(onMigrated).not.toHaveBeenCalled();
+    expect(state.completeOnboarding).not.toHaveBeenCalled();
+    registry.dispose();
+  }
+
+  // Legacy server omitting requestId still falls back to targetHasData: true.
+  resetState();
+  const legacyRegistry = AtomRegistry.make();
+  const connectedAtom = state.connectedIds as Atom.Writable<ReadonlyArray<EnvironmentId>>;
+  legacyRegistry.set(connectedAtom, [envId]);
+  state.importFromT3.mockResolvedValue({
+    _tag: "Success",
+    value: {
+      restarting: true,
+      projectCount: 3,
+      threadCount: 11,
+      copiedItems: ["statev2.sqlite"],
+    },
+  });
+  const onLegacyMigrated = vi.fn();
+  await using _legacyScreen = await render(
+    <RegistryContext.Provider value={legacyRegistry}>
+      <T3MigrationWelcomeSection
+        environmentId={envId}
+        isPrimary={true}
+        onMigrated={onLegacyMigrated}
+      />
+    </RegistryContext.Provider>,
+  );
+  await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
+  await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
+  state.importStatus = {
+    ...state.importStatus!,
+    targetHasData: true,
+  };
+  await act(() => {
+    legacyRegistry.set(connectedAtom, []);
+  });
+  await act(() => {
+    legacyRegistry.set(connectedAtom, [envId]);
+  });
+  await vi.waitFor(() => {
+    expect(onLegacyMigrated).toHaveBeenCalledTimes(1);
+  });
+  legacyRegistry.dispose();
+});
