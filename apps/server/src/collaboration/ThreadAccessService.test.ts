@@ -45,6 +45,7 @@ const asBob = { kind: "collaborator", collaboratorId: bob, via: "client" } as co
 const shared = ProjectId.make("project:shared");
 const secret = ProjectId.make("project:secret");
 const archivedProject = ProjectId.make("project:archived");
+const innerProject = ProjectId.make("project:inner");
 const now = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
 const iso = "2026-12-01T00:00:00.000Z";
 
@@ -60,7 +61,10 @@ const ownTree = NodePath.join(sandbox, "own-tree");
 const sharedTree = NodePath.join(sandbox, "shared-tree");
 // A worktree kept inside its project's own checkout.
 const nestedTree = NodePath.join(sharedRoot, ".worktrees", "nested");
+// A shared project whose checkout sits inside another shared project's.
+const innerRoot = NodePath.join(sharedRoot, "inner");
 for (const dir of [
+  NodePath.join(innerRoot, "src"),
   NodePath.join(nestedTree, "src"),
   ownTree,
   sharedTree,
@@ -155,6 +159,7 @@ const threads = [
   thread("thread:shared-tree", { shares: [[bob, "write_full"]], worktreePath: sharedTree }),
   thread("thread:owners-tree", { worktreePath: sharedTree }),
   thread("thread:nested", { shares: [[bob, "write_content"]], worktreePath: nestedTree }),
+  thread("thread:inner", { projectId: innerProject, shares: [[bob, "read"]] }),
 ];
 const byId = new Map(threads.map((entry) => [entry.id, entry]));
 
@@ -180,6 +185,7 @@ const projects = new Map([
   [shared, project(shared, sharedRoot)],
   [secret, project(secret, secretRoot)],
   [archivedProject, project(archivedProject, archivedRoot)],
+  [innerProject, project(innerProject, innerRoot)],
 ]);
 
 const collaborator = (id: CollaboratorId, revoked = false): Collaborator => ({
@@ -404,7 +410,9 @@ it.effect("derives visible projects and launch rights from live direct shares", 
   Effect.gen(function* () {
     const access = yield* ThreadAccessService.ThreadAccessService;
     // The archived share still shows its project; the deleted one does not count.
-    expect(yield* access.visibleProjectIds(bob)).toEqual(new Set([shared, archivedProject]));
+    expect(yield* access.visibleProjectIds(bob)).toEqual(
+      new Set([shared, archivedProject, innerProject]),
+    );
     expect(yield* access.canLaunchInProject(bob, shared)).toBe(true);
     // Only an archived `read_fork` share there: not enough to start fresh work.
     expect(yield* access.canLaunchInProject(bob, archivedProject)).toBe(false);
@@ -927,6 +935,7 @@ it.effect("sees direct shares and their subagents, never a fork or another's thr
         [ThreadId.make("thread:own-tree"), "write_full"],
         [ThreadId.make("thread:shared-tree"), "write_full"],
         [ThreadId.make("thread:nested"), "write_content"],
+        [ThreadId.make("thread:inner"), "read"],
       ]),
     );
     expect([...(yield* access.visibleThreads(carol)).keys()]).toEqual([
@@ -955,6 +964,27 @@ it.effect("removes or switches a worktree only when every thread on it is the co
     expect(yield* access.mayChangeCheckout(bob, sharedRoot)).toBe(false);
     expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), worktree)).toBe(true);
     expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), sharedRoot)).toBe(false);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("finds a nested shared project's folder among that project's own roots", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const target = NodePath.join(innerRoot, "src");
+    const rootOf = (projectId?: ProjectId) =>
+      access
+        .visibleRootFor(bob, target, projectId)
+        .pipe(Effect.map((root) => Option.getOrUndefined(root)?.rootPath));
+    // Asset signing takes the outermost; a launch or change in the inner project needs its own.
+    expect(yield* rootOf()).toBe(sharedRoot);
+    expect(yield* rootOf(innerProject)).toBe(innerRoot);
+    expect(yield* rootOf(shared)).toBe(sharedRoot);
+    expect(yield* rootOf(secret)).toBeUndefined();
+    expect(
+      Option.isNone(
+        yield* access.visibleRootFor(bob, NodePath.join(sharedRoot, "src"), innerProject),
+      ),
+    ).toBe(true);
   }).pipe(Effect.provide(layerAccess())),
 );
 

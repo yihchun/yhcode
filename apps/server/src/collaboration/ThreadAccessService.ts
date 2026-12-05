@@ -209,12 +209,14 @@ export class ThreadAccessService extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<boolean, ThreadAccessError>;
     /**
-     * The visible project or worktree root `path` resolves inside, symlinks followed, or none.
-     * Reads use this; writes use `writableThreadForCwd`.
+     * The outermost visible project or worktree root `path` resolves inside, symlinks followed,
+     * or none; with `projectId`, only that project's roots count, since a shared project may sit
+     * inside another. Reads use this; writes use `writableThreadForCwd`.
      */
     readonly visibleRootFor: (
       collaboratorId: CollaboratorId,
       path: string,
+      projectId?: ProjectId,
     ) => Effect.Effect<
       Option.Option<{ readonly projectId: ProjectId; readonly rootPath: string }>,
       ThreadAccessError
@@ -611,8 +613,11 @@ const make = Effect.gen(function* () {
   const visibleRootFor = Effect.fnUntraced(function* (
     collaboratorId: CollaboratorId,
     target: string,
+    projectId?: ProjectId,
   ) {
-    const shared = yield* sharedThreads(collaboratorId);
+    const shared = (yield* sharedThreads(collaboratorId)).filter(
+      ({ thread }) => projectId === undefined || thread.projectId === projectId,
+    );
     if (shared.length === 0) return Option.none();
     const candidates = new Map<string, ProjectId>();
     // Shared threads often share a project; read each project's root once.

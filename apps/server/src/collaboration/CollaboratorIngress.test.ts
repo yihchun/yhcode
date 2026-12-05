@@ -35,9 +35,9 @@ const layer = Layer.mock(ThreadAccessService)({
         [fullThread, { access: "write_full" as const, projectId: sharedProject }],
       ]),
     ),
-  visibleRootFor: (_collaboratorId, path) =>
+  visibleRootFor: (_collaboratorId, path, projectId) =>
     Effect.succeed(
-      path === "/work/shared"
+      path === "/work/shared" && (projectId === undefined || projectId === sharedProject)
         ? Option.some({ projectId: sharedProject, rootPath: path })
         : Option.none(),
     ),

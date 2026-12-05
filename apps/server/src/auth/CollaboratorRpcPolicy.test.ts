@@ -74,9 +74,11 @@ const makeHarness = Effect.gen(function* () {
           ),
         ),
       // `escape` stands for a link in the shared folder that resolves out of it.
-      visibleRootFor: (_collaboratorId, path) =>
+      visibleRootFor: (_collaboratorId, path, projectId) =>
         Effect.succeed(
-          path.startsWith(sharedRoot) && !path.startsWith(`${sharedRoot}/escape`)
+          path.startsWith(sharedRoot) &&
+            !path.startsWith(`${sharedRoot}/escape`) &&
+            (projectId === undefined || projectId === ProjectId.make("project:shared"))
             ? Option.some({ projectId: ProjectId.make("project:shared"), rootPath: sharedRoot })
             : Option.none(),
         ),

@@ -48,8 +48,7 @@ const isVisibleRootOf = Effect.fnUntraced(function* (
   projectId: ProjectId,
   worktreePath: string,
 ) {
-  const root = yield* access.visibleRootFor(collaboratorId, worktreePath);
-  return Option.isSome(root) && root.value.projectId === projectId;
+  return Option.isSome(yield* access.visibleRootFor(collaboratorId, worktreePath, projectId));
 });
 
 export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClientCommand")(

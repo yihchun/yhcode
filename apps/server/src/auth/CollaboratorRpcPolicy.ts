@@ -576,11 +576,15 @@ export const makeCollaboratorRpcGate = (
     }
     const belongs =
       rule.forThread?.inProject === true
-        ? Effect.zipWith(
-            access.visibleThreads(collaboratorId),
-            access.visibleRootFor(collaboratorId, cwd),
-            (visible, root) =>
-              Option.isSome(root) && visible.get(forThreadId)?.projectId === root.value.projectId,
+        ? access.visibleThreads(collaboratorId).pipe(
+            Effect.flatMap((visible) => {
+              const projectId = visible.get(forThreadId)?.projectId;
+              return projectId === undefined
+                ? Effect.succeed(false)
+                : access
+                    .visibleRootFor(collaboratorId, cwd, projectId)
+                    .pipe(Effect.map(Option.isSome));
+            }),
           )
         : access.isThreadWorkspace(forThreadId, cwd);
     if (!(yield* belongs)) {
