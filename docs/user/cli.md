@@ -14,7 +14,7 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 | `t3 up`                  | Interactive setup for remote access (T3 Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`). |
 | `t3 connect`             | Manage T3 Connect (`t3 connect`, `status`, `login`, `logout`, `link`, `unlink`).                                                 |
 | `t3 status`              | Show how other devices can reach this host (`--json`).                                                                           |
-| `t3 pair`                | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                    |
+| `t3 pair`                | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`, `--collaborator <id> [--read-only]`).               |
 
 ## Background service and updates
 
@@ -26,20 +26,20 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Threads, projects, and workflows
 
-| Command       | Description                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t3 thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `t3 project`  | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                  |
-| `t3 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                        |
+| Command       | Description                                                                                                                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t3 thread`   | Script threads on the host (`start`, `send`, `show`, `list`, and [`share`/`unshare`/`shares`](./collaborators.md); supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
+| `t3 project`  | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                                                                        |
+| `t3 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                              |
 
 ## Environments, auth, themes, and policy
 
-| Command          | Description                                                                                                                                                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t3 environment` | Link or manage peer environments (`t3 environment link <addr> --pairing-code <code> --access <mode>`, `--allow-plaintext`, `--from <file>`).                                            |
-| `t3 auth`        | Manage pairing codes, sessions, T3 Connect device approvals, and offline key recovery (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`, `recover`). |
-| `t3 theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                     |
-| `t3 policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                               |
+| Command          | Description                                                                                                                                                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t3 environment` | Link or manage peer environments (`t3 environment link <addr> --pairing-code <code> --access <mode>`, `--allow-plaintext`, `--from <file>`).                                                                                                                |
+| `t3 auth`        | Manage pairing codes, sessions, T3 Connect device approvals, and offline key recovery (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`, `recover`, and [`collaborator list/create/update/revoke`](./collaborators.md)). |
+| `t3 theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                                                                         |
+| `t3 policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                                                                                   |
 
 ## Diagnostics and maintenance
 

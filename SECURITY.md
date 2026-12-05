@@ -28,6 +28,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Anyone who reaches the port                                                                      | Network                                                                  | Read the environment descriptor, pair with a valid one-time credential, run OAuth flows. Nothing else.                                                                                                                   |
 | Full-scope client (desktop, paired browser or phone, `t3 auth session issue`, T3 Connect device) | Pairing, token exchange, Connect mint                                    | Everything the server's OS user can do. This is the default grant.                                                                                                                                                       |
 | Narrow client                                                                                    | Pairing link with explicit scopes                                        | Only the RPCs and routes its scopes allow. Can never widen its own grant.                                                                                                                                                |
+| Collaborator (a named person the owner shares threads with)                                      | Pairing link or Peer Link code bound to that collaborator                | Only threads shared with them, and what each share's level allows. `read` runs nothing on the host; every higher level drives the host's agents. See [Collaborators](#collaborators).                                    |
 | MCP client (outside agent, subject `mcp-client`)                                                 | OAuth on `/mcp`                                                          | Only `/mcp`, within a read-only grant or a runtime-mode ceiling. Every other route rejects it.                                                                                                                           |
 | Linked environment (peer link)                                                                   | OAuth client `t3code-peer-link`                                          | Work it starts carries its `linkOrigin` and never exceeds the access it was paired with. A thread moved here arrives the same way; only a user of this environment can adopt it, which lifts that limit for that thread. |
 | Agent run by T3                                                                                  | Thread's runtime mode and thread credential                              | Within its runtime mode, managed policy, and the MCP access declared per tool.                                                                                                                                           |
@@ -37,6 +38,31 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | T3 Connect relay                                                                                 | Environment link                                                         | Trusted broker for mint requests. It never sees environment session tokens. With `requireConnectDeviceApproval` on, a new device key also needs approval from someone with `access:write`.                               |
 | Managed policy                                                                                   | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
 | Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
+
+## Collaborators
+
+Collaborators are named people the owner shares single threads with, each share
+at one of four levels. Only `read` is a security boundary:
+
+- **`read`** is real isolation. The collaborator sees the shared thread, its
+  subagents and the files under that thread's project or worktree, and nothing
+  else. Nothing they can do starts a turn, a terminal, a file write, a Git or
+  pull request change, a device or preview action, or speech on the host's
+  keys.
+- **`read_fork`, `write_content` and `write_full`** are not. Each lets the
+  collaborator make an agent run on the host as the host's OS user, with the
+  host's provider credentials and filesystem, and a prompt is enough to steer
+  that agent anywhere its runtime mode allows. Above `read`, T3 Code keeps a
+  trusted teammate to their threads and out of host administration (settings,
+  providers, access, relay), stops `write_content` from settling, archiving or
+  deleting the owner's thread, holds their agents to the runtime-mode ceiling
+  the owner sets for them (below Full access they can answer an agent's
+  questions but not approve its tools), and records who sent each prompt. None of that holds against a malicious collaborator. Isolation
+  from one needs a separate OS user, container or VM.
+
+Unsharing, revoking and turning collaborator sharing off end the collaborator's
+open streams, sockets, downloads and MCP calls at once. Signed asset URLs minted
+for a collaborator are checked again on every use, unlike the owner's.
 
 ## A real finding crosses one of these
 
@@ -53,7 +79,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
    proposing messages, or surviving a closed or replaced share.
 5. **Revocation that doesn't take effect.** A revoked session, device key,
    pairing link, or peer link that still works. Documented exception: signed
-   asset URLs last until they expire.
+   asset URLs last until they expire, except those minted for a collaborator.
 6. **Credential exposure.** Tokens or secrets reaching logs, traces, telemetry,
    the relay, socket URLs (outside short-lived tickets), the access read model,
    or error messages. A token sent to an address that has not answered as the
@@ -64,7 +90,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 8. **Client-side code execution.** Untrusted content running script in the web
    origin, the desktop renderer, or with access to preload or IPC.
 9. **Filesystem writes escaping workspace path rules.** Reads are separate:
-   `filesystem:read` intentionally covers the whole OS account.
+   `filesystem:read` intentionally covers the whole OS account, except for a
+   collaborator, whose reads stay inside the roots of threads shared with them.
+10. **Collaborator escape.** A collaborator's session or link reading a thread,
+    project or file that was not shared with them, acting above a share's level
+    through T3 Code's own routes, or keeping access after an unshare, a revoke,
+    or collaborator sharing being turned off. For a `read` collaborator, also
+    anything that makes something run on the host.
 
 ## Intended, not vulnerabilities
 
@@ -102,6 +134,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the stated trust assumption; device approval is the mitigation.
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and
   ignored outside development servers.
+- A collaborator above `read` can make the host's agents run as the host's OS
+  user, with the host's provider credentials and filesystem. A prompt they send
+  to an agent with enough access can therefore reach anything that agent can,
+  including T3 Code's own data directory and `t3 auth session issue`. `read_fork`,
+  `write_content` and `write_full` are guardrails for trusted teammates, not
+  isolation from a malicious one; see [Collaborators](#collaborators).
 - A webhook URL is a credential for one task. Unless the task requires a
   signature, whoever holds the URL can start that task's run, and the request's
   content, within the route's limits, is theirs to choose. It is a finding when
@@ -130,6 +168,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Per-RPC scopes: [`auth/RpcAuthorization.ts`](apps/server/src/auth/RpcAuthorization.ts). It also enforces the scopes [`clientRpcPermissions.ts`](packages/contracts/src/clientRpcPermissions.ts) declares for client UI.
 - MCP: [`auth/McpOAuth.ts`](apps/server/src/auth/McpOAuth.ts), [`mcp/McpToolAccess.ts`](apps/server/src/mcp/McpToolAccess.ts), [`mcp/threadAccess.ts`](apps/server/src/mcp/threadAccess.ts), [`mcp/linkOrigin.ts`](apps/server/src/mcp/linkOrigin.ts)
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts)
+- Collaborators: [`collaboration/ThreadAccessService.ts`](apps/server/src/collaboration/ThreadAccessService.ts), [`auth/CollaboratorRpcPolicy.ts`](apps/server/src/auth/CollaboratorRpcPolicy.ts), the HTTP allowlist in [`auth/http.ts`](apps/server/src/auth/http.ts), [`mcp/McpCollaboratorAccess.ts`](apps/server/src/mcp/McpCollaboratorAccess.ts)
 - Files and assets: [`workspace/WorkspaceFileSystem.ts`](apps/server/src/workspace/WorkspaceFileSystem.ts), [`assets/AssetAccess.ts`](apps/server/src/assets/AssetAccess.ts)
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
