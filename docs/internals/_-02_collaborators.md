@@ -63,7 +63,11 @@ builds on.
 
 `filesystem:read` normally covers the whole OS account
 ([filesystem boundary](./04_environment-auth.md#the-environment-is-the-filesystem-boundary)). A
-collaborator's reads stay inside the roots of the threads shared with them. Signed asset URLs are
+collaborator's reads stay inside the roots of the threads shared with them. Confined reads check
+the root's identity before and after pathname-based `git` and `FileFinder` reads (Node's spawn and
+FileFinder take pathnames, with no `fchdir` or `openat`), so another host process swapping the
+root A→B→A during a read goes undetected; a `read` collaborator cannot modify the host filesystem
+to make that swap. Signed asset URLs are
 normally checked only at mint time; a URL minted for a collaborator carries their grant and is
 checked again on every use. A known gap: a thread's checkpoint `files` lists (paths and line
 counts) still reach a collaborator whose share is a subfolder of a larger repository, although its
