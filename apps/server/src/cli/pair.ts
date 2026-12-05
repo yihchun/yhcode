@@ -567,7 +567,7 @@ const tailscaleFlag = Flag.Boolean("tailscale").pipe(
 const collaboratorFlag = Flag.String("collaborator").pipe(
   Flag.withSchema(CollaboratorId),
   Flag.withDescription(
-    "Pair a collaborator's device (`collab:<id>`, from `t3 auth collaborator list`). Its sessions see only threads shared with it. Levels above read let them run agents as you on this machine: share above read only with people you trust.",
+    "Pair a collaborator's device (`collab:<id>`, from `yhcode auth collaborator list`). Its sessions see only threads shared with it. Levels above read let them run agents as you on this machine: share above read only with people you trust.",
   ),
   Flag.optional,
 );

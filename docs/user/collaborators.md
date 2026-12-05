@@ -17,11 +17,11 @@ Share single threads with teammates who connect to your machine with their own T
 
 For agents on their machine, choose **Invite → Peer Link code…** instead. Both machines need **Settings → Labs → Linked environments**. Their agents then reach only the threads you share, at the lower of the code's level and each share's. The link needs a direct route too, unless you turn on **Peer Links over T3 Connect** in **Settings → Sharing & access → Collaborators**; turning it off again cuts links that use T3 Connect.
 
-On a CLI host: `t3 auth collaborator create "<name>" --access read`, then `t3 pair --collaborator <id>` (add `--read-only` for a read-only link).
+On a CLI host: `yhcode auth collaborator create "<name>" --access read`, then `yhcode pair --collaborator <id>` (add `--read-only` for a read-only link).
 
 ## Share a thread
 
-Open the thread's menu and choose **Share with…**, pick the person and a level, then **Share**. Change a level or **Remove** someone from the same dialog. The thread shows the initials of everyone on it, and each prompt shows who sent it. From the CLI: `t3 thread share <thread> <collaborator> --access <level>`.
+Open the thread's menu and choose **Share with…**, pick the person and a level, then **Share**. Change a level or **Remove** someone from the same dialog. The thread shows the initials of everyone on it, and each prompt shows who sent it. From the CLI: `yhcode thread share <thread> <collaborator> --access <level>`.
 
 Threads a collaborator starts or forks on your machine are **Borrowed**. Use **Show borrowed** / **Hide borrowed** to keep them out of your list, or **Move to Collaboration** to list one with your own threads.
 
@@ -31,4 +31,4 @@ Shared threads appear in your sidebar like any other. Below Send messages, a bar
 
 ## Stop sharing
 
-**Remove** someone in the Share dialog to end their view of that thread at once. To cut someone off everywhere, choose **Revoke** in **Settings → Sharing & access → Collaborators** (or `t3 auth collaborator revoke <id>`): they are signed out, lose every shared thread, and their unused links stop working. Files they already downloaded stay with them.
+**Remove** someone in the Share dialog to end their view of that thread at once. To cut someone off everywhere, choose **Revoke** in **Settings → Sharing & access → Collaborators** (or `yhcode auth collaborator revoke <id>`): they are signed out, lose every shared thread, and their unused links stop working. Files they already downloaded stay with them.

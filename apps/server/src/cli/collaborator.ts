@@ -158,7 +158,7 @@ const createCommand = Command.make("create", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    `Add a collaborator. Pair their device with \`t3 pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
+    `Add a collaborator. Pair their device with \`yhcode pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
   ),
   Command.withHandler((flags) =>
     withRunningServer(flags, (client) =>
