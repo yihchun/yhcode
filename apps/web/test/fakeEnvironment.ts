@@ -599,26 +599,35 @@ const session: EnvironmentConnectionLease["session"] = {
   closed: Effect.never,
 };
 
+let refuseAsAccessEnded = false;
+
 /** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
-    // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
-        prepared: {
-          environmentId: ENVIRONMENT_ID,
-          label: descriptor.label,
-          httpBaseUrl: window.location.origin,
-          socketUrl: window.location.origin.replace(/^http/, "ws"),
-          httpAuthorization: null,
-          target: entry.target,
-        },
-        session,
-        refusedRouteIds: [],
-      }),
-    ),
+    refuseAsAccessEnded
+      ? // Loaded here: the connection barrel imports the driver module that tests mock with this file.
+        Effect.promise(() => import("@t3tools/client-runtime/connection")).pipe(
+          Effect.flatMap(({ collaboratorAccessEndedError }) =>
+            Effect.fail(collaboratorAccessEndedError({ via: "direct" })),
+          ),
+        )
+      : // Like the real driver, a connection is not up until its session is ready.
+        session.ready.pipe(
+          Effect.as({
+            prepared: {
+              environmentId: ENVIRONMENT_ID,
+              label: descriptor.label,
+              httpBaseUrl: window.location.origin,
+              socketUrl: window.location.origin.replace(/^http/, "ws"),
+              httpAuthorization: null,
+              target: entry.target,
+            },
+            session,
+            refusedRouteIds: [],
+          }),
+        ),
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };
@@ -655,6 +664,9 @@ export function installFakeEnvironment(
      * session acts as, so reset its auth bootstrap around a test that sets this.
      */
     readonly collaborator?: CollaboratorSessionSummary;
+    /** The host refuses the socket because this collaborator's access ended. */
+    readonly accessEnded?: true;
+    readonly supportsIssues?: true;
   },
 ): Disposable {
   const collaborator = options?.collaborator;
@@ -663,7 +675,8 @@ export function installFakeEnvironment(
   baseServerConfig = {
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
-      fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+      options?.supportsIssues === true ||
+        fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
@@ -679,6 +692,7 @@ export function installFakeEnvironment(
     })),
   ];
   holdCommand = options?.holdCommand ?? (() => false);
+  refuseAsAccessEnded = options?.accessEnded === true;
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.origin !== window.location.origin) return realFetch(input, init);
@@ -709,6 +723,7 @@ export function installFakeEnvironment(
       projects = [project];
       holdCommand = () => false;
       configGate = null;
+      refuseAsAccessEnded = false;
       pendingDispatches = [];
       pendingAssetUrls = [];
     },

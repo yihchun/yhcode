@@ -140,6 +140,8 @@ type ServerAuthGateState =
       status: "requires-auth";
       auth: AuthSessionState["auth"];
       errorMessage?: string;
+      /** The cookie was this host's own, for a collaborator whose access the owner ended. */
+      collaboratorAccessEnded?: true;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -349,6 +351,7 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
     return {
       status: "requires-auth",
       auth: currentSession.auth,
+      ...(currentSession.collaboratorAccessEnded ? { collaboratorAccessEnded: true as const } : {}),
     };
   }
 

@@ -21,6 +21,8 @@ import {
   useQuietThreadShell,
 } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
+import { accessEndedEnvironmentsAtom } from "../state/collaborators";
+import { CollaboratorAccessEndedState } from "./NoProjectsHero";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
@@ -80,6 +82,10 @@ export function ThreadRouteView({
     environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
   );
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(shellStatus);
+  const accessEnded =
+    useAtomValue(accessEndedEnvironmentsAtom).find(
+      (environment) => environment.environmentId === serverThreadRef?.environmentId,
+    ) ?? null;
   const draftThread = useComposerDraftStore((store) =>
     serverThreadRef ? store.getDraftThreadByRef(serverThreadRef) : null,
   );
@@ -227,6 +233,9 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
+  } else if (accessEnded !== null) {
+    // The host dropped this collaborator's rows, so the thread reads as missing; say why.
+    view = <CollaboratorAccessEndedState environmentLabel={accessEnded.label} />;
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {

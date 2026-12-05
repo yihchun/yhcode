@@ -104,6 +104,7 @@ export function createRemoteEnvironmentProjectionAtoms(input: {
         connection.i18nError === previousConnection?.i18nError &&
         connection.traceId === previousConnection?.traceId &&
         connection.awaitingApproval === previousConnection?.awaitingApproval &&
+        connection.accessEnded === previousConnection?.accessEnded &&
         serverConfig === previousServerConfig
       ) {
         return previous;
@@ -119,6 +120,7 @@ export function createRemoteEnvironmentProjectionAtoms(input: {
           : {}),
         connectionErrorTraceId: connection.traceId,
         ...(connection.awaitingApproval ? { connectionAwaitingApproval: true as const } : {}),
+        ...(connection.accessEnded ? { connectionAccessEnded: true as const } : {}),
         serverConfig,
       };
       return previous;

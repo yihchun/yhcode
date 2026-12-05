@@ -1,4 +1,5 @@
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { UserXIcon } from "lucide-react";
 import type { AuthSessionState } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -34,10 +35,13 @@ export function PairingRouteSurface({
   auth,
   initialErrorMessage,
   onAuthenticated,
+  accessEnded = false,
 }: {
   auth: AuthSessionState["auth"];
   initialErrorMessage?: string;
   onAuthenticated: () => void;
+  /** This browser was a collaborator whose access the owner ended; a new link still works. */
+  accessEnded?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -96,6 +100,15 @@ export function PairingRouteSurface({
       />
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+        {accessEnded ? (
+          <Alert variant="warning">
+            <UserXIcon />
+            <AlertTitle>{gt`Your access to this environment ended`}</AlertTitle>
+            <AlertDescription>
+              {gt`The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.`}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="pairing-token">
             <T>Pairing token</T>

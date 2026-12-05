@@ -169,6 +169,20 @@ describe("resolveInitialServerAuthGateState", () => {
     ]);
   });
 
+  it("tells the pairing page a collaborator's access ended", async () => {
+    await installAuthApi({
+      session: () => ({ ...unauthenticatedSession(LOOPBACK_AUTH), collaboratorAccessEnded: true }),
+    });
+
+    const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+    await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
+      status: "requires-auth",
+      auth: LOOPBACK_AUTH,
+      collaboratorAccessEnded: true,
+    });
+  });
+
   it("retries the desktop bootstrap while the backend is still unreachable", async () => {
     const nextSession = sequence(
       unauthenticatedSession(DESKTOP_AUTH),

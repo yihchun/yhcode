@@ -9,6 +9,8 @@ export interface EnvironmentRuntimeState {
   readonly connectionErrorTraceId: string | null;
   /** Reconnecting only because the host has not approved this device yet. */
   readonly connectionAwaitingApproval?: true;
+  /** The host ended this collaborator's access; nothing retries and its threads are gone. */
+  readonly connectionAccessEnded?: true;
   readonly serverConfig: ServerConfig | null;
 }
 

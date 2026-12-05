@@ -333,16 +333,20 @@ export function createEnvironmentSummaryAtoms(input: {
     );
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   });
+  // Pull requests and issues are the owner's; the host refuses every such call from a collaborator.
+  const ownedServerConfig = (presentation: EnvironmentPresentation | null) =>
+    presentation?.entry.target.collaboratorId === undefined
+      ? (presentation?.serverConfig ?? null)
+      : null;
   const pullRequestsSupportedAtom = Atom.make((get) =>
     get(environmentIdsAtom).some(
-      (environmentId) =>
-        (get(input.presentationAtom(environmentId))?.serverConfig ?? null) !== null,
+      (environmentId) => ownedServerConfig(get(input.presentationAtom(environmentId))) !== null,
     ),
   );
   const issuesSupportedAtom = Atom.make((get) =>
     get(environmentIdsAtom).some(
       (environmentId) =>
-        get(input.presentationAtom(environmentId))?.serverConfig?.environment.capabilities
+        ownedServerConfig(get(input.presentationAtom(environmentId)))?.environment.capabilities
           .issues === true,
     ),
   );

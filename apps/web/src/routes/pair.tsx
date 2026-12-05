@@ -52,6 +52,7 @@ function PairRouteView() {
         window.location.reload();
       }}
       {...(authGateState.errorMessage ? { initialErrorMessage: authGateState.errorMessage } : {})}
+      accessEnded={authGateState.collaboratorAccessEnded === true}
     />
   );
 }

@@ -536,6 +536,26 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     }),
   });
 
+  if (routeEnvironmentRuntime?.connectionAccessEnded) {
+    const environment = routeEnvironment?.environmentLabel ?? environmentId;
+    // The host dropped this collaborator's threads, so neither Retry nor Reconnect can help.
+    return withInspectorHeader(
+      <ThreadRouteMessage
+        title={gt`Your access to ${{ environment }} ended`}
+        detail={gt`The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.`}
+        subtitle={environment}
+      >
+        <ThreadRouteButton
+          tone="secondary"
+          label={gt`Connections`}
+          onPress={() => {
+            void navigation.navigate("Connections");
+          }}
+        />
+      </ThreadRouteMessage>,
+    );
+  }
+
   // Once an attempt has failed, later attempts show on the wait screen instead of the loading screen.
   if (connectionWait === "unreachable" || (connectionWait === "connecting" && waitedBefore)) {
     return withInspectorHeader(

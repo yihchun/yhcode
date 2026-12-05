@@ -41,10 +41,14 @@ const ALICE = {
   initials: "AC",
 };
 
-async function openAsCollaborator(threads: ReadonlyArray<FakeThread>, path: string) {
+async function openAsCollaborator(
+  threads: ReadonlyArray<FakeThread>,
+  path: string,
+  options: Omit<NonNullable<Parameters<typeof installFakeEnvironment>[1]>, "collaborator"> = {},
+) {
   // The page remembers who its session acts as, so it must read the collaborator afresh.
   __resetServerAuthBootstrapForTests();
-  const environment = installFakeEnvironment(threads, { collaborator: ALICE });
+  const environment = installFakeEnvironment(threads, { ...options, collaborator: ALICE });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -86,4 +90,18 @@ it("lands a collaborator who cannot start threads on their shared threads, not a
   await expect.element(page.getByText("Threads shared with you")).toBeVisible();
   expect(page.getByRole("button", { name: "Add project" }).query()).toBeNull();
   expect(page.getByRole("textbox").query()).toBeNull();
+});
+
+it("offers a collaborator no pull requests or issues, which are the owner's", async () => {
+  const thread = { ...threadWithHistory("shared", 1), threadAccess: "write_content" as const };
+  await using _app = await openAsCollaborator([thread], `/${ENVIRONMENT_ID}/${thread.id}`, {
+    supportsIssues: true,
+  });
+  await expect.element(page.getByText("Answer 0 for shared.")).toBeVisible();
+  // The phone-width sidebar is off-canvas, outside the accessibility tree.
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-label="Usage"]')).not.toBeNull(),
+  );
+  expect(document.querySelector('button[aria-label="Pull requests"]')).toBeNull();
+  expect(document.querySelector('button[aria-label="Issues"]')).toBeNull();
 });

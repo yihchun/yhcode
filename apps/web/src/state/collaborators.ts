@@ -1,6 +1,7 @@
 import { createCollaboratorEnvironmentAtoms } from "@t3tools/client-runtime/state/collaborators";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -100,3 +101,28 @@ export const onlyCollaboratorEnvironmentsAtom = Atom.make((get) => {
   const ids = [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))];
   return ids.length > 0 && ids.every((id) => get(collaboratorEnvironment.viewer(id)) !== null);
 }).pipe(Atom.withLabel("collaborators:only-collaborator"));
+
+export interface AccessEndedEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
+/** Environments whose host ended this client's collaborator access; their rows are gone. */
+export const accessEndedEnvironmentsAtom = Atom.make((get) => {
+  const next: Array<AccessEndedEnvironment> = [];
+  for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
+    if (presentation.connection.accessEnded === true) {
+      next.push({ environmentId, label: presentation.entry.target.label });
+    }
+  }
+  const previous = Option.getOrNull(get.self<ReadonlyArray<AccessEndedEnvironment>>());
+  return previous !== null &&
+    previous.length === next.length &&
+    next.every(
+      (entry, index) =>
+        entry.environmentId === previous[index]!.environmentId &&
+        entry.label === previous[index]!.label,
+    )
+    ? previous
+    : next;
+}).pipe(Atom.withLabel("collaborators:access-ended"));

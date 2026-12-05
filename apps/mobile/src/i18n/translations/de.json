@@ -12782,6 +12782,7 @@
   "004a7c346792b455": [["environment"], " nicht erreichbar"],
   "b0ef7fe4b1bf4c1d": "Der Thread wird geöffnet, sobald die Verbindung steht.",
   "4f612bf1873cfdc6": "Erneuter Versuch…",
+  "9d34a23e813e610e": "Der Besitzer hat dich entfernt oder die Freigabe ausgeschaltet. Bitte um einen neuen Kopplungslink, um wieder Zugriff zu bekommen.",
   "4e7c2a355bae7758": ["Subagent von ", ["title"]],
   "6dc6e15aee107fc5": ["Von ", ["origin"]],
   "41205c2f80ac7c09": "Thread konnte nicht fortgesetzt werden",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { CollaboratorId, EnvironmentId, type ServerConfig } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
@@ -87,6 +87,51 @@ describe("environment summary subscriptions", () => {
       expect(h.registry.get(h.environmentsAtom)).toEqual([]);
     } finally {
       stop();
+      h.registry.dispose();
+    }
+  });
+});
+
+describe("owner-only summaries", () => {
+  it("offers pull requests and issues only where this client is the owner", () => {
+    const h = harness();
+    const asCollaborator = (environmentId: EnvironmentId) => {
+      const base = entry(environmentId);
+      return {
+        ...base,
+        target: new PrimaryConnectionTarget({
+          ...base.target,
+          collaboratorId: CollaboratorId.make("collab:linus"),
+        }),
+      };
+    };
+    const withIssues = {
+      ...config(),
+      environment: { capabilities: { issues: true }, platform: { machine: "desktop" } },
+    } as ServerConfig;
+    h.registry.set(h.configs(FIRST), withIssues);
+    h.registry.set(h.configs(SECOND), withIssues);
+    const stopPullRequests = h.registry.subscribe(h.pullRequestsSupportedAtom, () => {});
+    const stopIssues = h.registry.subscribe(h.issuesSupportedAtom, () => {});
+    try {
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([[FIRST, asCollaborator(FIRST)]]),
+      });
+      expect(h.registry.get(h.pullRequestsSupportedAtom)).toBe(false);
+      expect(h.registry.get(h.issuesSupportedAtom)).toBe(false);
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([
+          [FIRST, asCollaborator(FIRST)],
+          [SECOND, entry(SECOND)],
+        ]),
+      });
+      expect(h.registry.get(h.pullRequestsSupportedAtom)).toBe(true);
+      expect(h.registry.get(h.issuesSupportedAtom)).toBe(true);
+    } finally {
+      stopPullRequests();
+      stopIssues();
       h.registry.dispose();
     }
   });

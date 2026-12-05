@@ -1,6 +1,6 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
-import { MessageSquareDashedIcon, PlusIcon, UsersIcon } from "lucide-react";
+import { MessageSquareDashedIcon, PlusIcon, UserXIcon, UsersIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -89,6 +89,43 @@ export function SharedThreadsHero() {
             </EmptyHeader>
           </div>
         </Empty>
+      </div>
+    </SidebarInset>
+  );
+}
+
+/** The host ended this collaborator's access; only a new pairing link from the owner helps. */
+export function CollaboratorAccessEndedState({ environmentLabel }: { environmentLabel: string }) {
+  const gt = useGT();
+  return (
+    <Empty size="hero" className="flex-1">
+      <div className="w-full max-w-lg px-8 py-12">
+        <EmptyHeader className="max-w-none">
+          <EmptyMedia variant="icon">
+            <UserXIcon />
+          </EmptyMedia>
+          <EmptyTitle>{gt`Your access to ${{ environment: environmentLabel }} ended`}</EmptyTitle>
+          <EmptyDescription>
+            {gt`The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.`}
+          </EmptyDescription>
+        </EmptyHeader>
+      </div>
+    </Empty>
+  );
+}
+
+export function CollaboratorAccessEndedHero({ environmentLabel }: { environmentLabel: string }) {
+  const gt = useGT();
+  const contentArea = workspaceAreaProps("home", 1, gt`Home`);
+  return (
+    <SidebarInset
+      {...contentArea}
+      role="main"
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+        {isElectron ? <WorkspacePageHeader electron /> : null}
+        <CollaboratorAccessEndedState environmentLabel={environmentLabel} />
       </div>
     </SidebarInset>
   );

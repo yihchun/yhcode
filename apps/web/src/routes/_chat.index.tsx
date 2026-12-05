@@ -6,7 +6,11 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { NoProjectsHero, SharedThreadsHero } from "../components/NoProjectsHero";
+import {
+  CollaboratorAccessEndedHero,
+  NoProjectsHero,
+  SharedThreadsHero,
+} from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
@@ -23,7 +27,11 @@ import {
 import { useEnvironments } from "../state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import { canLaunchInProject } from "@t3tools/client-runtime/collaboration";
-import { collaboratorViewersAtom, onlyCollaboratorEnvironmentsAtom } from "../state/collaborators";
+import {
+  accessEndedEnvironmentsAtom,
+  collaboratorViewersAtom,
+  onlyCollaboratorEnvironmentsAtom,
+} from "../state/collaborators";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -42,6 +50,7 @@ function IndexDraftLanding() {
   const threads = useVisibleThreadShells();
   const viewers = useAtomValue(collaboratorViewersAtom);
   const onlyCollaborator = useAtomValue(onlyCollaboratorEnvironmentsAtom);
+  const accessEnded = useAtomValue(accessEndedEnvironmentsAtom);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
@@ -97,6 +106,9 @@ function IndexDraftLanding() {
       />
     ) : null;
   }
+  // An environment that ended this collaborator's access never bootstraps again.
+  const ended = accessEnded[0];
+  if (ended !== undefined) return <CollaboratorAccessEndedHero environmentLabel={ended.label} />;
   // A pending environment cannot prove the workspace is empty.
   if (!bootstrapped) return null;
   return onlyCollaborator ? <SharedThreadsHero /> : <NoProjectsHero />;
