@@ -117,6 +117,7 @@ const REQUIRED_T3_TABLES = [
 const FIRST_V2_MIGRATION_ID = 55;
 const STAGING_DIR_PREFIX = ".t3-import-staging-";
 const BACKUP_DIR_PREFIX = "pre-t3-import-";
+const MOVE_TRASH_PREFIX = ".t3-mig-trash-";
 const MAX_IMPORT_APPLY_ATTEMPTS = 2;
 const MAX_COPY_DEPTH = 64;
 const COPY_CHUNK_BYTES = 1024 * 1024;
@@ -136,7 +137,10 @@ const ImportRequestMarker = Schema.Struct({
   attempts: Schema.optionalKey(Schema.Int),
   backupDir: Schema.optionalKey(Schema.String),
   hadTargetDb: Schema.optionalKey(Schema.Boolean),
+  backedUpComplete: Schema.optionalKey(Schema.Boolean),
+  installedTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   installedWithoutBackup: Schema.optionalKey(Schema.Array(Schema.String)),
+  restoredTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   phase: Schema.optionalKey(Schema.Literals(["pending", "swapping", "rolling-back", "applied"])),
 });
 const decodeImportRequestMarker = Schema.decodeUnknownEffect(
@@ -257,6 +261,20 @@ const statRegularFileIdentity = (filePath: string): RegularFileIdentity | null =
 
 const OFFLINE_WAL_COPY_MAX_ATTEMPTS = 3;
 
+const createRoStagingResource = () => {
+  const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "yhcode-t3-ro-"));
+  try {
+    NodeFS.chmodSync(tempDir, 0o700);
+  } catch {
+    // Ignore on platforms without POSIX chmod.
+  }
+  return {
+    tempDir,
+    controller: new AbortController(),
+    inFlightCopy: null as Promise<unknown> | null,
+  };
+};
+
 /**
  * Prepares a SQLite open target that never creates `-wal` or `-shm` sidecars in `~/.t3`:
  * live server -> RO, idle clean -> immutable, offline WAL -> verified private temp copy.
@@ -288,18 +306,12 @@ const withZeroTouchSourceTarget = Effect.fn("T3CodeMigration.withZeroTouchSource
     }
 
     const attemptOutcome = yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "yhcode-t3-ro-"));
-        try {
-          NodeFS.chmodSync(tempDir, 0o700);
-        } catch {
-          // Ignore on platforms without POSIX chmod.
-        }
-        return {
-          tempDir,
-          controller: new AbortController(),
-          inFlightCopy: null as Promise<unknown> | null,
-        };
+      Effect.try({
+        try: createRoStagingResource,
+        catch: (cause) =>
+          new T3MigrationError({
+            reason: `Could not create temporary read-only staging directory for ${sourceDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          }),
       }),
       (resource) =>
         Effect.sync(() => {
@@ -1355,6 +1367,204 @@ const sanitizeExportedDatabase = Effect.fn("T3CodeMigration.sanitizeExportedData
             `;
           }
         }
+        // Terminalize active child rows and clear streaming flags so exported mid-turn threads stay consistent.
+        if (tables.has("orchestration_v2_projection_run_attempts")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_run_attempts");
+          if (cols.has("status") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_run_attempts
+              SET status = 'cancelled',
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('pending', 'running')
+            `;
+          } else if (cols.has("status")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_run_attempts
+              SET status = 'cancelled'
+              WHERE status IN ('pending', 'running')
+            `;
+          }
+        }
+        if (tables.has("orchestration_v2_projection_nodes")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_nodes");
+          if (cols.has("status") && cols.has("completed_at") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_nodes
+              SET status = 'cancelled',
+                  completed_at = COALESCE(completed_at, ${nowIso}),
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('pending', 'running', 'waiting')
+            `;
+          } else if (cols.has("status") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_nodes
+              SET status = 'cancelled',
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('pending', 'running', 'waiting')
+            `;
+          }
+        }
+        if (tables.has("orchestration_v2_projection_provider_turns")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_provider_turns");
+          if (cols.has("status") && cols.has("completed_at") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_provider_turns
+              SET status = 'cancelled',
+                  completed_at = COALESCE(completed_at, ${nowIso}),
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('pending', 'running')
+            `;
+          } else if (cols.has("status") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_provider_turns
+              SET status = 'cancelled',
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status IN ('pending', 'running')
+            `;
+          }
+        }
+        if (tables.has("orchestration_v2_projection_turn_items")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_turn_items");
+          if (cols.has("status") && cols.has("updated_at") && cols.has("payload_json")) {
+            const hasType = cols.has("type");
+            if (hasType) {
+              yield* sql`
+                UPDATE orchestration_v2_projection_turn_items
+                SET status = 'cancelled',
+                    updated_at = ${nowIso},
+                    payload_json = CASE
+                      WHEN NOT json_valid(payload_json) THEN payload_json
+                      WHEN json_extract(payload_json, '$.streaming') IS NOT NULL THEN json_set(
+                        payload_json,
+                        '$.status', 'cancelled',
+                        '$.streaming', json('false'),
+                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                        '$.updatedAt', ${nowIso}
+                      )
+                      WHEN type = 'secret_request' AND json_extract(payload_json, '$.secretStatus') = 'pending' THEN json_set(
+                        payload_json,
+                        '$.status', 'cancelled',
+                        '$.secretStatus', 'cancelled',
+                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                        '$.updatedAt', ${nowIso}
+                      )
+                      ELSE json_set(
+                        payload_json,
+                        '$.status', 'cancelled',
+                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                        '$.updatedAt', ${nowIso}
+                      )
+                    END
+                WHERE status IN ('pending', 'running', 'waiting')
+              `;
+            } else {
+              yield* sql`
+                UPDATE orchestration_v2_projection_turn_items
+                SET status = 'cancelled',
+                    updated_at = ${nowIso},
+                    payload_json = CASE
+                      WHEN NOT json_valid(payload_json) THEN payload_json
+                      WHEN json_extract(payload_json, '$.streaming') IS NOT NULL THEN json_set(
+                        payload_json,
+                        '$.status', 'cancelled',
+                        '$.streaming', json('false'),
+                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                        '$.updatedAt', ${nowIso}
+                      )
+                      ELSE json_set(
+                        payload_json,
+                        '$.status', 'cancelled',
+                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                        '$.updatedAt', ${nowIso}
+                      )
+                    END
+                WHERE status IN ('pending', 'running', 'waiting')
+              `;
+            }
+          }
+        }
+        if (tables.has("orchestration_v2_projection_runtime_requests")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_runtime_requests");
+          if (cols.has("status") && cols.has("resolved_at") && cols.has("payload_json")) {
+            const notResumableJson =
+              '{"type":"not_resumable","reason":"Cancelled during T3 Code export."}';
+            yield* sql`
+              UPDATE orchestration_v2_projection_runtime_requests
+              SET status = 'cancelled',
+                  resolved_at = COALESCE(resolved_at, ${nowIso}),
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.resolvedAt', COALESCE(json_extract(payload_json, '$.resolvedAt'), ${nowIso}),
+                      '$.responseCapability', json(${notResumableJson})
+                    )
+                    ELSE payload_json
+                  END
+              WHERE status = 'pending'
+            `;
+          }
+        }
+        if (tables.has("orchestration_v2_projection_messages")) {
+          const cols = yield* tableColumnSet("orchestration_v2_projection_messages");
+          if (cols.has("streaming") && cols.has("updated_at") && cols.has("payload_json")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_messages
+              SET streaming = 0,
+                  updated_at = ${nowIso},
+                  payload_json = CASE
+                    WHEN json_valid(payload_json) THEN json_set(
+                      payload_json,
+                      '$.streaming', json('false'),
+                      '$.updatedAt', ${nowIso}
+                    )
+                    ELSE payload_json
+                  END
+              WHERE streaming != 0
+            `;
+          } else if (cols.has("streaming")) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_messages
+              SET streaming = 0
+              WHERE streaming != 0
+            `;
+          }
+        }
         if (tables.has("orchestration_v2_projection_metadata")) {
           yield* sql`
             DELETE FROM orchestration_v2_projection_metadata
@@ -1881,6 +2091,36 @@ const copyPathLosslessForMove = (src: string, dst: string, depth = 0): void => {
   });
 };
 
+const pathEntryExists = (filePath: string): boolean => {
+  try {
+    NodeFS.lstatSync(filePath);
+    return true;
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw cause;
+  }
+};
+
+const cleanupMoveTrashSiblings = (dirs: ReadonlyArray<string>): void => {
+  for (const dir of new Set(dirs)) {
+    let entries: ReadonlyArray<NodeFS.Dirent>;
+    try {
+      entries = NodeFS.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.name.startsWith(MOVE_TRASH_PREFIX)) continue;
+      try {
+        NodeFS.rmSync(NodePath.join(dir, entry.name), { recursive: true, force: true });
+      } catch {
+        // Best-effort cleanup of tombstone siblings left by interrupted EXDEV moves.
+      }
+    }
+  }
+};
+
 /** Moves a file or directory, falling back to an atomic temp-sibling lossless copy + rename across filesystems (`EXDEV`). */
 export const movePathSafe = (
   src: string,
@@ -1916,7 +2156,20 @@ export const movePathSafe = (
     throw copyError;
   }
   options?.onDestinationPublished?.();
-  rmSync(src, { recursive: true, force: true });
+  // Atomically hide src behind a sibling tombstone before recursive delete so a crash mid-rmSync
+  // never leaves a half-deleted directory at src's live path.
+  const trashSrc = NodePath.join(
+    NodePath.dirname(src),
+    `${MOVE_TRASH_PREFIX}${NodePath.basename(src)}-${NodeCrypto.randomUUID()}`,
+  );
+  let removalPath = src;
+  try {
+    renameSync(src, trashSrc);
+    removalPath = trashSrc;
+  } catch {
+    // Fall back to direct removal if a sibling rename is unsupported.
+  }
+  rmSync(removalPath, { recursive: true, force: true });
 };
 
 const buildFallbackImportSettingsJson = async (
@@ -2263,15 +2516,34 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
     readonly phase: "pending" | "swapping" | "rolling-back";
     readonly backupDir?: string | undefined;
     readonly hadTargetDb?: boolean | undefined;
+    readonly backedUpComplete?: boolean | undefined;
+    readonly installedTargets?: ReadonlyArray<string> | undefined;
     readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
+    readonly restoredTargets?: ReadonlyArray<string> | undefined;
     readonly onEnterSwapping: (
       backupDir: string,
     ) => Effect.Effect<void, T3MigrationError, FileSystem.FileSystem>;
+    readonly onUpdateSwappingSync?: (
+      backupDir: string,
+      progress: {
+        readonly backedUpComplete: boolean;
+        readonly installedTargets: ReadonlyArray<string>;
+      },
+    ) => void;
     readonly onEnterRollingBackSync?: (
       backupDir: string,
       context: {
         readonly hadTargetDb: boolean;
         readonly installedWithoutBackup: ReadonlyArray<string>;
+        readonly restoredTargets: ReadonlyArray<string>;
+      },
+    ) => void;
+    readonly onUpdateRollingBackSync?: (
+      backupDir: string,
+      context: {
+        readonly hadTargetDb: boolean;
+        readonly installedWithoutBackup: ReadonlyArray<string>;
+        readonly restoredTargets: ReadonlyArray<string>;
       },
     ) => void;
     readonly onRollbackRestored?: () => void;
@@ -2302,7 +2574,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
       });
     }
     yield* Effect.sync(() => ensurePrivateDirectory(input.targetStateDir));
-    hadTargetDbBeforeSwap = yield* fs.exists(targetDbPath);
+    hadTargetDbBeforeSwap = yield* Effect.sync(() => pathEntryExists(targetDbPath));
     const targetState = yield* checkpointTargetAndInspect(targetDbPath, {
       readOwnerSessions: input.preserveTargetOwnerSessions,
       requireEmptyTarget: !input.overwrite,
@@ -2356,16 +2628,26 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
 
   const dbSlot = allSlots[0]!;
   const allowedTargets = new Set(allSlots.map((slot) => slot.target));
+  const trashDirs = [
+    input.targetStateDir,
+    input.targetBaseDir,
+    input.stagingDir,
+    stagedUserdata,
+    backupDir,
+    backupUserdata,
+  ];
 
   const performRollbackSync = (
     targetsToRemoveWithoutBackup: ReadonlyArray<string>,
     expectTargetDb: boolean,
+    restoredTargets: Set<string>,
+    onPersistRestored: (nextRestored: ReadonlyArray<string>) => void,
   ): boolean => {
     let allRestored = true;
     for (const target of targetsToRemoveWithoutBackup) {
-      if (!allowedTargets.has(target)) continue;
+      if (!allowedTargets.has(target) || restoredTargets.has(target)) continue;
       const slot = allSlots.find((candidate) => candidate.target === target);
-      if (slot === undefined || NodeFS.existsSync(slot.backup)) continue;
+      if (slot === undefined || pathEntryExists(slot.backup)) continue;
       try {
         NodeFS.rmSync(slot.target, { recursive: true, force: true });
         if (slot.isDb) {
@@ -2378,7 +2660,18 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
       }
     }
     for (const slot of allSlots.toReversed()) {
-      if (!NodeFS.existsSync(slot.backup)) continue;
+      if (restoredTargets.has(slot.target)) {
+        // Already completely restored on an earlier attempt: never remove slot.target, only leftover backup.
+        if (pathEntryExists(slot.backup)) {
+          try {
+            NodeFS.rmSync(slot.backup, { recursive: true, force: true });
+          } catch {
+            allRestored = false;
+          }
+        }
+        continue;
+      }
+      if (!pathEntryExists(slot.backup)) continue;
       try {
         NodeFS.rmSync(slot.target, { recursive: true, force: true });
         if (slot.isDb) {
@@ -2386,12 +2679,18 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
             NodeFS.rmSync(`${slot.target}${suffix}`, { force: true });
           }
         }
-        movePathSafe(slot.backup, slot.target);
+        movePathSafe(slot.backup, slot.target, {
+          onDestinationPublished: () => {
+            restoredTargets.add(slot.target);
+            onPersistRestored([...restoredTargets]);
+          },
+        });
       } catch {
         allRestored = false;
       }
     }
-    if (allSlots.some((slot) => NodeFS.existsSync(slot.backup))) {
+    cleanupMoveTrashSiblings(trashDirs);
+    if (allSlots.some((slot) => pathEntryExists(slot.backup))) {
       allRestored = false;
     }
     if (expectTargetDb && statRegularFileIdentity(targetDbPath) === null) {
@@ -2400,19 +2699,33 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
     return allRestored;
   };
 
+  let rollbackCleanedUp = false;
   yield* Effect.try({
     try: () => {
       if (resumingRollback) {
-        const expectTargetDb = hadTargetDbBeforeSwap || NodeFS.existsSync(dbSlot.backup);
+        const expectTargetDb = hadTargetDbBeforeSwap || pathEntryExists(dbSlot.backup);
+        const restoredTargets = new Set(
+          (input.resume?.restoredTargets ?? []).filter((target) => allowedTargets.has(target)),
+        );
+        const installedWithoutBackup = input.resume?.installedWithoutBackup ?? [];
         const allRestored = performRollbackSync(
-          input.resume?.installedWithoutBackup ?? [],
+          installedWithoutBackup,
           expectTargetDb,
+          restoredTargets,
+          (nextRestored) => {
+            input.resume?.onUpdateRollingBackSync?.(backupDir, {
+              hadTargetDb: expectTargetDb,
+              installedWithoutBackup,
+              restoredTargets: nextRestored,
+            });
+          },
         );
         if (!allRestored) {
           throw new T3MigrationError({
             reason: `Could not finish rolling back interrupted T3 Code migration. Your original data backup is preserved at ${backupDir}.`,
           });
         }
+        rollbackCleanedUp = true;
         input.resume?.onRollbackRestored?.();
         try {
           NodeFS.rmSync(backupDir, { recursive: true, force: true });
@@ -2424,41 +2737,75 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         });
       }
 
+      let backedUpComplete = resumingSwap && input.resume?.backedUpComplete === true;
+      const persistedInstalledTargets = new Set(
+        (input.resume?.installedTargets ?? []).filter((target) => allowedTargets.has(target)),
+      );
       const backedUpTargets = new Set<string>();
-      const installed: Array<string> = [];
-      let backupCreated = NodeFS.existsSync(backupDir);
+      const installed: Array<string> = [...persistedInstalledTargets];
+      let backupCreated = pathEntryExists(backupDir);
       try {
         // Loop 1: back up every target item that still has a staged replacement waiting to install.
-        for (const item of allSlots) {
-          if (!NodeFS.existsSync(item.staged)) continue;
-          if (NodeFS.existsSync(item.target) && !NodeFS.existsSync(item.backup)) {
-            if (!backupCreated) {
-              ensurePrivateDirectory(backupUserdata);
-              backupCreated = true;
-            } else {
-              ensurePrivateDirectory(path.dirname(item.backup));
+        if (!backedUpComplete) {
+          for (const item of allSlots) {
+            if (!pathEntryExists(item.staged)) continue;
+            if (pathEntryExists(item.backup)) {
+              backedUpTargets.add(item.target);
+              // Backup is already complete; remove any stale target left by an interrupted EXDEV move.
+              if (pathEntryExists(item.target)) {
+                NodeFS.rmSync(item.target, { recursive: true, force: true });
+              }
+            } else if (pathEntryExists(item.target)) {
+              if (!backupCreated) {
+                ensurePrivateDirectory(backupUserdata);
+                backupCreated = true;
+              } else {
+                ensurePrivateDirectory(path.dirname(item.backup));
+              }
+              movePathSafe(item.target, item.backup, {
+                onDestinationPublished: () => {
+                  backedUpTargets.add(item.target);
+                },
+              });
             }
-            movePathSafe(item.target, item.backup, {
-              onDestinationPublished: () => {
-                backedUpTargets.add(item.target);
-              },
-            });
-          } else if (NodeFS.existsSync(item.backup)) {
-            backedUpTargets.add(item.target);
-          }
-          if (item.isDb) {
-            for (const suffix of ["-wal", "-shm"]) {
-              NodeFS.rmSync(`${item.target}${suffix}`, { force: true });
+            if (item.isDb) {
+              for (const suffix of ["-wal", "-shm"]) {
+                NodeFS.rmSync(`${item.target}${suffix}`, { force: true });
+              }
             }
           }
+          backedUpComplete = true;
+          input.resume?.onUpdateSwappingSync?.(backupDir, {
+            backedUpComplete: true,
+            installedTargets: [...persistedInstalledTargets],
+          });
         }
 
         // Loop 2: install every remaining staged item into its target location.
         for (const item of allSlots) {
-          if (!NodeFS.existsSync(item.staged)) continue;
+          if (persistedInstalledTargets.has(item.target)) {
+            // Already completely installed on a previous attempt: never overwrite target, only remove leftover staging.
+            if (pathEntryExists(item.staged)) {
+              NodeFS.rmSync(item.staged, { recursive: true, force: true });
+            }
+            continue;
+          }
+          if (!pathEntryExists(item.staged)) continue;
+          if (resumingSwap && pathEntryExists(item.target)) {
+            // Prior attempt crashed after publishing target but before recording installedTargets,
+            // so item.staged is still complete; clear target to prevent ENOTEMPTY on retry.
+            NodeFS.rmSync(item.target, { recursive: true, force: true });
+          }
           movePathSafe(item.staged, item.target, {
             onDestinationPublished: () => {
-              installed.push(item.target);
+              if (!installed.includes(item.target)) {
+                installed.push(item.target);
+              }
+              persistedInstalledTargets.add(item.target);
+              input.resume?.onUpdateSwappingSync?.(backupDir, {
+                backedUpComplete: true,
+                installedTargets: [...persistedInstalledTargets],
+              });
             },
           });
           if (item.isDb) {
@@ -2470,6 +2817,8 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
           }
         }
 
+        cleanupMoveTrashSiblings(trashDirs);
+
         // Never mark applied if targetDbPath is absent (e.g. a crash during a prior rollback left the DB in backupDir).
         if (statRegularFileIdentity(targetDbPath) === null) {
           throw new T3MigrationError({
@@ -2479,12 +2828,14 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
       } catch (swapError) {
         if (!resumingSwap) {
           const installedWithoutBackup = installed.filter((target) => !backedUpTargets.has(target));
+          const restoredTargets = new Set<string>();
           let persistedRollingBack = input.resume?.onEnterRollingBackSync === undefined;
           if (!persistedRollingBack) {
             try {
               input.resume!.onEnterRollingBackSync!(backupDir, {
                 hadTargetDb: hadTargetDbBeforeSwap,
                 installedWithoutBackup,
+                restoredTargets: [],
               });
               persistedRollingBack = true;
             } catch {
@@ -2492,11 +2843,23 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
             }
           }
           if (persistedRollingBack) {
-            const allRestored = performRollbackSync(installedWithoutBackup, hadTargetDbBeforeSwap);
+            const allRestored = performRollbackSync(
+              installedWithoutBackup,
+              hadTargetDbBeforeSwap,
+              restoredTargets,
+              (nextRestored) => {
+                input.resume?.onUpdateRollingBackSync?.(backupDir, {
+                  hadTargetDb: hadTargetDbBeforeSwap,
+                  installedWithoutBackup,
+                  restoredTargets: nextRestored,
+                });
+              },
+            );
             // Preserve backupDir intact if any rollback step failed so no user data is lost.
             if (allRestored) {
+              rollbackCleanedUp = true;
               input.resume?.onRollbackRestored?.();
-              if (backupCreated || NodeFS.existsSync(backupDir)) {
+              if (backupCreated || pathEntryExists(backupDir)) {
                 try {
                   NodeFS.rmSync(backupDir, { recursive: true, force: true });
                 } catch {
@@ -2513,7 +2876,9 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
       isMigrationError(cause)
         ? cause
         : new T3MigrationError({
-            reason: `Could not apply staged T3 Code migration (backup preserved at ${backupDir}): ${cause instanceof Error ? cause.message : String(cause)}`,
+            reason: rollbackCleanedUp
+              ? `Could not apply staged T3 Code migration (rolled back and restored original YHcode data): ${cause instanceof Error ? cause.message : String(cause)}`
+              : `Could not apply staged T3 Code migration (backup preserved at ${backupDir}): ${cause instanceof Error ? cause.message : String(cause)}`,
           }),
   });
 
@@ -2633,7 +2998,10 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
         readonly phase: "pending" | "swapping" | "rolling-back" | "applied";
         readonly backupDir?: string | undefined;
         readonly hadTargetDb?: boolean | undefined;
+        readonly backedUpComplete?: boolean | undefined;
+        readonly installedTargets?: ReadonlyArray<string> | undefined;
         readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
+        readonly restoredTargets?: ReadonlyArray<string> | undefined;
       }) =>
         encodeImportRequestMarker({
           stagingDir,
@@ -2646,9 +3014,16 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
           phase: next.phase,
           ...(next.backupDir === undefined ? {} : { backupDir: next.backupDir }),
           ...(next.hadTargetDb === undefined ? {} : { hadTargetDb: next.hadTargetDb }),
+          ...(next.backedUpComplete === undefined
+            ? {}
+            : { backedUpComplete: next.backedUpComplete }),
+          ...(next.installedTargets === undefined
+            ? {}
+            : { installedTargets: next.installedTargets }),
           ...(next.installedWithoutBackup === undefined
             ? {}
             : { installedWithoutBackup: next.installedWithoutBackup }),
+          ...(next.restoredTargets === undefined ? {} : { restoredTargets: next.restoredTargets }),
         }).pipe(
           Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
           Effect.mapError(
@@ -2658,6 +3033,34 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
               }),
           ),
         );
+
+      const writeOfflineRollingBackSync = (
+        backupDir: string,
+        context: {
+          readonly hadTargetDb: boolean;
+          readonly installedWithoutBackup: ReadonlyArray<string>;
+          readonly restoredTargets: ReadonlyArray<string>;
+        },
+      ) => {
+        recordedBackup = backupDir;
+        writeMarkerAtomicSync(
+          files.request,
+          encodeImportRequestMarkerSync({
+            stagingDir,
+            requestedAt,
+            requestId,
+            sourceDbPath: verified.sourceDbPath,
+            overwrite,
+            preserveTargetOwnerSessions: false,
+            attempts: 1,
+            backupDir,
+            hadTargetDb: context.hadTargetDb,
+            installedWithoutBackup: context.installedWithoutBackup,
+            restoredTargets: context.restoredTargets,
+            phase: "rolling-back",
+          }),
+        );
+      };
 
       yield* persistMarker({ phase: "pending" }).pipe(
         Effect.andThen(
@@ -2679,7 +3082,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
                     }),
                   ),
                 ),
-              onEnterRollingBackSync: (backupDir, context) => {
+              onUpdateSwappingSync: (backupDir, progress) => {
                 recordedBackup = backupDir;
                 writeMarkerAtomicSync(
                   files.request,
@@ -2692,12 +3095,14 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
                     preserveTargetOwnerSessions: false,
                     attempts: 1,
                     backupDir,
-                    hadTargetDb: context.hadTargetDb,
-                    installedWithoutBackup: context.installedWithoutBackup,
-                    phase: "rolling-back",
+                    backedUpComplete: progress.backedUpComplete,
+                    installedTargets: progress.installedTargets,
+                    phase: "swapping",
                   }),
                 );
               },
+              onEnterRollingBackSync: writeOfflineRollingBackSync,
+              onUpdateRollingBackSync: writeOfflineRollingBackSync,
               onRollbackRestored: () => {
                 rollbackRestored = true;
               },
@@ -3227,7 +3632,10 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       readonly phase: "pending" | "swapping" | "rolling-back" | "applied";
       readonly backupDir?: string | undefined;
       readonly hadTargetDb?: boolean | undefined;
+      readonly backedUpComplete?: boolean | undefined;
+      readonly installedTargets?: ReadonlyArray<string> | undefined;
       readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
+      readonly restoredTargets?: ReadonlyArray<string> | undefined;
     }) =>
       encodeImportRequestMarker({
         stagingDir: expectedStaging,
@@ -3240,9 +3648,12 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         phase: next.phase,
         ...(next.backupDir === undefined ? {} : { backupDir: next.backupDir }),
         ...(next.hadTargetDb === undefined ? {} : { hadTargetDb: next.hadTargetDb }),
+        ...(next.backedUpComplete === undefined ? {} : { backedUpComplete: next.backedUpComplete }),
+        ...(next.installedTargets === undefined ? {} : { installedTargets: next.installedTargets }),
         ...(next.installedWithoutBackup === undefined
           ? {}
           : { installedWithoutBackup: next.installedWithoutBackup }),
+        ...(next.restoredTargets === undefined ? {} : { restoredTargets: next.restoredTargets }),
       }).pipe(
         Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
         Effect.mapError(
@@ -3257,7 +3668,10 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       phase,
       backupDir: expectedBackup,
       hadTargetDb: marker.hadTargetDb,
+      backedUpComplete: marker.backedUpComplete,
+      installedTargets: marker.installedTargets,
       installedWithoutBackup: marker.installedWithoutBackup,
+      restoredTargets: marker.restoredTargets,
     });
 
     yield* Effect.logInfo("Applying staged T3 Code migration while database is closed.", {
@@ -3266,6 +3680,34 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
     });
     let enteredSwapping = inCriticalPhase;
     let rollbackRestored = false;
+    const writeRequestedRollingBackSync = (
+      backupDir: string,
+      context: {
+        readonly hadTargetDb: boolean;
+        readonly installedWithoutBackup: ReadonlyArray<string>;
+        readonly restoredTargets: ReadonlyArray<string>;
+      },
+    ) => {
+      enteredSwapping = true;
+      expectedBackup = backupDir;
+      writeMarkerAtomicSync(
+        files.request,
+        encodeImportRequestMarkerSync({
+          stagingDir: expectedStaging,
+          requestedAt: marker.requestedAt,
+          ...(marker.requestId === undefined ? {} : { requestId: marker.requestId }),
+          ...(marker.sourceDbPath === undefined ? {} : { sourceDbPath: marker.sourceDbPath }),
+          overwrite,
+          preserveTargetOwnerSessions,
+          attempts,
+          backupDir,
+          hadTargetDb: context.hadTargetDb,
+          installedWithoutBackup: context.installedWithoutBackup,
+          restoredTargets: context.restoredTargets,
+          phase: "rolling-back",
+        }),
+      );
+    };
     const applyOutcome = yield* applyStagedImport({
       stagingDir: expectedStaging,
       targetStateDir: resolvedStateDir,
@@ -3277,7 +3719,10 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         phase,
         backupDir: expectedBackup,
         hadTargetDb: marker.hadTargetDb,
+        backedUpComplete: marker.backedUpComplete,
+        installedTargets: marker.installedTargets,
         installedWithoutBackup: marker.installedWithoutBackup,
+        restoredTargets: marker.restoredTargets,
         onEnterSwapping: (backupDir) =>
           persistMarker({ phase: "swapping", backupDir }).pipe(
             Effect.tap(() =>
@@ -3287,7 +3732,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
               }),
             ),
           ),
-        onEnterRollingBackSync: (backupDir, context) => {
+        onUpdateSwappingSync: (backupDir, progress) => {
           enteredSwapping = true;
           expectedBackup = backupDir;
           writeMarkerAtomicSync(
@@ -3301,12 +3746,14 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
               preserveTargetOwnerSessions,
               attempts,
               backupDir,
-              hadTargetDb: context.hadTargetDb,
-              installedWithoutBackup: context.installedWithoutBackup,
-              phase: "rolling-back",
+              backedUpComplete: progress.backedUpComplete,
+              installedTargets: progress.installedTargets,
+              phase: "swapping",
             }),
           );
         },
+        onEnterRollingBackSync: writeRequestedRollingBackSync,
+        onUpdateRollingBackSync: writeRequestedRollingBackSync,
         onRollbackRestored: () => {
           rollbackRestored = true;
         },
@@ -3655,6 +4102,21 @@ const make = Effect.gen(function* () {
             targetStateDir: verified.targetStateDir,
             stagingDir,
           });
+
+          const targetDbPath = path.join(verified.targetStateDir, "statev2.sqlite");
+          yield* Effect.try({
+            try: () => assertSafeTargetDbLeaf(targetDbPath, verified.sourceDbPath),
+            catch: (cause) =>
+              isMigrationError(cause)
+                ? cause
+                : new T3MigrationError({
+                    reason: `Could not validate target database ${targetDbPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+                  }),
+          }).pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => NodeFS.rmSync(stagingDir, { recursive: true, force: true })),
+            ),
+          );
 
           yield* fs.remove(files.failure, { force: true });
           const requestedAt = yield* Clock.currentTimeMillis;

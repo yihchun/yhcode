@@ -35,6 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -2746,6 +2747,666 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           `;
           assert.deepEqual(sessions, []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: cliDb, readonly: true })));
+      }),
+  );
+
+  it.effect(
+    "Round 5 regressions: EXDEV tombstone + rollback restoredTargets, relocated relative symlink rollback, EXDEV forward swap recovery (with/without backup and Loop 1 retry), and export mid-turn child-row terminalization",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r5-" }),
+        );
+
+        // R5-B1a: EXDEV movePathSafe atomically hides src behind a tombstone sibling BEFORE rmSync runs.
+        const tombRoot = path.join(root, "r5-tombstone");
+        const tombSrc = path.join(tombRoot, "workflows");
+        const tombDst = path.join(tombRoot, "workflows-dst");
+        yield* fs.makeDirectory(tombSrc, { recursive: true });
+        yield* fs.writeFileString(path.join(tombSrc, "a.py"), "# a\n");
+        yield* fs.writeFileString(path.join(tombSrc, "b.py"), "# b\n");
+        let tombRenameCount = 0;
+        let tombPublished = false;
+        const tombErr = yield* Effect.try({
+          try: () => {
+            T3CodeMigration.movePathSafe(tombSrc, tombDst, {
+              onDestinationPublished: () => {
+                tombPublished = true;
+              },
+              renameSync: (from, to) => {
+                tombRenameCount += 1;
+                if (tombRenameCount === 1) {
+                  const err = new Error("EXDEV") as NodeJS.ErrnoException;
+                  err.code = "EXDEV";
+                  throw err;
+                }
+                NodeFS.renameSync(from, to);
+              },
+              rmSync: () => {
+                throw new Error("simulated crash mid-rmSync");
+              },
+            });
+          },
+          catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+        }).pipe(Effect.flip);
+        assert.include(tombErr, "simulated crash mid-rmSync");
+        assert.isTrue(tombPublished);
+        // Live src path is already gone (moved atomically to .t3-mig-trash-*), while dst has complete {a.py, b.py}.
+        assert.isFalse(NodeFS.existsSync(tombSrc));
+        assert.equal(yield* fs.readFileString(path.join(tombDst, "a.py")), "# a\n");
+        assert.equal(yield* fs.readFileString(path.join(tombDst, "b.py")), "# b\n");
+        const tombSiblings = NodeFS.readdirSync(tombRoot).filter((name) =>
+          name.startsWith(".t3-mig-trash-"),
+        );
+        assert.equal(tombSiblings.length, 1);
+
+        // R5-B1b: Interrupted EXDEV rollback retry with restoredTargets preserves complete target {a.py, b.py}
+        // instead of overwriting it with partial backup {b.py}.
+        const rbExdevBase = path.join(root, "r5-rb-exdev");
+        const rbExdevState = path.join(rbExdevBase, "userdata");
+        const rbExdevDb = path.join(rbExdevState, "statev2.sqlite");
+        const rbExdevStage = path.join(rbExdevState, ".t3-import-staging-r5-rb");
+        const rbExdevBackup = path.join(rbExdevState, "pre-t3-import-20261205-010101-aaaaaa");
+        const rbExdevTargetWf = path.join(rbExdevBase, "workflows");
+        const rbExdevBackupWf = path.join(rbExdevBackup, "workflows");
+        yield* fs.makeDirectory(path.join(rbExdevStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(rbExdevTargetWf, { recursive: true });
+        yield* fs.makeDirectory(rbExdevBackupWf, { recursive: true });
+        yield* seedRealSchemaDatabase(rbExdevDb, { projectPrefix: "rb-ex", threadPrefix: "rb-ex" });
+        yield* fs.writeFileString(path.join(rbExdevTargetWf, "a.py"), "# complete a\n");
+        yield* fs.writeFileString(path.join(rbExdevTargetWf, "b.py"), "# complete b\n");
+        // Partial leftover backup missing a.py: retry must NOT delete target or replace with partial backup.
+        yield* fs.writeFileString(path.join(rbExdevBackupWf, "b.py"), "# partial b\n");
+        yield* fs.writeFileString(
+          path.join(rbExdevState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: rbExdevStage,
+            requestedAt: 1,
+            requestId: "req-r5-rb-exdev",
+            overwrite: true,
+            attempts: 1,
+            backupDir: rbExdevBackup,
+            hadTargetDb: true,
+            restoredTargets: [rbExdevTargetWf],
+            phase: "rolling-back",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(rbExdevState, rbExdevBase, { onStartup: true });
+        assert.isFalse(yield* fs.exists(path.join(rbExdevState, "t3-import-requested.json")));
+        assert.isFalse(yield* fs.exists(path.join(rbExdevState, "t3-import-last-applied.json")));
+        assert.isTrue(yield* fs.exists(path.join(rbExdevState, "t3-import-failed")));
+        assert.isFalse(yield* fs.exists(rbExdevBackup));
+        assert.equal(
+          yield* fs.readFileString(path.join(rbExdevTargetWf, "a.py")),
+          "# complete a\n",
+        );
+        assert.equal(
+          yield* fs.readFileString(path.join(rbExdevTargetWf, "b.py")),
+          "# complete b\n",
+        );
+
+        // R5-B2: Relocated relative symlink companion (settings.json -> original.json) is detected via lstatSync
+        // and restored cleanly on rollback instead of being discarded when broken in backupDir.
+        const symRbBase = path.join(root, "r5-rel-symlink");
+        const symRbState = path.join(symRbBase, "userdata");
+        const symRbDb = path.join(symRbState, "statev2.sqlite");
+        const symRbStage = path.join(symRbState, ".t3-import-staging-r5-sym");
+        const symRbBackup = path.join(symRbState, "pre-t3-import-20261205-010102-bbbbbb");
+        yield* fs.makeDirectory(path.join(symRbStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(symRbBackup, "userdata"), { recursive: true });
+        yield* fs.writeFileString(path.join(symRbState, "original.json"), '{"fromOriginal":true}');
+        yield* fs.writeFileString(path.join(symRbState, "settings.json"), '{"incoming":true}');
+        yield* seedRealSchemaDatabase(path.join(symRbBackup, "userdata", "statev2.sqlite"), {
+          projectPrefix: "sym-orig",
+          threadPrefix: "sym-orig",
+        });
+        const backupSettingsLink = path.join(symRbBackup, "userdata", "settings.json");
+        NodeFS.symlinkSync("original.json", backupSettingsLink);
+        // Confirm existsSync (follows symlink) is false while lstatSync sees the relocated symlink.
+        assert.isFalse(NodeFS.existsSync(backupSettingsLink));
+        yield* fs.writeFileString(
+          path.join(symRbState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: symRbStage,
+            requestedAt: 1,
+            requestId: "req-r5-rel-symlink",
+            overwrite: true,
+            attempts: 1,
+            backupDir: symRbBackup,
+            hadTargetDb: true,
+            phase: "rolling-back",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(symRbState, symRbBase, { onStartup: true });
+        const restoredSettingsPath = path.join(symRbState, "settings.json");
+        assert.isTrue(NodeFS.lstatSync(restoredSettingsPath).isSymbolicLink());
+        assert.equal(NodeFS.readlinkSync(restoredSettingsPath), "original.json");
+        assert.equal(yield* fs.readFileString(restoredSettingsPath), '{"fromOriginal":true}');
+        assert.isFalse(yield* fs.exists(symRbBackup));
+        assert.isTrue(yield* fs.exists(symRbDb));
+
+        // R5-B3a: Forward swapping recovery with NO original backup and partial leftover staging/workflows/{b.py}
+        // after installedTargets was recorded skips Loop 1 and preserves complete target/workflows/{a.py, b.py}.
+        const fwdNoBakBase = path.join(root, "r5-fwd-nobak");
+        const fwdNoBakState = path.join(fwdNoBakBase, "userdata");
+        const fwdNoBakDb = path.join(fwdNoBakState, "statev2.sqlite");
+        const fwdNoBakStage = path.join(fwdNoBakState, ".t3-import-staging-r5-nobak");
+        const fwdNoBakBackup = path.join(fwdNoBakState, "pre-t3-import-20261205-010103-cccccc");
+        const fwdNoBakTargetWf = path.join(fwdNoBakBase, "workflows");
+        const fwdNoBakStageWf = path.join(fwdNoBakStage, "workflows");
+        yield* fs.makeDirectory(path.join(fwdNoBakStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(fwdNoBakStageWf, { recursive: true });
+        yield* fs.makeDirectory(fwdNoBakTargetWf, { recursive: true });
+        yield* fs.makeDirectory(path.join(fwdNoBakBackup, "userdata"), { recursive: true });
+        yield* seedRealSchemaDatabase(fwdNoBakDb, {
+          projectPrefix: "fwd-nb",
+          threadPrefix: "fwd-nb",
+        });
+        yield* fs.writeFileString(path.join(fwdNoBakTargetWf, "a.py"), "# installed a\n");
+        yield* fs.writeFileString(path.join(fwdNoBakTargetWf, "b.py"), "# installed b\n");
+        yield* fs.writeFileString(path.join(fwdNoBakStageWf, "b.py"), "# partial leftover b\n");
+        yield* fs.writeFileString(
+          path.join(fwdNoBakState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: fwdNoBakStage,
+            requestedAt: 1,
+            requestId: "req-r5-fwd-nobak",
+            overwrite: true,
+            attempts: 1,
+            backupDir: fwdNoBakBackup,
+            backedUpComplete: true,
+            installedTargets: [fwdNoBakDb, fwdNoBakTargetWf],
+            phase: "swapping",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(fwdNoBakState, fwdNoBakBase, { onStartup: true });
+        assert.isFalse(yield* fs.exists(path.join(fwdNoBakState, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(path.join(fwdNoBakState, "t3-import-last-applied.json")));
+        assert.isFalse(yield* fs.exists(path.join(fwdNoBakBackup, "workflows")));
+        assert.equal(
+          yield* fs.readFileString(path.join(fwdNoBakTargetWf, "a.py")),
+          "# installed a\n",
+        );
+        assert.equal(
+          yield* fs.readFileString(path.join(fwdNoBakTargetWf, "b.py")),
+          "# installed b\n",
+        );
+
+        // R5-B3b: Forward swapping recovery WITH original backup when prior crash happened after EXDEV publish
+        // before installedTargets updated (target/workflows exists AND complete staging/workflows/{a,b} exists)
+        // clears target before installing instead of failing with ENOTEMPTY.
+        const fwdWithBakBase = path.join(root, "r5-fwd-withbak");
+        const fwdWithBakState = path.join(fwdWithBakBase, "userdata");
+        const fwdWithBakDb = path.join(fwdWithBakState, "statev2.sqlite");
+        const fwdWithBakStage = path.join(fwdWithBakState, ".t3-import-staging-r5-withbak");
+        const fwdWithBakBackup = path.join(fwdWithBakState, "pre-t3-import-20261205-010104-dddddd");
+        const fwdWithBakTargetWf = path.join(fwdWithBakBase, "workflows");
+        const fwdWithBakStageWf = path.join(fwdWithBakStage, "workflows");
+        const fwdWithBakBackupWf = path.join(fwdWithBakBackup, "workflows");
+        yield* fs.makeDirectory(path.join(fwdWithBakStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(fwdWithBakStageWf, { recursive: true });
+        yield* fs.makeDirectory(fwdWithBakTargetWf, { recursive: true });
+        yield* fs.makeDirectory(fwdWithBakBackupWf, { recursive: true });
+        yield* seedRealSchemaDatabase(fwdWithBakDb, {
+          projectPrefix: "fwd-wb",
+          threadPrefix: "fwd-wb",
+        });
+        yield* fs.writeFileString(path.join(fwdWithBakTargetWf, "stale.py"), "# pre-crash\n");
+        yield* fs.writeFileString(path.join(fwdWithBakStageWf, "a.py"), "# new a\n");
+        yield* fs.writeFileString(path.join(fwdWithBakStageWf, "b.py"), "# new b\n");
+        yield* fs.writeFileString(path.join(fwdWithBakBackupWf, "orig.py"), "# orig\n");
+        yield* fs.writeFileString(
+          path.join(fwdWithBakState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: fwdWithBakStage,
+            requestedAt: 1,
+            requestId: "req-r5-fwd-withbak",
+            overwrite: true,
+            attempts: 1,
+            backupDir: fwdWithBakBackup,
+            backedUpComplete: true,
+            installedTargets: [fwdWithBakDb],
+            phase: "swapping",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(fwdWithBakState, fwdWithBakBase, {
+          onStartup: true,
+        });
+        assert.isFalse(yield* fs.exists(path.join(fwdWithBakState, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(path.join(fwdWithBakState, "t3-import-last-applied.json")));
+        assert.isFalse(yield* fs.exists(path.join(fwdWithBakTargetWf, "stale.py")));
+        assert.equal(yield* fs.readFileString(path.join(fwdWithBakTargetWf, "a.py")), "# new a\n");
+        assert.equal(yield* fs.readFileString(path.join(fwdWithBakTargetWf, "b.py")), "# new b\n");
+        assert.equal(
+          yield* fs.readFileString(path.join(fwdWithBakBackupWf, "orig.py")),
+          "# orig\n",
+        );
+
+        // R5-B3c: Forward swapping recovery when Loop 1 crashed after publishing backup/workflows before
+        // removing target/workflows (backedUpComplete omitted/false) removes stale target and finishes cleanly.
+        const fwdLoop1Base = path.join(root, "r5-fwd-loop1");
+        const fwdLoop1State = path.join(fwdLoop1Base, "userdata");
+        const fwdLoop1Db = path.join(fwdLoop1State, "statev2.sqlite");
+        const fwdLoop1Stage = path.join(fwdLoop1State, ".t3-import-staging-r5-loop1");
+        const fwdLoop1Backup = path.join(fwdLoop1State, "pre-t3-import-20261205-010105-eeeeee");
+        const fwdLoop1TargetWf = path.join(fwdLoop1Base, "workflows");
+        const fwdLoop1StageWf = path.join(fwdLoop1Stage, "workflows");
+        const fwdLoop1BackupWf = path.join(fwdLoop1Backup, "workflows");
+        yield* fs.makeDirectory(path.join(fwdLoop1Stage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(fwdLoop1StageWf, { recursive: true });
+        yield* fs.makeDirectory(fwdLoop1TargetWf, { recursive: true });
+        yield* fs.makeDirectory(fwdLoop1BackupWf, { recursive: true });
+        yield* seedRealSchemaDatabase(path.join(fwdLoop1Stage, "userdata", "statev2.sqlite"), {
+          projectPrefix: "fwd-l1",
+          threadPrefix: "fwd-l1",
+        });
+        yield* fs.writeFileString(path.join(fwdLoop1TargetWf, "orig.py"), "# orig\n");
+        yield* fs.writeFileString(path.join(fwdLoop1BackupWf, "orig.py"), "# orig\n");
+        yield* fs.writeFileString(path.join(fwdLoop1StageWf, "incoming.py"), "# incoming\n");
+        yield* fs.writeFileString(
+          path.join(fwdLoop1State, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: fwdLoop1Stage,
+            requestedAt: 1,
+            requestId: "req-r5-fwd-loop1",
+            overwrite: true,
+            attempts: 1,
+            backupDir: fwdLoop1Backup,
+            phase: "swapping",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(fwdLoop1State, fwdLoop1Base, { onStartup: true });
+        assert.isFalse(yield* fs.exists(path.join(fwdLoop1State, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(fwdLoop1Db));
+        assert.isFalse(yield* fs.exists(path.join(fwdLoop1TargetWf, "orig.py")));
+        assert.equal(
+          yield* fs.readFileString(path.join(fwdLoop1TargetWf, "incoming.py")),
+          "# incoming\n",
+        );
+        assert.equal(yield* fs.readFileString(path.join(fwdLoop1BackupWf, "orig.py")), "# orig\n");
+
+        // R5-NB2: Exported mid-turn thread terminalizes active run/attempt/node/provider_turn/turn_items/
+        // runtime_request and clears streaming=0 on messages, decoding cleanly via ProjectionStore.getThreadSnapshot.
+        const midTurnHome = path.join(root, "home-r5-midturn");
+        const midTurnBase = path.join(midTurnHome, ".yhcode");
+        const midTurnState = path.join(midTurnBase, "userdata");
+        const midTurnDb = path.join(midTurnState, "statev2.sqlite");
+        yield* fs.makeDirectory(midTurnState, { recursive: true });
+        const midThreadId = ThreadId.make("mid-turn-thread");
+        const midRunId = RunId.make("mid-run-1");
+        const midAttemptId = RunAttemptId.make("mid-att-1");
+        const midNodeId = NodeId.make("mid-node-1");
+        const midSessionId = ProviderSessionId.make("mid-sess-1");
+        const midProvThreadId = ProviderThreadId.make("mid-pt-1");
+        const midProvTurnId = ProviderTurnId.make("mid-turn-1");
+        const midUserMsgId = MessageId.make("mid-msg-user");
+        const midAsstMsgId = MessageId.make("mid-msg-asst");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations();
+          yield* sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('mid-p1', 'Mid-Turn Project', '/tmp/mid', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              provider_instance_id, created_at, updated_at, archived_at, deleted_at, payload_json
+            )
+            VALUES (
+              ${midThreadId}, 'mid-p1', 'Mid-Turn Thread', 'codex', 'auto', 'default',
+              'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+              ${JSON.stringify({
+                id: midThreadId,
+                projectId: "mid-p1",
+                title: "Mid-Turn Thread",
+                createdBy: "user",
+                creationSource: "web",
+                providerInstanceId: "codex",
+                modelSelection: { instanceId: "codex", model: "gpt-6" },
+                runtimeMode: "auto",
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+                activeProviderThreadId: midProvThreadId,
+                lineage: {
+                  parentThreadId: null,
+                  relationshipToParent: null,
+                  rootThreadId: midThreadId,
+                },
+                forkedFrom: null,
+                createdAt: NOW_ISO,
+                updatedAt: NOW_ISO,
+                archivedAt: null,
+                deletedAt: null,
+                settledOverride: null,
+                settledAt: null,
+                lastVisitedAt: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_sessions (
+              provider_session_id, thread_id, provider, provider_instance_id, status, model, updated_at, payload_json
+            )
+            VALUES (
+              ${midSessionId}, ${midThreadId}, 'codex', 'codex', 'running', 'gpt-6', ${NOW_ISO},
+              ${JSON.stringify({
+                id: midSessionId,
+                driver: "codex",
+                providerInstanceId: "codex",
+                status: "running",
+                cwd: "/tmp/mid",
+                model: "gpt-6",
+                capabilities: CodexProviderCapabilitiesV2,
+                createdAt: NOW_ISO,
+                updatedAt: NOW_ISO,
+                lastError: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_threads (
+              provider_thread_id, thread_id, owner_node_id, provider, provider_instance_id,
+              provider_session_id, status, first_run_ordinal, last_run_ordinal, updated_at, payload_json
+            )
+            VALUES (
+              ${midProvThreadId}, ${midThreadId}, NULL, 'codex', 'codex', ${midSessionId},
+              'active', 1, 1, ${NOW_ISO},
+              ${JSON.stringify({
+                id: midProvThreadId,
+                appThreadId: midThreadId,
+                ownerNodeId: null,
+                driver: "codex",
+                providerInstanceId: "codex",
+                providerSessionId: midSessionId,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                status: "active",
+                firstRunOrdinal: 1,
+                lastRunOrdinal: 1,
+                handoffIds: [],
+                forkedFrom: null,
+                createdAt: NOW_ISO,
+                updatedAt: NOW_ISO,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
+              status, requested_at, completed_at, payload_json
+            )
+            VALUES (
+              ${midRunId}, ${midThreadId}, 1, 'codex', 'codex', ${midProvThreadId},
+              'running', ${NOW_ISO}, NULL,
+              ${JSON.stringify({
+                id: midRunId,
+                threadId: midThreadId,
+                ordinal: 1,
+                providerInstanceId: "codex",
+                modelSelection: { instanceId: "codex", model: "gpt-6" },
+                providerThreadId: midProvThreadId,
+                userMessageId: midUserMsgId,
+                rootNodeId: midNodeId,
+                activeAttemptId: midAttemptId,
+                status: "running",
+                requestedAt: NOW_ISO,
+                startedAt: NOW_ISO,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_run_attempts (
+              attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+              provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
+            )
+            VALUES (
+              ${midAttemptId}, ${midThreadId}, ${midRunId}, 1, ${midNodeId}, 'codex',
+              'codex', ${midProvThreadId}, ${midProvTurnId}, 'running',
+              ${JSON.stringify({
+                id: midAttemptId,
+                runId: midRunId,
+                attemptOrdinal: 1,
+                rootNodeId: midNodeId,
+                providerInstanceId: "codex",
+                providerThreadId: midProvThreadId,
+                providerTurnId: midProvTurnId,
+                reason: "initial",
+                status: "running",
+                startedAt: NOW_ISO,
+                completedAt: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_nodes (
+              node_id, thread_id, run_id, parent_node_id, root_node_id, kind, status,
+              provider_thread_id, provider_turn_id, runtime_request_id, checkpoint_scope_id,
+              started_at, completed_at, payload_json
+            )
+            VALUES (
+              ${midNodeId}, ${midThreadId}, ${midRunId}, NULL, ${midNodeId}, 'root_turn', 'running',
+              ${midProvThreadId}, ${midProvTurnId}, NULL, NULL, ${NOW_ISO}, NULL,
+              ${JSON.stringify({
+                id: midNodeId,
+                threadId: midThreadId,
+                runId: midRunId,
+                parentNodeId: null,
+                rootNodeId: midNodeId,
+                kind: "root_turn",
+                status: "running",
+                countsForRun: true,
+                providerThreadId: midProvThreadId,
+                providerTurnId: midProvTurnId,
+                nativeItemRef: null,
+                runtimeRequestId: null,
+                checkpointScopeId: null,
+                startedAt: NOW_ISO,
+                completedAt: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_turns (
+              provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
+              ordinal, status, started_at, completed_at, payload_json
+            )
+            VALUES (
+              ${midProvTurnId}, ${midThreadId}, ${midProvThreadId}, ${midNodeId}, ${midAttemptId},
+              1, 'running', ${NOW_ISO}, NULL,
+              ${JSON.stringify({
+                id: midProvTurnId,
+                providerThreadId: midProvThreadId,
+                nodeId: midNodeId,
+                runAttemptId: midAttemptId,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "running",
+                startedAt: NOW_ISO,
+                completedAt: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runtime_requests (
+              runtime_request_id, thread_id, node_id, provider_turn_id, kind, status,
+              created_at, resolved_at, payload_json
+            )
+            VALUES (
+              'mid-req-1', ${midThreadId}, ${midNodeId}, ${midProvTurnId}, 'command', 'pending',
+              ${NOW_ISO}, NULL,
+              ${JSON.stringify({
+                id: "mid-req-1",
+                nodeId: midNodeId,
+                providerTurnId: midProvTurnId,
+                nativeRequestRef: null,
+                kind: "command",
+                status: "pending",
+                responseCapability: { type: "live", providerSessionId: midSessionId },
+                createdAt: NOW_ISO,
+                resolvedAt: null,
+              })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_messages (
+              message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+            )
+            VALUES
+              (
+                ${midUserMsgId}, ${midThreadId}, ${midRunId}, ${midNodeId}, 'user', 0, ${NOW_ISO}, ${NOW_ISO},
+                ${JSON.stringify({
+                  id: midUserMsgId,
+                  threadId: midThreadId,
+                  runId: midRunId,
+                  nodeId: midNodeId,
+                  role: "user",
+                  createdBy: "user",
+                  creationSource: "web",
+                  text: "Hello",
+                  attachments: [],
+                  streaming: false,
+                  createdAt: NOW_ISO,
+                  updatedAt: NOW_ISO,
+                })}
+              ),
+              (
+                ${midAsstMsgId}, ${midThreadId}, ${midRunId}, ${midNodeId}, 'assistant', 1, ${NOW_ISO}, ${NOW_ISO},
+                ${JSON.stringify({
+                  id: midAsstMsgId,
+                  threadId: midThreadId,
+                  runId: midRunId,
+                  nodeId: midNodeId,
+                  role: "assistant",
+                  createdBy: "agent",
+                  creationSource: "provider",
+                  text: "Partial streaming response...",
+                  attachments: [],
+                  streaming: true,
+                  createdAt: NOW_ISO,
+                  updatedAt: NOW_ISO,
+                })}
+              )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+              parent_item_id, ordinal, type, status, updated_at, payload_json
+            )
+            VALUES
+              (
+                'mid-item-asst', ${midThreadId}, ${midRunId}, ${midNodeId}, ${midProvThreadId}, ${midProvTurnId},
+                NULL, 1, 'assistant_message', 'running', ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "mid-item-asst",
+                  threadId: midThreadId,
+                  runId: midRunId,
+                  nodeId: midNodeId,
+                  providerThreadId: midProvThreadId,
+                  providerTurnId: midProvTurnId,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "running",
+                  title: null,
+                  startedAt: NOW_ISO,
+                  completedAt: null,
+                  updatedAt: NOW_ISO,
+                  type: "assistant_message",
+                  messageId: midAsstMsgId,
+                  text: "Partial streaming response...",
+                  streaming: true,
+                })}
+              ),
+              (
+                'mid-item-secret', ${midThreadId}, ${midRunId}, ${midNodeId}, ${midProvThreadId}, ${midProvTurnId},
+                NULL, 2, 'secret_request', 'waiting', ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "mid-item-secret",
+                  threadId: midThreadId,
+                  runId: midRunId,
+                  nodeId: midNodeId,
+                  providerThreadId: midProvThreadId,
+                  providerTurnId: midProvTurnId,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 2,
+                  status: "waiting",
+                  title: "API Key",
+                  startedAt: NOW_ISO,
+                  completedAt: null,
+                  updatedAt: NOW_ISO,
+                  type: "secret_request",
+                  requestId: "sec-req-1",
+                  label: "API Key",
+                  reason: "Needed for call",
+                  secretStatus: "pending",
+                })}
+              )
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: midTurnDb })));
+
+        const midExportDir = path.join(root, "r5-midturn-export");
+        yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: midTurnBase,
+          sourceStateDir: midTurnState,
+          sourceDbPath: midTurnDb,
+          worktreesDir: path.join(midTurnBase, "worktrees"),
+          destinationDir: midExportDir,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, midTurnHome));
+
+        const midExportedDb = path.join(midExportDir, "userdata", "statev2.sqlite");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const snap = yield* projections.getThreadSnapshot(midThreadId);
+          assert.equal(snap.projection.runs[0]?.status, "cancelled");
+          assert.isNotNull(snap.projection.runs[0]?.completedAt);
+          assert.equal(snap.projection.attempts[0]?.status, "cancelled");
+          assert.isNotNull(snap.projection.attempts[0]?.completedAt);
+          assert.equal(snap.projection.nodes[0]?.status, "cancelled");
+          assert.isNotNull(snap.projection.nodes[0]?.completedAt);
+          assert.equal(snap.projection.providerTurns[0]?.status, "cancelled");
+          assert.isNotNull(snap.projection.providerTurns[0]?.completedAt);
+          assert.equal(snap.projection.runtimeRequests[0]?.status, "cancelled");
+          assert.equal(
+            snap.projection.runtimeRequests[0]?.responseCapability.type,
+            "not_resumable",
+          );
+          assert.isNotNull(snap.projection.runtimeRequests[0]?.resolvedAt);
+          const asstMsg = snap.projection.messages.find((m) => m.id === midAsstMsgId);
+          assert.isDefined(asstMsg);
+          assert.equal(asstMsg?.streaming, false);
+          const asstItem = snap.projection.turnItems.find((i) => i.id === "mid-item-asst");
+          assert.equal(asstItem?.status, "cancelled");
+          assert.equal(asstItem?.type === "assistant_message" ? asstItem.streaming : true, false);
+          const secretItem = snap.projection.turnItems.find((i) => i.id === "mid-item-secret");
+          assert.equal(secretItem?.status, "cancelled");
+          assert.equal(
+            secretItem?.type === "secret_request" ? secretItem.secretStatus : "pending",
+            "cancelled",
+          );
+          const streamingRows = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM orchestration_v2_projection_messages WHERE streaming != 0
+          `;
+          assert.equal(Number(streamingRows[0]?.count ?? -1), 0);
+        }).pipe(
+          Effect.provide(
+            ProjectionStore.layer.pipe(
+              Layer.provide(NodeCrypto.layerDigest),
+              Layer.provideMerge(
+                NodeSqliteClient.layer({ filename: midExportedDb, readonly: true }),
+              ),
+            ),
+          ),
+        );
       }),
   );
 });
