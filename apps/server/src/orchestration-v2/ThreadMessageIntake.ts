@@ -7,9 +7,12 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
@@ -297,7 +300,37 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
   );
 });
 
+/** A collaborator's launch answered with a thread they no longer hold. */
+export class LaunchedThreadNotVisibleError extends Schema.TaggedError<LaunchedThreadNotVisibleError>()(
+  "LaunchedThreadNotVisibleError",
+  {},
+) {
+  override get message(): string {
+    return "That thread does not exist or is not shared with you.";
+  }
+}
+
+/**
+ * A retry admitted before an unshare can finish after it and replay the thread it made, so a
+ * collaborator's answer is checked against their access as it is now.
+ */
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
+  input: ThreadLaunch.ThreadLaunchInput,
+) {
+  const result = yield* launchThreadUnchecked(input);
+  const actor = yield* CommandAccessActor;
+  if (actor.kind !== "collaborator") return result;
+  const access = yield* Effect.serviceOption(ThreadAccessService);
+  const visible =
+    Option.isSome(access) &&
+    (yield* access.value
+      .allows(actor, result.threadId, "read")
+      .pipe(Effect.orElseSucceed(() => false)));
+  if (!visible) return yield* new LaunchedThreadNotVisibleError();
+  return result;
+});
+
+const launchThreadUnchecked = Effect.fn("ThreadMessageIntake.launchThreadUnchecked")(function* (
   input: ThreadLaunch.ThreadLaunchInput,
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;

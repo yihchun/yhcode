@@ -2402,6 +2402,15 @@ export const layerWsRpc = (
                     }),
                   ),
                   Effect.provide(intakeContext),
+                  // A collaborator's launch is checked again against their access once it returns.
+                  Effect.provide(
+                    accessActor.kind === "collaborator" && Option.isSome(collaboration)
+                      ? Context.make(
+                          ThreadAccessService.ThreadAccessService,
+                          collaboration.value.access,
+                        )
+                      : Context.empty(),
+                  ),
                   // Bound inside the queued effect so a launch queued during startup keeps it.
                   Effect.provideService(CommandAccessActor, accessActor),
                 ),
@@ -2430,6 +2439,13 @@ export const layerWsRpc = (
                   projection: projectThreadProjectionForWire(result.projection),
                 })),
                 Effect.catchTags({
+                  LaunchedThreadNotVisibleError: (cause) =>
+                    new OrchestrationV2ThreadLaunchError({
+                      commandId: input.commandId,
+                      projectId: input.projectId,
+                      message: cause.message,
+                      cause,
+                    }),
                   AttachmentClaimError: (cause) =>
                     new OrchestrationV2ThreadLaunchError({
                       commandId: input.commandId,

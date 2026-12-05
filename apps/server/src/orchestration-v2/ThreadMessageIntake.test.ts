@@ -6,10 +6,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
+  CollaboratorId,
   CommandId,
   EventId,
   GuestMessageId,
   MessageId,
+  ProjectId,
+  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -33,6 +36,9 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
 } from "./Orchestrator.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 
@@ -607,5 +613,58 @@ it.effect("a queued /logout edit without provider management must keep an attach
     ]);
     expect(captured[1]).not.toHaveProperty("attachments");
     expect(captured[2]).not.toHaveProperty("attachments");
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("a collaborator's replayed launch answers only while the thread is still theirs", () =>
+  Effect.gen(function* () {
+    const launched = ThreadId.make("thread-launched");
+    const collaborator = {
+      kind: "collaborator",
+      collaboratorId: CollaboratorId.make("collab:bob"),
+      via: "client",
+    } as const;
+    // The launch finished after an unshare took the thread away.
+    let shared = false;
+    const launch = ThreadMessageIntake.launchThread({
+      commandId: CommandId.make("launch-retry"),
+      projectId: ProjectId.make("project-1"),
+      title: "Retry",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdBy: "user",
+      creationSource: "web",
+    } as never).pipe(
+      Effect.provide(
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          launch: () =>
+            Effect.succeed({
+              threadId: launched,
+              projection: { thread: { id: launched } } as never,
+              resumed: true,
+            }),
+        }),
+      ),
+      Effect.provide(
+        Layer.mock(ThreadAccessService)({
+          allows: (_actor, threadId) => Effect.succeed(shared && threadId === launched),
+        }),
+      ),
+    );
+    const refused = yield* launch.pipe(
+      Effect.provideService(CommandAccessActor, collaborator),
+      Effect.flip,
+    );
+    expect(refused._tag).toBe("LaunchedThreadNotVisibleError");
+    // The owner is answered as before.
+    expect(
+      (yield* launch.pipe(Effect.provideService(CommandAccessActor, { kind: "owner" }))).threadId,
+    ).toBe(launched);
+    shared = true;
+    expect(
+      (yield* launch.pipe(Effect.provideService(CommandAccessActor, collaborator))).threadId,
+    ).toBe(launched);
   }).pipe(Effect.provide(layerIntakeTest)),
 );

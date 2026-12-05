@@ -568,6 +568,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : { workflowRun: input.workflowRun }),
         }).pipe(
           Effect.mapError((error) => {
+            if (error._tag === "LaunchedThreadNotVisibleError") {
+              return new OrchestratorMcpFailure({
+                code: "thread_not_found",
+                message: "Thread not found.",
+              });
+            }
             if (error._tag === "AttachmentClaimError") {
               return new OrchestratorMcpFailure({
                 code: "orchestration_error",
