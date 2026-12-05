@@ -46,6 +46,7 @@ layer("fork:CollaboratorsAndThreadShares", (it) => {
         "fork:PeerLinkKeyPins",
         "fork:CollaboratorsAndThreadShares",
         "fork:CollaboratorSignOutGenerations",
+        "fork:CollaboratorSignOutPending",
       ]);
 
       const objects = yield* schemaObjects;
@@ -71,8 +72,8 @@ layer("fork:CollaboratorsAndThreadShares", (it) => {
         [{ environment_id: "box", peer_collaborator_id: null }],
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT singleton, version FROM collaborator_directory_state`,
-        [{ singleton: 1, version: 0 }],
+        yield* sql`SELECT singleton, version, sign_out_pending FROM collaborator_directory_state`,
+        [{ singleton: 1, version: 0, sign_out_pending: 0 }],
       );
 
       assert.isFalse(yield* hasPendingMigrations());

@@ -129,6 +129,12 @@ export class CollaboratorRepository extends Context.Service<
     readonly advanceSignOutGeneration: (
       id: CollaboratorId,
     ) => Effect.Effect<void, CollaboratorRepositoryError>;
+    /** Whether a sign-out of every collaborator was started and has not yet succeeded. */
+    readonly signOutPending: Effect.Effect<boolean, CollaboratorRepositoryError>;
+    /** Cleared in the transaction of the sign-out that succeeds. */
+    readonly setSignOutPending: (
+      pending: boolean,
+    ) => Effect.Effect<void, CollaboratorRepositoryError>;
     readonly directoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
     /** For directory changes outside this table, such as the owner's display name. */
     readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
@@ -373,6 +379,21 @@ export const make = Effect.gen(function* () {
         );
       },
       Effect.mapError(toRepositoryError("revokeCollaborator")),
+    ),
+    signOutPending: sql<{ readonly pending: number }>`
+      SELECT sign_out_pending AS "pending" FROM collaborator_directory_state WHERE singleton = 1
+    `.pipe(
+      Effect.map((rows) => (rows[0]?.pending ?? 0) !== 0),
+      Effect.mapError(toRepositoryError("readCollaboratorSignOutPending")),
+    ),
+    setSignOutPending: Effect.fn("CollaboratorRepository.setSignOutPending")(
+      function* (pending) {
+        yield* sql`
+          UPDATE collaborator_directory_state SET sign_out_pending = ${pending ? 1 : 0}
+          WHERE singleton = 1
+        `;
+      },
+      Effect.mapError(toRepositoryError("writeCollaboratorSignOutPending")),
     ),
     directoryVersion: readVersion(undefined).pipe(
       Effect.map((row) => row.version),

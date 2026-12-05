@@ -90,11 +90,14 @@ const layerEnvironmentAuthWithSettings = Layer.effect(
   Layer.provideMerge(layerSessionStoreWithHook),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),
   Layer.provideMerge(ServerSettings.layerTest()),
-  Layer.provide(ManagedPolicy.layerTest()),
+  // Merged so a test can build a second EnvironmentAuth, as a restart would, over the same state.
+  Layer.provideMerge(ManagedPolicy.layerTest()),
   Layer.provideMerge(SqlitePersistence.layerMemory),
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provide(ServerEnvironment.layerIdentity),
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" })),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(ServerEnvironment.layerIdentity),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" }),
+  ),
 );
 
 const bob = CollaboratorId.make("collab:bob");
@@ -539,6 +542,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         ).toBe("ServerAuthInvalidCredentialError");
         yield* auth.issuePairingCredential({ collaboratorId: bob });
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("keeps a failed sign-out pending across a restart until one succeeds", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect(yield* auth.collaboratorsAdmitted).toBe(true);
+
+        failNextCollaboratorRevoke.failing = true;
+        yield* Effect.exit(auth.signOutCollaborators([bob]));
+        expect(yield* repository.signOutPending).toBe(true);
+        expect(yield* auth.collaboratorsAdmitted).toBe(false);
+
+        // A new process over the same database starts with collaborators still kept out.
+        const restarted = yield* EnvironmentAuth.make;
+        expect(yield* restarted.collaboratorSignOutPending).toBe(true);
+        expect(yield* restarted.collaboratorsAdmitted).toBe(false);
+        expect(
+          (yield* Effect.flip(restarted.authenticateHttpRequest(bearer(session.sessionToken))))
+            ._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+
+        yield* restarted.signOutCollaborators([bob]);
+        expect(yield* repository.signOutPending).toBe(false);
+        const restartedAgain = yield* EnvironmentAuth.make;
+        expect(yield* restartedAgain.collaboratorsAdmitted).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 
     it.effect("tells only a revoked collaborator's own credential that its access ended", () =>

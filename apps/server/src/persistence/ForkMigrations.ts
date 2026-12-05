@@ -254,6 +254,24 @@ const collaboratorSignOutGenerations = {
 };
 
 /**
+ * A sign-out of every collaborator that has not yet succeeded. It outlives a restart, so a
+ * server that failed to sign collaborators out keeps them out until a sign-out succeeds.
+ */
+const collaboratorSignOutPending = {
+  name: "fork:CollaboratorSignOutPending",
+  pending: columnNames("collaborator_directory_state").pipe(
+    Effect.map((columns) => columns !== undefined && !columns.has("sign_out_pending")),
+  ),
+  run: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      ALTER TABLE collaborator_directory_state
+      ADD COLUMN sign_out_pending INTEGER NOT NULL DEFAULT 0
+    `;
+  }),
+};
+
+/**
  * Idempotent fork-only schema additions applied outside `effect_sql_migrations`
  * so upstream integer migration IDs never collide when merging `upstream/main`.
  */
@@ -262,6 +280,7 @@ const FORK_MIGRATIONS = [
   collaboratorsAndThreadShares,
   collaboratorPairingLinksRefusedByOlderServers,
   collaboratorSignOutGenerations,
+  collaboratorSignOutPending,
 ];
 
 export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(function* () {

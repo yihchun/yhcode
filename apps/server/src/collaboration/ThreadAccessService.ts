@@ -163,7 +163,7 @@ export class ThreadAccessService extends Context.Service<
       threadId: ThreadId,
       attachmentId: string,
     ) => Effect.Effect<boolean, ThreadAccessError>;
-    /** Sharing is on and the collaborator exists and is not revoked. */
+    /** Sharing admits collaborators and this one exists and is not revoked. */
     readonly isActive: (
       collaboratorId: CollaboratorId,
     ) => Effect.Effect<boolean, ThreadAccessError>;
@@ -326,9 +326,9 @@ const make = Effect.gen(function* () {
       ? realPath(value)
       : Effect.undefined;
 
-  /** Live: off when sharing is off or the collaborator is gone or revoked. */
+  /** Live: off when sharing is off, a sign-out is pending, or the collaborator is gone or revoked. */
   const isActive = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
-    if (!(yield* settings).collaboratorSharingEnabled) return false;
+    if (!(yield* collaborators.admitsCollaborators)) return false;
     const collaborator = yield* collaborators.get(collaboratorId);
     return Option.isSome(collaborator) && collaborator.value.revokedAt === undefined;
   });

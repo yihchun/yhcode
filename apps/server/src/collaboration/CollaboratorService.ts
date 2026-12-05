@@ -98,6 +98,8 @@ export class CollaboratorService extends Context.Service<
     /** From memory, revoked collaborators included. */
     readonly get: (collaboratorId: CollaboratorId) => Effect.Effect<Option.Option<Collaborator>>;
     readonly directoryVersion: Effect.Effect<number>;
+    /** Sharing is on and no sign-out of collaborators is pending; see EnvironmentAuth. */
+    readonly admitsCollaborators: Effect.Effect<boolean>;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -236,10 +238,14 @@ const make = Effect.gen(function* () {
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
   let previousSettings = Option.getOrUndefined(initialSettings);
   // Settings may have been edited while the server was down; sharing off always means signed out.
-  if (previousSettings?.collaboratorSharingEnabled === false) {
+  // A sign-out that failed before a restart is retried before any collaborator is let back in.
+  if (
+    previousSettings?.collaboratorSharingEnabled === false ||
+    (yield* environmentAuth.collaboratorSignOutPending)
+  ) {
     yield* signOutAll.pipe(
       Effect.catchCause((cause) =>
-        Effect.logError("Could not sign collaborators out while sharing is off.", { cause }),
+        Effect.logError("Could not sign collaborators out; they stay signed out.", { cause }),
       ),
     );
   }
@@ -486,6 +492,7 @@ const make = Effect.gen(function* () {
       return Option.fromNullishOr((yield* Ref.get(directory)).collaborators.get(collaboratorId));
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
+    admitsCollaborators: environmentAuth.collaboratorsAdmitted,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

@@ -92,6 +92,7 @@ const layerProjections = ProjectionStore.layer.pipe(
   Layer.provide(layerDatabase),
 );
 const layerCollaborators = Layer.mock(CollaboratorService.CollaboratorService)({
+  admitsCollaborators: Effect.succeed(true),
   get: (id) => Effect.succeed(Option.fromNullishOr(collaborators.get(id))),
   directShares: (id) =>
     Ref.get(cache).pipe(

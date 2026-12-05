@@ -43,8 +43,10 @@ builds on.
   `sign_out_generation` in its cascade's transaction; a code records the generation read before the
   sharing check, and redemption and session issuance compare it inside their transactions. A code
   or sign-in that raced a sharing off-and-on is refused. Until a failed sign-out succeeds, no
-  collaborator gets in whatever the setting says; one that fails again as sharing comes back on
-  turns sharing back off, so a restart signs everyone out.
+  collaborator gets in whatever the setting says. That pending state is stored before the cascade
+  and cleared in its transaction, so it survives a restart, which retries it before admitting
+  anyone. Sessions, socket calls and signed asset and upload URLs all ask the same gate
+  (`EnvironmentAuth.collaboratorsAdmitted`), never the setting alone.
 - **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
   for a collaborator who was revoked or signed out by turning sharing off, is answered with
   `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their

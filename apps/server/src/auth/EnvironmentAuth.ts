@@ -772,8 +772,13 @@ export class EnvironmentAuth extends Context.Service<
     readonly signOutCollaborators: (
       collaboratorIds: ReadonlyArray<CollaboratorId>,
     ) => Effect.Effect<number, ServerAuthInternalError>;
-    /** Whether the last sign-out failed and none has succeeded since. */
+    /** Whether the last sign-out failed and none has succeeded since, restarts included. */
     readonly collaboratorSignOutPending: Effect.Effect<boolean>;
+    /**
+     * The one gate for every collaborator check: sharing is on and no sign-out is pending.
+     * Sessions, signed asset and upload URLs and socket calls all consult it.
+     */
+    readonly collaboratorsAdmitted: Effect.Effect<boolean>;
   }
 >()("t3/auth/EnvironmentAuth") {}
 
@@ -934,8 +939,11 @@ export const make = Effect.gen(function* () {
   const devAuth = resolveReusableDevAuth(config);
   // The server always provides settings; a test without them runs with sharing on.
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  // A sign-out that failed keeps collaborators out until one succeeds, even after sharing is on.
-  const signOutPending = yield* Ref.make(false);
+  // A sign-out that failed keeps collaborators out until one succeeds, even after sharing is on
+  // and across a restart. Mirrored here so a session check reads no row; unreadable means pending.
+  const signOutPending = yield* Ref.make(
+    yield* collaborators.signOutPending.pipe(Effect.orElseSucceed(() => true)),
+  );
   const collaboratorSharingEnabled = Effect.flatMap(Ref.get(signOutPending), (pending) =>
     pending
       ? Effect.succeed(false)
@@ -2158,8 +2166,18 @@ export const make = Effect.gen(function* () {
     "EnvironmentAuth.signOutCollaborators",
   )(function* (collaboratorIds) {
     yield* Ref.set(signOutPending, true);
+    const persistPending = (pending: boolean) =>
+      collaborators
+        .setSignOutPending(pending)
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    // Recorded before the cascade, so a crash part way through still keeps everyone out.
+    yield* persistPending(true);
     const revoked = yield* sql
-      .withTransaction(Effect.forEach(collaboratorIds, revokeByCollaboratorId))
+      .withTransaction(
+        Effect.forEach(collaboratorIds, revokeByCollaboratorId).pipe(
+          Effect.tap(() => persistPending(false)),
+        ),
+      )
       .pipe(
         Effect.catchIf(SqlError.isSqlError, (cause) =>
           Effect.fail(new ServerAuthSessionRevocationError({ cause })),
@@ -2212,6 +2230,7 @@ export const make = Effect.gen(function* () {
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     signOutCollaborators,
     collaboratorSignOutPending: Ref.get(signOutPending),
+    collaboratorsAdmitted: collaboratorSharingEnabled,
     issueMcpClientSession,
     consumeMcpApprovalCode,
     revokeByCollaboratorId,

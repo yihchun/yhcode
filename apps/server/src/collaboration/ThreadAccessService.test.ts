@@ -217,6 +217,8 @@ const runtimeRequestKinds = new Map<string, string>([
 const layerAccess = (
   input: {
     readonly enabled?: boolean;
+    /** A pending sign-out keeps collaborators out even with sharing on. */
+    readonly signOutPending?: boolean;
     readonly bobRevoked?: boolean;
     /** Null leaves the owner's name blank. */
     readonly ownerDisplayName?: string | null;
@@ -225,6 +227,7 @@ const layerAccess = (
   ThreadAccessService.layer.pipe(
     Layer.provide(
       Layer.mock(CollaboratorService.CollaboratorService)({
+        admitsCollaborators: Effect.succeed((input.enabled ?? true) && !input.signOutPending),
         get: (id) =>
           Effect.succeed(
             id === bob
@@ -377,11 +380,20 @@ it.effect("stops inheriting past the depth limit", () =>
   }),
 );
 
-it.effect("grants nothing while sharing is off or the collaborator is revoked", () =>
+it.effect("grants nothing while sharing is off, a sign-out is pending, or Bob is revoked", () =>
   Effect.gen(function* () {
-    for (const layer of [layerAccess({ enabled: false }), layerAccess({ bobRevoked: true })]) {
+    for (const layer of [
+      layerAccess({ enabled: false }),
+      layerAccess({ signOutPending: true }),
+      layerAccess({ bobRevoked: true }),
+    ]) {
       const access = yield* ThreadAccessService.ThreadAccessService.pipe(Effect.provide(layer));
+      // Socket calls, signed asset URLs and upload URLs all check through these.
+      expect(yield* access.isActive(bob)).toBe(false);
       expect(yield* access.resolve(asBob, ThreadId.make("thread:write"))).toBe("none");
+      expect(yield* access.allows(asBob, ThreadId.make("thread:write"), "read")).toBe(false);
+      expect(Option.isNone(yield* access.visibleRootFor(bob, sharedRoot))).toBe(true);
+      expect(Option.isNone(yield* access.writableThreadForCwd(bob, worktree))).toBe(true);
       expect(yield* access.visibleProjectIds(bob)).toEqual(new Set());
       expect(yield* access.canLaunchInProject(bob, shared)).toBe(false);
     }
