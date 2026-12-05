@@ -113,6 +113,33 @@ export type CollaboratorCommandRequirement =
       }>;
     };
 
+const REUSE_CLAIM_FIELDS = new Set(["type", "commandId", "threadId", "expectedEmpty"]);
+
+const isReuseClaim = (
+  command: Extract<OrchestrationV2Command, { type: "thread.metadata.update" }>,
+) =>
+  command.expectedEmpty === true &&
+  Object.entries(command).every(
+    ([field, value]) => value === undefined || REUSE_CLAIM_FIELDS.has(field),
+  );
+
+/** What a collaborator's client may set itself with `thread.metadata.update`, at `write_full`. */
+const CLIENT_METADATA_FIELDS = new Set([
+  "type",
+  "commandId",
+  "threadId",
+  "title",
+  "regenerateTitle",
+  "limitRecovery",
+]);
+
+export const isClientMetadataUpdate = (
+  command: Extract<OrchestrationV2Command, { type: "thread.metadata.update" }>,
+) =>
+  Object.entries(command).every(
+    ([field, value]) => value === undefined || CLIENT_METADATA_FIELDS.has(field),
+  );
+
 export function collaboratorCommandRequirement(
   command: OrchestrationV2Command,
 ): CollaboratorCommandRequirement {
@@ -134,6 +161,16 @@ export function collaboratorCommandRequirement(
           { threadId: command.targetThreadId, minimum: "write_content" },
         ],
       };
+    case "thread.metadata.update":
+      // Reusing a thread for a launch claims it with `expectedEmpty` alone, which sending to it
+      // already allows; every other field changes the thread itself.
+      if (isReuseClaim(command)) {
+        return {
+          kind: "threads",
+          grants: [{ threadId: command.threadId, minimum: "write_content" }],
+        };
+      }
+      break;
   }
   // Every rule left names a level on the command's own thread.
   if (rule === "launch" || rule === "merge_back" || !("threadId" in command))

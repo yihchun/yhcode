@@ -22,6 +22,7 @@ import {
 import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
+import { interruptResponseWhen, rawRouteThreadAccess } from "../collaboration/collaboratorHttp.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -76,13 +77,21 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   }
   const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
   const params = url.value.searchParams;
-  const canOperate =
-    session.scopes.includes(AuthPreviewOperateScope) && params.get("interactive") !== "false";
   const threadId = params.get("threadId") ?? "";
   const tabId = params.get("tabId") ?? "";
   if (threadId.length === 0 || tabId.length === 0) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
+  // A collaborator who can read the thread watches; driving the page needs write access.
+  const operatorAccess =
+    session.scopes.includes(AuthPreviewOperateScope) && params.get("interactive") !== "false"
+      ? yield* rawRouteThreadAccess(session.collaboratorId, threadId, "write_content")
+      : Option.none();
+  const access = Option.isSome(operatorAccess)
+    ? operatorAccess
+    : yield* rawRouteThreadAccess(session.collaboratorId, threadId, "read");
+  if (Option.isNone(access)) return HttpServerResponse.text("Not Found", { status: 404 });
+  const canOperate = Option.isSome(operatorAccess);
   const sessions = yield* SessionStore.SessionStore;
   const stream = Effect.scoped(
     Effect.gen(function* () {
@@ -249,7 +258,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           failEnvironmentInternal("internal_error", error),
       }),
     ),
-  );
+  ).pipe(Effect.raceFirst(access.value.pipe(Effect.as(HttpServerResponse.empty()))));
 });
 
 const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
@@ -275,19 +284,28 @@ const serveDownload = Effect.fnUntraced(function* (
   browser: ServerBrowser.ServerBrowser["Service"],
   params: URLSearchParams,
 ) {
-  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  const access = yield* rawRouteThreadAccess(
+    session.collaboratorId,
+    params.get("threadId") ?? "",
+    "write_content",
+  );
+  if (Option.isNone(access)) return HttpServerResponse.text("Not Found", { status: 404 });
   const download = yield* browser.openDownload({
     threadId: params.get("threadId") ?? "",
     tabId: params.get("tabId") ?? "",
     downloadId: params.get("id") ?? "",
   });
   if (Option.isNone(download)) return HttpServerResponse.text("Not Found", { status: 404 });
-  return yield* HttpServerResponse.file(download.value.path, {
+  const response = yield* HttpServerResponse.file(download.value.path, {
     headers: assetResponseHeaders(download.value.path, {
       download: true,
       fileName: download.value.fileName,
     }),
   });
+  return session.collaboratorId === undefined
+    ? response
+    : interruptResponseWhen(response, access.value);
 });
 
 const UPLOAD_MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -296,7 +314,13 @@ const UPLOAD_MAX_FILES = 20;
 // The request span already covers this upload route.
 const receiveUpload = Effect.fnUntraced(
   function* (browser: ServerBrowser.ServerBrowser["Service"], params: URLSearchParams) {
-    yield* authenticateMediaRequest(AuthPreviewOperateScope);
+    const session = yield* authenticateMediaRequest(AuthPreviewOperateScope);
+    const access = yield* rawRouteThreadAccess(
+      session.collaboratorId,
+      params.get("threadId") ?? "",
+      "write_content",
+    );
+    if (Option.isNone(access)) return HttpServerResponse.text("Not Found", { status: 404 });
     const request = yield* HttpServerRequest.HttpServerRequest;
     const fs = yield* FileSystem.FileSystem;
     const parts = yield* request.multipart.pipe(

@@ -1,4 +1,9 @@
-import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@t3tools/contracts";
+import {
+  COLLABORATOR_WS_METHODS,
+  ORCHESTRATION_V2_WS_METHODS,
+  WS_METHODS,
+  type WsRpcGroup,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -280,6 +285,15 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [COLLABORATOR_WS_METHODS.collaboratorsList]: "collaboration",
+  [COLLABORATOR_WS_METHODS.collaboratorsCreate]: "collaboration",
+  [COLLABORATOR_WS_METHODS.collaboratorsUpdate]: "collaboration",
+  [COLLABORATOR_WS_METHODS.collaboratorsRevoke]: "collaboration",
+  [COLLABORATOR_WS_METHODS.threadSharesList]: "collaboration",
+  [COLLABORATOR_WS_METHODS.threadSharesSet]: "collaboration",
+  [COLLABORATOR_WS_METHODS.threadSharesRemove]: "collaboration",
+  [COLLABORATOR_WS_METHODS.threadSharesLeave]: "collaboration",
+  [COLLABORATOR_WS_METHODS.threadSharesSetCollaborationKind]: "collaboration",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

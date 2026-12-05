@@ -167,6 +167,10 @@ const handler = Effect.gen(function* () {
     return HttpServerResponse.text("Bad Request", { status: 400 });
   }
   const session = yield* authenticateMediaRequest(AuthTerminalOperateScope);
+  // Raw TCP into the host's loopback is the owner's alone.
+  if (session.collaboratorId !== undefined) {
+    return HttpServerResponse.text("Forbidden", { status: 403 });
+  }
   const sessions = yield* SessionStore.SessionStore;
   const tunnel = yield* PreviewTunnel;
   const connection = NodeHttpServerRequest.toIncomingMessage(request).socket;

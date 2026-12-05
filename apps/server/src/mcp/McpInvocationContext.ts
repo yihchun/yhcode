@@ -263,7 +263,22 @@ export const hiddenWhileFeedbackOff = (): boolean => {
 export const hiddenUnlessWorkflowEvents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope !== undefined && scope.thread === undefined && scope.workflows === true;
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    scope.client?.collaboratorId === undefined &&
+    scope.workflows === true
+  );
+};
+
+/**
+ * `McpSchema.EnabledWhen` for host-wide milestone events: outside clients only, and never a
+ * collaborator's, whose events would name threads not shared with them.
+ */
+export const ownerClientsOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread === undefined && scope?.client?.collaboratorId === undefined;
 };
 
 /** `McpSchema.EnabledWhen` for tools that act on the thread's forge, hidden where it has none. */

@@ -71,7 +71,17 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
-import type { CollaboratorId } from "./collaborator.ts";
+import {
+  CollaboratorCreateInput,
+  type CollaboratorId,
+  CollaboratorMutationResult,
+  CollaboratorRevokeInput,
+  CollaboratorsListResult,
+  CollaboratorUpdateInput,
+  ThreadShareRemoveInput,
+  ThreadShareSetInput,
+  ThreadSharesResult,
+} from "./collaborator.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -1117,6 +1127,71 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+const EnvironmentCollaboratorErrors = [
+  EnvironmentHttpBadRequestError,
+  EnvironmentScopeRequiredError,
+  EnvironmentInternalError,
+] as const;
+
+/** Owner-only: the CLI manages collaborators and shares through the running server. */
+class EnvironmentCollaboratorsHttpApi extends HttpApiGroup.make("collaborators")
+  .add(
+    HttpApiEndpoint.get("list", "/api/collaborators", {
+      headers: OptionalBearerHeaders,
+      query: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.String) }),
+      success: CollaboratorsListResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/api/collaborators", {
+      headers: OptionalBearerHeaders,
+      payload: CollaboratorCreateInput,
+      success: CollaboratorMutationResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("update", "/api/collaborators/update", {
+      headers: OptionalBearerHeaders,
+      payload: CollaboratorUpdateInput,
+      success: CollaboratorMutationResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("revoke", "/api/collaborators/revoke", {
+      headers: OptionalBearerHeaders,
+      payload: CollaboratorRevokeInput,
+      success: CollaboratorMutationResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("threadShares", "/api/thread-shares/:threadId", {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({ threadId: ThreadId }),
+      success: ThreadSharesResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("setThreadShare", "/api/thread-shares/set", {
+      headers: OptionalBearerHeaders,
+      payload: ThreadShareSetInput,
+      success: ThreadSharesResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("removeThreadShare", "/api/thread-shares/remove", {
+      headers: OptionalBearerHeaders,
+      payload: ThreadShareRemoveInput,
+      success: ThreadSharesResult,
+      error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1127,4 +1202,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentCollaboratorsHttpApi) {}

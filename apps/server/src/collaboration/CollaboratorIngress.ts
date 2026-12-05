@@ -1,0 +1,162 @@
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadLaunchInput,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import type { ThreadAccessActor } from "./CommandAccessActor.ts";
+import { isClientMetadataUpdate } from "./collaboratorCommandPolicy.ts";
+import { type ThreadAccessError, ThreadAccessService } from "./ThreadAccessService.ts";
+
+/**
+ * What ingress does with one client command. Grants are checked again under the thread lock;
+ * ingress owns the field rules a client may not get around by naming a different thread.
+ */
+export type IngressDecision<Command> =
+  | { readonly _tag: "dispatch"; readonly command: Command }
+  /** A collaborator's read marks: the owner's unread state stays theirs. */
+  | { readonly _tag: "ignore"; readonly threadId: ThreadId }
+  | { readonly _tag: "deny"; readonly detail: string };
+
+const dispatch = <Command>(command: Command): IngressDecision<Command> => ({
+  _tag: "dispatch",
+  command,
+});
+const deny = (detail: string): IngressDecision<never> => ({ _tag: "deny", detail });
+
+/** The server stamps who sent a prompt; no client, the owner's included, may supply it. */
+export const withoutClientAttribution = (
+  command: OrchestrationV2Command,
+): OrchestrationV2Command => {
+  if (command.type !== "message.dispatch") return command;
+  if (command.author === undefined && command.editedBy === undefined) return command;
+  const { author: _author, editedBy: _editedBy, ...rest } = command;
+  return rest;
+};
+
+/** A collaborator's client cannot claim another origin for what it sends or creates. */
+const CLIENT_PROVENANCE = { createdBy: "user", creationSource: "web" } as const;
+
+const isClearCommand = (text: string) => /^\s*\/clear(?:\s|$)/u.test(text);
+
+/** A launch folder must be a visible root of the project the thread goes in. */
+const isVisibleRootOf = Effect.fnUntraced(function* (
+  access: ThreadAccessService["Service"],
+  collaboratorId: Extract<ThreadAccessActor, { kind: "collaborator" }>["collaboratorId"],
+  projectId: ProjectId,
+  worktreePath: string,
+) {
+  const root = yield* access.visibleRootFor(collaboratorId, worktreePath);
+  return Option.isSome(root) && root.value.projectId === projectId;
+});
+
+export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClientCommand")(
+  function* (
+    actor: ThreadAccessActor,
+    received: OrchestrationV2Command,
+  ): Effect.fn.Return<
+    IngressDecision<OrchestrationV2Command>,
+    ThreadAccessError,
+    ThreadAccessService
+  > {
+    const command = withoutClientAttribution(received);
+    if (actor.kind !== "collaborator") return dispatch(command);
+    const access = yield* ThreadAccessService;
+    const { collaboratorId } = actor;
+    switch (command.type) {
+      case "thread.visit":
+      case "thread.mark-unread":
+        return { _tag: "ignore", threadId: command.threadId } as const;
+      case "message.dispatch": {
+        if (command.dispatchMode.type === "defer_start") {
+          return deny("Only a thread launch can hold a message for later.");
+        }
+        if (
+          (command.freshContext === true || isClearCommand(command.text)) &&
+          !(yield* access.allows(actor, command.threadId, "write_full"))
+        ) {
+          return deny("Starting fresh context needs full access to this thread.");
+        }
+        const {
+          guestMessageId: _guestMessageId,
+          linkedSender: _linkedSender,
+          senderThreadId: _senderThreadId,
+          scheduledTaskId: _scheduledTaskId,
+          notification: _notification,
+          delegatedCompletion: _delegatedCompletion,
+          idleCompaction: _idleCompaction,
+          outputSchema: _outputSchema,
+          ...rest
+        } = command;
+        return dispatch({ ...rest, ...CLIENT_PROVENANCE });
+      }
+      case "thread.metadata.update":
+        return isClientMetadataUpdate(command)
+          ? dispatch(command)
+          : deny("Only the owner can change this thread's workspace, branch or pull request.");
+      case "thread.create": {
+        if (
+          command.worktreePath !== null &&
+          command.worktreePath !== undefined &&
+          !(yield* isVisibleRootOf(access, collaboratorId, command.projectId, command.worktreePath))
+        ) {
+          return deny("That folder is not shared with you in this project.");
+        }
+        const {
+          linkOrigin: _linkOrigin,
+          delegatedFrom: _delegatedFrom,
+          workflowRun: _workflowRun,
+          importedNativeThread: _importedNativeThread,
+          initialMessage: _initialMessage,
+          toolOverrides: _toolOverrides,
+          ...rest
+        } = command;
+        return dispatch({ ...rest, ...CLIENT_PROVENANCE });
+      }
+      case "thread.fork":
+      case "thread.merge_back":
+        return dispatch({ ...command, ...CLIENT_PROVENANCE });
+      default:
+        return dispatch(command);
+    }
+  },
+);
+
+export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientLaunch")(function* (
+  actor: ThreadAccessActor,
+  input: OrchestrationV2ThreadLaunchInput,
+): Effect.fn.Return<
+  IngressDecision<OrchestrationV2ThreadLaunchInput>,
+  ThreadAccessError,
+  ThreadAccessService
+> {
+  if (actor.kind !== "collaborator") return dispatch(input);
+  const access = yield* ThreadAccessService;
+  const { collaboratorId } = actor;
+  if (input.reuseExistingThread === true) {
+    if (
+      input.threadId === undefined ||
+      !(yield* access.allows(actor, input.threadId, "write_content"))
+    ) {
+      return deny("That thread does not exist or is not shared with you.");
+    }
+  } else if (!(yield* access.canLaunchInProject(collaboratorId, input.projectId))) {
+    return deny("Nothing in this project is shared with you at a level that can start threads.");
+  }
+  if (
+    input.workspaceStrategy.type === "existing_worktree" &&
+    !(yield* isVisibleRootOf(
+      access,
+      collaboratorId,
+      input.projectId,
+      input.workspaceStrategy.worktreePath,
+    ))
+  ) {
+    return deny("That folder is not shared with you in this project.");
+  }
+  const { creationSource: _creationSource, ...rest } = input;
+  return dispatch(rest);
+});

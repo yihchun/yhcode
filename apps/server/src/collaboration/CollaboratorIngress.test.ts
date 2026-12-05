@@ -1,0 +1,186 @@
+import {
+  CollaboratorId,
+  CommandId,
+  MessageId,
+  type OrchestrationV2Command,
+  type OrchestrationV2ThreadLaunchInput,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+import { prepareClientCommand, prepareClientLaunch } from "./CollaboratorIngress.ts";
+import { ThreadAccessService } from "./ThreadAccessService.ts";
+
+const bob = CollaboratorId.make("collab:bob");
+const asBob = { kind: "collaborator", collaboratorId: bob, via: "client" } as const;
+const contentThread = ThreadId.make("thread:content");
+const fullThread = ThreadId.make("thread:full");
+const sharedProject = ProjectId.make("project:shared");
+
+const layer = Layer.mock(ThreadAccessService)({
+  allows: (_actor, threadId, minimum) =>
+    Effect.succeed(
+      threadId === fullThread || (threadId === contentThread && minimum !== "write_full"),
+    ),
+  canLaunchInProject: (_collaboratorId, projectId) => Effect.succeed(projectId === sharedProject),
+  visibleRootFor: (_collaboratorId, path) =>
+    Effect.succeed(
+      path === "/work/shared"
+        ? Option.some({ projectId: sharedProject, rootPath: path })
+        : Option.none(),
+    ),
+});
+
+const author = {
+  kind: "owner" as const,
+  name: "Mallory",
+  initials: "M",
+  via: "client" as const,
+};
+
+const send = (
+  fields: Partial<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = {},
+) =>
+  ({
+    type: "message.dispatch",
+    commandId: CommandId.make("command:send"),
+    threadId: contentThread,
+    messageId: MessageId.make("message:1"),
+    text: "hello",
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+    dispatchMode: { type: "start_immediately" },
+    ...fields,
+  }) as Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
+
+it.effect("strips a client-supplied author from every sender, the owner included", () =>
+  Effect.gen(function* () {
+    const decision = yield* prepareClientCommand(
+      { kind: "owner" },
+      send({ author, editedBy: author }),
+    );
+    expect(decision._tag).toBe("dispatch");
+    if (decision._tag !== "dispatch") return;
+    expect("author" in decision.command).toBe(false);
+    expect("editedBy" in decision.command).toBe(false);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("drops server-only message fields and refuses a held start from a collaborator", () =>
+  Effect.gen(function* () {
+    const decision = yield* prepareClientCommand(
+      asBob,
+      send({
+        senderThreadId: ThreadId.make("thread:other"),
+        outputSchema: { type: "object" },
+        creationSource: "mcp",
+        createdBy: "agent",
+      }),
+    );
+    expect(decision._tag).toBe("dispatch");
+    if (decision._tag === "dispatch" && decision.command.type === "message.dispatch") {
+      expect(decision.command.senderThreadId).toBeUndefined();
+      expect(decision.command.outputSchema).toBeUndefined();
+      expect(decision.command.createdBy).toBe("user");
+      expect(decision.command.creationSource).toBe("web");
+    }
+    const held = yield* prepareClientCommand(
+      asBob,
+      send({ dispatchMode: { type: "defer_start" } }),
+    );
+    expect(held._tag).toBe("deny");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("allows fresh context and /clear only at write_full", () =>
+  Effect.gen(function* () {
+    expect((yield* prepareClientCommand(asBob, send({ freshContext: true })))._tag).toBe("deny");
+    expect((yield* prepareClientCommand(asBob, send({ text: "/clear" })))._tag).toBe("deny");
+    expect(
+      (yield* prepareClientCommand(asBob, send({ threadId: fullThread, freshContext: true })))._tag,
+    ).toBe("dispatch");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a collaborator's read marks off the owner's thread", () =>
+  Effect.gen(function* () {
+    const visit = {
+      type: "thread.visit",
+      commandId: CommandId.make("command:visit"),
+      threadId: contentThread,
+      visitedAt: "2026-12-01T00:00:00.000Z",
+    } as unknown as OrchestrationV2Command;
+    expect(yield* prepareClientCommand(asBob, visit)).toEqual({
+      _tag: "ignore",
+      threadId: contentThread,
+    });
+    expect((yield* prepareClientCommand({ kind: "owner" }, visit))._tag).toBe("dispatch");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets a client change only a thread's title or limit recovery through metadata", () =>
+  Effect.gen(function* () {
+    const metadata = (fields: Record<string, unknown>) =>
+      ({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:meta"),
+        threadId: fullThread,
+        ...fields,
+      }) as OrchestrationV2Command;
+    expect((yield* prepareClientCommand(asBob, metadata({ title: "New" })))._tag).toBe("dispatch");
+    expect((yield* prepareClientCommand(asBob, metadata({ worktreePath: "/x" })))._tag).toBe(
+      "deny",
+    );
+    expect((yield* prepareClientCommand(asBob, metadata({ branch: "main" })))._tag).toBe("deny");
+  }).pipe(Effect.provide(layer)),
+);
+
+const launch = (fields: Partial<OrchestrationV2ThreadLaunchInput> = {}) =>
+  ({
+    commandId: CommandId.make("command:launch"),
+    projectId: sharedProject,
+    title: "New",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+    creationSource: "mcp",
+    ...fields,
+  }) as OrchestrationV2ThreadLaunchInput;
+
+it.effect("launches only where the collaborator may, into shared folders, as a web client", () =>
+  Effect.gen(function* () {
+    const fresh = yield* prepareClientLaunch(asBob, launch());
+    expect(fresh._tag).toBe("dispatch");
+    if (fresh._tag === "dispatch") expect(fresh.command.creationSource).toBeUndefined();
+    expect(
+      (yield* prepareClientLaunch(asBob, launch({ projectId: ProjectId.make("project:secret") })))
+        ._tag,
+    ).toBe("deny");
+    expect(
+      (yield* prepareClientLaunch(
+        asBob,
+        launch({ workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/secret" } }),
+      ))._tag,
+    ).toBe("deny");
+    // Reusing a thread needs write_content on it, not launch rights in the project.
+    expect(
+      (yield* prepareClientLaunch(
+        asBob,
+        launch({ reuseExistingThread: true, threadId: contentThread }),
+      ))._tag,
+    ).toBe("dispatch");
+    expect(
+      (yield* prepareClientLaunch(
+        asBob,
+        launch({ reuseExistingThread: true, threadId: ThreadId.make("thread:other") }),
+      ))._tag,
+    ).toBe("deny");
+  }).pipe(Effect.provide(layer)),
+);

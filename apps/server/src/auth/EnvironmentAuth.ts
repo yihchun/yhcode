@@ -61,6 +61,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
@@ -515,13 +516,17 @@ export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAut
   }
 }
 
+const COLLABORATOR_SHARING_OFF = "Collaborator sharing is off on this environment.";
+
 /** Why a pairing credential cannot be bound to the collaborator it names. */
 export class ServerAuthCollaboratorPairingError extends Schema.TaggedError<ServerAuthCollaboratorPairingError>()(
   "ServerAuthCollaboratorPairingError",
-  { reason: Schema.Literals(["not_found", "revoked", "unsupported", "no_scopes"]) },
+  { reason: Schema.Literals(["not_found", "revoked", "unsupported", "no_scopes", "disabled"]) },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "disabled":
+        return COLLABORATOR_SHARING_OFF;
       case "unsupported":
         return "A collaborator gets a pairing link or a Peer Link code, not an agent approval code.";
       case "no_scopes":
@@ -894,6 +899,31 @@ export const make = Effect.gen(function* () {
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const collaborators = yield* Collaborators.CollaboratorRepository;
   const devAuth = resolveReusableDevAuth(config);
+  // The server always provides settings; a test without them runs with sharing on.
+  const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const collaboratorSharingEnabled = Option.match(settingsService, {
+    onNone: () => Effect.succeed(true),
+    onSome: (service) =>
+      service.getSettings.pipe(
+        Effect.map((settings) => settings.collaboratorSharingEnabled),
+        Effect.orElseSucceed(() => false),
+      ),
+  });
+  /** While sharing is off, no collaborator credential signs in or keeps a session. */
+  const refuseWhileSharingOff = <A extends { readonly collaboratorId?: CollaboratorId }>(
+    session: A,
+  ) =>
+    session.collaboratorId === undefined
+      ? Effect.succeed(session)
+      : collaboratorSharingEnabled.pipe(
+          Effect.flatMap((enabled) =>
+            enabled
+              ? Effect.succeed(session)
+              : Effect.fail(
+                  new ServerAuthInvalidCredentialError({ diagnostic: COLLABORATOR_SHARING_OFF }),
+                ),
+          ),
+        );
 
   /** A live collaborator, or none when it is gone or revoked. */
   const activeCollaborator = (collaboratorId: CollaboratorId) =>
@@ -907,6 +937,7 @@ export const make = Effect.gen(function* () {
     collaboratorId: CollaboratorId | undefined,
   ) {
     if (collaboratorId === undefined) return {};
+    yield* refuseWhileSharingOff({ collaboratorId });
     const collaborator = yield* activeCollaborator(collaboratorId);
     if (Option.isNone(collaborator)) {
       return yield* new ServerAuthInvalidCredentialError({
@@ -944,6 +975,7 @@ export const make = Effect.gen(function* () {
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
         ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
       })),
+      Effect.flatMap(refuseWhileSharingOff),
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
@@ -1543,6 +1575,9 @@ export const make = Effect.gen(function* () {
     if (input.access !== undefined && input.purpose !== "peer-link") {
       return yield* new ServerAuthCollaboratorPairingError({ reason: "unsupported" });
     }
+    if (!(yield* collaboratorSharingEnabled)) {
+      return yield* new ServerAuthCollaboratorPairingError({ reason: "disabled" });
+    }
     const collaborator = yield* collaborators
       .getById(input.collaboratorId)
       .pipe(Effect.mapError((cause) => new ServerAuthCollaboratorLookupError({ cause })));
@@ -1728,7 +1763,9 @@ export const make = Effect.gen(function* () {
 
   const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
     Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
-      const session = yield* authenticateWebSocketSession(request, use);
+      const session = yield* refuseWhileSharingOff(
+        yield* authenticateWebSocketSession(request, use),
+      );
       // A client that cannot read collaborator access would show a collaborator the owner's controls.
       if (
         session.collaboratorId !== undefined &&
@@ -1832,6 +1869,7 @@ export const make = Effect.gen(function* () {
     collaboratorId: CollaboratorId,
     access: AuthMcpClientAccess,
   ) {
+    yield* refuseWhileSharingOff({ collaboratorId });
     const collaborator = yield* activeCollaborator(collaboratorId);
     if (Option.isNone(collaborator)) {
       return yield* new ServerAuthInvalidCredentialError({

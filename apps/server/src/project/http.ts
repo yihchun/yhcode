@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  type ProjectId,
   requiredScopesForProjectMutation,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,8 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
+import { withCollaborationServices } from "../collaboration/collaboratorHttp.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -45,11 +48,25 @@ export const layer = HttpApiBuilder.group(
         "snapshot",
         Effect.fn("environment.projects.snapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* projects.snapshot.pipe(
+          const principal = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const collaboratorId = principal.collaboratorId;
+          const snapshot = yield* projects.snapshot.pipe(
             traceLocalHandlerWork,
             Effect.catch((cause) => failEnvironmentInternal("project_snapshot_failed", cause)),
           );
+          if (collaboratorId === undefined) return snapshot;
+          // A collaborator sees only projects holding a thread shared with them.
+          const visible = yield* withCollaborationServices(
+            ThreadAccessService.pipe(
+              Effect.flatMap((access) => access.visibleProjectIds(collaboratorId)),
+              Effect.orElseSucceed(() => new Set<ProjectId>()),
+            ),
+            () => new Set<ProjectId>(),
+          );
+          return {
+            ...snapshot,
+            projects: snapshot.projects.filter((project) => visible.has(project.id)),
+          };
         }),
       )
       .handle(

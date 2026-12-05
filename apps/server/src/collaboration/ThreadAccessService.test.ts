@@ -14,6 +14,8 @@ import {
   RunId,
   RuntimeRequestId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Command,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -28,7 +30,10 @@ import * as Option from "effect/Option";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { collaboratorCommandRequirement } from "./collaboratorCommandPolicy.ts";
+import {
+  collaboratorCommandRequirement,
+  isClientMetadataUpdate,
+} from "./collaboratorCommandPolicy.ts";
 import * as CollaboratorService from "./CollaboratorService.ts";
 import * as ThreadAccessService from "./ThreadAccessService.ts";
 
@@ -48,7 +53,12 @@ const sharedRoot = NodePath.join(sandbox, "shared");
 const worktree = NodePath.join(sandbox, "shared-worktree");
 const secretRoot = NodePath.join(sandbox, "secret");
 const archivedRoot = NodePath.join(sandbox, "archived");
+// Bob's own fully shared worktree, and one he shares with a private thread of the owner's.
+const ownTree = NodePath.join(sandbox, "own-tree");
+const sharedTree = NodePath.join(sandbox, "shared-tree");
 for (const dir of [
+  ownTree,
+  sharedTree,
   sharedRoot,
   worktree,
   secretRoot,
@@ -133,6 +143,9 @@ const threads = [
     archived: true,
   }),
   thread("thread:deleted", { projectId: secret, shares: [[bob, "write_full"]], deleted: true }),
+  thread("thread:own-tree", { shares: [[bob, "write_full"]], worktreePath: ownTree }),
+  thread("thread:shared-tree", { shares: [[bob, "write_full"]], worktreePath: sharedTree }),
+  thread("thread:owners-tree", { worktreePath: sharedTree }),
 ];
 const byId = new Map(threads.map((entry) => [entry.id, entry]));
 
@@ -194,6 +207,9 @@ const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: 
                 ? Option.some(collaborator(carol))
                 : Option.none(),
           ),
+        sharedThreadIds: Effect.succeed(
+          new Set(threads.filter((entry) => entry.collaboration !== undefined).map((e) => e.id)),
+        ),
         directShares: (id) =>
           Effect.succeed(
             new Map(
@@ -208,6 +224,22 @@ const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: 
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         findThread: (id) => Effect.succeed(byId.get(id) ?? null),
+        listLiveNestedThreads: () =>
+          Effect.succeed(
+            threads.flatMap((entry) =>
+              entry.deletedAt === null && entry.lineage.relationshipToParent === "subagent"
+                ? [{ threadId: entry.id, parentThreadId: entry.lineage.parentThreadId! }]
+                : [],
+            ),
+          ),
+        getThreadWorktreePaths: () =>
+          Effect.succeed(
+            threads.flatMap((entry) =>
+              entry.worktreePath === null || entry.deletedAt !== null
+                ? []
+                : [{ threadId: entry.id, worktreePath: entry.worktreePath }],
+            ),
+          ),
         getThreadRecords: ((_threadId: ThreadId, _fields: unknown, filter?: { runIds?: [RunId] }) =>
           Effect.succeed({
             runs: (filter?.runIds ?? []).flatMap((runId) => {
@@ -702,3 +734,79 @@ it.effect("stamps a person, never the server or an agent acting for someone", ()
     ).toBeUndefined();
   }).pipe(Effect.provide(layerAccess())),
 );
+
+it.effect("sees direct shares and their subagents, never a fork or another's thread", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const visible = yield* access.visibleThreads(bob);
+    expect(new Map([...visible].map(([id, entry]) => [id, entry.access]))).toEqual(
+      new Map([
+        [ThreadId.make("thread:read"), "read"],
+        [ThreadId.make("thread:write"), "write_content"],
+        [ThreadId.make("thread:child"), "write_content"],
+        [ThreadId.make("thread:grandchild"), "write_content"],
+        [ThreadId.make("thread:narrowed"), "read"],
+        [ThreadId.make("thread:archived"), "read_fork"],
+        [ThreadId.make("thread:own-tree"), "write_full"],
+        [ThreadId.make("thread:shared-tree"), "write_full"],
+      ]),
+    );
+    expect([...(yield* access.visibleThreads(carol)).keys()]).toEqual([
+      ThreadId.make("thread:carols"),
+    ]);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("removes or switches a worktree only when every thread on it is the collaborator's", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    expect(yield* access.worktreeRemoval(bob, ownTree)).toBe("remove");
+    // The owner's private thread still uses it: kept, without saying whose it is.
+    expect(yield* access.worktreeRemoval(bob, sharedTree)).toBe("kept");
+    // Shared at write_content only.
+    expect(yield* access.worktreeRemoval(bob, worktree)).toBe("denied");
+    expect(yield* access.worktreeRemoval(bob, NodePath.join(sandbox, "unknown"))).toBe("denied");
+
+    expect(yield* access.mayChangeCheckout(bob, ownTree)).toBe(true);
+    expect(yield* access.mayChangeCheckout(bob, sharedTree)).toBe(false);
+    expect(yield* access.mayChangeCheckout(bob, worktree)).toBe(false);
+    // A project's root checkout is the owner's.
+    expect(yield* access.mayChangeCheckout(bob, sharedRoot)).toBe(false);
+    expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), worktree)).toBe(true);
+    expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), sharedRoot)).toBe(false);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("passes the owner's private shells through untouched", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const privateShell = { id: ThreadId.make("thread:secret") } as OrchestrationV2ThreadShell;
+    const [decorated] = yield* access.decorateShells({ kind: "owner" }, [privateShell]);
+    expect(decorated).toBe(privateShell);
+    const [sharedShell] = yield* access.decorateShells({ kind: "owner" }, [
+      { id: ThreadId.make("thread:read") } as OrchestrationV2ThreadShell,
+    ]);
+    expect(sharedShell?.participants?.map((badge) => badge.name)).toEqual(["Bob"]);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it("lets a thread be claimed for reuse at write_content, and nothing else in metadata", () => {
+  const command = (fields: Record<string, unknown>) =>
+    ({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("command:meta"),
+      threadId: ThreadId.make("thread:write"),
+      ...fields,
+    }) as Extract<OrchestrationV2Command, { type: "thread.metadata.update" }>;
+  expect(collaboratorCommandRequirement(command({ expectedEmpty: true }))).toEqual({
+    kind: "threads",
+    grants: [{ threadId: ThreadId.make("thread:write"), minimum: "write_content" }],
+  });
+  expect(collaboratorCommandRequirement(command({ expectedEmpty: true, title: "x" }))).toEqual({
+    kind: "threads",
+    grants: [{ threadId: ThreadId.make("thread:write"), minimum: "write_full" }],
+  });
+  expect(isClientMetadataUpdate(command({ title: "Renamed" }))).toBe(true);
+  expect(isClientMetadataUpdate(command({ worktreePath: "/elsewhere" }))).toBe(false);
+  expect(isClientMetadataUpdate(command({ expectedEmpty: true }))).toBe(false);
+});

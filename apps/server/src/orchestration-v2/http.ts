@@ -1,9 +1,13 @@
 import {
   AuthOrchestrationReadScope,
+  EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
+  type CollaboratorId,
   type OrchestrationProjectShell,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -20,6 +24,14 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import {
+  collaborationServices,
+  threadAccessHolds,
+  withCollaborationServices,
+} from "../collaboration/collaboratorHttp.ts";
+import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import { makeCollaboratorShellView, makeOwnerShellView } from "../collaboration/ShellView.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -34,6 +46,7 @@ import {
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
+  canResumeShellFrom,
   loadShellUnlessResumable,
   loadSubscriberShellSnapshot,
   projectIdentitiesDigest,
@@ -105,21 +118,85 @@ export const layer = HttpApiBuilder.group(
       },
     );
 
+    const parseCursor = (value: string | undefined) => {
+      const parsed = value === undefined ? Number.NaN : Number(value);
+      return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
+    };
+
     // A client that holds rows names their cursor; a small answer tells it to keep them.
-    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")((query: {
-      readonly omitIdleSubagents?: string;
-      readonly omitOlderSettled?: string;
-      readonly resumeFrom?: string;
-    }) => {
-      const resumeFrom = query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
-      return loadShellUnlessResumable({
-        events: applicationEvents,
-        resumeFrom: Number.isSafeInteger(resumeFrom) && resumeFrom >= 0 ? resumeFrom : undefined,
-        loadSnapshot: loadShellSnapshot({
-          omitIdleSubagents: query.omitIdleSubagents === "1",
-          omitOlderSettled: query.omitOlderSettled === "1",
+    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")(
+      (query: {
+        readonly omitIdleSubagents?: string;
+        readonly omitOlderSettled?: string;
+        readonly resumeFrom?: string;
+      }) =>
+        loadShellUnlessResumable({
+          events: applicationEvents,
+          resumeFrom: parseCursor(query.resumeFrom),
+          loadSnapshot: loadShellSnapshot({
+            omitIdleSubagents: query.omitIdleSubagents === "1",
+            omitOlderSettled: query.omitOlderSettled === "1",
+          }).pipe(
+            Effect.flatMap((snapshot) =>
+              withCollaborationServices(
+                makeOwnerShellView.pipe(
+                  Effect.flatMap((view) => view.decorateSnapshot(snapshot)),
+                  Effect.map((decorated) => ({ ...snapshot, ...decorated })),
+                ),
+                () => snapshot,
+              ),
+            ),
+          ),
         }),
+    );
+
+    /**
+     * A collaborator's shell: only what is shared with them. Resuming also needs their visible
+     * set and directory unchanged since the client's cursor, as the socket checks.
+     */
+    const answerCollaboratorShellSnapshot = Effect.fn(
+      "http.orchestration.answerCollaboratorShellSnapshot",
+    )(function* (
+      collaboratorId: CollaboratorId,
+      query: { readonly resumeFrom?: string; readonly directoryVersion?: string },
+    ) {
+      const view = yield* makeCollaboratorShellView(collaboratorId, {
+        latestSequence: applicationEvents.latestApplicationSequence,
+        readShells: (threadIds) =>
+          threadManagement
+            .getShellSnapshot({ threadIds })
+            .pipe(Effect.map((snapshot) => snapshot.threads)),
+        listProjects: (projectIds) => projectStore.listShells({ projectIds }),
       });
+      const resumeFrom = parseCursor(query.resumeFrom);
+      if (
+        resumeFrom !== undefined &&
+        (yield* canResumeShellFrom(
+          applicationEvents,
+          resumeFrom,
+          yield* applicationEvents.latestApplicationSequence,
+        )) &&
+        (yield* view.canResume(resumeFrom, parseCursor(query.directoryVersion)))
+      ) {
+        return { resumable: true as const };
+      }
+      if (view.loadSnapshot._tag === "None") return yield* Effect.die("A collaborator view loads.");
+      const { snapshot } = yield* view.loadSnapshot.value;
+      const projects = yield* enrichProjectShells(snapshot.projects);
+      return { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) };
+    });
+
+    /** A thread a collaborator cannot read answers exactly as a missing one. */
+    const requireThreadReadable = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const principal = yield* EnvironmentAuthenticatedPrincipal;
+      if (principal.collaboratorId === undefined) return;
+      const readable = yield* withCollaborationServices(
+        threadAccessHolds(principal.collaboratorId, threadId, "read").pipe(
+          Effect.orElseSucceed(() => false),
+        ),
+        () => false,
+      );
+      if (!readable) return yield* failEnvironmentNotFound("thread_not_found");
     });
 
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
@@ -189,8 +266,23 @@ export const layer = HttpApiBuilder.group(
         "shellSnapshot",
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* answerShellSnapshot(args.query).pipe(
+          const principal = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const collaboratorId = principal.collaboratorId;
+          if (collaboratorId === undefined) {
+            return yield* answerShellSnapshot(args.query).pipe(
+              traceLocalHandlerWork,
+              Effect.catch((cause) =>
+                failEnvironmentInternal("orchestration_snapshot_failed", cause),
+              ),
+            );
+          }
+          const services = yield* collaborationServices;
+          if (Option.isNone(services)) {
+            return yield* failEnvironmentInternal("orchestration_snapshot_failed");
+          }
+          return yield* answerCollaboratorShellSnapshot(collaboratorId, args.query).pipe(
+            Effect.provideService(ThreadAccessService, services.value[0]),
+            Effect.provideService(CollaboratorService, services.value[1]),
             traceLocalHandlerWork,
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
@@ -203,6 +295,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireThreadReadable(args.params.threadId);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
@@ -228,6 +321,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireThreadReadable(args.params.threadId);
           return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
             Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
             traceLocalHandlerWork,
@@ -253,6 +347,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireThreadReadable(args.params.threadId);
           const snapshot = yield* loadThreadSnapshotWindow(
             args.params.threadId,
             undefined,
@@ -279,6 +374,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireThreadReadable(args.params.threadId);
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));
           if (Result.isFailure(decoded)) {
             const cause = decoded.failure;

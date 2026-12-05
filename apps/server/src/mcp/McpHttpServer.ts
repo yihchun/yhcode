@@ -426,6 +426,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
+    // Milestone events span every thread on the host, so a collaborator's client gets none.
+    if (
+      admitted.client?.collaboratorId !== undefined &&
+      request.headers["mcp-method"]?.startsWith("events/") === true
+    ) {
+      return HttpServerResponse.empty({ status: 403 });
+    }
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
@@ -1895,7 +1902,7 @@ const layerWebhookTransport = Layer.unwrap(
  */
 export const layerMilestoneEvents = Layer.effectDiscard(
   Effect.gen(function* () {
-    const annotations = Context.make(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+    const annotations = Context.make(McpSchema.EnabledWhen, McpInvocationContext.ownerClientsOnly);
     const events = yield* MilestoneEvents.make;
     for (const options of events.threads) {
       yield* McpServer.registerEvent({ ...options, annotations });

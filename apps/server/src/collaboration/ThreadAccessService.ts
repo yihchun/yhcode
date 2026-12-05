@@ -113,6 +113,11 @@ export type ThreadShellCollaborationFields = Pick<
   | "participantOverflowCount"
 >;
 
+export interface VisibleThread {
+  readonly access: CollaboratorAccessLevel;
+  readonly projectId: ProjectId;
+}
+
 export class ThreadAccessService extends Context.Service<
   ThreadAccessService,
   {
@@ -121,12 +126,28 @@ export class ThreadAccessService extends Context.Service<
       actor: ThreadAccessActor,
       threadId: ThreadId,
     ) => Effect.Effect<EffectiveThreadAccess, ThreadAccessError>;
+    /** An attachment stored for this thread, or shown in its history from a fork source. */
+    readonly threadShowsAttachment: (
+      threadId: ThreadId,
+      attachmentId: string,
+    ) => Effect.Effect<boolean, ThreadAccessError>;
+    /** Sharing is on and the collaborator exists and is not revoked. */
+    readonly isActive: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<boolean, ThreadAccessError>;
     /** Whether `actor` holds at least `minimum` on the thread. */
     readonly allows: (
       actor: ThreadAccessActor,
       threadId: ThreadId,
       minimum: ThreadAccess,
     ) => Effect.Effect<boolean, ThreadAccessError>;
+    /**
+     * Every live thread the collaborator can see, archived ones included: direct shares and the
+     * subagents beneath them, never a sibling fork.
+     */
+    readonly visibleThreads: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<ReadonlyMap<ThreadId, VisibleThread>, ThreadAccessError>;
     /** Projects holding a live thread shared directly with the collaborator. */
     readonly visibleProjectIds: (
       collaboratorId: CollaboratorId,
@@ -155,6 +176,28 @@ export class ThreadAccessService extends Context.Service<
       collaboratorId: CollaboratorId,
       cwd: string,
     ) => Effect.Effect<Option.Option<ThreadId>, ThreadAccessError>;
+    /**
+     * Whether a collaborator may remove the worktree at `path`: only one of their own `write_full`
+     * threads' worktrees, and `kept` while any other live thread, private ones included, uses it.
+     */
+    readonly worktreeRemoval: (
+      collaboratorId: CollaboratorId,
+      path: string,
+    ) => Effect.Effect<"remove" | "kept" | "denied", ThreadAccessError>;
+    /** Whether `cwd` is exactly the thread's own workspace, after symlinks. */
+    readonly isThreadWorkspace: (
+      threadId: ThreadId,
+      cwd: string,
+    ) => Effect.Effect<boolean, ThreadAccessError>;
+    /**
+     * Whether the collaborator may change what `cwd` has checked out. Every live thread on that
+     * checkout, private ones included, must be theirs at `write_full`; a project's root checkout
+     * is the owner's and never qualifies.
+     */
+    readonly mayChangeCheckout: (
+      collaboratorId: CollaboratorId,
+      cwd: string,
+    ) => Effect.Effect<boolean, ThreadAccessError>;
     /**
      * Grants and revocation for one command, rechecked under the thread lock and again at commit.
      * `cascadeIds` are the side chats and subagents an archive, unarchive or delete also changes.
@@ -188,6 +231,14 @@ export class ThreadAccessService extends Context.Service<
     readonly runtimeModeCeiling: (
       collaboratorId: CollaboratorId,
     ) => Effect.Effect<RuntimeMode | undefined>;
+    /**
+     * The viewer's shell fields merged into each shell. The owner's private threads are passed
+     * through untouched, without a read.
+     */
+    readonly decorateShells: <Shell extends OrchestrationV2ThreadShell>(
+      actor: ThreadAccessActor,
+      shells: ReadonlyArray<Shell>,
+    ) => Effect.Effect<ReadonlyArray<Shell>, ThreadAccessError>;
     /** Shell fields for this viewer; empty for an owner's private thread. */
     readonly decorateShell: (
       actor: ThreadAccessActor,
@@ -280,6 +331,29 @@ const make = Effect.gen(function* () {
         ? []
         : [{ thread, access: share.access }];
     });
+  });
+
+  const visibleThreads = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
+    const visible = new Map<ThreadId, VisibleThread>();
+    const shared = yield* sharedThreads(collaboratorId);
+    for (const { thread, access } of shared) {
+      visible.set(thread.id, { access, projectId: thread.projectId });
+    }
+    // One read covers a whole root family, so each family is read once.
+    const families = new Map(shared.map(({ thread }) => [thread.lineage.rootThreadId, thread.id]));
+    for (const sharedId of families.values()) {
+      const nested = yield* projections
+        .listLiveNestedThreads(sharedId)
+        .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+      for (const { threadId } of nested) {
+        if (visible.has(threadId)) continue;
+        const thread = yield* findThread(threadId);
+        if (thread === null) continue;
+        const access = yield* resolveCollaboratorAccess(collaboratorId, thread, findThread);
+        if (access !== undefined) visible.set(threadId, { access, projectId: thread.projectId });
+      }
+    }
+    return visible;
   });
 
   const projectRoot = (projectId: ProjectId) =>
@@ -468,8 +542,86 @@ const make = Effect.gen(function* () {
     return (yield* collaboratorGuard(collaboratorId, command, commandLevel)) ? "allow" : "deny";
   });
 
+  const decorateShell: ThreadAccessService["Service"]["decorateShell"] = Effect.fn(
+    "ThreadAccessService.decorateShell",
+  )(function* (actor, thread) {
+    const viewer = actor.kind === "collaborator" ? actor.collaboratorId : undefined;
+    const threadAccess =
+      viewer === undefined ? undefined : yield* resolveForCollaborator(viewer, thread.id);
+    const collaboration = thread.collaboration;
+    if (collaboration === undefined) {
+      // A subagent inherits its parent's share but carries no collaboration of its own.
+      return threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess };
+    }
+    const badges: Array<ThreadParticipantBadge> = viewer === undefined ? [] : [yield* ownerBadge];
+    for (const share of collaboration.shares) {
+      const collaborator = yield* collaborators.get(share.collaboratorId);
+      if (Option.isNone(collaborator) || collaborator.value.revokedAt !== undefined) continue;
+      badges.push({
+        kind: "collaborator",
+        collaboratorId: share.collaboratorId,
+        name: collaborator.value.name,
+        initials: collaborator.value.initials,
+        access: share.access,
+      });
+    }
+    if (!badges.some((badge) => badge.kind === "collaborator")) {
+      return threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess };
+    }
+    const overflow = badges.length - THREAD_PARTICIPANT_BADGE_LIMIT;
+    return {
+      collaborationKind: collaboration.kind,
+      ...(collaboration.createdByCollaboratorId === undefined
+        ? {}
+        : { createdByCollaboratorId: collaboration.createdByCollaboratorId }),
+      ...(threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess }),
+      participants: badges.slice(0, THREAD_PARTICIPANT_BADGE_LIMIT),
+      ...(overflow > 0 ? { participantOverflowCount: overflow } : {}),
+    } satisfies ThreadShellCollaborationFields;
+  });
+
+  const decorateShells: ThreadAccessService["Service"]["decorateShells"] = Effect.fn(
+    "ThreadAccessService.decorateShells",
+  )(function* <Shell extends OrchestrationV2ThreadShell>(
+    actor: ThreadAccessActor,
+    shells: ReadonlyArray<Shell>,
+  ) {
+    const shared = actor.kind === "collaborator" ? null : yield* collaborators.sharedThreadIds;
+    if (shared !== null && shared.size === 0) return shells;
+    return yield* Effect.forEach(
+      shells,
+      (shell) =>
+        shared !== null && !shared.has(shell.id)
+          ? Effect.succeed(shell)
+          : findThread(shell.id).pipe(
+              Effect.flatMap((thread) =>
+                decorateShell(actor, { id: shell.id, collaboration: thread?.collaboration }),
+              ),
+              Effect.map((fields): Shell => ({ ...shell, ...fields })),
+            ),
+      { concurrency: 4 },
+    );
+  });
+
   return ThreadAccessService.of({
     resolve,
+    isActive,
+    threadShowsAttachment: Effect.fn("ThreadAccessService.threadShowsAttachment")(
+      function* (threadId, attachmentId) {
+        if (
+          parseThreadSegmentFromAttachmentId(attachmentId) ===
+          toSafeThreadAttachmentSegment(threadId)
+        ) {
+          return true;
+        }
+        const shown = yield* projections
+          .getThreadAttachmentIds(threadId)
+          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+        return shown.includes(attachmentId);
+      },
+    ),
+    decorateShells,
+    decorateShell,
     authorizeCommand,
     attribution: Effect.fn("ThreadAccessService.attribution")(function* (actor) {
       if (actor.kind === "owner") return { ...(yield* ownerBadge), via: "client" as const };
@@ -502,6 +654,7 @@ const make = Effect.gen(function* () {
       const access = yield* resolve(actor, threadId);
       return access !== "none" && threadAccessAtLeast(access, minimum);
     }),
+    visibleThreads: Effect.fn("ThreadAccessService.visibleThreads")(visibleThreads),
     visibleProjectIds: Effect.fn("ThreadAccessService.visibleProjectIds")(
       function* (collaboratorId) {
         return new Set(
@@ -542,41 +695,49 @@ const make = Effect.gen(function* () {
         return Option.none();
       },
     ),
-    decorateShell: Effect.fn("ThreadAccessService.decorateShell")(function* (actor, thread) {
-      const viewer = actor.kind === "collaborator" ? actor.collaboratorId : undefined;
-      const threadAccess =
-        viewer === undefined ? undefined : yield* resolveForCollaborator(viewer, thread.id);
-      const collaboration = thread.collaboration;
-      if (collaboration === undefined) {
-        // A subagent inherits its parent's share but carries no collaboration of its own.
-        return threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess };
-      }
-      const badges: Array<ThreadParticipantBadge> = viewer === undefined ? [] : [yield* ownerBadge];
-      for (const share of collaboration.shares) {
-        const collaborator = yield* collaborators.get(share.collaboratorId);
-        if (Option.isNone(collaborator) || collaborator.value.revokedAt !== undefined) continue;
-        badges.push({
-          kind: "collaborator",
-          collaboratorId: share.collaboratorId,
-          name: collaborator.value.name,
-          initials: collaborator.value.initials,
-          access: share.access,
-        });
-      }
-      if (!badges.some((badge) => badge.kind === "collaborator")) {
-        return threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess };
-      }
-      const overflow = badges.length - THREAD_PARTICIPANT_BADGE_LIMIT;
-      return {
-        collaborationKind: collaboration.kind,
-        ...(collaboration.createdByCollaboratorId === undefined
-          ? {}
-          : { createdByCollaboratorId: collaboration.createdByCollaboratorId }),
-        ...(threadAccess === undefined || threadAccess === "none" ? {} : { threadAccess }),
-        participants: badges.slice(0, THREAD_PARTICIPANT_BADGE_LIMIT),
-        ...(overflow > 0 ? { participantOverflowCount: overflow } : {}),
-      } satisfies ThreadShellCollaborationFields;
-    }),
+    worktreeRemoval: Effect.fn("ThreadAccessService.worktreeRemoval")(
+      function* (collaboratorId, target) {
+        const resolved = yield* realPath(target);
+        const bound = yield* projections
+          .getThreadWorktreePaths({ includeArchived: true })
+          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+        let owned = false;
+        let others = 0;
+        for (const { threadId, worktreePath } of bound) {
+          if ((yield* realPath(worktreePath)) !== resolved) continue;
+          const access = yield* resolveForCollaborator(collaboratorId, threadId);
+          if (access !== "none" && threadAccessAtLeast(access, "write_full")) owned = true;
+          else others++;
+        }
+        if (!owned) return "denied";
+        return others > 0 ? "kept" : "remove";
+      },
+    ),
+    isThreadWorkspace: Effect.fn("ThreadAccessService.isThreadWorkspace")(
+      function* (threadId, cwd) {
+        const thread = yield* findThread(threadId);
+        if (thread === null || thread.deletedAt !== null) return false;
+        const workspace =
+          thread.worktreePath ?? Option.getOrUndefined(yield* projectRoot(thread.projectId));
+        return workspace !== undefined && (yield* realPath(workspace)) === (yield* realPath(cwd));
+      },
+    ),
+    mayChangeCheckout: Effect.fn("ThreadAccessService.mayChangeCheckout")(
+      function* (collaboratorId, cwd) {
+        const resolved = yield* realPath(cwd);
+        const bound = yield* projections
+          .getThreadWorktreePaths({ includeArchived: true })
+          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+        let sharers = 0;
+        for (const { threadId, worktreePath } of bound) {
+          if ((yield* realPath(worktreePath)) !== resolved) continue;
+          sharers++;
+          const access = yield* resolveForCollaborator(collaboratorId, threadId);
+          if (access === "none" || !threadAccessAtLeast(access, "write_full")) return false;
+        }
+        return sharers > 0;
+      },
+    ),
   });
 });
 

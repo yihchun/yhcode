@@ -5,6 +5,9 @@ import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
   type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
+  CollaboratorId,
+  ProjectId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Clock from "effect/Clock";
@@ -38,6 +41,13 @@ export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
 const PENDING_ATTACHMENT_SWEEP_INTERVAL_MS = 15 * 60_000;
 const lastPendingSweepByDirectory = new Map<string, number>();
 
+const AttachmentUploadCollaborator = Schema.Struct({
+  collaboratorId: CollaboratorId,
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type AttachmentUploadCollaborator = typeof AttachmentUploadCollaborator.Type;
+
 const AttachmentUploadClaims = Schema.Struct({
   version: Schema.Literal(1),
   kind: Schema.Literal("attachment-upload"),
@@ -49,6 +59,8 @@ const AttachmentUploadClaims = Schema.Struct({
   mimeType: Schema.String,
   sizeBytes: Schema.Number,
   expiresAt: Schema.Number,
+  /** A collaborator's upload, checked again against their live access when it arrives. */
+  collaborator: Schema.optionalKey(AttachmentUploadCollaborator),
 });
 export type AttachmentUploadClaims = typeof AttachmentUploadClaims.Type;
 
@@ -66,6 +78,7 @@ function decodeClaims(encodedPayload: string): AttachmentUploadClaims | null {
 
 export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(function* (
   input: AttachmentCreateUploadUrlInput,
+  collaborator?: AttachmentUploadCollaborator,
 ) {
   const config = yield* ServerConfig.ServerConfig;
   const nowMs = yield* Clock.currentTimeMillis;
@@ -103,6 +116,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       expiresAt,
+      ...(collaborator === undefined ? {} : { collaborator }),
     }),
   );
 

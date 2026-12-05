@@ -1,0 +1,222 @@
+import {
+  CollaboratorId,
+  COLLABORATOR_WS_METHODS,
+  ProjectId,
+  ThreadId,
+  WsRpcGroup,
+} from "@t3tools/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+
+import {
+  type CollaboratorChange,
+  CollaboratorService,
+} from "../collaboration/CollaboratorService.ts";
+import {
+  type EffectiveThreadAccess,
+  ThreadAccessService,
+} from "../collaboration/ThreadAccessService.ts";
+import {
+  COLLABORATOR_RPC_POLICY,
+  type CollaboratorRpcRule,
+  makeCollaboratorRpcGate,
+  threadNotVisibleMessage,
+} from "./CollaboratorRpcPolicy.ts";
+
+const bob = CollaboratorId.make("collab:bob");
+const sharedThread = ThreadId.make("thread:shared");
+const sharedRoot = "/work/shared";
+
+/** Bob holds `read` on one thread in one project, and can write nowhere. */
+const makeHarness = Effect.gen(function* () {
+  const level = yield* Ref.make<EffectiveThreadAccess>("read");
+  const changes = yield* PubSub.unbounded<CollaboratorChange>();
+  const subscribed = yield* Deferred.make<void>();
+  const threadLevel = (threadId: ThreadId) =>
+    threadId === sharedThread ? Ref.get(level) : Effect.succeed("none" as const);
+  const layer = Layer.mergeAll(
+    Layer.mock(ThreadAccessService)({
+      resolve: (_actor, threadId) => threadLevel(threadId),
+      allows: (_actor, threadId, minimum) =>
+        threadLevel(threadId).pipe(
+          Effect.map((current) =>
+            current === "none"
+              ? false
+              : ["read", "read_fork", "write_content", "write_full", "owner"].indexOf(current) >=
+                ["read", "read_fork", "write_content", "write_full", "owner"].indexOf(minimum),
+          ),
+        ),
+      isThreadWorkspace: () => Effect.succeed(true),
+      visibleRootFor: (_collaboratorId, path) =>
+        Effect.succeed(
+          path.startsWith(sharedRoot)
+            ? Option.some({ projectId: ProjectId.make("project:shared"), rootPath: sharedRoot })
+            : Option.none(),
+        ),
+      writableThreadForCwd: () => Effect.succeedNone,
+      mayChangeCheckout: () => Effect.succeed(false),
+    }),
+    Layer.mock(CollaboratorService)({
+      subscribeChanges: PubSub.subscribe(changes).pipe(
+        Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+        Effect.map(Stream.fromSubscription),
+      ),
+    }),
+  );
+  return { level, changes, subscribed, layer };
+});
+
+const gateFor = Effect.gen(function* () {
+  const access = yield* ThreadAccessService;
+  const collaborators = yield* CollaboratorService;
+  return makeCollaboratorRpcGate(bob, access, collaborators);
+});
+
+/** A payload that names Bob's shared thread and folder in every field a rule reads. */
+const probePayload = {
+  threadId: sharedThread,
+  cwd: sharedRoot,
+  worktreePath: sharedRoot,
+  switchRef: true,
+  mode: "local",
+};
+
+it("covers every socket method, so a new one is refused until someone decides", () => {
+  const methods = [...WsRpcGroup.requests.keys()];
+  expect(methods.filter((method) => !Object.hasOwn(COLLABORATOR_RPC_POLICY, method))).toEqual([]);
+  for (const method of Object.values(COLLABORATOR_WS_METHODS)) {
+    expect(Object.hasOwn(COLLABORATOR_RPC_POLICY, method)).toBe(true);
+  }
+  // The owner's sharing controls stay the owner's.
+  expect(COLLABORATOR_RPC_POLICY[COLLABORATOR_WS_METHODS.threadSharesSet]).toBe("owner_only");
+  expect(COLLABORATOR_RPC_POLICY[COLLABORATOR_WS_METHODS.collaboratorsRevoke]).toBe("owner_only");
+});
+
+it.effect("refuses a read-only collaborator everything that changes the host", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const allowed: Array<string> = [];
+    for (const [method, value] of Object.entries(COLLABORATOR_RPC_POLICY)) {
+      const rule = value as CollaboratorRpcRule<never>;
+      const exit = yield* Effect.exit(gate(method, probePayload, Effect.void));
+      const expected =
+        rule === "open" ||
+        rule === "scoped" ||
+        (typeof rule === "object" && "thread" in rule && rule.thread === "read") ||
+        (typeof rule === "object" && "path" in rule && rule.path === "read");
+      if (Exit.isSuccess(exit)) allowed.push(method);
+      expect(Exit.isSuccess(exit), method).toBe(expected);
+    }
+    // Spot checks on what a pure reader must never reach.
+    for (const method of [
+      "terminal.open",
+      "terminal.write",
+      "projects.writeFile",
+      "vcs.switchRef",
+      "git.runStackedAction",
+      "preview.open",
+      "device.open",
+      "pullRequests.update",
+      "orchestration.forceStopThread",
+    ]) {
+      expect(allowed).not.toContain(method);
+    }
+  }),
+);
+
+it.effect("answers an unshared thread exactly as a missing one", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const exit = yield* Effect.exit(
+      gate("orchestration.subscribeThread", { threadId: ThreadId.make("thread:x") }, Effect.void),
+    );
+    expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain(threadNotVisibleMessage);
+  }),
+);
+
+const holdsThreadOpen = Effect.fn(function* (
+  end: (harness: Effect.Success<typeof makeHarness>) => Effect.Effect<void>,
+) {
+  const harness = yield* makeHarness;
+  const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+  const fiber = yield* Effect.forkChild(
+    gate("orchestration.subscribeThread", { threadId: sharedThread }, Effect.never),
+  );
+  // The gate subscribes before it checks, so a change published after that is seen.
+  yield* Deferred.await(harness.subscribed);
+  yield* end(harness);
+  return yield* Fiber.await(fiber);
+});
+
+it.effect("ends an open thread stream the moment the thread is unshared", () =>
+  Effect.gen(function* () {
+    const exit = yield* holdsThreadOpen((harness) =>
+      Ref.set(harness.level, "none").pipe(
+        Effect.andThen(
+          PubSub.publish(harness.changes, {
+            type: "shares.updated",
+            threadId: sharedThread,
+            collaboratorIds: [bob],
+          }),
+        ),
+        Effect.asVoid,
+      ),
+    );
+    expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain(threadNotVisibleMessage);
+  }),
+);
+
+it.effect("ends an open thread stream when the collaborator is revoked", () =>
+  Effect.gen(function* () {
+    const exit = yield* holdsThreadOpen((harness) =>
+      Ref.set(harness.level, "none").pipe(
+        Effect.andThen(
+          PubSub.publish(harness.changes, {
+            type: "collaborator.revoked",
+            collaboratorId: bob,
+            directoryVersion: 2,
+          }),
+        ),
+        Effect.asVoid,
+      ),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+  }),
+);
+
+it.effect(
+  "keeps a stream open through changes that leave its access alone, until one does not",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+      const fiber = yield* Effect.forkChild(
+        gate("orchestration.subscribeThread", { threadId: sharedThread }, Effect.never),
+      );
+      yield* Deferred.await(harness.subscribed);
+      yield* PubSub.publish(harness.changes, {
+        type: "shares.updated",
+        threadId: sharedThread,
+        collaboratorIds: [bob],
+      });
+      yield* PubSub.publish(harness.changes, { type: "directory.updated", directoryVersion: 3 });
+      // A later unshare still ends it, so the earlier changes were read and let through.
+      yield* Ref.set(harness.level, "none");
+      yield* PubSub.publish(harness.changes, {
+        type: "shares.updated",
+        threadId: sharedThread,
+        collaboratorIds: [bob],
+      });
+      expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+    }),
+);

@@ -216,6 +216,10 @@ const handler = Effect.gen(function* () {
   const session = yield* authenticateMediaRequest(
     controlsDevice ? AuthOrchestrationOperateScope : AuthOrchestrationReadScope,
   );
+  // Hub paths name devices, not threads, so nothing ties one to a share: collaborators get none.
+  if (session.collaboratorId !== undefined) {
+    return HttpServerResponse.text("Forbidden", { status: 403 });
+  }
   const sessions = yield* SessionStore.SessionStore;
   const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(
     Effect.catchTags({

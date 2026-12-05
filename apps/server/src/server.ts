@@ -253,11 +253,13 @@ import * as RunFinalizationService from "./orchestration-v2/RunFinalizationServi
 import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
 import * as CollaboratorService from "./collaboration/CollaboratorService.ts";
+import * as AttachmentUploads from "./persistence/AttachmentUploads.ts";
 import * as ThreadAccessService from "./collaboration/ThreadAccessService.ts";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
+import * as CollaborationHttp from "./collaboration/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
@@ -612,11 +614,14 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
+  // Collaborator credentials stop working while collaborator sharing is off.
+  Layer.provide(layerServerSettings),
 );
 
 // Above auth: revoking a collaborator ends its sessions there.
 const layerCollaboration = ThreadAccessService.layer.pipe(
   Layer.provideMerge(CollaboratorService.layer),
+  Layer.merge(AttachmentUploads.layer),
   Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerServerSettings),
 );
@@ -939,6 +944,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
+      Layer.provide(CollaborationHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),

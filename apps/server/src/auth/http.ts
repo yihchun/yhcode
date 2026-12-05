@@ -21,7 +21,8 @@ import {
   EnvironmentAuthenticatedPrincipal,
   mcpClientScopes,
 } from "@t3tools/contracts";
-import type { AuthEnvironmentScope, DpopFailureReason } from "@t3tools/contracts";
+import type { AuthEnvironmentScope, CollaboratorId, DpopFailureReason } from "@t3tools/contracts";
+import { threadAccessAtLeast } from "@t3tools/contracts";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Clock from "effect/Clock";
@@ -37,6 +38,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as SessionStore from "./SessionStore.ts";
+import { withCollaborationServices } from "../collaboration/collaboratorHttp.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
@@ -251,11 +254,59 @@ export const requireEnvironmentScope = Effect.fn("environment.auth.requireScope"
   return session;
 });
 
+/**
+ * The authenticated HTTP API endpoints a collaborator may call; every other one answers 403, so a
+ * new endpoint is the owner's until someone scopes it. Each allowed handler filters to what the
+ * collaborator can see.
+ */
+const COLLABORATOR_HTTP_ENDPOINTS: ReadonlySet<string> = new Set([
+  "auth.webSocketTicket",
+  "auth.webSocketTicketFor",
+  "orchestration.shellSnapshot",
+  "orchestration.threadSnapshot",
+  "orchestration.threadTranscript",
+  "orchestration.threadBoundedSnapshot",
+  "orchestration.threadHistoryPage",
+  "projects.snapshot",
+  "voice.status",
+  "voice.transcribe",
+  "voice.transcribeCloud",
+]);
+/** Speech uses the host's models and keys, which only a collaborator who can send may spend. */
+const COLLABORATOR_HTTP_NEEDS_WRITE: ReadonlySet<string> = new Set([
+  "voice.transcribe",
+  "voice.transcribeCloud",
+]);
+
+const collaboratorHttpRefusal = HttpServerResponse.jsonUnsafe(
+  { code: "collaborator_forbidden", message: "Only the owner of this environment can do that." },
+  { status: 403 },
+);
+
+/** Whether a collaborator may reach this endpoint at all; the handler scopes what it returns. */
+const collaboratorMayCall = Effect.fnUntraced(function* (
+  collaboratorId: CollaboratorId,
+  endpoint: string,
+) {
+  if (!COLLABORATOR_HTTP_ENDPOINTS.has(endpoint)) return false;
+  if (!COLLABORATOR_HTTP_NEEDS_WRITE.has(endpoint)) return true;
+  return yield* withCollaborationServices(
+    ThreadAccessService.pipe(
+      Effect.flatMap((access) => access.visibleThreads(collaboratorId)),
+      Effect.map((visible) =>
+        [...visible.values()].some((thread) => threadAccessAtLeast(thread.access, "write_content")),
+      ),
+      Effect.orElseSucceed(() => false),
+    ),
+    () => false,
+  );
+});
+
 export const layerAuthenticatedAuth = Layer.effect(
   EnvironmentAuthenticatedAuth,
   Effect.gen(function* () {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    return (httpEffect) =>
+    return (httpEffect, { endpoint, group }) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const startTime = yield* Clock.currentTimeNanos;
@@ -271,6 +322,15 @@ export const layerAuthenticatedAuth = Layer.effect(
           ),
         );
         const endTime = yield* Clock.currentTimeNanos;
+        if (
+          session.collaboratorId !== undefined &&
+          !(yield* collaboratorMayCall(
+            session.collaboratorId,
+            `${group.identifier}.${endpoint.name}`,
+          ))
+        ) {
+          return collaboratorHttpRefusal;
+        }
         const handler = httpEffect.pipe(
           Effect.provideService(EnvironmentAuthenticatedPrincipal, {
             ...session,

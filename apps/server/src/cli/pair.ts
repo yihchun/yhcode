@@ -1,6 +1,8 @@
 import {
   type AuthEnvironmentScope,
+  AuthGrantScope,
   AuthStandardClientScopes,
+  CollaboratorId,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
@@ -483,9 +485,22 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly ttl: Option.Option<Duration.Duration>;
   readonly label: Option.Option<string>;
+  readonly collaborator: Option.Option<{
+    readonly collaboratorId: CollaboratorId;
+    readonly readOnly: boolean;
+  }>;
 }) {
   return yield* Effect.gen(function* () {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    if (Option.isSome(input.collaborator)) {
+      // The collaborator's profile decides the scopes; `--scope` can only narrow it.
+      return yield* environmentAuth.issuePairingCredential({
+        collaboratorId: input.collaborator.value.collaboratorId,
+        collaboratorProfile: input.collaborator.value.readOnly ? "read-only" : "workspace",
+        scopes: input.scopes.filter(isAuthGrantScope),
+        label: Option.getOrElse(input.label, () => "t3 pair"),
+      });
+    }
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
@@ -501,6 +516,8 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     ),
   );
 });
+
+const isAuthGrantScope = Schema.is(AuthGrantScope);
 
 const ttlFlag = Flag.String("ttl").pipe(
   Flag.withSchema(DurationFromString),
@@ -522,6 +539,21 @@ const tailscaleFlag = Flag.Boolean("tailscale").pipe(
   Flag.withDefault(false),
 );
 
+const collaboratorFlag = Flag.String("collaborator").pipe(
+  Flag.withSchema(CollaboratorId),
+  Flag.withDescription(
+    "Pair a collaborator's device (`collab:<id>`, from `t3 auth collaborator list`). Its sessions see only threads shared with it. Levels above read let them run agents as you on this machine: share above read only with people you trust.",
+  ),
+  Flag.optional,
+);
+
+const readOnlyFlag = Flag.Boolean("read-only").pipe(
+  Flag.withDescription(
+    "With --collaborator: read shared threads only, with no workspace or terminal access.",
+  ),
+  Flag.withDefault(false),
+);
+
 const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
   Flag.withSchema(PortSchema),
   Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale is enabled."),
@@ -535,6 +567,8 @@ export const pairCommand = Command.make("pair", {
   label: labelFlag,
   tailscale: tailscaleFlag,
   tailscaleServePort: tailscaleServePortFlag,
+  collaborator: collaboratorFlag,
+  readOnly: readOnlyFlag,
 }).pipe(
   Command.withDescription(
     "Mint a pairing token for a running T3 Code server and print it as a QR code.",
@@ -604,6 +638,10 @@ export const pairCommand = Command.make("pair", {
         scopes: flags.scopes,
         ttl: flags.ttl,
         label: flags.label,
+        collaborator: Option.map(flags.collaborator, (collaboratorId) => ({
+          collaboratorId,
+          readOnly: flags.readOnly,
+        })),
       });
       const pairingUrl = buildPairingUrl(pairingBaseUrl, issued.credential);
 

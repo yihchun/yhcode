@@ -15,6 +15,7 @@ import {
   AssetWorkspaceRootNormalizationError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
+  CollaboratorId,
   NativeAppIconReference,
   TurnItemId,
   EnvironmentThemeId,
@@ -131,6 +132,27 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
+/**
+ * Set on URLs minted for a collaborator: who it was for and what keeps it readable. Redemption
+ * checks the collaborator and target again, and stops the transfer once either is gone.
+ */
+export const AssetCollaboratorGrant = Schema.Struct({
+  collaboratorId: CollaboratorId,
+  target: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
+    Schema.Struct({ kind: Schema.Literal("project_root"), rootPath: Schema.String }),
+    Schema.Struct({ kind: Schema.Literal("open") }),
+  ]),
+});
+export type AssetCollaboratorGrant = typeof AssetCollaboratorGrant.Type;
+const collaboratorGrantField = { collaborator: Schema.optionalKey(AssetCollaboratorGrant) };
+
+/** Claims a collaborator's URL never carries: host paths outside shared roots, or another host's media. */
+const COLLABORATOR_DENIED_CLAIMS: ReadonlySet<string> = new Set([
+  "project-favicon-external",
+  SOURCE_CONTROL_MEDIA_ASSET,
+]);
+
 const AssetClaimsSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(1),
@@ -140,6 +162,7 @@ const AssetClaimsSchema = Schema.Union([
     /** The opened page, which the files it requests are tracked under; absent on older URLs. */
     entryFileName: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -147,6 +170,7 @@ const AssetClaimsSchema = Schema.Union([
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -156,6 +180,7 @@ const AssetClaimsSchema = Schema.Union([
     device: Schema.String,
     inode: Schema.String,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -166,6 +191,7 @@ const AssetClaimsSchema = Schema.Union([
     mimeType: Schema.optionalKey(Schema.String),
     renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -173,24 +199,28 @@ const AssetClaimsSchema = Schema.Union([
     workspaceRoot: Schema.String,
     relativePath: Schema.NullOr(Schema.String),
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("project-favicon-external"),
     filePath: Schema.String,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("native-app-icon"),
     app: NativeAppIconReference,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("environment-theme-background"),
     themeId: EnvironmentThemeId,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -199,6 +229,7 @@ const AssetClaimsSchema = Schema.Union([
     itemId: TurnItemId,
     index: Schema.Number,
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
   Schema.Struct({
     version: Schema.Literal(1),
@@ -208,6 +239,7 @@ const AssetClaimsSchema = Schema.Union([
     cwd: Schema.String,
     repository: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
+    ...collaboratorGrantField,
   }),
 ]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
@@ -643,6 +675,8 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
 
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
+  /** Signs the URL for a collaborator, who must still hold this grant when it is opened. */
+  readonly collaborator?: AssetCollaboratorGrant;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
@@ -998,6 +1032,12 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
+  if (input.collaborator !== undefined) {
+    if (COLLABORATOR_DENIED_CLAIMS.has(claims.kind)) {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
+    claims = { ...claims, collaborator: input.collaborator };
+  }
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;
   const signature = yield* signer
@@ -1014,6 +1054,30 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     ...(fileRevision !== undefined ? { fileRevision } : {}),
   };
 });
+
+/**
+ * The collaborator grant a token claims, read before its signature is checked: the route uses it
+ * to decide what to recheck, and `resolveAsset` still refuses a token whose signature fails.
+ */
+export function peekAssetCollaboratorGrant(token: string): AssetCollaboratorGrant | undefined {
+  const [encodedPayload] = token.split(".");
+  if (!encodedPayload) return undefined;
+  const claims = decodeClaims(encodedPayload);
+  if (claims === null || claims.collaborator === undefined) return undefined;
+  return COLLABORATOR_DENIED_CLAIMS.has(claims.kind) ? undefined : claims.collaborator;
+}
+
+/** A collaborator token for a claim they may never redeem. */
+export function isDeniedCollaboratorAssetToken(token: string): boolean {
+  const [encodedPayload] = token.split(".");
+  if (!encodedPayload) return false;
+  const claims = decodeClaims(encodedPayload);
+  return (
+    claims !== null &&
+    claims.collaborator !== undefined &&
+    COLLABORATOR_DENIED_CLAIMS.has(claims.kind)
+  );
+}
 
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,

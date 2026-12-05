@@ -31,6 +31,7 @@ import {
   DurationFromString,
   resolveCliAuthConfig,
 } from "./config.ts";
+import { collaboratorCommand } from "./collaborator.ts";
 import * as RunningServer from "./runningServer.ts";
 
 const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function* <A, E, R>(
@@ -421,5 +422,11 @@ const recoverCommand = Command.make("recover", {
 
 export const authCommand = Command.make("auth").pipe(
   Command.withDescription("Manage the local auth control plane for headless deployments."),
-  Command.withSubcommands([pairingCommand, sessionCommand, connectDeviceCommand, recoverCommand]),
+  Command.withSubcommands([
+    pairingCommand,
+    sessionCommand,
+    connectDeviceCommand,
+    collaboratorCommand,
+    recoverCommand,
+  ]),
 );

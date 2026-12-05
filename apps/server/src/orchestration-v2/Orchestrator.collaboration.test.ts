@@ -354,6 +354,42 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
     }),
   );
 
+  it.effect("stamps who edited a queued prompt, keeping who sent it", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sharedThread = ThreadId.make("thread:shared-edit");
+      yield* createThread(sharedThread, "full-access");
+      yield* share(sharedThread, bob, "write_full");
+      yield* as({ kind: "owner" })(send(sharedThread, "message:first"));
+      yield* as({ kind: "owner" })(
+        send(sharedThread, "message:queued", { dispatchMode: { type: "queue_after_active" } }),
+      );
+      const queued = (yield* projections.getThreadProjection(sharedThread)).runs.at(-1)!;
+      assert.equal(queued.status, "queued");
+      yield* as(asBob)(
+        orchestrator.dispatch({
+          type: "queued-run.edit",
+          commandId: nextCommandId("edit"),
+          threadId: sharedThread,
+          runId: queued.id,
+          text: "edited by bob",
+        }),
+      );
+      const message = (yield* projections.getMessagesById(sharedThread, [
+        MessageId.make("message:queued"),
+      ])).get(MessageId.make("message:queued"));
+      assert.equal(message?.author?.kind, "owner");
+      assert.deepEqual(message?.editedBy, {
+        kind: "collaborator",
+        collaboratorId: bob,
+        name: "Bob",
+        initials: "B",
+        via: "client",
+      });
+    }),
+  );
+
   it.effect("persists a capped collaborator's ceiling on the run and refuses work above it", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

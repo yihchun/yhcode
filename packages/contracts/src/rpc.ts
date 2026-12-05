@@ -2630,10 +2630,7 @@ export const COLLABORATOR_WS_METHODS = {
 const collaboratorError = Schema.Union([CollaboratorError, EnvironmentAuthorizationError]);
 const threadShareError = Schema.Union([ThreadShareError, EnvironmentAuthorizationError]);
 
-/**
- * Collaborator and thread-share RPCs, kept apart from `WsRpcGroup` (and their names apart from
- * `WS_METHODS`) until the server serves them; it merges both in then.
- */
+/** Collaborator and thread-share RPCs, merged into `WsRpcGroup`. */
 export const CollaboratorWsRpcGroup = RpcGroup.make(
   Rpc.make(COLLABORATOR_WS_METHODS.collaboratorsList, {
     payload: CollaboratorsListInput,
@@ -2955,4 +2952,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-).middleware(RpcScopeAuthorization);
+)
+  .merge(CollaboratorWsRpcGroup)
+  .middleware(RpcScopeAuthorization);

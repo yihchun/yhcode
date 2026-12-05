@@ -14,6 +14,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
+import { rawRouteWriterAccess } from "../collaboration/collaboratorHttp.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SpeechService from "./SpeechService.ts";
 
@@ -117,6 +119,7 @@ export const runSpeechSocket = Effect.fn("speech.runSocket")(function* (
 export const speechStreamRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const sessions = yield* SessionStore.SessionStore;
     const speech = yield* SpeechService.SpeechService;
     return HttpRouter.add(
       "GET",
@@ -129,8 +132,20 @@ export const speechStreamRouteLayer = Layer.unwrap(
         if (session._tag === "Failure") return HttpServerResponse.empty({ status: 401 });
         if (!session.success.scopes.includes(AuthOrchestrationOperateScope))
           return HttpServerResponse.empty({ status: 403 });
+        // The host's speech models and keys are for collaborators who can send somewhere.
+        const access = yield* rawRouteWriterAccess(session.success.collaboratorId);
+        if (Option.isNone(access)) return HttpServerResponse.empty({ status: 403 });
         const socket = yield* request.upgrade;
-        yield* runSpeechSocket(socket, speech).pipe(Effect.scoped);
+        yield* runSpeechSocket(socket, speech).pipe(
+          Effect.scoped,
+          Effect.raceFirst(access.value),
+          // Revoking a collaborator ends their session, and with it this socket.
+          Effect.raceFirst(
+            session.success.collaboratorId === undefined
+              ? Effect.never
+              : sessions.awaitInvalidation(session.success.sessionId).pipe(Effect.ignore),
+          ),
+        );
         return HttpServerResponse.empty();
       }),
     );

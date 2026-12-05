@@ -24,6 +24,9 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import { restrictedMcpActor, runRestrictedMcpCall } from "./McpCollaboratorAccess.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -461,6 +464,10 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
 ) {
   // Optional so toolkits that never leave this environment build without it.
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const collaboration = Option.all([
+    yield* Effect.serviceOption(CollaboratorService),
+    yield* Effect.serviceOption(ThreadAccessService),
+  ]);
   const handlers: Record<string, unknown> = { ...checked };
   for (const [name, declaration] of Object.entries<Declaration<unknown>>(declarations)) {
     const tool = toolkit.tools[name];
@@ -498,6 +505,39 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         });
         return forwarded === undefined ? result : yield* forwarded(params, target, result);
       });
+  }
+  // A collaborator's peer link and a fenced thread's agents pass one check, here, for every tool:
+  // forwarding to linked environments is refused for them before any declaration runs.
+  if (Option.isSome(collaboration)) {
+    const [collaborators, access] = collaboration.value;
+    for (const [name, handle] of Object.entries(handlers)) {
+      const tool = toolkit.tools[name];
+      const linkable = tool !== undefined && takesLinkedEnvironment(tool);
+      const call = handle as (
+        params: unknown,
+      ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
+      handlers[name] = (params: unknown) =>
+        Effect.gen(function* () {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          const actor = yield* restrictedMcpActor(scope, collaborators);
+          if (Option.isNone(actor)) return yield* call(params);
+          const environmentId = Predicate.hasProperty(params, "environmentId")
+            ? (params.environmentId as EnvironmentId | undefined)
+            : undefined;
+          return yield* runRestrictedMcpCall({
+            toolName: name,
+            params,
+            actor: actor.value,
+            callingThreadId: scope.thread?.threadId,
+            forwardsElsewhere:
+              linkable && PeerForwarding.remoteTarget(scope, environmentId) !== undefined,
+            call: call(params),
+          }).pipe(
+            Effect.provideService(ThreadAccessService, access),
+            Effect.provideService(CollaboratorService, collaborators),
+          );
+        });
+    }
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
   for (const [name, handle] of Object.entries(handlers)) {

@@ -14,6 +14,7 @@ import {
   RuntimeMode,
   ThreadCollaborationShare,
   ThreadId,
+  ThreadMcpFence,
 } from "@t3tools/contracts";
 
 import {
@@ -45,6 +46,10 @@ export type CollaboratorThreadShareRow = typeof ThreadShareRow.Type;
 
 const VersionRow = Schema.Struct({ version: NonNegativeInt });
 const WatermarkRow = Schema.Struct({ sequence: NonNegativeInt });
+const FenceRow = Schema.Struct({
+  threadId: ThreadId,
+  fence: Schema.fromJsonString(ThreadMcpFence),
+});
 
 export type CollaboratorWriteResult =
   | {
@@ -124,6 +129,11 @@ export class CollaboratorRepository extends Context.Service<
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
     ) => Effect.Effect<number, CollaboratorRepositoryError>;
+    /** Live threads whose agents are fenced, with the fence each holds. */
+    readonly listMcpFences: Effect.Effect<
+      ReadonlyArray<{ readonly threadId: ThreadId; readonly fence: ThreadMcpFence }>,
+      CollaboratorRepositoryError
+    >;
   }
 >()("t3/persistence/Collaborators/CollaboratorRepository") {}
 
@@ -382,6 +392,21 @@ export const make = Effect.gen(function* () {
     advanceVisibilityWatermarks: Effect.fn("CollaboratorRepository.advanceVisibilityWatermarks")(
       ({ collaboratorIds, sequence }) => advance(collaboratorIds, sequence),
       Effect.mapError(toRepositoryError("advanceCollaboratorVisibilityWatermarks")),
+    ),
+    listMcpFences: SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: FenceRow,
+      execute: () => sql`
+        SELECT thread_id AS "threadId",
+          json_extract(payload_json, '$.collaboration.mcpFence') AS fence
+        FROM orchestration_v2_projection_threads
+        WHERE deleted_at IS NULL
+          AND json_valid(payload_json)
+          AND json_extract(payload_json, '$.collaboration.mcpFence') IS NOT NULL
+      `,
+    })(undefined).pipe(
+      Effect.mapError(toRepositoryError("listMcpFences")),
+      Effect.withSpan("CollaboratorRepository.listMcpFences"),
     ),
     visibilityWatermark: Effect.fn("CollaboratorRepository.visibilityWatermark")(
       function* (collaboratorId) {

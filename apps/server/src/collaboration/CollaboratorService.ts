@@ -10,6 +10,8 @@ import {
   deriveCollaboratorInitials,
   type ThreadCollaborationState,
   type ThreadId,
+  type ThreadMcpFence,
+  type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -19,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -35,12 +38,29 @@ export type CollaboratorChange =
     }
   /** A name, initials or the owner's profile changed: co-viewers refresh their badges. */
   | { readonly type: "directory.updated"; readonly directoryVersion: number }
+  /** Collaborator sharing was turned off: every collaborator session and stream ends. */
+  | { readonly type: "sharing.disabled" }
   /** A thread's shares changed; those collaborators' visible sets may have moved. */
   | {
       readonly type: "shares.updated";
       readonly threadId: ThreadId;
       readonly collaboratorIds: ReadonlyArray<CollaboratorId>;
     };
+
+/** A change that may end this collaborator's access to something it holds open. */
+export const affectsCollaborator =
+  (collaboratorId: CollaboratorId) => (change: CollaboratorChange) => {
+    switch (change.type) {
+      case "shares.updated":
+        return change.collaboratorIds.includes(collaboratorId);
+      case "collaborator.revoked":
+        return change.collaboratorId === collaboratorId;
+      case "sharing.disabled":
+        return true;
+      case "directory.updated":
+        return false;
+    }
+  };
 
 interface Directory {
   readonly collaborators: ReadonlyMap<CollaboratorId, Collaborator>;
@@ -50,6 +70,8 @@ interface Directory {
     CollaboratorId,
     ReadonlyMap<ThreadId, CollaboratorAccessLevel>
   >;
+  /** Threads whose agents are fenced; subagents carry their parent's from creation. */
+  readonly fences: ReadonlyMap<ThreadId, ThreadMcpFence>;
 }
 
 export class CollaboratorService extends Context.Service<
@@ -76,10 +98,18 @@ export class CollaboratorService extends Context.Service<
     /** From memory, revoked collaborators included. */
     readonly get: (collaboratorId: CollaboratorId) => Effect.Effect<Option.Option<Collaborator>>;
     readonly directoryVersion: Effect.Effect<number>;
+    /** The last committed sequence that changed this collaborator's visible set. */
+    readonly visibilityWatermark: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<number, CollaboratorError>;
     /** Threads shared directly with an active collaborator, with the level each grants. */
     readonly directShares: (
       collaboratorId: CollaboratorId,
     ) => Effect.Effect<ReadonlyMap<ThreadId, CollaboratorAccessLevel>>;
+    /** The fence on a thread's agents, from memory; none on the owner's unshared threads. */
+    readonly mcpFence: (threadId: ThreadId) => Effect.Effect<Option.Option<ThreadMcpFence>>;
+    /** Threads shared directly with any active collaborator. */
+    readonly sharedThreadIds: Effect.Effect<ReadonlySet<ThreadId>>;
     /**
      * Brings the share cache in line with a committed thread's collaboration (null once it has
      * none or the thread is deleted). EventSink calls this in its publish lane before publishing.
@@ -91,6 +121,11 @@ export class CollaboratorService extends Context.Service<
     /** For directory changes outside the collaborators table, such as the owner's name. */
     readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorError>;
     readonly changes: Stream.Stream<CollaboratorChange>;
+    /**
+     * Subscribes now, so a check made after it cannot miss a change; the stream holds what was
+     * published since.
+     */
+    readonly subscribeChanges: Effect.Effect<Stream.Stream<CollaboratorChange>, never, Scope.Scope>;
   }
 >()("t3/collaboration/CollaboratorService") {}
 
@@ -139,10 +174,12 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    const fences = yield* repository.listMcpFences;
     return {
       collaborators: new Map(all.map((collaborator) => [collaborator.id, collaborator])),
       version: yield* repository.directoryVersion,
       sharesByCollaborator,
+      fences: new Map(fences.map(({ threadId, fence }) => [threadId, fence])),
     } satisfies Directory;
   });
   const directory = yield* Ref.make<Directory>(yield* loadDirectory.pipe(Effect.orDie));
@@ -158,6 +195,24 @@ const make = Effect.gen(function* () {
     Effect.map((settings) => settings.collaboratorSharingEnabled),
     Effect.orElseSucceed(() => false),
   );
+  const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
+  let previousSettings = Option.getOrUndefined(initialSettings);
+  // Settings change outside the collaborators table, so the owner's name and the sharing switch
+  // reach co-viewers and live streams from here, whichever client changed them.
+  const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
+    const previous = previousSettings;
+    previousSettings = settings;
+    if (previous === undefined) return;
+    if (previous.collaboratorSharingEnabled && !settings.collaboratorSharingEnabled) {
+      yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
+    }
+    if (
+      previous.ownerDisplayName !== settings.ownerDisplayName ||
+      previous.ownerInitials !== settings.ownerInitials
+    ) {
+      yield* bumpDirectoryVersion.pipe(Effect.ignore);
+    }
+  });
 
   const activeSessionCounts = environmentAuth.listSessions().pipe(
     Effect.map((sessions) => {
@@ -291,7 +346,14 @@ const make = Effect.gen(function* () {
                 (share) => current.collaborators.get(share.collaboratorId)?.revokedAt === undefined,
               ),
             };
-      const next = { ...current, sharesByCollaborator: withShares(current, threadId, active) };
+      const fences = new Map(current.fences);
+      if (collaboration?.mcpFence === undefined) fences.delete(threadId);
+      else fences.set(threadId, collaboration.mcpFence);
+      const next = {
+        ...current,
+        sharesByCollaborator: withShares(current, threadId, active),
+        fences,
+      };
       const after = (active?.shares ?? []).map((share) => share.collaboratorId);
       return [[...new Set([...before, ...after])], next] as const;
     }).pipe(
@@ -319,6 +381,8 @@ const make = Effect.gen(function* () {
       Effect.withSpan("CollaboratorService.bumpDirectoryVersion"),
     );
 
+  yield* serverSettings.streamChanges.pipe(Stream.runForEach(watchSettings), Effect.forkScoped);
+
   return CollaboratorService.of({
     list,
     create,
@@ -328,17 +392,34 @@ const make = Effect.gen(function* () {
       return Option.fromNullishOr((yield* Ref.get(directory)).collaborators.get(collaboratorId));
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
+    visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
+      (collaboratorId: CollaboratorId) =>
+        repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),
+    ),
     directShares: Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
       return (
         (yield* Ref.get(directory)).sharesByCollaborator.get(collaboratorId) ??
         new Map<ThreadId, CollaboratorAccessLevel>()
       );
     }),
+    mcpFence: Effect.fnUntraced(function* (threadId: ThreadId) {
+      return Option.fromNullishOr((yield* Ref.get(directory)).fences.get(threadId));
+    }),
+    sharedThreadIds: Ref.get(directory).pipe(
+      Effect.map((current) => {
+        const ids = new Set<ThreadId>();
+        for (const shares of current.sharesByCollaborator.values()) {
+          for (const threadId of shares.keys()) ids.add(threadId);
+        }
+        return ids;
+      }),
+    ),
     applyThreadCollaboration,
     bumpDirectoryVersion,
     get changes() {
       return Stream.fromPubSub(changesPubSub);
     },
+    subscribeChanges: PubSub.subscribe(changesPubSub).pipe(Effect.map(Stream.fromSubscription)),
   });
 });
 

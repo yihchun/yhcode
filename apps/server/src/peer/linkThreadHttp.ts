@@ -11,6 +11,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -21,6 +22,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { rawRouteThreadAccess } from "../collaboration/collaboratorHttp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
@@ -66,16 +68,23 @@ const admitLink = Effect.gen(function* () {
   if (shell.value === null || shell.value.deletedAt !== null) {
     return refusal(404, "thread_not_found");
   }
+  // A collaborator's link reads only what is shared with them; a thread it cannot read is missing.
+  const access = yield* rawRouteThreadAccess(client.value.collaboratorId, shell.value.id, "read");
+  if (Option.isNone(access)) return refusal(404, "thread_not_found");
   return {
     threadId: shell.value.id,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
-    /** Completes once the link's session or the beta no longer admits it. */
-    revoked: Effect.all([verify, linksEnabled]).pipe(
-      Effect.repeat({
-        schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-        until: ([current, enabled]) => current._tag === "None" || !enabled,
-      }),
+    /** Completes once the link's session, the beta, or a collaborator's share no longer admits it. */
+    revoked: Effect.raceFirst(
+      Effect.all([verify, linksEnabled]).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
+          until: ([current, enabled]) => current._tag === "None" || !enabled,
+        }),
+        Effect.asVoid,
+      ),
+      access.value,
     ),
   };
 });
