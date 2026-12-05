@@ -11911,6 +11911,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           deletedAt: null,
         },
       });
+      // Details of an inherited row follow the history reader, which hides these stop notices.
+      assert.isNull(
+        yield* projectionStore.getTurnItem({
+          threadId: nestedThreadId,
+          itemId: TurnItemId.make("turn-item:projection-fork-source-rollback:hidden-interrupt:201"),
+        }),
+      );
       const boundedNested = yield* projectionStore.getThreadSnapshotWindow(nestedThreadId, {
         rowLimit: 2,
       });

@@ -3654,23 +3654,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         AND run.run_id IN (SELECT value FROM json_each(${window.forkRunIdsJson ?? "[]"}))
                       )
                     )
-                    AND NOT (
-                      item.type = 'run_interrupt_result'
-                      AND EXISTS (
-                        SELECT 1
-                        FROM orchestration_v2_projection_run_attempts AS attempt
-                        WHERE attempt.run_id = item.run_id
-                          AND attempt.root_node_id = item.node_id
-                          AND attempt.status = 'superseded'
-                      )
-                      AND NOT EXISTS (
-                        SELECT 1
-                        FROM orchestration_v2_projection_turn_items AS request
-                        WHERE request.thread_id = item.thread_id
-                          AND request.run_id = item.run_id
-                          AND request.type = 'run_interrupt_request' AND request.status <> 'cancelled'
-                      )
-                    )
+                    AND NOT ${historyHides("local").supersededInterruptResult("item")}
                 )`;
       // Resolve anchors separately: repeated CTE expansion exceeds SQLite's subquery limit.
       const anchors = yield* sql<{ readonly ordinal: number; readonly latest: number | null }>`
@@ -7261,6 +7245,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND ${source.shows("item.run_id")}
             AND NOT ${hides.run("item.run_id")}
             AND NOT ${hides.undeliveredInput("item.run_id", "json_extract(item.payload_json, '$.messageId')")}
+            AND NOT ${hides.supersededInterruptResult("item")}
         `;
         if (row !== undefined) return { threadId: source.threadId, payload: row.payload_json };
       }
@@ -7394,6 +7379,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             OR ${shownAs === "inherited" ? 1 : 0} = 1 AND held_run.status = 'queued'
           )
       )`,
+      /** A superseded attempt's stop notice, unless its run was asked to stop. */
+      supersededInterruptResult: (itemAlias: string) => {
+        const item = sql.literal(itemAlias);
+        return sql`(
+          ${item}.type = 'run_interrupt_result'
+          AND EXISTS (
+            SELECT 1
+            FROM orchestration_v2_projection_run_attempts AS attempt
+            WHERE attempt.run_id = ${item}.run_id
+              AND attempt.root_node_id = ${item}.node_id
+              AND attempt.status = 'superseded'
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM orchestration_v2_projection_turn_items AS request
+            WHERE request.thread_id = ${item}.thread_id
+              AND request.run_id = ${item}.run_id
+              AND request.type = 'run_interrupt_request' AND request.status <> 'cancelled'
+          )
+        )`;
+      },
     });
 
     const attachmentIdsWhere = Effect.fn("ProjectionStore.attachmentIdsWhere")(function* (
