@@ -32,6 +32,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
 import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
@@ -360,6 +361,49 @@ it.effect("releases claimed copies when dispatch replays an earlier accepted res
       NodeFS.readFileSync(NodePath.join(config.attachmentsDir, `${earlierAttachment.id}.png`)),
     ).toEqual(Buffer.from([4, 4, 4]));
     expect(NodeFS.existsSync(NodePath.join(config.attachmentsDir, `${pendingId}.png`))).toBe(true);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("forgets an answer's upload rows once the answer is recorded", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const threadId = ThreadId.make("thread-forget");
+    const pendingId = ChatAttachmentId.make(createPendingAttachmentId()!);
+    NodeFS.writeFileSync(
+      NodePath.join(config.attachmentsDir, `${pendingId}.png`),
+      new Uint8Array([1, 2, 3]),
+    );
+    const removed: string[] = [];
+    const respond = (storedEvents: OrchestrationV2StoredEvent[]) =>
+      dispatchCommand({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-forget"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-forget"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [{ type: "image", id: pendingId, name: "a.png", mimeType: "image/png", sizeBytes: 3 }],
+        },
+      }).pipe(
+        Effect.provide(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: noPendingRuntimeRequests,
+            dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
+          }),
+        ),
+        Effect.provide(
+          Layer.mock(AttachmentUploadRepository)({
+            removeMany: (ids) => Effect.sync(() => void removed.push(...ids)),
+          }),
+        ),
+      );
+    // Without the answered item delivery is unknown, so a retry may still need the upload.
+    yield* respond([]);
+    expect(removed).toEqual([]);
+    yield* respond(
+      answeredRespondEvents({ threadId, requestId: "request-forget", attachmentsByQuestionId: {} }),
+    );
+    expect(removed).toEqual([pendingId]);
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 

@@ -218,6 +218,12 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
                     ? []
                     : Object.values(item.questionAnswer.attachmentsByQuestionId).flat(),
                 ),
+              ).pipe(
+                Effect.andThen(
+                  AttachmentClaims.forgetAcceptedUploads(
+                    Object.values(incomingByQuestionId).flat(),
+                  ),
+                ),
               )
             : Effect.void;
         }),
