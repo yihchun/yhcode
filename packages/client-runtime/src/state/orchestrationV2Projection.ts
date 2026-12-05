@@ -1,5 +1,6 @@
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
+  applyOrchestrationV2ThreadCollaboration,
   applyOrchestrationV2ThreadVisit,
   isQueuedProviderThreadPlaceholder,
 } from "@t3tools/contracts";
@@ -351,6 +352,11 @@ export function applyOrchestrationV2ProjectionEvent(
       return {
         ...projection,
         thread: applyOrchestrationV2ThreadVisit(projection.thread, event.payload),
+      };
+    case "thread.collaboration-updated":
+      return {
+        ...projection,
+        thread: applyOrchestrationV2ThreadCollaboration(projection.thread, event.payload),
       };
     case "run.created":
     case "run.updated": {

@@ -50,6 +50,15 @@ import {
 import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
+import {
+  CollaboratorId,
+  MessageAuthorAttribution,
+  ThreadAccess,
+  ThreadCollaborationKind,
+  ThreadCollaborationState,
+  THREAD_PARTICIPANT_BADGE_LIMIT,
+  ThreadParticipantBadge,
+} from "./collaborator.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -610,6 +619,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
+  /** Absent on threads never shared with a collaborator. */
+  collaboration: Schema.optionalKey(ThreadCollaborationState),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -673,6 +684,23 @@ export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2Ap
   };
 }
 
+/** Sharing changes collaboration only, so it leaves `updatedAt` and the rest of the thread alone. */
+export const OrchestrationV2ThreadCollaborationUpdate = Schema.Struct({
+  collaboration: Schema.NullOr(ThreadCollaborationState),
+});
+export type OrchestrationV2ThreadCollaborationUpdate =
+  typeof OrchestrationV2ThreadCollaborationUpdate.Type;
+
+export function applyOrchestrationV2ThreadCollaboration<Thread extends OrchestrationV2AppThread>(
+  thread: Thread,
+  update: OrchestrationV2ThreadCollaborationUpdate,
+): Thread {
+  const { collaboration: _previous, ...rest } = thread;
+  return (
+    update.collaboration === null ? rest : { ...rest, collaboration: update.collaboration }
+  ) as Thread;
+}
+
 /** A thread another agent drives: a local subagent or a task delegated from a linked environment. */
 export const isDelegatedAppThread = (
   thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
@@ -728,12 +756,15 @@ export function withMessageSenderNote(
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+    readonly author?: MessageAuthorAttribution | undefined;
+    readonly editedBy?: MessageAuthorAttribution | undefined;
   },
   text: string,
 ): string {
   const agent = message.createdBy === "agent";
   const note =
-    agent && message.linkedSender !== undefined
+    collaboratorSenderNote(message) ??
+    (agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
@@ -741,9 +772,41 @@ export function withMessageSenderNote(
           ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
-            : undefined;
+            : undefined);
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
+}
+
+function collaboratorSenderNote(message: {
+  readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+  readonly author?: MessageAuthorAttribution | undefined;
+  readonly editedBy?: MessageAuthorAttribution | undefined;
+}): string | undefined {
+  const { author, editedBy } = message;
+  const editor =
+    editedBy?.kind === "collaborator" &&
+    !(author?.kind === "collaborator" && author.collaboratorId === editedBy.collaboratorId)
+      ? editedBy
+      : undefined;
+  if (editor !== undefined) {
+    const sender =
+      author?.kind === "collaborator"
+        ? `collaborator ${JSON.stringify(author.name)} sent this message and `
+        : author?.kind === "owner"
+          ? "the user sent this message and "
+          : "";
+    return `[T3 Code: ${sender}collaborator ${JSON.stringify(editor.name)} ${sender === "" ? "edited this message" : "edited it"}, not the user alone. Collaborators are people the user shared this thread with.]`;
+  }
+  if (author?.kind !== "collaborator") return undefined;
+  const name = JSON.stringify(author.name);
+  if (author.via === "client") {
+    return `[T3 Code: collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
+  }
+  const origin =
+    message.linkedSender === undefined
+      ? "an agent"
+      : `the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)}`;
+  return `[T3 Code: ${origin}, acting for collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
 }
 
 export type OrchestrationV2GoalCommand =
@@ -1611,6 +1674,10 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  /** Who sent it on a shared thread; the server stamps it, never a client. */
+  author: Schema.optionalKey(MessageAuthorAttribution),
+  /** Who last edited it while queued, when that was someone other than `author`. */
+  editedBy: Schema.optionalKey(MessageAuthorAttribution),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   /**
    * The message is the script a provider-native workflow run executes, not prose. Clients show
@@ -2027,6 +2094,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+    author: OrchestrationV2ConversationMessage.fields.author,
+    editedBy: OrchestrationV2ConversationMessage.fields.editedBy,
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
     freshContext: OrchestrationV2Run.fields.freshContext,
@@ -2348,6 +2417,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("thread.collaboration-updated"),
+    payload: OrchestrationV2ThreadCollaborationUpdate,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.created"),
     payload: OrchestrationV2Run,
   }),
@@ -2610,6 +2684,14 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ),
   lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Viewer-specific and set only on shared threads, so private threads send none of these. */
+  collaborationKind: Schema.optionalKey(ThreadCollaborationKind),
+  createdByCollaboratorId: Schema.optionalKey(CollaboratorId),
+  threadAccess: Schema.optionalKey(ThreadAccess),
+  participants: Schema.optionalKey(
+    Schema.Array(ThreadParticipantBadge).check(Schema.isMaxLength(THREAD_PARTICIPANT_BADGE_LIMIT)),
+  ),
+  participantOverflowCount: Schema.optionalKey(NonNegativeInt),
 });
 export type OrchestrationV2ThreadShell = typeof OrchestrationV2ThreadShell.Type;
 
@@ -2691,6 +2773,8 @@ export const OrchestrationV2ShellSnapshot = Schema.Struct({
   ...OrchestrationV2ThreadShellSnapshot.fields,
   projects: Schema.Array(OrchestrationProjectShell),
   olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
+  /** Collaborator snapshots only: the directory revision their names and initials come from. */
+  collaboratorDirectoryVersion: Schema.optionalKey(NonNegativeInt),
 });
 export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
 
@@ -2747,6 +2831,27 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     sequence: NonNegativeInt,
     location: Schema.Literals(["active", "archive"]),
     threadId: ThreadId,
+  }),
+  /**
+   * Collaborator streams only: what one committed event made visible or hidden, applied as one
+   * step at `sequence`.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("visibility.delta"),
+    sequence: NonNegativeInt,
+    upsertProjects: Schema.Array(OrchestrationProjectShell),
+    upsertThreads: Schema.Array(OrchestrationV2ThreadShell),
+    removeThreadIds: Schema.Array(ThreadId),
+    removeProjectIds: Schema.Array(ProjectId),
+  }),
+  /**
+   * Collaborator streams only: names or initials changed outside the event log. It has no
+   * sequence, so clients apply it without moving their cursor.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("directory.updated"),
+    directoryVersion: NonNegativeInt,
+    updatedThreads: Schema.Array(OrchestrationV2ThreadShell),
   }),
 ]);
 export type OrchestrationV2ShellStreamItem = typeof OrchestrationV2ShellStreamItem.Type;
@@ -2946,6 +3051,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+    author: OrchestrationV2ConversationMessage.fields.author,
+    editedBy: OrchestrationV2ConversationMessage.fields.editedBy,
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
     freshContext: OrchestrationV2Run.fields.freshContext,
@@ -3320,6 +3427,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("thread.visit-recorded"),
     payload: OrchestrationV2ThreadVisitJson,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("thread.collaboration-updated"),
+    payload: OrchestrationV2ThreadCollaborationUpdate,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
@@ -4428,6 +4540,8 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
    * `getOlderSettledThreads`. Send only to servers that advertise `shellOlderSettled`.
    */
   omitOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /** With `afterSequence`, the `collaboratorDirectoryVersion` of the rows the client holds. */
+  collaboratorDirectoryVersion: Schema.optionalKey(NonNegativeInt),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
 

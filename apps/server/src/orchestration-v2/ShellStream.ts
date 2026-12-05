@@ -158,6 +158,9 @@ export const bufferShellLiveStream = <E, R>(
           return `thread:${item.location}:${item.thread.id}`;
         case "thread.removed":
           return `thread:${item.location}:${item.threadId}`;
+        // Each delta adds and removes a different set of rows, so none may replace another.
+        case "visibility.delta":
+          return `visibility:${item.sequence}`;
       }
     },
     limits,

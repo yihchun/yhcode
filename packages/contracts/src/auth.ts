@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { CollaboratorId, CollaboratorSessionSummary } from "./collaborator.ts";
 
 export const ServerAuthPolicy = Schema.Literals([
   "desktop-managed-local",
@@ -178,6 +179,42 @@ export const AuthAdministrativeClientScopes = [
   AuthRelayConfigureScope,
 ] as const;
 
+/** A read-only collaborator: a real boundary, with nothing that runs on this machine. */
+export const AuthCollaboratorReadOnlyScopes = [
+  AuthOrchestrationReadScope,
+  AuthFilesystemReadScope,
+] as const satisfies ReadonlyArray<AuthGrantScope>;
+
+/** A workspace collaborator, with no administration of this environment. */
+export const AuthCollaboratorWorkspaceScopes = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthSourceControlWriteScope,
+  AuthTerminalReadScope,
+  AuthTerminalOperateScope,
+  AuthPreviewOperateScope,
+] as const satisfies ReadonlyArray<AuthGrantScope>;
+
+export const CollaboratorPairingProfile = Schema.Literals(["workspace", "read-only"]);
+export type CollaboratorPairingProfile = typeof CollaboratorPairingProfile.Type;
+
+/** A collaborator pairing's scopes: its profile, narrowed by any requested scopes. */
+export function collaboratorPairingScopes(
+  profile: CollaboratorPairingProfile,
+  requested?: ReadonlyArray<AuthGrantScope>,
+): ReadonlyArray<AuthGrantScope> {
+  const allowed: ReadonlyArray<AuthGrantScope> =
+    profile === "read-only" ? AuthCollaboratorReadOnlyScopes : AuthCollaboratorWorkspaceScopes;
+  return requested === undefined ? allowed : allowed.filter((scope) => requested.includes(scope));
+}
+
+/** Comma-separated, as in `CLIENT_CAPABILITIES_QUERY_PARAM`. */
+export function hasClientCapability(capabilities: string | undefined, capability: string): boolean {
+  return capabilities?.split(",").some((entry) => entry.trim() === capability) ?? false;
+}
+
 export const AuthTokenExchangeGrantType =
   "urn:ietf:params:oauth:grant-type:token-exchange" as const;
 export const AuthAccessTokenType = "urn:ietf:params:oauth:token-type:access_token" as const;
@@ -194,8 +231,14 @@ export const ServerAuthDescriptor = Schema.Struct({
 });
 export type ServerAuthDescriptor = typeof ServerAuthDescriptor.Type;
 
+const clientCapabilitiesField = {
+  /** Comma-separated wire shapes the client understands; see `hasClientCapability`. */
+  capabilities: Schema.optionalKey(Schema.String),
+};
+
 export const AuthBrowserSessionRequest = Schema.Struct({
   credential: TrimmedNonEmptyString,
+  ...clientCapabilitiesField,
 });
 export type AuthBrowserSessionRequest = typeof AuthBrowserSessionRequest.Type;
 
@@ -204,6 +247,7 @@ export const AuthBrowserSessionResult = Schema.Struct({
   ...authScopeResponseFields,
   sessionMethod: ServerAuthSessionMethod,
   expiresAt: Schema.DateTimeUtc,
+  collaborator: Schema.optionalKey(CollaboratorSessionSummary),
 });
 export type AuthBrowserSessionResult = typeof AuthBrowserSessionResult.Type;
 
@@ -239,6 +283,7 @@ export const AuthTokenExchangeRequest = Schema.Struct({
   client_label: Schema.optionalKey(TrimmedNonEmptyString),
   client_device_type: Schema.optionalKey(AuthClientMetadataDeviceType),
   client_os: Schema.optionalKey(TrimmedNonEmptyString),
+  ...clientCapabilitiesField,
 }).pipe(HttpApiSchema.asFormUrlEncoded());
 export type AuthTokenExchangeRequest = typeof AuthTokenExchangeRequest.Type;
 
@@ -250,6 +295,7 @@ export const AuthAccessTokenResult = Schema.Struct({
   scope: TrimmedNonEmptyString,
   /** 256-bit base64url key issued once on direct TLS pairing to authenticate later cert changes. */
   pinKey: Schema.optionalKey(TrimmedNonEmptyString),
+  collaborator: Schema.optionalKey(CollaboratorSessionSummary),
 });
 export type AuthAccessTokenResult = typeof AuthAccessTokenResult.Type;
 
@@ -291,6 +337,12 @@ export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<Auth
           AuthSourceControlWriteScope,
         ]
       : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+
+/** A collaborator's agent never changes this environment's settings, even at `full-access`. */
+export const collaboratorMcpClientScopes = (
+  access: AuthMcpClientAccess,
+): ReadonlyArray<AuthGrantScope> =>
+  mcpClientScopes(access).filter((scope) => scope !== AuthSettingsWriteScope);
 
 /** The random part of a one-time pairing code: characters from this 32-symbol alphabet. */
 export const PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -457,6 +509,7 @@ export const AuthPairingCredentialResult = Schema.Struct({
   purpose: Schema.optionalKey(Schema.Literal("peer-link")),
   /** Set when the code approves one agent sign-in at this level. Older servers omit it. */
   access: Schema.optionalKey(AuthMcpClientAccess),
+  collaboratorId: Schema.optionalKey(CollaboratorId),
 });
 export type AuthPairingCredentialResult = typeof AuthPairingCredentialResult.Type;
 
@@ -502,6 +555,7 @@ export const AuthPairingLink = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   /** Set while a T3 Connect device waits for approval. Older servers never send it. */
   connectDeviceRequest: Schema.optionalKey(AuthConnectDeviceRequest),
+  collaboratorId: Schema.optionalKey(CollaboratorId),
 });
 export type AuthPairingLink = typeof AuthPairingLink.Type;
 
@@ -525,6 +579,7 @@ export const AuthClientSession = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
   current: Schema.Boolean,
+  collaboratorId: Schema.optionalKey(CollaboratorId),
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 
@@ -640,6 +695,10 @@ export type AuthRevokeConnectDeviceResult = typeof AuthRevokeConnectDeviceResult
 const pairingCredentialFields = {
   label: Schema.optionalKey(TrimmedNonEmptyString),
   scopes: Schema.optionalKey(AuthGrantScopes),
+  /** Binds the credential to this collaborator; `scopes` then only narrow its profile. */
+  collaboratorId: Schema.optionalKey(CollaboratorId),
+  /** With `collaboratorId` on a direct pairing; defaults to `workspace`. */
+  collaboratorProfile: Schema.optionalKey(CollaboratorPairingProfile),
 };
 
 export const AuthCreatePairingCredentialInput = Schema.Union([
@@ -665,6 +724,8 @@ export const AuthSessionState = Schema.Struct({
   /** This client's own session, so it can tell what it did from what another client did. */
   sessionId: Schema.optionalKey(AuthSessionId),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
+  /** Present only on a collaborator's session; owner sessions omit it. */
+  collaborator: Schema.optionalKey(CollaboratorSessionSummary),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

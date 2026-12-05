@@ -117,5 +117,7 @@ export type AuthSessionRepositoryError = PersistenceSqlError | PersistenceDecode
 export type PullRequestFilesViewedRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type IssueTrackerBindingsRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type PullRequestReviewGuideRepositoryError = PersistenceSqlError | PersistenceDecodeError;
+export type CollaboratorRepositoryError = PersistenceSqlError | PersistenceDecodeError;
+export type AttachmentUploadRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 
 export type ProjectionRepositoryError = PersistenceSqlError | PersistenceDecodeError;

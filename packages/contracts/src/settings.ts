@@ -38,6 +38,12 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
+import {
+  COLLABORATOR_ACCESS_LEVELS,
+  CollaboratorAccessLevel,
+  CollaboratorInitials,
+  CollaboratorName,
+} from "./collaborator.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
   BrowserRecordingFrameRate,
@@ -1562,6 +1568,22 @@ export const ServerSettings = Schema.Struct({
    * and tasks on another machine; tasks already running there finish.
    */
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Beta: share single threads with named collaborators. Off ends their sessions and refuses new ones. */
+  collaboratorSharingEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** The levels the Share dialog offers. Levels already on a share stay shown either way. */
+  enabledShareAccessLevels: Schema.NonEmptyArray(CollaboratorAccessLevel).pipe(
+    Schema.withDecodingDefault(Effect.succeed([...COLLABORATOR_ACCESS_LEVELS] as const)),
+  ),
+  /** The host's name on shared threads. Null falls back to the environment label. */
+  ownerDisplayName: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** Null derives initials from the owner's name. */
+  ownerInitials: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
@@ -2012,6 +2034,10 @@ export const ServerSettingsPatch = Schema.Struct({
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
+  collaboratorSharingEnabled: Schema.optionalKey(Schema.Boolean),
+  enabledShareAccessLevels: Schema.optionalKey(Schema.NonEmptyArray(CollaboratorAccessLevel)),
+  ownerDisplayName: Schema.optionalKey(Schema.NullOr(CollaboratorName)),
+  ownerInitials: Schema.optionalKey(Schema.NullOr(CollaboratorInitials)),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),

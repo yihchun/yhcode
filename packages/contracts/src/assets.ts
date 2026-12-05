@@ -1,6 +1,13 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -50,6 +57,8 @@ export const AssetResource = Schema.Union([
     /** Defaults to download; viewers may request inline after checking the type is safe. */
     disposition: Schema.optionalKey(Schema.Literals(["inline", "attachment"])),
     renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
+    /** The thread showing it, so a collaborator can open a file a fork inherited. */
+    threadId: Schema.optionalKey(ThreadId),
   }),
   Schema.TaggedStruct("tool-output-image", {
     threadId: ThreadId,
@@ -132,6 +141,19 @@ export const AttachmentCreateUploadUrlInput = Schema.Union([
   FileAttachmentCreateUploadUrlInput,
 ]);
 export type AttachmentCreateUploadUrlInput = typeof AttachmentCreateUploadUrlInput.Type;
+
+/** Where an upload will be sent: a thread, or a project for a new thread's draft. */
+const withUploadTarget = Struct.assign({
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+});
+
+/** The socket request. Agents' upload tool keeps `AttachmentCreateUploadUrlInput`. */
+export const AttachmentCreateUploadUrlRequest = Schema.Union([
+  ImageAttachmentCreateUploadUrlInput.mapFields(withUploadTarget),
+  FileAttachmentCreateUploadUrlInput.mapFields(withUploadTarget),
+]);
+export type AttachmentCreateUploadUrlRequest = typeof AttachmentCreateUploadUrlRequest.Type;
 
 export const AttachmentCreateUploadUrlResult = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),

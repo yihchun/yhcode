@@ -491,6 +491,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshotRequired = true;
         continue;
       }
+      // Servers send it only to collaborator sessions, which this client does not open yet.
+      if (item.kind === "directory.updated") continue;
       if (item.kind !== "snapshot" && item.kind !== "synchronized") {
         deltas.push(item);
         continue;

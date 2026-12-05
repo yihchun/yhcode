@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
@@ -15,7 +16,7 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
-import { WS_METHODS } from "./rpc.ts";
+import { COLLABORATOR_WS_METHODS, WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -113,6 +114,27 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+/**
+ * Every `CollaboratorWsRpcGroup` method's scope. The server checks collaborator access on top;
+ * merge this into the guarded scopes when the group joins `WsRpcGroup`.
+ */
+export const COLLABORATOR_RPC_REQUIRED_SCOPES = {
+  [COLLABORATOR_WS_METHODS.collaboratorsList]: AuthAccessReadScope,
+  // Collaborators and shares hand thread access to another person, like a pairing link.
+  [COLLABORATOR_WS_METHODS.collaboratorsCreate]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.collaboratorsUpdate]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.collaboratorsRevoke]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.threadSharesList]: AuthAccessReadScope,
+  [COLLABORATOR_WS_METHODS.threadSharesSet]: AuthAccessWriteScope,
+  [COLLABORATOR_WS_METHODS.threadSharesRemove]: AuthAccessWriteScope,
+  // A read-only collaborator can always walk away from a thread.
+  [COLLABORATOR_WS_METHODS.threadSharesLeave]: AuthOrchestrationReadScope,
+  [COLLABORATOR_WS_METHODS.threadSharesSetCollaborationKind]: AuthOrchestrationOperateScope,
+} as const satisfies Record<
+  (typeof COLLABORATOR_WS_METHODS)[keyof typeof COLLABORATOR_WS_METHODS],
+  AuthEnvironmentScope
+>;
+
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -145,6 +167,11 @@ export function clientRpcRequiredScopes(
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  if (Object.hasOwn(COLLABORATOR_RPC_REQUIRED_SCOPES, method)) {
+    return [
+      COLLABORATOR_RPC_REQUIRED_SCOPES[method as keyof typeof COLLABORATOR_RPC_REQUIRED_SCOPES],
+    ];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

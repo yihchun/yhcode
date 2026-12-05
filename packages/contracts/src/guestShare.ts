@@ -91,7 +91,8 @@ export class GuestShareCreateError extends Schema.TaggedError<GuestShareCreateEr
 
 // The name lands in the agent's attribution line, so it must stay one plain line, and the owner
 // reads it, so direction overrides cannot make it look like another name.
-const NAME_BREAKING_CHARACTER = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+export const NAME_BREAKING_CHARACTER =
+  /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 export const GuestRedeemRequest = Schema.Struct({
   credential: TrimmedNonEmptyString,

@@ -1,0 +1,398 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlSchema from "effect/sql/SqlSchema";
+import {
+  Collaborator,
+  CollaboratorAccessLevel,
+  CollaboratorId,
+  IsoDateTime,
+  NonNegativeInt,
+  RuntimeMode,
+  ThreadCollaborationShare,
+  ThreadId,
+} from "@t3tools/contracts";
+
+import {
+  type CollaboratorRepositoryError,
+  PersistenceDecodeError,
+  PersistenceSqlError,
+} from "./Errors.ts";
+
+const CollaboratorRow = Schema.Struct({
+  id: CollaboratorId,
+  name: Collaborator.fields.name,
+  initials: Collaborator.fields.initials,
+  defaultAccess: CollaboratorAccessLevel,
+  runtimeModeCeiling: Schema.NullOr(RuntimeMode),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  revokedAt: Schema.NullOr(IsoDateTime),
+});
+type CollaboratorRow = typeof CollaboratorRow.Type;
+
+const ThreadShareRow = Schema.Struct({
+  threadId: ThreadId,
+  collaboratorId: CollaboratorId,
+  access: CollaboratorAccessLevel,
+  grantedAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type CollaboratorThreadShareRow = typeof ThreadShareRow.Type;
+
+const VersionRow = Schema.Struct({ version: NonNegativeInt });
+const WatermarkRow = Schema.Struct({ sequence: NonNegativeInt });
+
+export type CollaboratorWriteResult =
+  | {
+      readonly kind: "ok";
+      readonly collaborator: Collaborator;
+      /** The directory revision after this write. */
+      readonly directoryVersion: number;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "revoked" }
+  | { readonly kind: "duplicate_name" };
+
+type Result<Kind extends CollaboratorWriteResult["kind"]> = Extract<
+  CollaboratorWriteResult,
+  { readonly kind: Kind }
+>;
+
+/**
+ * Collaborators, the directory revision their names and initials are read at, and the
+ * projector-maintained index of which threads are shared with whom.
+ */
+export class CollaboratorRepository extends Context.Service<
+  CollaboratorRepository,
+  {
+    readonly list: (input: {
+      readonly includeRevoked: boolean;
+    }) => Effect.Effect<ReadonlyArray<Collaborator>, CollaboratorRepositoryError>;
+    readonly getById: (
+      id: CollaboratorId,
+    ) => Effect.Effect<Option.Option<Collaborator>, CollaboratorRepositoryError>;
+    readonly create: (input: {
+      readonly id: CollaboratorId;
+      readonly name: string;
+      readonly initials: string;
+      readonly defaultAccess: CollaboratorAccessLevel;
+      readonly runtimeModeCeiling?: RuntimeMode | undefined;
+      readonly createdAt: string;
+    }) => Effect.Effect<Result<"ok" | "duplicate_name">, CollaboratorRepositoryError>;
+    readonly update: (input: {
+      readonly id: CollaboratorId;
+      readonly name?: string | undefined;
+      readonly initials?: string | undefined;
+      readonly defaultAccess?: CollaboratorAccessLevel | undefined;
+      /** Null removes the ceiling. */
+      readonly runtimeModeCeiling?: RuntimeMode | null | undefined;
+      readonly updatedAt: string;
+    }) => Effect.Effect<
+      Result<"ok" | "not_found" | "revoked" | "duplicate_name">,
+      CollaboratorRepositoryError
+    >;
+    /** Keeps the row, name and initials for the audit trail. Revoking twice changes nothing. */
+    readonly revoke: (input: {
+      readonly id: CollaboratorId;
+      readonly revokedAt: string;
+    }) => Effect.Effect<Result<"ok" | "not_found">, CollaboratorRepositoryError>;
+    readonly directoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
+    /** For directory changes outside this table, such as the owner's display name. */
+    readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
+    readonly listThreadShares: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<ReadonlyArray<CollaboratorThreadShareRow>, CollaboratorRepositoryError>;
+    /**
+     * Makes a thread's index rows match its shares (none on delete) and moves each affected
+     * collaborator's watermark to `sequence`, the committed event's. Returns those collaborators.
+     */
+    readonly replaceThreadShares: (input: {
+      readonly threadId: ThreadId;
+      readonly shares: ReadonlyArray<ThreadCollaborationShare>;
+      readonly sequence: number;
+    }) => Effect.Effect<ReadonlyArray<CollaboratorId>, CollaboratorRepositoryError>;
+    /** For events that change what shared rows show without changing the shares, like a move. */
+    readonly advanceVisibilityWatermarks: (input: {
+      readonly collaboratorIds: ReadonlyArray<CollaboratorId>;
+      readonly sequence: number;
+    }) => Effect.Effect<void, CollaboratorRepositoryError>;
+    /** The last committed sequence that changed this collaborator's visible set; 0 if none did. */
+    readonly visibilityWatermark: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<number, CollaboratorRepositoryError>;
+  }
+>()("t3/persistence/Collaborators/CollaboratorRepository") {}
+
+function toCollaborator(row: CollaboratorRow): Collaborator {
+  const { runtimeModeCeiling, revokedAt, ...rest } = row;
+  return {
+    ...rest,
+    ...(runtimeModeCeiling === null ? {} : { runtimeModeCeiling }),
+    ...(revokedAt === null ? {} : { revokedAt }),
+  };
+}
+
+function toRepositoryError(operation: string) {
+  return (cause: unknown): CollaboratorRepositoryError =>
+    Schema.isSchemaError(cause)
+      ? PersistenceDecodeError.fromSchemaError(operation, cause)
+      : new PersistenceSqlError({ operation, cause });
+}
+
+const sameShare = (a: CollaboratorThreadShareRow, b: ThreadCollaborationShare) =>
+  a.access === b.access && a.grantedAt === b.grantedAt && a.updatedAt === b.updatedAt;
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const selectCollaborators = sql`
+    SELECT id AS "id", name AS "name", initials AS "initials",
+      default_access AS "defaultAccess", runtime_mode_ceiling AS "runtimeModeCeiling",
+      created_at AS "createdAt", updated_at AS "updatedAt", revoked_at AS "revokedAt"
+    FROM collaborators
+  `;
+  const listRows = SqlSchema.findAll({
+    Request: Schema.Boolean,
+    Result: CollaboratorRow,
+    execute: (includeRevoked) =>
+      includeRevoked
+        ? sql`${selectCollaborators} ORDER BY created_at, id`
+        : sql`${selectCollaborators} WHERE revoked_at IS NULL ORDER BY created_at, id`,
+  });
+  const findRow = SqlSchema.findOneOption({
+    Request: CollaboratorId,
+    Result: CollaboratorRow,
+    execute: (id) => sql`${selectCollaborators} WHERE id = ${id}`,
+  });
+  const readVersion = SqlSchema.findOne({
+    Request: Schema.Void,
+    Result: VersionRow,
+    execute: () =>
+      sql`SELECT version AS "version" FROM collaborator_directory_state WHERE singleton = 1`,
+  });
+  const incrementVersion = SqlSchema.findOne({
+    Request: Schema.Void,
+    Result: VersionRow,
+    execute: () => sql`
+      UPDATE collaborator_directory_state SET version = version + 1 WHERE singleton = 1
+      RETURNING version AS "version"
+    `,
+  });
+  const findThreadShares = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: ThreadShareRow,
+    execute: (threadId) => sql`
+      SELECT thread_id AS "threadId", collaborator_id AS "collaboratorId", access AS "access",
+        granted_at AS "grantedAt", updated_at AS "updatedAt"
+      FROM projection_thread_shares
+      WHERE thread_id = ${threadId}
+    `,
+  });
+  const findCollaboratorShares = SqlSchema.findAll({
+    Request: CollaboratorId,
+    Result: ThreadShareRow,
+    execute: (collaboratorId) => sql`
+      SELECT thread_id AS "threadId", collaborator_id AS "collaboratorId", access AS "access",
+        granted_at AS "grantedAt", updated_at AS "updatedAt"
+      FROM projection_thread_shares
+      WHERE collaborator_id = ${collaboratorId}
+      ORDER BY thread_id
+    `,
+  });
+  const findWatermark = SqlSchema.findOneOption({
+    Request: CollaboratorId,
+    Result: WatermarkRow,
+    execute: (collaboratorId) => sql`
+      SELECT sequence AS "sequence" FROM collaborator_visibility_watermarks
+      WHERE actor_key = ${collaboratorId}
+    `,
+  });
+
+  const bumpVersion = incrementVersion(undefined).pipe(Effect.map((row) => row.version));
+
+  const nameTaken = (name: string, exceptId: CollaboratorId | null) =>
+    sql<{ readonly taken: number }>`
+      SELECT 1 AS "taken" FROM collaborators
+      WHERE LOWER(TRIM(name)) = LOWER(TRIM(${name})) AND revoked_at IS NULL
+        AND (${exceptId} IS NULL OR id != ${exceptId})
+      LIMIT 1
+    `.pipe(Effect.map((rows) => rows.length > 0));
+
+  const advance = (collaboratorIds: ReadonlyArray<CollaboratorId>, sequence: number) =>
+    Effect.forEach(
+      collaboratorIds,
+      (collaboratorId) => sql`
+        INSERT INTO collaborator_visibility_watermarks (actor_key, sequence)
+        VALUES (${collaboratorId}, ${sequence})
+        ON CONFLICT (actor_key) DO UPDATE SET sequence = MAX(sequence, excluded.sequence)
+      `,
+      { discard: true },
+    );
+
+  /** The written row, read back after the write in the same transaction. */
+  const okResult = (id: CollaboratorId, directoryVersion: number) =>
+    findRow(id).pipe(
+      Effect.flatMap(Effect.fromOption),
+      Effect.map((row): Result<"ok"> => ({
+        kind: "ok",
+        collaborator: toCollaborator(row),
+        directoryVersion,
+      })),
+    );
+
+  return CollaboratorRepository.of({
+    list: Effect.fn("CollaboratorRepository.list")(
+      function* ({ includeRevoked }) {
+        return (yield* listRows(includeRevoked)).map(toCollaborator);
+      },
+      Effect.mapError(toRepositoryError("listCollaborators")),
+    ),
+    getById: Effect.fn("CollaboratorRepository.getById")(
+      function* (id) {
+        return Option.map(yield* findRow(id), toCollaborator);
+      },
+      Effect.mapError(toRepositoryError("getCollaborator")),
+    ),
+    create: Effect.fn("CollaboratorRepository.create")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            if (yield* nameTaken(input.name, null)) {
+              return { kind: "duplicate_name" } as const;
+            }
+            yield* sql`
+              INSERT INTO collaborators (
+                id, name, initials, default_access, runtime_mode_ceiling, created_at, updated_at
+              ) VALUES (
+                ${input.id}, ${input.name}, ${input.initials}, ${input.defaultAccess},
+                ${input.runtimeModeCeiling ?? null}, ${input.createdAt}, ${input.createdAt}
+              )
+            `;
+            return yield* okResult(input.id, yield* bumpVersion);
+          }),
+        );
+      },
+      Effect.mapError(toRepositoryError("createCollaborator")),
+    ),
+    update: Effect.fn("CollaboratorRepository.update")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* findRow(input.id);
+            if (Option.isNone(existing)) return { kind: "not_found" } as const;
+            const current = existing.value;
+            if (current.revokedAt !== null) return { kind: "revoked" } as const;
+            if (input.name !== undefined && (yield* nameTaken(input.name, input.id))) {
+              return { kind: "duplicate_name" } as const;
+            }
+            const ceiling =
+              input.runtimeModeCeiling === undefined
+                ? current.runtimeModeCeiling
+                : input.runtimeModeCeiling;
+            yield* sql`
+              UPDATE collaborators SET
+                name = ${input.name ?? current.name},
+                initials = ${input.initials ?? current.initials},
+                default_access = ${input.defaultAccess ?? current.defaultAccess},
+                runtime_mode_ceiling = ${ceiling},
+                updated_at = ${input.updatedAt}
+              WHERE id = ${input.id}
+            `;
+            return yield* okResult(input.id, yield* bumpVersion);
+          }),
+        );
+      },
+      Effect.mapError(toRepositoryError("updateCollaborator")),
+    ),
+    revoke: Effect.fn("CollaboratorRepository.revoke")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* findRow(input.id);
+            if (Option.isNone(existing)) return { kind: "not_found" } as const;
+            if (existing.value.revokedAt !== null) {
+              return yield* okResult(input.id, (yield* readVersion(undefined)).version);
+            }
+            yield* sql`
+              UPDATE collaborators SET revoked_at = ${input.revokedAt}, updated_at = ${input.revokedAt}
+              WHERE id = ${input.id}
+            `;
+            return yield* okResult(input.id, yield* bumpVersion);
+          }),
+        );
+      },
+      Effect.mapError(toRepositoryError("revokeCollaborator")),
+    ),
+    directoryVersion: readVersion(undefined).pipe(
+      Effect.map((row) => row.version),
+      Effect.mapError(toRepositoryError("readCollaboratorDirectoryVersion")),
+    ),
+    bumpDirectoryVersion: bumpVersion.pipe(
+      Effect.mapError(toRepositoryError("bumpCollaboratorDirectoryVersion")),
+    ),
+    listThreadShares: Effect.fn("CollaboratorRepository.listThreadShares")(
+      (collaboratorId) => findCollaboratorShares(collaboratorId),
+      Effect.mapError(toRepositoryError("listCollaboratorThreadShares")),
+    ),
+    replaceThreadShares: Effect.fn("CollaboratorRepository.replaceThreadShares")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const before = yield* findThreadShares(input.threadId);
+            const next = new Map(input.shares.map((share) => [share.collaboratorId, share]));
+            const removed = before.filter((row) => !next.has(row.collaboratorId));
+            const written = input.shares.filter((share) => {
+              const previous = before.find((row) => row.collaboratorId === share.collaboratorId);
+              return previous === undefined || !sameShare(previous, share);
+            });
+            for (const row of removed) {
+              yield* sql`
+                DELETE FROM projection_thread_shares
+                WHERE thread_id = ${input.threadId} AND collaborator_id = ${row.collaboratorId}
+              `;
+            }
+            for (const share of written) {
+              yield* sql`
+                INSERT INTO projection_thread_shares (
+                  thread_id, collaborator_id, access, granted_at, updated_at
+                ) VALUES (
+                  ${input.threadId}, ${share.collaboratorId}, ${share.access},
+                  ${share.grantedAt}, ${share.updatedAt}
+                )
+                ON CONFLICT (thread_id, collaborator_id) DO UPDATE SET
+                  access = excluded.access, granted_at = excluded.granted_at,
+                  updated_at = excluded.updated_at
+              `;
+            }
+            const affected = [
+              ...removed.map((row) => row.collaboratorId),
+              ...written.map((share) => share.collaboratorId),
+            ];
+            yield* advance(affected, input.sequence);
+            return affected;
+          }),
+        );
+      },
+      Effect.mapError(toRepositoryError("replaceThreadShares")),
+    ),
+    advanceVisibilityWatermarks: Effect.fn("CollaboratorRepository.advanceVisibilityWatermarks")(
+      ({ collaboratorIds, sequence }) => advance(collaboratorIds, sequence),
+      Effect.mapError(toRepositoryError("advanceCollaboratorVisibilityWatermarks")),
+    ),
+    visibilityWatermark: Effect.fn("CollaboratorRepository.visibilityWatermark")(
+      function* (collaboratorId) {
+        return Option.match(yield* findWatermark(collaboratorId), {
+          onNone: () => 0,
+          onSome: (row) => row.sequence,
+        });
+      },
+      Effect.mapError(toRepositoryError("readCollaboratorVisibilityWatermark")),
+    ),
+  });
+});
+
+export const layer = Layer.effect(CollaboratorRepository, make);

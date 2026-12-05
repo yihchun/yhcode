@@ -6,6 +6,22 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
+import {
+  CollaboratorCreateInput,
+  CollaboratorError,
+  CollaboratorMutationResult,
+  CollaboratorRevokeInput,
+  CollaboratorsListInput,
+  CollaboratorsListResult,
+  CollaboratorUpdateInput,
+  ThreadShareError,
+  ThreadShareLeaveInput,
+  ThreadShareRemoveInput,
+  ThreadShareSetCollaborationKindInput,
+  ThreadShareSetInput,
+  ThreadSharesListInput,
+  ThreadSharesResult,
+} from "./collaborator.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -138,7 +154,7 @@ import {
   AssetAccessError,
   AssetCreateUrlInput,
   AssetCreateUrlResult,
-  AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlRequest,
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
   AttachmentUploadSigningKeyError,
@@ -1887,7 +1903,7 @@ const WsAssetsPersistChatAttachmentsRpc = Rpc.make(WS_METHODS.assetsPersistChatA
 });
 
 const WsAttachmentsCreateUploadUrlRpc = Rpc.make(WS_METHODS.attachmentsCreateUploadUrl, {
-  payload: AttachmentCreateUploadUrlInput,
+  payload: AttachmentCreateUploadUrlRequest,
   success: AttachmentCreateUploadUrlResult,
   error: Schema.Union([AttachmentUploadSigningKeyError, EnvironmentAuthorizationError]),
 });
@@ -2598,6 +2614,72 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   error: EnvironmentAuthorizationError,
   stream: true,
 });
+
+export const COLLABORATOR_WS_METHODS = {
+  collaboratorsList: "collaborators.list",
+  collaboratorsCreate: "collaborators.create",
+  collaboratorsUpdate: "collaborators.update",
+  collaboratorsRevoke: "collaborators.revoke",
+  threadSharesList: "threadShares.list",
+  threadSharesSet: "threadShares.set",
+  threadSharesRemove: "threadShares.remove",
+  threadSharesLeave: "threadShares.leave",
+  threadSharesSetCollaborationKind: "threadShares.setCollaborationKind",
+} as const;
+
+const collaboratorError = Schema.Union([CollaboratorError, EnvironmentAuthorizationError]);
+const threadShareError = Schema.Union([ThreadShareError, EnvironmentAuthorizationError]);
+
+/**
+ * Collaborator and thread-share RPCs, kept apart from `WsRpcGroup` (and their names apart from
+ * `WS_METHODS`) until the server serves them; it merges both in then.
+ */
+export const CollaboratorWsRpcGroup = RpcGroup.make(
+  Rpc.make(COLLABORATOR_WS_METHODS.collaboratorsList, {
+    payload: CollaboratorsListInput,
+    success: CollaboratorsListResult,
+    error: collaboratorError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.collaboratorsCreate, {
+    payload: CollaboratorCreateInput,
+    success: CollaboratorMutationResult,
+    error: collaboratorError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.collaboratorsUpdate, {
+    payload: CollaboratorUpdateInput,
+    success: CollaboratorMutationResult,
+    error: collaboratorError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.collaboratorsRevoke, {
+    payload: CollaboratorRevokeInput,
+    success: CollaboratorMutationResult,
+    error: collaboratorError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.threadSharesList, {
+    payload: ThreadSharesListInput,
+    success: ThreadSharesResult,
+    error: threadShareError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.threadSharesSet, {
+    payload: ThreadShareSetInput,
+    success: ThreadSharesResult,
+    error: threadShareError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.threadSharesRemove, {
+    payload: ThreadShareRemoveInput,
+    success: ThreadSharesResult,
+    error: threadShareError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.threadSharesLeave, {
+    payload: ThreadShareLeaveInput,
+    error: threadShareError,
+  }),
+  Rpc.make(COLLABORATOR_WS_METHODS.threadSharesSetCollaborationKind, {
+    payload: ThreadShareSetCollaborationKindInput,
+    success: ThreadSharesResult,
+    error: threadShareError,
+  }),
+);
 
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
