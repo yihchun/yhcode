@@ -441,7 +441,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
         const settings = yield* ServerSettings.ServerSettingsService;
         yield* service.create({ name: "Bob", defaultAccess: "read" });
-        yield* service.settlePendingSignOut;
 
         signOutFailures.remaining = 2;
         const off = yield* service.changes.pipe(
@@ -452,13 +451,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         yield* settings.updateSettings({ collaboratorSharingEnabled: false });
         yield* Fiber.join(off);
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
-        // Still failing: turning sharing on must be refused before it is stored.
-        expect((yield* Effect.flip(service.settlePendingSignOut)).reason).toBe(
-          "persistence_failed",
+        const enable = service.setSharingEnabled(true, (beforeWrite) =>
+          settings.updateSettings({ collaboratorSharingEnabled: true }, beforeWrite),
         );
+        // Still failing: turning sharing on must be refused before it is stored.
+        const refused = yield* Effect.flip(enable);
+        expect(refused._tag === "CollaboratorError" && refused.reason).toBe("persistence_failed");
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
-        yield* service.settlePendingSignOut;
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(false);
+        yield* enable;
         expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
     );
 

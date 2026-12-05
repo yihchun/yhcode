@@ -103,12 +103,6 @@ export class CollaboratorService extends Context.Service<
     /** Sharing is on and no sign-out of collaborators is pending; see EnvironmentAuth. */
     readonly admitsCollaborators: Effect.Effect<boolean>;
     /**
-     * Finishes a sign-out still owed, if any. Turning sharing on waits for it: the setting is
-     * stored before this service sees it, and a debt kept only in memory would not survive a
-     * restart, which would then revive the collaborators' credentials.
-     */
-    readonly settlePendingSignOut: Effect.Effect<void, CollaboratorError>;
-    /**
      * Stores a change of the sharing switch with `write`, one at a time. Turning it off signs
      * everyone out before the next change; turning it on first does if a sign-out is owed or the
      * switch on disk is off, which `write` hands `beforeWrite` under the settings write lock.
@@ -283,10 +277,6 @@ const make = Effect.gen(function* () {
     );
     yield* bumpDirectoryVersion.pipe(Effect.ignore);
     yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
-  });
-  const settlePendingSignOut = Effect.gen(function* () {
-    if (!(yield* environmentAuth.collaboratorSignOutPending)) return;
-    yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
   });
   // Given the switch as stored on disk, which a hand edit may have turned off with the watcher
   // yet to act on it; a sign-out it owes must not be skipped by storing `true` first.
@@ -584,7 +574,6 @@ const make = Effect.gen(function* () {
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
-    settlePendingSignOut,
     setSharingEnabled,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
