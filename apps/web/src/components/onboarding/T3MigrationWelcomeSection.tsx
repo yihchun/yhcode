@@ -65,6 +65,7 @@ function T3MigrationWelcomeContent({
   const [dismissed, setDismissed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [restartPhase, setRestartPhase] = useState<RestartPhase>("idle");
+  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [statusBeforeRestart, setStatusBeforeRestart] = useState<typeof statusResult | null>(null);
   const [lastVisibleStatus, setLastVisibleStatus] = useState<T3ImportStatus | null>(null);
   const [failedNotice, setFailedNotice] = useState<{
@@ -93,19 +94,42 @@ function T3MigrationWelcomeContent({
   if (
     restartPhase === "verifying" &&
     statusResult !== statusBeforeRestart &&
-    AsyncResult.isSuccess(statusResult) &&
     !statusResult.waiting
   ) {
-    if (statusResult.value.lastFailure !== undefined) {
+    if (AsyncResult.isFailure(statusResult)) {
       setRestartPhase("idle");
       setStatusBeforeRestart(null);
+      setPendingRequestId(null);
       setFailedNotice((prev) => ({
         seq: (prev?.seq ?? 0) + 1,
-        message: statusResult.value.lastFailure!,
+        message: gt`An error occurred.`,
       }));
-    } else if (statusResult.value.targetHasData) {
-      setRestartPhase("done");
-      setStatusBeforeRestart(null);
+    } else if (AsyncResult.isSuccess(statusResult)) {
+      if (statusResult.value.lastFailure !== undefined) {
+        setRestartPhase("idle");
+        setStatusBeforeRestart(null);
+        setPendingRequestId(null);
+        setFailedNotice((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          message: statusResult.value.lastFailure!,
+        }));
+      } else if (
+        (pendingRequestId !== null &&
+          statusResult.value.lastAppliedRequestId === pendingRequestId) ||
+        statusResult.value.targetHasData
+      ) {
+        setRestartPhase("done");
+        setStatusBeforeRestart(null);
+        setPendingRequestId(null);
+      } else {
+        setRestartPhase("idle");
+        setStatusBeforeRestart(null);
+        setPendingRequestId(null);
+        setFailedNotice((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          message: gt`An error occurred.`,
+        }));
+      }
     }
   }
 
@@ -122,11 +146,11 @@ function T3MigrationWelcomeContent({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finalizes onboarding only after post-restart apply is verified
   useEffect(() => {
     if (restartPhase !== "done") return;
-    void completeOnboarding()
-      .catch(() => undefined)
-      .finally(() => {
-        onMigrated?.();
-      });
+    if (onMigrated !== undefined) {
+      onMigrated();
+      return;
+    }
+    void completeOnboarding().catch(() => undefined);
   }, [onMigrated, restartPhase]);
 
   const status = liveStatus ?? lastVisibleStatus;
@@ -150,8 +174,9 @@ function T3MigrationWelcomeContent({
       status={status}
       restarting={submitting || restartPhase !== "idle"}
       onSubmitStart={() => setSubmitting(true)}
-      onSubmitSuccess={() => {
+      onSubmitSuccess={(requestId) => {
         setSubmitting(false);
+        setPendingRequestId(requestId);
         setStatusBeforeRestart(statusResult);
         setRestartPhase("waiting-disconnect");
       }}
@@ -174,7 +199,7 @@ function T3MigrationWelcomeCard({
   readonly status: T3ImportStatus;
   readonly restarting: boolean;
   readonly onSubmitStart: () => void;
-  readonly onSubmitSuccess: () => void;
+  readonly onSubmitSuccess: (requestId: string | null) => void;
   readonly onSubmitFailed: () => void;
   readonly onDismiss: () => void;
 }) {
@@ -212,7 +237,7 @@ function T3MigrationWelcomeCard({
       input: { overwrite: false },
     });
     if (result._tag === "Success") {
-      onSubmitSuccess();
+      onSubmitSuccess(result.value.requestId ?? null);
       toastManager.add({
         type: "success",
         title: gt`Migrating from T3 Code`,

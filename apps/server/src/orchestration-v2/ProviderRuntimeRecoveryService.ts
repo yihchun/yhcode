@@ -1116,18 +1116,30 @@ export const make = Effect.gen(function* () {
     trigger: "startup" | "shutdown",
   ) {
     // Suppresses auto-continuation and unattended resends once after importing another install's DB.
-    const skipImportedStartupContinuation =
-      trigger === "startup" && Option.isSome(maybeSql)
-        ? yield* maybeSql.value<{ readonly projection_name: string }>`
-            SELECT projection_name
-            FROM orchestration_v2_projection_metadata
-            WHERE projection_name = ${SKIP_STARTUP_CONTINUATION_METADATA_KEY}
-            LIMIT 1
-          `.pipe(
-            Effect.map((rows) => rows.length > 0),
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
+    let skipImportedStartupContinuation = false;
+    if (trigger === "startup") {
+      if (Option.isNone(maybeSql)) {
+        yield* Effect.logWarning(
+          "ProviderRuntimeRecoveryService running startup reconciliation without SqlClient; cannot check imported startup continuation marker.",
+        );
+      } else {
+        skipImportedStartupContinuation = yield* maybeSql.value<{
+          readonly projection_name: string;
+        }>`
+          SELECT projection_name
+          FROM orchestration_v2_projection_metadata
+          WHERE projection_name = ${SKIP_STARTUP_CONTINUATION_METADATA_KEY}
+          LIMIT 1
+        `.pipe(
+          Effect.map((rows) => rows.length > 0),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to read T3 migration startup continuation marker", {
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+      }
+    }
     const continueAfterRestart = skipImportedStartupContinuation
       ? null
       : yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
@@ -1209,7 +1221,11 @@ export const make = Effect.gen(function* () {
       yield* maybeSql.value`
         DELETE FROM orchestration_v2_projection_metadata
         WHERE projection_name = ${SKIP_STARTUP_CONTINUATION_METADATA_KEY}
-      `.pipe(Effect.ignore);
+      `.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to clear T3 migration startup continuation marker", { cause }),
+        ),
+      );
     }
     return {
       terminalizedRuns,

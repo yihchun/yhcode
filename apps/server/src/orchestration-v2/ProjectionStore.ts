@@ -110,6 +110,7 @@ import type * as Statement from "effect/sql/Statement";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { EVENT_LOG_IMPORT_WATERMARK } from "../persistence/OrchestrationEventStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -7733,10 +7734,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
-            WHERE application_event_version = 2
-              AND aggregate_kind = 'thread'
-              AND stream_id = ${threadId}
+            FROM (
+              SELECT MAX(sequence) AS sequence
+              FROM orchestration_events
+              WHERE application_event_version = 2
+                AND aggregate_kind = 'thread'
+                AND stream_id = ${threadId}
+              UNION ALL
+              SELECT last_sequence AS sequence
+              FROM orchestration_v2_projection_metadata
+              WHERE projection_name = ${EVENT_LOG_IMPORT_WATERMARK}
+            )
           `;
             return {
               schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
@@ -9158,10 +9166,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   };
             const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
               SELECT MAX(sequence) AS snapshot_sequence
-              FROM orchestration_events
-              WHERE application_event_version = 2
-                AND aggregate_kind = 'thread'
-                AND stream_id = ${threadId}
+              FROM (
+                SELECT MAX(sequence) AS sequence
+                FROM orchestration_events
+                WHERE application_event_version = 2
+                  AND aggregate_kind = 'thread'
+                  AND stream_id = ${threadId}
+                UNION ALL
+                SELECT last_sequence AS sequence
+                FROM orchestration_v2_projection_metadata
+                WHERE projection_name = ${EVENT_LOG_IMPORT_WATERMARK}
+              )
             `;
             return {
               schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,

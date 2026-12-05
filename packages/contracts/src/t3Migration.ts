@@ -24,6 +24,8 @@ export const T3ImportStatus = Schema.Struct({
   incompatibleReason: Schema.optionalKey(Schema.String),
   /** Why the last restart-based import failed, if any. */
   lastFailure: Schema.optionalKey(Schema.String),
+  /** Request ID of the most recently applied restart-based import, if any. */
+  lastAppliedRequestId: Schema.optionalKey(Schema.String),
 });
 export type T3ImportStatus = typeof T3ImportStatus.Type;
 
@@ -35,6 +37,8 @@ export type T3ImportInput = typeof T3ImportInput.Type;
 
 export const T3ImportResult = Schema.Struct({
   restarting: Schema.Boolean,
+  /** Request ID assigned to this staged restart-based import, echoed in `lastAppliedRequestId` after apply. */
+  requestId: Schema.optionalKey(Schema.String),
   projectCount: Schema.Int,
   threadCount: Schema.Int,
   copiedItems: Schema.Array(Schema.String),

@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - tests assert POSIX permissions, symlink behavior, and directory invariance.
 import * as NodeFS from "node:fs";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -35,7 +36,11 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import { canResumeShellFrom } from "../orchestration-v2/ShellStream.ts";
+import { limitRecoveryCommand } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import { END_STEP } from "../workflows/workflow.ts";
+import * as WorkflowStore from "../workflows/WorkflowStore.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
 import { BUILD_MIGRATION_HEAD } from "./databaseMigrationHead.ts";
 import { runMigrations } from "./Migrations.ts";
@@ -322,7 +327,9 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const platform = yield* HostProcess.Platform;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-import-" });
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-import-" }),
+        );
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
         const t3State = path.join(t3Base, "userdata");
@@ -504,7 +511,9 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-rpc-" });
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-rpc-" }),
+        );
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
         const t3DbPath = path.join(t3Base, "userdata", "statev2.sqlite");
@@ -631,7 +640,9 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const platform = yield* HostProcess.Platform;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-export-" });
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-export-" }),
+        );
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
         const yhBase = path.join(fakeHome, ".yhcode");
@@ -895,7 +906,9 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r2-" });
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r2-" }),
+        );
         const fakeHome = path.join(root, "home");
         const t3Base = path.join(fakeHome, ".t3");
         const t3State = path.join(t3Base, "userdata");
@@ -1450,6 +1463,653 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         }).pipe(Effect.provideService(HostProcess.HomeDirectory, walHome));
         assert.equal(walImported.projectCount, 3);
         assert.deepEqual(NodeFS.readdirSync(walT3State).sort(), beforeWalEntries);
+      }),
+  );
+
+  it.effect(
+    "handles Round 3 invariants: fail-closed swapping journal, short-write draining, workflow onEnd/PR-watch/limit-recovery/fallback-settings/export-session safety, per-thread watermark, target DB leaf guards, legacy overwrite default, and non-secret env preservation",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r3-" }),
+        );
+
+        // R3-B2: Short-write draining for both async and sync writers, plus zero-byte progress failure.
+        const payload = Buffer.from("0123456789", "utf8");
+        const asyncChunks: Array<Buffer> = [];
+        yield* Effect.promise(() =>
+          T3CodeMigration.writeAllToHandle(
+            {
+              write: async (buf, offset, length) => {
+                const n = Math.min(3, length);
+                asyncChunks.push(Buffer.from(buf.subarray(offset, offset + n)));
+                return { bytesWritten: n };
+              },
+            },
+            payload,
+            payload.length,
+          ),
+        );
+        assert.equal(Buffer.concat(asyncChunks).toString("utf8"), "0123456789");
+
+        const syncChunks: Array<Buffer> = [];
+        T3CodeMigration.writeAllToFdSync(0, payload, payload.length, (_fd, buf, offset, length) => {
+          const n = Math.min(4, length);
+          syncChunks.push(Buffer.from(buf.subarray(offset, offset + n)));
+          return n;
+        });
+        assert.equal(Buffer.concat(syncChunks).toString("utf8"), "0123456789");
+
+        assert.throws(() => T3CodeMigration.writeAllToFdSync(0, payload, payload.length, () => 0));
+
+        // R3-B1: Swapping journal at max attempts with missing targetDbPath MUST fail loudly and keep journal + backup intact.
+        const stuckBase = path.join(root, "stuck-swap");
+        const stuckState = path.join(stuckBase, "userdata");
+        const stuckStage = path.join(stuckState, ".t3-import-staging-stuck");
+        const stuckBackup = path.join(stuckState, "pre-t3-import-20261001-123456");
+        yield* fs.makeDirectory(path.join(stuckStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(stuckBackup, "userdata"), { recursive: true });
+        yield* fs.writeFileString(path.join(stuckStage, "userdata", "statev2.sqlite"), "staged-db");
+        yield* fs.writeFileString(
+          path.join(stuckBackup, "userdata", "statev2.sqlite"),
+          "original-db",
+        );
+        yield* fs.writeFileString(
+          path.join(stuckState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: stuckStage,
+            requestedAt: 1,
+            overwrite: true,
+            attempts: 2,
+            backupDir: stuckBackup,
+            phase: "swapping",
+          }),
+        );
+        const stuckErr = yield* T3CodeMigration.runRequestedImport(stuckState, stuckBase, {
+          onStartup: true,
+        }).pipe(Effect.flip);
+        assert.equal(stuckErr._tag, "T3MigrationError");
+        assert.include(stuckErr.reason, stuckBackup);
+        assert.isTrue(yield* fs.exists(path.join(stuckState, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(stuckBackup));
+        assert.isTrue(yield* fs.exists(stuckStage));
+
+        // R3-B1: Corrupt request marker when target DB exists is cleared cleanly with a failure notice.
+        const corruptBase = path.join(root, "corrupt-marker");
+        const corruptState = path.join(corruptBase, "userdata");
+        yield* fs.makeDirectory(corruptState, { recursive: true });
+        yield* fs.writeFileString(path.join(corruptState, "statev2.sqlite"), "intact-db");
+        yield* fs.writeFileString(path.join(corruptState, "t3-import-requested.json"), "{not-json");
+        yield* T3CodeMigration.runRequestedImport(corruptState, corruptBase, { onStartup: true });
+        assert.isFalse(yield* fs.exists(path.join(corruptState, "t3-import-requested.json")));
+        assert.isTrue(yield* fs.exists(path.join(corruptState, "t3-import-failed")));
+
+        // R3-B5: Symlink and hard-link target DB leaves aliasing ~/.t3 are rejected before any checkpoint.
+        const aliasHome = path.join(root, "home-alias");
+        const aliasT3Base = path.join(aliasHome, ".t3");
+        const aliasT3State = path.join(aliasT3Base, "userdata");
+        const aliasT3Db = path.join(aliasT3State, "statev2.sqlite");
+        yield* fs.makeDirectory(aliasT3State, { recursive: true });
+        yield* seedRealSchemaDatabase(aliasT3Db, { projectPrefix: "t3", threadPrefix: "t3" });
+
+        const symYhBase = path.join(aliasHome, ".yh-symlink-db");
+        const symYhState = path.join(symYhBase, "userdata");
+        yield* fs.makeDirectory(symYhState, { recursive: true });
+        yield* fs.symlink(aliasT3Db, path.join(symYhState, "statev2.sqlite"));
+        const symErr = yield* T3CodeMigration.validateImportPaths({
+          targetBaseDir: symYhBase,
+          targetStateDir: symYhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, aliasHome), Effect.flip);
+        assert.equal(symErr._tag, "T3MigrationError");
+        assert.include(symErr.reason, "symlink");
+
+        const hardYhBase = path.join(aliasHome, ".yh-hardlink-db");
+        const hardYhState = path.join(hardYhBase, "userdata");
+        yield* fs.makeDirectory(hardYhState, { recursive: true });
+        NodeFS.linkSync(aliasT3Db, path.join(hardYhState, "statev2.sqlite"));
+        const hardErr = yield* T3CodeMigration.validateImportPaths({
+          targetBaseDir: hardYhBase,
+          targetStateDir: hardYhState,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, aliasHome), Effect.flip);
+        assert.equal(hardErr._tag, "T3MigrationError");
+        assert.include(hardErr.reason, "aliases");
+
+        // R3-B7: Legacy marker omitting `overwrite` defaults to `false` and refuses replacing non-empty target.
+        const legacyBase = path.join(root, "legacy-marker");
+        const legacyState = path.join(legacyBase, "userdata");
+        const legacyDb = path.join(legacyState, "statev2.sqlite");
+        const legacyStage = path.join(legacyState, ".t3-import-staging-legacy");
+        yield* fs.makeDirectory(path.join(legacyStage, "userdata"), { recursive: true });
+        yield* seedRealSchemaDatabase(legacyDb, { projectPrefix: "keep", threadPrefix: "keep" });
+        yield* seedRealSchemaDatabase(path.join(legacyStage, "userdata", "statev2.sqlite"), {
+          projectPrefix: "incoming",
+          threadPrefix: "incoming",
+        });
+        yield* fs.writeFileString(
+          path.join(legacyState, "t3-import-requested.json"),
+          JSON.stringify({ stagingDir: legacyStage, requestedAt: 1 }),
+        );
+        yield* T3CodeMigration.runRequestedImport(legacyState, legacyBase);
+        assert.isTrue(yield* fs.exists(path.join(legacyState, "t3-import-failed")));
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ readonly project_id: string }>`
+            SELECT project_id FROM projection_projects WHERE deleted_at IS NULL ORDER BY project_id
+          `;
+          assert.deepEqual(
+            rows.map((r) => r.project_id),
+            ["keep-p1", "keep-p2"],
+          );
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: legacyDb, readonly: true })));
+
+        // R3-B3 (3a, 3b, 3c, 3d, 3e), R3-B4 (per-thread equal cursor), R3-B7 (requestId -> lastAppliedRequestId), R3-NB2.
+        const fullHome = path.join(root, "home-r3-full");
+        const fullT3Base = path.join(fullHome, ".t3");
+        const fullT3State = path.join(fullT3Base, "userdata");
+        const fullT3Db = path.join(fullT3State, "statev2.sqlite");
+        const fullYhBase = path.join(fullHome, ".yhcode");
+        const fullYhState = path.join(fullYhBase, "userdata");
+        const fullYhDb = path.join(fullYhState, "statev2.sqlite");
+        yield* fs.makeDirectory(fullT3State, { recursive: true });
+        yield* fs.makeDirectory(fullYhState, { recursive: true });
+        // R3-B3d: Deliberately omit ~/.t3/userdata/settings.json while target YHcode has workflowsEnabled: true.
+        yield* fs.writeFileString(
+          path.join(fullYhState, "settings.json"),
+          JSON.stringify({ workflowsEnabled: true, theme: "yh-local" }),
+        );
+
+        const sharedThreadId = ThreadId.make("shared-thread-r3");
+        const limitThreadArmed = ThreadId.make("limit-armed");
+        const limitThreadUnarmed = ThreadId.make("limit-unarmed");
+        const resetAtIso = "2026-10-01T12:30:00.000Z";
+        const afterResetMs = Date.parse("2026-10-01T13:00:00.000Z");
+
+        const seedThreadRecord = (
+          threadId: string,
+          title: string,
+          extra: Record<string, unknown> = {},
+        ) =>
+          JSON.stringify({
+            id: threadId,
+            projectId: "shared-p1",
+            title,
+            createdBy: "user",
+            creationSource: "web",
+            providerInstanceId: "codex",
+            modelSelection: { instanceId: "codex", model: "gpt-6" },
+            runtimeMode: "auto",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: threadId,
+            },
+            forkedFrom: null,
+            createdAt: NOW_ISO,
+            updatedAt: NOW_ISO,
+            archivedAt: null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            ...extra,
+          });
+
+        // Seed old YHcode DB with shared-thread-r3 at sequence 1 ("old transcript").
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations();
+          yield* sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('shared-p1', 'Old Project', '/tmp/shared', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              provider_instance_id, created_at, updated_at, archived_at, deleted_at, payload_json
+            )
+            VALUES (
+              ${sharedThreadId}, 'shared-p1', 'Old Title', 'codex', 'auto', 'default',
+              'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+              ${seedThreadRecord(sharedThreadId, "Old Title")}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_events (
+              event_id, aggregate_kind, stream_id, stream_version, event_type,
+              occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+            )
+            VALUES ('old-ev-1', 'thread', ${sharedThreadId}, 1, 'thread.created', ${NOW_ISO}, 'server', '{}', '{}', 2)
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: fullYhDb })));
+
+        // Seed T3 Code DB with shared-thread-r3 also at sequence 1 (different title), active workflow + running step,
+        // active PR watch, armed & unarmed usage-limit failed runs, and active provider session.
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations();
+          yield* sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('shared-p1', 'New T3 Project', '/tmp/shared', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              provider_instance_id, created_at, updated_at, archived_at, deleted_at, payload_json
+            )
+            VALUES
+              (
+                ${sharedThreadId}, 'shared-p1', 'Imported T3 Title', 'codex', 'auto', 'default',
+                'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+                ${seedThreadRecord(sharedThreadId, "Imported T3 Title", {
+                  pullRequests: [
+                    {
+                      host: "github.com",
+                      repository: "org/repo",
+                      number: 42,
+                      url: "https://github.com/org/repo/pull/42",
+                      source: "agent",
+                      linkedAt: NOW_ISO,
+                      snapshot: null,
+                      stack: null,
+                      watch: {
+                        until: "merged",
+                        startedAt: NOW_ISO,
+                        headSha: "abc123",
+                        failedChecks: [],
+                        passed: false,
+                        passedChecks: [],
+                        remarksThrough: NOW_ISO,
+                        remarkIds: [],
+                        conflicting: false,
+                        wakes: 0,
+                      },
+                    },
+                  ],
+                })}
+              ),
+              (
+                ${limitThreadArmed}, 'shared-p1', 'Armed Limit', 'codex', 'auto', 'default',
+                'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+                ${seedThreadRecord(limitThreadArmed, "Armed Limit", {
+                  limitRecovery: {
+                    runId: "run-limit-armed",
+                    resetAt: resetAtIso,
+                    autoResume: true,
+                    snooze: false,
+                  },
+                })}
+              ),
+              (
+                ${limitThreadUnarmed}, 'shared-p1', 'Unarmed Limit', 'codex', 'auto', 'default',
+                'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+                ${seedThreadRecord(limitThreadUnarmed, "Unarmed Limit")}
+              )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_events (
+              event_id, aggregate_kind, stream_id, stream_version, event_type,
+              occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+            )
+            VALUES ('t3-ev-1', 'thread', ${sharedThreadId}, 1, 'thread.created', ${NOW_ISO}, 'server', '{}', '{}', 2)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
+            )
+            VALUES
+              (
+                'run-limit-armed', ${limitThreadArmed}, 1, 'codex', 'failed', ${NOW_ISO}, ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "run-limit-armed",
+                  threadId: limitThreadArmed,
+                  ordinal: 1,
+                  providerInstanceId: "codex",
+                  modelSelection: { instanceId: "codex", model: "gpt-6" },
+                  providerThreadId: null,
+                  userMessageId: "msg-la",
+                  rootNodeId: "node-la",
+                  activeAttemptId: null,
+                  status: "failed",
+                  requestedAt: NOW_ISO,
+                  startedAt: NOW_ISO,
+                  completedAt: NOW_ISO,
+                  checkpointId: null,
+                  contextHandoffId: null,
+                })}
+              ),
+              (
+                'run-limit-unarmed', ${limitThreadUnarmed}, 1, 'codex', 'failed', ${NOW_ISO}, ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "run-limit-unarmed",
+                  threadId: limitThreadUnarmed,
+                  ordinal: 1,
+                  providerInstanceId: "codex",
+                  modelSelection: { instanceId: "codex", model: "gpt-6" },
+                  providerThreadId: null,
+                  userMessageId: "msg-lu",
+                  rootNodeId: "node-lu",
+                  activeAttemptId: null,
+                  status: "failed",
+                  requestedAt: NOW_ISO,
+                  startedAt: NOW_ISO,
+                  completedAt: NOW_ISO,
+                  checkpointId: null,
+                  contextHandoffId: null,
+                })}
+              ),
+              (
+                'run-starting-cont', ${sharedThreadId}, 2, 'codex', 'starting', ${NOW_ISO}, NULL,
+                ${JSON.stringify({
+                  id: "run-starting-cont",
+                  threadId: sharedThreadId,
+                  ordinal: 2,
+                  providerInstanceId: "codex",
+                  modelSelection: { instanceId: "codex", model: "gpt-6" },
+                  providerThreadId: null,
+                  userMessageId: "msg-sc",
+                  rootNodeId: null,
+                  activeAttemptId: null,
+                  status: "starting",
+                  requestedAt: NOW_ISO,
+                  startedAt: null,
+                  completedAt: null,
+                  checkpointId: null,
+                  contextHandoffId: null,
+                  restartContinuationOfRunId: "run-prev",
+                })}
+              )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json
+            )
+            VALUES
+              (
+                'ti-err-armed', ${limitThreadArmed}, 'run-limit-armed', 'node-la', 1, 'error', 'failed', ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "ti-err-armed",
+                  threadId: limitThreadArmed,
+                  runId: "run-limit-armed",
+                  nodeId: "node-la",
+                  ordinal: 1,
+                  type: "error",
+                  status: "failed",
+                  title: "Rate limit",
+                  detail: "Usage limit reached",
+                  failure: { class: "usage_limit", resetAt: resetAtIso },
+                  createdAt: NOW_ISO,
+                  updatedAt: NOW_ISO,
+                })}
+              ),
+              (
+                'ti-err-unarmed', ${limitThreadUnarmed}, 'run-limit-unarmed', 'node-lu', 1, 'error', 'failed', ${NOW_ISO},
+                ${JSON.stringify({
+                  id: "ti-err-unarmed",
+                  threadId: limitThreadUnarmed,
+                  runId: "run-limit-unarmed",
+                  nodeId: "node-lu",
+                  ordinal: 1,
+                  type: "error",
+                  status: "failed",
+                  title: "Rate limit",
+                  detail: "Usage limit reached",
+                  failure: { class: "usage_limit", resetAt: resetAtIso },
+                  createdAt: NOW_ISO,
+                  updatedAt: NOW_ISO,
+                })}
+              )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_sessions (
+              provider_session_id, provider, provider_instance_id, status, updated_at, payload_json
+            )
+            VALUES (
+              'ps-live-1', 'codex', 'codex', 'running', ${NOW_ISO},
+              ${JSON.stringify({ id: "ps-live-1", driver: "codex", providerInstanceId: "codex", status: "running", updatedAt: NOW_ISO })}
+            )
+          `;
+          yield* sql`
+            INSERT INTO workflow_runs (
+              run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at, ended_at
+            )
+            VALUES ('wf-r3-active', 'deploy', 1, 'wf-tag', 'ik-r3-1', 'Deploy R3', 'running', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO workflow_steps (
+              run_id, name, kind, status, attempts, started_at
+            )
+            VALUES ('wf-r3-active', 'build', 'agent', 'running', 1, ${NOW_ISO})
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: fullT3Db })));
+
+        // Stage via RPC to verify requestId -> lastAppliedRequestId (R3-B7) alongside R3-B3 & R3-B4.
+        const fullConfig = {
+          ...(yield* ServerConfig.ServerConfig.pipe(
+            Effect.provide(ServerConfig.layerTest(root, { prefix: "t3-mig-r3-cfg-" })),
+          )),
+          baseDir: fullYhBase,
+          stateDir: fullYhState,
+          dbPath: fullYhDb,
+          worktreesDir: path.join(fullYhBase, "worktrees"),
+        };
+        const fullRestart = yield* Deferred.make<void>();
+        const reqResult = yield* Effect.gen(function* () {
+          const migration = yield* T3CodeMigration.T3CodeMigration;
+          const res = yield* migration.requestImportFromT3({ overwrite: true });
+          yield* TestClock.adjust("500 millis");
+          yield* Deferred.await(fullRestart);
+          return res;
+        }).pipe(
+          Effect.provide(
+            T3CodeMigration.layer.pipe(
+              Layer.provide(NodeSqliteClient.layer({ filename: fullYhDb })),
+              Layer.provide(ServerConfig.layer(fullConfig)),
+              Layer.provide(
+                Layer.succeed(
+                  DatabaseStorage.ServerRestart,
+                  Deferred.succeed(fullRestart, undefined).pipe(Effect.asVoid),
+                ),
+              ),
+              Layer.provide(Layer.succeed(HostProcess.HomeDirectory, fullHome)),
+            ),
+          ),
+        );
+        assert.isDefined(reqResult.requestId);
+        yield* T3CodeMigration.runRequestedImport(fullYhState, fullYhBase);
+
+        // Verify R3-B7: getImportStatus echoes lastAppliedRequestId matching requestId.
+        const postStatus = yield* Effect.gen(function* () {
+          const migration = yield* T3CodeMigration.T3CodeMigration;
+          return yield* migration.getImportStatus;
+        }).pipe(
+          Effect.provide(
+            T3CodeMigration.layer.pipe(
+              Layer.provide(NodeSqliteClient.layer({ filename: fullYhDb, readonly: true })),
+              Layer.provide(ServerConfig.layer(fullConfig)),
+              Layer.provide(Layer.succeed(DatabaseStorage.ServerRestart, null)),
+              Layer.provide(Layer.succeed(HostProcess.HomeDirectory, fullHome)),
+            ),
+          ),
+        );
+        assert.equal(postStatus.lastAppliedRequestId, reqResult.requestId);
+
+        // Verify R3-B3d: missing source settings.json still staged workflowsEnabled: false while preserving theme.
+        const fallbackSettings = JSON.parse(
+          yield* fs.readFileString(path.join(fullYhState, "settings.json")),
+        ) as { readonly workflowsEnabled?: boolean; readonly theme?: string };
+        assert.equal(fallbackSettings.workflowsEnabled, false);
+        assert.equal(fallbackSettings.theme, "yh-local");
+
+        // Verify R3-B3a (runsToEnd & cancelsCutShort empty), R3-B3b (PR watch ended), R3-B3c (limit recovery disarmed),
+        // and R3-B4 (latestAgentSequence, getThreadSnapshot, getThreadSnapshotWindow all exceed equal cursor 1).
+        yield* Effect.gen(function* () {
+          const wfStore = yield* WorkflowStore.WorkflowStore;
+          const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
+
+          const sharedSnap = yield* projections.getThreadSnapshot(sharedThreadId);
+          assert.isAbove(sharedSnap.snapshotSequence, 1);
+          const sharedWindow = yield* projections.getThreadSnapshotWindow(sharedThreadId, {
+            rowLimit: 20,
+          });
+          assert.isAbove(sharedWindow.snapshotSequence, 1);
+          const threadHead = yield* events.latestAgentSequence(sharedThreadId);
+          assert.isAbove(threadHead, 1);
+          assert.equal(sharedSnap.snapshotSequence, threadHead);
+          assert.equal(sharedSnap.projection.thread.title, "Imported T3 Title");
+
+          const prLink = sharedSnap.projection.thread.pullRequests?.[0];
+          assert.isDefined(prLink);
+          assert.isUndefined(prLink?.watch);
+          assert.isDefined(prLink?.endedWatch);
+
+          const armedThread = yield* projections.getThread(limitThreadArmed);
+          const unarmedThread = yield* projections.getThread(limitThreadUnarmed);
+          assert.equal(armedThread.limitRecovery?.autoResume, false);
+          assert.equal(unarmedThread.limitRecovery?.runId, "run-limit-unarmed");
+          assert.equal(unarmedThread.limitRecovery?.autoResume, false);
+
+          const candidates = yield* projections.getLimitRecoveryCandidates({
+            now: DateTime.makeUnsafe(afterResetMs),
+            autoResume: true,
+            snooze: true,
+          });
+          assert.deepEqual(candidates, []);
+          assert.isNull(
+            limitRecoveryCommand(
+              {
+                id: limitThreadArmed,
+                status: "failed",
+                lastErrorClass: "usage_limit",
+                usageLimitResetAt: resetAtIso,
+                latestRunId: RunId.make("run-limit-armed"),
+                latestRunCompletedAt: DateTime.makeUnsafe(NOW_ISO),
+                updatedAt: DateTime.makeUnsafe(NOW_ISO),
+                archivedAt: null,
+                settledOverride: null,
+                snoozedUntil: null,
+                pendingRuntimeRequest: null,
+                limitRecovery: armedThread.limitRecovery ?? null,
+              },
+              true,
+              afterResetMs,
+              true,
+            ),
+          );
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              WorkflowStore.layer.pipe(Layer.provide(MilestoneHub.layer)),
+              OrchestrationEventStore.layer,
+              ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+            ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: fullYhDb }))),
+          ),
+        );
+
+        // Verify R3-B3a + R3-B3e on export + R3-NB2 (omitted sensitive env preserved unless secret ref).
+        yield* fs.writeFileString(
+          path.join(fullYhState, "settings.json"),
+          JSON.stringify({
+            mcpServers: {
+              test: {
+                transport: {
+                  type: "stdio",
+                  command: "node",
+                  env: [
+                    { name: "PLAIN_VAR", value: "keep-value" },
+                    { name: "SECRET_VAR", value: "top-secret", sensitive: true },
+                    {
+                      name: "REF_VAR",
+                      value: "x",
+                      secret: { provider: "onepassword", reference: "op://vault/item/key" },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        );
+        // Re-seed an active workflow run + step in YHcode before export to verify export also zeroes runsToEnd/cancelsCutShort.
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            INSERT INTO workflow_runs (
+              run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at, ended_at
+            )
+            VALUES ('wf-r3-export-active', 'deploy', 1, 'wf-tag', 'ik-r3-exp', 'Deploy Export', 'running', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO workflow_steps (
+              run_id, name, kind, status, attempts, started_at
+            )
+            VALUES ('wf-r3-export-active', 'push', 'agent', 'running', 1, ${NOW_ISO})
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: fullYhDb })));
+
+        const exportedDir = path.join(root, "r3-export-out");
+        yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: fullYhBase,
+          sourceStateDir: fullYhState,
+          sourceDbPath: fullYhDb,
+          worktreesDir: path.join(fullYhBase, "worktrees"),
+          destinationDir: exportedDir,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fullHome));
+
+        const exportedSettings = JSON.parse(
+          yield* fs.readFileString(path.join(exportedDir, "userdata", "settings.json")),
+        ) as {
+          readonly mcpServers?: {
+            readonly test?: {
+              readonly transport?: {
+                readonly env?: ReadonlyArray<Record<string, unknown>>;
+              };
+            };
+          };
+        };
+        const exportedEnv = exportedSettings.mcpServers?.test?.transport?.env ?? [];
+        assert.equal(exportedEnv.find((e) => e.name === "PLAIN_VAR")?.value, "keep-value");
+        assert.equal(exportedEnv.find((e) => e.name === "SECRET_VAR")?.value, "");
+        assert.equal(exportedEnv.find((e) => e.name === "REF_VAR")?.value, "");
+        assert.isUndefined(exportedEnv.find((e) => e.name === "REF_VAR")?.secret);
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const wfStore = yield* WorkflowStore.WorkflowStore;
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
+          const liveSessions = yield* sql<{ readonly status: string }>`
+            SELECT status FROM orchestration_v2_projection_provider_sessions WHERE provider_session_id = 'ps-live-1'
+          `;
+          assert.equal(liveSessions[0]?.status, "stopped");
+          const contRuns = yield* sql<{ readonly ref: string | null }>`
+            SELECT json_extract(payload_json, '$.restartContinuationOfRunId') AS ref
+            FROM orchestration_v2_projection_runs
+            WHERE run_id = 'run-starting-cont'
+          `;
+          assert.isNull(contRuns[0]?.ref);
+        }).pipe(
+          Effect.provide(
+            WorkflowStore.layer.pipe(
+              Layer.provide(MilestoneHub.layer),
+              Layer.provideMerge(
+                NodeSqliteClient.layer({
+                  filename: path.join(exportedDir, "userdata", "statev2.sqlite"),
+                }),
+              ),
+            ),
+          ),
+        );
       }),
   );
 });

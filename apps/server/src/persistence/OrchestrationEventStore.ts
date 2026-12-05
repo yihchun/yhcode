@@ -668,16 +668,23 @@ const makeEventStore = Effect.gen(function* () {
   ) =>
     sql<{ readonly sequence: number | null }>`
       SELECT MAX(sequence) AS sequence
-      FROM orchestration_events
-      ${
-        threadId === undefined
-          ? // The planner can otherwise pick the covering stream index and scan every agent event.
-            sql`INDEXED BY idx_orchestration_events_application_sequence`
-          : sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
-      }
-      WHERE application_event_version = 2
-        AND aggregate_kind = 'thread'
-        ${threadId === undefined ? sql`` : sql`AND stream_id = ${threadId}`}
+      FROM (
+        SELECT MAX(sequence) AS sequence
+        FROM orchestration_events
+        ${
+          threadId === undefined
+            ? // The planner can otherwise pick the covering stream index and scan every agent event.
+              sql`INDEXED BY idx_orchestration_events_application_sequence`
+            : sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
+        }
+        WHERE application_event_version = 2
+          AND aggregate_kind = 'thread'
+          ${threadId === undefined ? sql`` : sql`AND stream_id = ${threadId}`}
+        UNION ALL
+        SELECT last_sequence AS sequence
+        FROM orchestration_v2_projection_metadata
+        WHERE projection_name = ${EVENT_LOG_IMPORT_WATERMARK}
+      )
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => rows[0]?.sequence ?? 0),

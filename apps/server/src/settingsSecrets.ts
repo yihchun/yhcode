@@ -408,7 +408,7 @@ const blankRawEnvArray = (variables: unknown): unknown => {
     const variable = entry as Record<string, unknown>;
     const hasSecretRef =
       ("secret" in variable && variable.secret !== undefined) || isSecretReference(variable.value);
-    if (variable.sensitive === false && !hasSecretRef) return variable;
+    if (variable.sensitive !== true && !hasSecretRef) return variable;
     const { valueRedacted: _omitRedacted, secret: _omitSecret, ...rest } = variable;
     return { ...rest, value: "" };
   });

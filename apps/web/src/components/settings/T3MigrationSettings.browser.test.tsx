@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   canExport: true,
   canImport: true,
   importStatus: null as T3ImportStatus | null,
+  importStatusError: null as string | null,
+  statusReads: 0,
   connectedIds: null as unknown,
   exportToT3: vi.fn(),
   importFromT3: vi.fn(),
@@ -50,10 +52,15 @@ vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   const Effect = await import("effect/Effect");
   const { Atom: At } = await import("effect/reactivity");
+  const { T3MigrationError } = await import("@t3tools/contracts");
   const statusAtom = At.make(
-    Effect.suspend(() =>
-      state.importStatus === null ? Effect.never : Effect.succeed(state.importStatus),
-    ),
+    Effect.suspend(() => {
+      state.statusReads += 1;
+      if (state.importStatusError !== null) {
+        return Effect.fail(new T3MigrationError({ reason: state.importStatusError }));
+      }
+      return state.importStatus === null ? Effect.never : Effect.succeed(state.importStatus);
+    }),
   );
   const configAtom = At.make(() => ({
     environment: {
@@ -90,33 +97,40 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   }) as never,
 }));
 
-vi.mock(import("./SettingsScopeContext"), async (original) => ({
-  ...(await original()),
-  useSettingsScope: (() => {
-    const environment = {
-      environmentId: envId,
-      label: "This Mac",
-      serverConfig: {
-        environment: {
-          capabilities: {
-            t3Migration: state.t3Migration,
-          },
-        },
-      },
-    };
-    return {
-      scope:
-        state.scopeKind === "project"
-          ? { kind: "project", projectKey: "p" }
-          : { kind: state.scopeKind, environmentIds: [envId] },
-      environment,
-      environments: [environment],
-      connectedEnvironments: [environment],
-      targets: [],
-      target: null,
-    };
-  }) as never,
-}));
+vi.mock(import("./SettingsScopeContext"), async (original) => {
+  const { useAtomValue } = await import("@effect/atom-react");
+  return {
+    ...(await original()),
+    useSettingsScope: (() => {
+      const connected = useAtomValue(state.connectedIds as Atom.Atom<ReadonlyArray<EnvironmentId>>);
+      const isConnected = connected.includes(envId);
+      const environment = {
+        environmentId: envId,
+        label: "This Mac",
+        serverConfig: isConnected
+          ? {
+              environment: {
+                capabilities: {
+                  t3Migration: state.t3Migration,
+                },
+              },
+            }
+          : null,
+      };
+      return {
+        scope:
+          state.scopeKind === "project"
+            ? { kind: "project", projectKey: "p" }
+            : { kind: state.scopeKind, environmentIds: [envId] },
+        environment: isConnected ? environment : null,
+        environments: [environment],
+        connectedEnvironments: isConnected ? [environment] : [],
+        targets: [],
+        target: null,
+      };
+    }) as never,
+  };
+});
 
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),
@@ -170,6 +184,8 @@ function resetState() {
     canRestart: true,
     importCommand: "yhcode migrate from-t3 --base-dir /Users/test/.yhcode",
   };
+  state.importStatusError = null;
+  state.statusReads = 0;
   state.exportToT3.mockReset();
   state.importFromT3.mockReset();
   state.completeOnboarding.mockClear();
@@ -233,14 +249,23 @@ it("confirms and starts a T3 Code migration from Settings and clears Restarting 
   });
   await expect.element(page.getByRole("button", { name: "Restarting…" })).toBeDisabled();
 
-  // Disconnect then reconnect resets the button label cleanly.
+  // Disconnect drops the environment from connectedEnvironments; row stays mounted as Restarting…
+  // and reconnect refreshes t3ImportStatus to display post-restart failure/state.
+  const readsBeforeDisconnect = state.statusReads;
+  state.importStatus = {
+    ...state.importStatus!,
+    lastFailure: "Post-restart verification notice",
+  };
   await act(() => {
     registry.set(connectedAtom, []);
   });
+  await expect.element(page.getByRole("button", { name: "Restarting…" })).toBeDisabled();
   await act(() => {
     registry.set(connectedAtom, [envId]);
   });
   await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
+  await expect.element(page.getByText(/Post-restart verification notice/)).toBeVisible();
+  expect(state.statusReads).toBeGreaterThan(readsBeforeDisconnect);
   registry.dispose();
 });
 
@@ -340,11 +365,12 @@ it("offers first-run T3 Code migration with overwrite: false and completes onboa
   expect(onMigrated).not.toHaveBeenCalled();
   await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
 
-  // Now retry and verify post-reconnect success (targetHasData: true, no lastFailure) finalizes onboarding.
+  // Retry #2: status query failure during verifying must exit verifying cleanly (never stay stuck).
   state.importFromT3.mockResolvedValue({
     _tag: "Success",
     value: {
       restarting: true,
+      requestId: "req-fail-status",
       projectCount: 3,
       threadCount: 11,
       copiedItems: ["statev2.sqlite"],
@@ -352,10 +378,59 @@ it("offers first-run T3 Code migration with overwrite: false and completes onboa
   });
   await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
   await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
+  state.importStatusError = "Transient status fetch error";
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
+  });
+  await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
+  expect(onMigrated).not.toHaveBeenCalled();
+
+  // Retry #3: empty unapplied status (no lastFailure, no matching requestId, !targetHasData) also exits verifying.
+  state.importStatusError = null;
   const { lastFailure: _omitFailure, ...clearedStatus } = state.importStatus!;
+  state.importStatus = { ...clearedStatus, targetHasData: false };
+  state.importFromT3.mockResolvedValue({
+    _tag: "Success",
+    value: {
+      restarting: true,
+      requestId: "req-unapplied",
+      projectCount: 3,
+      threadCount: 11,
+      copiedItems: ["statev2.sqlite"],
+    },
+  });
+  await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
+  await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
+  state.importStatus = { ...clearedStatus, targetHasData: false };
+  await act(() => {
+    registry.set(connectedAtom, []);
+  });
+  await act(() => {
+    registry.set(connectedAtom, [envId]);
+  });
+  await expect.element(page.getByRole("button", { name: "Migrate from T3 Code" })).toBeEnabled();
+  expect(onMigrated).not.toHaveBeenCalled();
+
+  // Retry #4: matching lastAppliedRequestId finalizes onboarding cleanly via onMigrated without double-calling completeOnboarding.
+  state.importFromT3.mockResolvedValue({
+    _tag: "Success",
+    value: {
+      restarting: true,
+      requestId: "req-applied-ok",
+      projectCount: 3,
+      threadCount: 11,
+      copiedItems: ["statev2.sqlite"],
+    },
+  });
+  await userEvent.click(page.getByRole("button", { name: "Migrate from T3 Code" }));
+  await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
   state.importStatus = {
     ...clearedStatus,
-    targetHasData: true,
+    targetHasData: false,
+    lastAppliedRequestId: "req-applied-ok",
   };
   await act(() => {
     registry.set(connectedAtom, []);
@@ -364,9 +439,9 @@ it("offers first-run T3 Code migration with overwrite: false and completes onboa
     registry.set(connectedAtom, [envId]);
   });
   await vi.waitFor(() => {
-    expect(state.completeOnboarding).toHaveBeenCalledTimes(1);
     expect(onMigrated).toHaveBeenCalledTimes(1);
   });
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
   registry.dispose();
 });
 

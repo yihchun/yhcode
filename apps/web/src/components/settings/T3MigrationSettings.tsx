@@ -44,20 +44,47 @@ const importPermissionsAtom = environmentAtomList(
 /** Settings controls to export YHcode back to T3 Code or migrate from an existing `~/.t3` install. */
 export function T3MigrationSettings() {
   const gt = useGT();
-  const { scope, connectedEnvironments } = useSettingsScope();
-  const capable = connectedEnvironments.filter(
-    (environment) => environment.serverConfig?.environment?.capabilities?.t3Migration === true,
+  const { scope, environments, connectedEnvironments } = useSettingsScope();
+  // Keep environments that are restarting for a T3 migration mounted across disconnect -> reconnect
+  // so reconnect always refreshes t3ImportStatus instead of unmounting the row mid-restart.
+  const [restartingIds, setRestartingIds] = useState<ReadonlyArray<EnvironmentId>>([]);
+
+  const connectedCapableIds = new Set(
+    connectedEnvironments
+      .filter(
+        (environment) => environment.serverConfig?.environment?.capabilities?.t3Migration === true,
+      )
+      .map((environment) => environment.environmentId),
   );
-  const environmentIds = capable.map((environment) => environment.environmentId);
+  const scopedEnvironments = environments.filter(
+    (environment) =>
+      connectedCapableIds.has(environment.environmentId) ||
+      restartingIds.includes(environment.environmentId),
+  );
+  const environmentIds = scopedEnvironments.map((environment) => environment.environmentId);
   const key = environmentIdsKey(environmentIds);
   const exportPermissions = useAtomValue(exportPermissionsAtom(key));
   const importPermissions = useAtomValue(importPermissionsAtom(key));
 
   if (scope.kind === "project" || scope.kind === "checkout") return null;
 
-  const exportEligible = capable.filter((_, index) => exportPermissions[index] === true);
-  const importEligible = capable.filter((_, index) => importPermissions[index] === true);
+  const exportEligible = scopedEnvironments.filter(
+    (environment, index) =>
+      connectedCapableIds.has(environment.environmentId) && exportPermissions[index] === true,
+  );
+  const importEligible = scopedEnvironments.filter(
+    (environment, index) =>
+      importPermissions[index] === true || restartingIds.includes(environment.environmentId),
+  );
   if (exportEligible.length === 0 && importEligible.length === 0) return null;
+
+  const markRestarting = (environmentId: EnvironmentId, active: boolean) => {
+    setRestartingIds((current) => {
+      const has = current.includes(environmentId);
+      if (active) return has ? current : [...current, environmentId];
+      return has ? current.filter((id) => id !== environmentId) : current;
+    });
+  };
 
   return (
     <SettingsSection id="storage-t3-migration" title={gt`T3 Code migration`}>
@@ -77,6 +104,7 @@ export function T3MigrationSettings() {
           label={environment.label}
           multiMachine={importEligible.length > 1}
           primaryRow={index === 0}
+          onRestartStateChange={markRestarting}
         />
       ))}
     </SettingsSection>
@@ -223,71 +251,34 @@ function T3ExportSettingsRow({
   );
 }
 
+type ImportRestartPhase = "idle" | "waiting-disconnect" | "reconnecting";
+
 function T3ImportSettingsRow({
   environmentId,
   label,
   multiMachine,
   primaryRow,
+  onRestartStateChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly multiMachine: boolean;
   readonly primaryRow: boolean;
+  readonly onRestartStateChange: (environmentId: EnvironmentId, active: boolean) => void;
 }) {
   const statusAtom = serverEnvironment.t3ImportStatus({ environmentId, input: {} });
   const statusResult = useAtomValue(statusAtom);
   const refreshStatus = useAtomRefresh(statusAtom);
-  if (
-    !AsyncResult.isSuccess(statusResult) ||
-    (!statusResult.value.available && statusResult.value.incompatibleReason === undefined)
-  ) {
-    return null;
-  }
-  return (
-    <T3ImportAvailableRow
-      environmentId={environmentId}
-      label={label}
-      status={statusResult.value}
-      onReconnect={refreshStatus}
-      multiMachine={multiMachine}
-      primaryRow={primaryRow}
-    />
-  );
-}
-
-type ImportRestartPhase = "idle" | "waiting-disconnect" | "reconnecting";
-
-function T3ImportAvailableRow({
-  environmentId,
-  label,
-  status,
-  onReconnect,
-  multiMachine,
-  primaryRow,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly status: T3ImportStatus;
-  readonly onReconnect: () => void;
-  readonly multiMachine: boolean;
-  readonly primaryRow: boolean;
-}) {
-  const gt = useGT();
-  const setting = useSearchableSetting();
-  const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
   const connectedIds = useConnectedEnvironmentIds();
   const isConnected = connectedIds.includes(environmentId);
-  const [confirming, setConfirming] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [restartPhase, setRestartPhase] = useState<ImportRestartPhase>("idle");
   const [reconnectSeq, setReconnectSeq] = useState(0);
-  const { copyToClipboard } = useCopyToClipboard({
-    target: {
-      target: "command",
-      unavailableMessage: msg("Clipboard API is unavailable while copying command."),
-      failureMessage: msg("Failed to copy command to the clipboard."),
-    },
-  });
+  const [lastVisibleStatus, setLastVisibleStatus] = useState<T3ImportStatus | null>(null);
+
+  const liveStatus = AsyncResult.isSuccess(statusResult) ? statusResult.value : null;
+  if (liveStatus !== null && liveStatus !== lastVisibleStatus) {
+    setLastVisibleStatus(liveStatus);
+  }
 
   if (restartPhase === "waiting-disconnect" && !isConnected) {
     setRestartPhase("reconnecting");
@@ -299,14 +290,66 @@ function T3ImportAvailableRow({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes post-restart migration status once the restarted server reconnects
   useEffect(() => {
     if (reconnectSeq > 0) {
-      onReconnect();
+      onRestartStateChange(environmentId, false);
+      refreshStatus();
     }
-  }, [onReconnect, reconnectSeq]);
+  }, [environmentId, onRestartStateChange, reconnectSeq, refreshStatus]);
+
+  const status = liveStatus ?? lastVisibleStatus;
+  if (
+    status === null ||
+    (restartPhase === "idle" && !status.available && status.incompatibleReason === undefined)
+  ) {
+    return null;
+  }
+  return (
+    <T3ImportAvailableRow
+      environmentId={environmentId}
+      label={label}
+      status={status}
+      restartPhase={restartPhase}
+      onRestartScheduled={() => {
+        setRestartPhase("waiting-disconnect");
+        onRestartStateChange(environmentId, true);
+      }}
+      multiMachine={multiMachine}
+      primaryRow={primaryRow}
+    />
+  );
+}
+
+function T3ImportAvailableRow({
+  environmentId,
+  label,
+  status,
+  restartPhase,
+  onRestartScheduled,
+  multiMachine,
+  primaryRow,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly status: T3ImportStatus;
+  readonly restartPhase: ImportRestartPhase;
+  readonly onRestartScheduled: () => void;
+  readonly multiMachine: boolean;
+  readonly primaryRow: boolean;
+}) {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
+  const [confirming, setConfirming] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const { copyToClipboard } = useCopyToClipboard({
+    target: {
+      target: "command",
+      unavailableMessage: msg("Clipboard API is unavailable while copying command."),
+      failureMessage: msg("Failed to copy command to the clipboard."),
+    },
+  });
 
   const restarting =
-    submitting ||
-    ((restartPhase === "waiting-disconnect" || restartPhase === "reconnecting") &&
-      status.lastFailure === undefined);
+    submitting || restartPhase === "waiting-disconnect" || restartPhase === "reconnecting";
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -332,7 +375,7 @@ function T3ImportAvailableRow({
     });
     setSubmitting(false);
     if (result._tag === "Success") {
-      setRestartPhase("waiting-disconnect");
+      onRestartScheduled();
       toastManager.add({
         type: "success",
         title: multiMachine

@@ -45,6 +45,9 @@ const runServerCommand = Effect.fnUntraced(function* (
     // Settings' Reclaim and T3 Code migration stop the server; apply once SQLite is closed, before restart.
     Effect.ensuring(
       T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("Staged T3 Code migration failed during shutdown", { cause }),
+        ),
         Effect.andThen(
           DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
             Effect.provide(DatabaseMaintenance.layer),
