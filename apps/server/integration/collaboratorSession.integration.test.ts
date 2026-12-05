@@ -635,6 +635,32 @@ it.live(
       );
       const readerRpc = yield* connect(origin, String(reader.body.access_token), true);
 
+      // Status at a folder shared inside a larger repository names neither its root nor the
+      // sibling files changed beside it, in a refresh or a subscription.
+      const ownerStatus = yield* ownerRpc[WS_METHODS.vcsRefreshStatus]({
+        cwd: app,
+        localOnly: true,
+      });
+      assert.deepEqual(
+        ownerStatus.workingTree.files.map((file) => file.path),
+        ["secret.txt"],
+      );
+      const subfolderStatus = yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: app });
+      assert.isFalse(subfolderStatus.hasWorkingTreeChanges);
+      assert.deepEqual(subfolderStatus.workingTree, { files: [], insertions: 0, deletions: 0 });
+      assert.isUndefined(subfolderStatus.branchChanges);
+      const subscribed = yield* readerRpc[WS_METHODS.subscribeVcsStatus]({ cwd: app }).pipe(
+        Stream.runHead,
+      );
+      assert.isTrue(Option.isSome(subscribed) && subscribed.value._tag === "snapshot");
+      if (Option.isSome(subscribed) && subscribed.value._tag === "snapshot") {
+        assert.deepEqual(subscribed.value.local.workingTree, {
+          files: [],
+          insertions: 0,
+          deletions: 0,
+        });
+      }
+
       // Git diffs the whole repository, so a folder shared inside it cannot be reviewed.
       const subfolderReview = yield* readerRpc[WS_METHODS.reviewGetDiffPreview]({
         cwd: app,
@@ -652,6 +678,11 @@ it.live(
       const repoThread = yield* shareProjectThread("repo", repo, collaboratorId);
       const wholeRepoReview = yield* readerRpc[WS_METHODS.reviewGetDiffPreview]({ cwd: repo });
       assert.isAbove(wholeRepoReview.sources.length, 0);
+      const wholeRepoStatus = yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: repo });
+      assert.deepEqual(
+        wholeRepoStatus.workingTree.files.map((file) => file.path),
+        ["secret.txt"],
+      );
 
       // A worktree outside every shared folder is not named.
       const { refs } = yield* readerRpc[WS_METHODS.vcsListRefs]({ cwd: repo, refKind: "local" });

@@ -12,6 +12,8 @@ import {
   ThreadShareError,
   type VcsRemoveWorktreeInput,
   VcsRepositoryDetectionError,
+  type VcsStatusLocalResult,
+  type VcsStatusStreamEvent,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -233,7 +235,12 @@ import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { type AssetCollaboratorGrant, issueAssetUrl } from "./assets/AssetAccess.ts";
 import { collaboratorAssetGrant } from "./collaboration/CollaboratorAssets.ts";
-import { refsForCollaborator, repositoryReviewable } from "./collaboration/CollaboratorVcs.ts";
+import {
+  refsForCollaborator,
+  repositoryReviewable,
+  statusForCollaborator,
+  withoutWorkingTree,
+} from "./collaboration/CollaboratorVcs.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -2649,6 +2656,15 @@ export const layerWsRpc = (
         return yield* issueAssetFor(input, grant.value);
       });
 
+      // A collaborator whose access can't be checked sees no working tree rather than all of it.
+      const collaboratorStatus = <Status extends VcsStatusLocalResult>(
+        collaboratorId: CollaboratorId,
+        status: Status,
+      ) =>
+        withCollaboration(statusForCollaborator(collaboratorId, status)).pipe(
+          Effect.orElseSucceed(() => withoutWorkingTree(status)),
+        );
+
       // A collaborator reviews only a repository that lies inside a folder shared with them.
       const reviewRead = <A, E, R>(
         operation: string,
@@ -4009,18 +4025,30 @@ export const layerWsRpc = (
         // A collaborator's status never fetches or auto-pulls: those reach the remote with the
         // owner's credentials and move the owner's checkout. They see the remote state as cached.
         [WS_METHODS.subscribeVcsStatus]: (input) =>
-          vcsStatusBroadcaster.streamStatus(
-            viewerCollaboratorId === undefined ? input : { ...input, includeRemote: false },
-          ),
+          viewerCollaboratorId === undefined
+            ? vcsStatusBroadcaster.streamStatus(input)
+            : vcsStatusBroadcaster
+                .streamStatus({ ...input, includeRemote: false })
+                .pipe(
+                  Stream.mapEffect((event): Effect.Effect<VcsStatusStreamEvent> =>
+                    event._tag === "remoteUpdated"
+                      ? Effect.succeed(event)
+                      : collaboratorStatus(viewerCollaboratorId, event.local).pipe(
+                          Effect.map((local) => ({ ...event, local })),
+                        ),
+                  ),
+                ),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)
             .pipe(Effect.map((cancelled) => ({ cancelled }))),
         [WS_METHODS.vcsRefreshStatus]: (input) =>
-          vcsStatusBroadcaster.refreshStatus(input.cwd, {
-            localOnly: viewerCollaboratorId !== undefined || (input.localOnly ?? false),
-          }),
+          viewerCollaboratorId === undefined
+            ? vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })
+            : vcsStatusBroadcaster
+                .refreshStatus(input.cwd, { localOnly: true })
+                .pipe(Effect.flatMap((status) => collaboratorStatus(viewerCollaboratorId, status))),
         [WS_METHODS.vcsPull]: (input) =>
           gitWorkflow.pullCurrentBranch(input.cwd).pipe(
             Effect.matchCauseEffect({

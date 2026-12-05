@@ -1,4 +1,4 @@
-import type { CollaboratorId, VcsListRefsResult } from "@t3tools/contracts";
+import type { CollaboratorId, VcsListRefsResult, VcsStatusLocalResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -14,6 +14,30 @@ export const repositoryReviewable = Effect.fn("CollaboratorVcs.repositoryReviewa
 ) {
   const access = yield* ThreadAccessService;
   return Option.isSome(yield* access.visibleRootFor(collaboratorId, repositoryRoot));
+});
+
+/** A status with no working tree: files, totals and root all left out. */
+export const withoutWorkingTree = <Status extends VcsStatusLocalResult>(status: Status): Status => {
+  const { branchChanges: _hidden, ...rest } = status;
+  const workingTree: VcsStatusLocalResult["workingTree"] = {
+    files: [],
+    insertions: 0,
+    deletions: 0,
+  };
+  return { ...rest, hasWorkingTreeChanges: false, workingTree } as Status;
+};
+
+/**
+ * Status as a collaborator sees it. Like a review, a working tree whose repository is larger than
+ * their shared folders shows nothing: its files, totals and root name what is outside them.
+ */
+export const statusForCollaborator = Effect.fn("CollaboratorVcs.statusForCollaborator")(function* <
+  Status extends VcsStatusLocalResult,
+>(collaboratorId: CollaboratorId, status: Status) {
+  const rootPath = status.workingTree.rootPath;
+  return rootPath !== undefined && (yield* repositoryReviewable(collaboratorId, rootPath))
+    ? status
+    : withoutWorkingTree(status);
 });
 
 /** Refs as a collaborator sees them: a worktree outside their shared folders is not named. */
