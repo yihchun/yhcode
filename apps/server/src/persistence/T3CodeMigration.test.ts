@@ -3790,4 +3790,107 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "Round 7 regressions: symlinked nested userdata trash parent skipped and fresh pending import ignores stale trashPaths",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r7-" }),
+        );
+
+        // R7-B1a: Symlinked stagingDir/userdata pointing outside must NEVER let phase="applied" cleanup delete outside files.
+        const outsideDir = path.join(root, "outside-victim-dir");
+        const outsideFile = path.join(outsideDir, ".t3-mig-trash-victim");
+        yield* fs.makeDirectory(outsideDir, { recursive: true });
+        yield* fs.writeFileString(outsideFile, "outside-precious-data");
+
+        const symAppliedBase = path.join(root, "r7-sym-applied");
+        const symAppliedState = path.join(symAppliedBase, "userdata");
+        const symAppliedDb = path.join(symAppliedState, "statev2.sqlite");
+        const symAppliedStage = path.join(symAppliedState, ".t3-import-staging-r7-applied");
+        yield* fs.makeDirectory(symAppliedStage, { recursive: true });
+        yield* seedRealSchemaDatabase(symAppliedDb, {
+          projectPrefix: "r7-ap",
+          threadPrefix: "r7-ap",
+        });
+        NodeFS.symlinkSync(outsideDir, path.join(symAppliedStage, "userdata"));
+        yield* fs.writeFileString(
+          path.join(symAppliedState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: symAppliedStage,
+            requestedAt: 1,
+            requestId: "req-r7-sym-applied",
+            overwrite: true,
+            attempts: 1,
+            trashPaths: [path.join(symAppliedStage, "userdata", ".t3-mig-trash-victim")],
+            phase: "applied",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(symAppliedState, symAppliedBase, {
+          onStartup: true,
+        });
+        assert.equal(yield* fs.readFileString(outsideFile), "outside-precious-data");
+
+        // R7-B1b: Symlinked backupDir/userdata pointing outside must NEVER let swapping/rollback cleanup delete outside files.
+        const symSwapBase = path.join(root, "r7-sym-swap");
+        const symSwapState = path.join(symSwapBase, "userdata");
+        const symSwapDb = path.join(symSwapState, "statev2.sqlite");
+        const symSwapStage = path.join(symSwapState, ".t3-import-staging-r7-swap");
+        const symSwapBackup = path.join(symSwapState, "pre-t3-import-20261205-030301-111111");
+        yield* fs.makeDirectory(path.join(symSwapStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(symSwapBackup, { recursive: true });
+        yield* seedRealSchemaDatabase(symSwapDb, { projectPrefix: "r7-sw", threadPrefix: "r7-sw" });
+        NodeFS.symlinkSync(outsideDir, path.join(symSwapBackup, "userdata"));
+        yield* fs.writeFileString(
+          path.join(symSwapState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: symSwapStage,
+            requestedAt: 1,
+            requestId: "req-r7-sym-swap",
+            overwrite: true,
+            attempts: 1,
+            backupDir: symSwapBackup,
+            backedUpComplete: true,
+            installedTargets: [symSwapDb],
+            trashPaths: [path.join(symSwapBackup, "userdata", ".t3-mig-trash-victim")],
+            phase: "swapping",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(symSwapState, symSwapBase, { onStartup: true });
+        assert.equal(yield* fs.readFileString(outsideFile), "outside-precious-data");
+
+        // R7-B2: Fresh import (phase: "pending") with stale trashPaths in the marker ignores them
+        // and leaves targetBaseDir/.t3-mig-trash-personal/saved intact.
+        const pendBase = path.join(root, "r7-pending-stale-trash");
+        const pendState = path.join(pendBase, "userdata");
+        const pendStage = path.join(pendState, ".t3-import-staging-r7-pend");
+        const pendStagedDb = path.join(pendStage, "userdata", "statev2.sqlite");
+        const personalSaved = path.join(pendBase, ".t3-mig-trash-personal", "saved");
+        yield* fs.makeDirectory(path.join(pendStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(personalSaved), { recursive: true });
+        yield* fs.writeFileString(personalSaved, "keep-fresh-pending");
+        yield* seedRealSchemaDatabase(pendStagedDb, {
+          projectPrefix: "r7-p",
+          threadPrefix: "r7-p",
+        });
+        yield* fs.writeFileString(
+          path.join(pendState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: pendStage,
+            requestedAt: 1,
+            requestId: "req-r7-pending-stale",
+            overwrite: true,
+            attempts: 0,
+            trashPaths: [path.join(pendBase, ".t3-mig-trash-personal")],
+            phase: "pending",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(pendState, pendBase, { onStartup: true });
+        assert.isTrue(yield* fs.exists(path.join(pendState, "t3-import-last-applied.json")));
+        assert.equal(yield* fs.readFileString(personalSaved), "keep-fresh-pending");
+      }),
+  );
 });

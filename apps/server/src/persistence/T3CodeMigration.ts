@@ -2094,17 +2094,64 @@ const pathEntryExists = (filePath: string): boolean => {
   }
 };
 
-const isAllowedTrashPath = (
+const realpathNonSymlinkDir = (dirPath: string): string | null => {
+  try {
+    const stat = NodeFS.lstatSync(dirPath);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+    return NodeFS.realpathSync(dirPath);
+  } catch {
+    return null;
+  }
+};
+
+const buildAllowedTrashParents = (input: {
+  readonly stateDir: string;
+  readonly baseDir: string;
+  readonly stagingDir?: string | undefined;
+  readonly backupDir?: string | undefined;
+}): ReadonlySet<string> => {
+  const allowed = new Set<string>();
+  const canonicalStateDir = realpathNonSymlinkDir(input.stateDir);
+  if (canonicalStateDir !== null) {
+    allowed.add(canonicalStateDir);
+  }
+  const canonicalBaseDir = realpathNonSymlinkDir(input.baseDir);
+  if (canonicalBaseDir !== null) {
+    allowed.add(canonicalBaseDir);
+  }
+  if (canonicalStateDir !== null) {
+    for (const childDir of [input.stagingDir, input.backupDir]) {
+      if (childDir === undefined) continue;
+      const canonicalChild = realpathNonSymlinkDir(childDir);
+      if (canonicalChild === null || NodePath.dirname(canonicalChild) !== canonicalStateDir) {
+        continue;
+      }
+      allowed.add(canonicalChild);
+      const nestedUserdata = NodePath.join(canonicalChild, "userdata");
+      const canonicalNested = realpathNonSymlinkDir(nestedUserdata);
+      if (canonicalNested !== null && canonicalNested === nestedUserdata) {
+        allowed.add(canonicalNested);
+      }
+    }
+  }
+  return allowed;
+};
+
+const resolveAllowedTrashPath = (
   candidate: string,
   allowedParentDirs: ReadonlySet<string>,
 ): string | null => {
   const resolved = NodePath.resolve(candidate);
   const parent = NodePath.dirname(resolved);
   const base = NodePath.basename(resolved);
-  if (!allowedParentDirs.has(parent) || !base.startsWith(MOVE_TRASH_PREFIX)) {
+  if (!base.startsWith(MOVE_TRASH_PREFIX)) {
     return null;
   }
-  return resolved;
+  const canonicalParent = realpathNonSymlinkDir(parent);
+  if (canonicalParent === null || !allowedParentDirs.has(canonicalParent)) {
+    return null;
+  }
+  return NodePath.join(canonicalParent, base);
 };
 
 const cleanupRecordedTrashPaths = (
@@ -2112,10 +2159,10 @@ const cleanupRecordedTrashPaths = (
   allowedParentDirs: ReadonlySet<string>,
 ): void => {
   for (const candidate of new Set(trashPaths)) {
-    const resolved = isAllowedTrashPath(candidate, allowedParentDirs);
-    if (resolved === null) continue;
+    const safeTarget = resolveAllowedTrashPath(candidate, allowedParentDirs);
+    if (safeTarget === null) continue;
     try {
-      NodeFS.rmSync(resolved, { recursive: true, force: true });
+      NodeFS.rmSync(safeTarget, { recursive: true, force: true });
     } catch {
       // Best-effort cleanup of recorded EXDEV tombstone paths.
     }
@@ -2635,21 +2682,22 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
 
   const dbSlot = allSlots[0]!;
   const allowedTargets = new Set(allSlots.map((slot) => slot.target));
-  const allowedTrashParents = new Set(
-    [
-      input.targetStateDir,
-      input.targetBaseDir,
-      input.stagingDir,
-      stagedUserdata,
+  const computeAllowedTrashParents = () =>
+    buildAllowedTrashParents({
+      stateDir: input.targetStateDir,
+      baseDir: input.targetBaseDir,
+      stagingDir: input.stagingDir,
       backupDir,
-      backupUserdata,
-    ].map((dir) => NodePath.resolve(dir)),
-  );
+    });
+  const initialAllowedTrashParents =
+    resumingSwap || resumingRollback ? computeAllowedTrashParents() : new Set<string>();
   const recordedTrashPaths = new Set<string>(
-    (input.resume?.trashPaths ?? []).flatMap((candidate) => {
-      const valid = isAllowedTrashPath(candidate, allowedTrashParents);
-      return valid === null ? [] : [valid];
-    }),
+    resumingSwap || resumingRollback
+      ? (input.resume?.trashPaths ?? []).flatMap((candidate) => {
+          const valid = resolveAllowedTrashPath(candidate, initialAllowedTrashParents);
+          return valid === null ? [] : [valid];
+        })
+      : [],
   );
 
   const performRollbackSync = (
@@ -2717,7 +2765,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         allRestored = false;
       }
     }
-    cleanupRecordedTrashPaths(recordedTrashPaths, allowedTrashParents);
+    cleanupRecordedTrashPaths(recordedTrashPaths, computeAllowedTrashParents());
     if (allSlots.some((slot) => pathEntryExists(slot.backup))) {
       allRestored = false;
     }
@@ -2891,7 +2939,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
           }
         }
 
-        cleanupRecordedTrashPaths(recordedTrashPaths, allowedTrashParents);
+        cleanupRecordedTrashPaths(recordedTrashPaths, computeAllowedTrashParents());
 
         // Never mark applied if targetDbPath is absent (e.g. a crash during a prior rollback left the DB in backupDir).
         if (statRegularFileIdentity(targetDbPath) === null) {
@@ -3661,17 +3709,12 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
             : validateDirectChildDir(path, resolvedStateDir, marker.backupDir, BACKUP_DIR_PREFIX, {
                 mustExist: false,
               });
-        const appliedTrashParents = new Set(
-          [
-            resolvedStateDir,
-            resolvedBaseDir,
-            expectedStaging,
-            path.join(expectedStaging, "userdata"),
-            ...(validatedAppliedBackup === null
-              ? []
-              : [validatedAppliedBackup, path.join(validatedAppliedBackup, "userdata")]),
-          ].map((dir) => NodePath.resolve(dir)),
-        );
+        const appliedTrashParents = buildAllowedTrashParents({
+          stateDir: resolvedStateDir,
+          baseDir: resolvedBaseDir,
+          stagingDir: expectedStaging,
+          backupDir: validatedAppliedBackup ?? undefined,
+        });
         yield* Effect.sync(() =>
           cleanupRecordedTrashPaths(marker.trashPaths!, appliedTrashParents),
         );
@@ -3783,7 +3826,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       installedTargets: marker.installedTargets,
       installedWithoutBackup: marker.installedWithoutBackup,
       restoredTargets: marker.restoredTargets,
-      trashPaths: marker.trashPaths,
+      trashPaths: inCriticalPhase ? marker.trashPaths : undefined,
     });
 
     yield* Effect.logInfo("Applying staged T3 Code migration while database is closed.", {
@@ -3837,7 +3880,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         installedTargets: marker.installedTargets,
         installedWithoutBackup: marker.installedWithoutBackup,
         restoredTargets: marker.restoredTargets,
-        trashPaths: marker.trashPaths,
+        trashPaths: inCriticalPhase ? marker.trashPaths : undefined,
         onEnterSwapping: (backupDir) =>
           persistMarker({
             phase: "swapping",
