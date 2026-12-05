@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -106,6 +107,15 @@ export class CollaboratorService extends Context.Service<
      * restart, which would then revive the collaborators' credentials.
      */
     readonly settlePendingSignOut: Effect.Effect<void, CollaboratorError>;
+    /**
+     * Stores a change of the sharing switch with `write`, one change at a time: turning it on
+     * first finishes any sign-out still owed, and turning it off finishes signing everyone out
+     * before another change may start. Edits to the settings file are caught up by the watcher.
+     */
+    readonly setSharingEnabled: <A, E, R>(
+      enabled: boolean,
+      write: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | CollaboratorError, R>;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -260,31 +270,55 @@ const make = Effect.gen(function* () {
       ),
     );
   }
+  const signOutAfterDisable = Effect.gen(function* () {
+    yield* signOutAll.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Could not sign collaborators out after sharing was turned off.", {
+          cause,
+        }),
+      ),
+    );
+    yield* bumpDirectoryVersion.pipe(Effect.ignore);
+    yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
+  });
+  const settlePendingSignOut = Effect.gen(function* () {
+    if (!(yield* environmentAuth.collaboratorSignOutPending)) return;
+    yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
+  });
+
+  // Every change of the switch runs under this lock, so an enable can never be stored while a
+  // disable has yet to record its sign-out. `sharingSeen` is the state last acted on; undefined
+  // when the settings could not be read, which may have been on.
+  const sharingLock = yield* Semaphore.make(1);
+  let sharingSeen = previousSettings?.collaboratorSharingEnabled;
+  const setSharingEnabled: CollaboratorService["Service"]["setSharingEnabled"] = (enabled, write) =>
+    sharingLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (enabled) yield* settlePendingSignOut;
+        const written = yield* write;
+        const before = sharingSeen;
+        sharingSeen = enabled;
+        if (!enabled && (before ?? true)) yield* signOutAfterDisable;
+        return written;
+      }),
+    );
+
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
-  // reach co-viewers and live streams from here, whichever client changed them.
-  const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
-    const previous = previousSettings;
-    previousSettings = settings;
-    // Unread settings may have been on: a first change that turns sharing off still signs out.
-    const wasEnabled = previous?.collaboratorSharingEnabled ?? true;
-    if (wasEnabled && !settings.collaboratorSharingEnabled) {
-      yield* signOutAll.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Could not sign collaborators out after sharing was turned off.", {
-            cause,
-          }),
-        ),
-      );
-      yield* bumpDirectoryVersion.pipe(Effect.ignore);
-      yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
-    }
+  // reach co-viewers and live streams from here, whichever client changed them. A change may be
+  // delivered after a later one was acted on, so the switch is read again under the lock.
+  const watchSharing = Effect.fn("CollaboratorService.watchSharing")(function* (
+    settings: ServerSettingsValue,
+  ) {
+    const enabled = yield* serverSettings.getSettings.pipe(
+      Effect.map((current) => current.collaboratorSharingEnabled),
+      Effect.orElseSucceed(() => settings.collaboratorSharingEnabled),
+    );
+    const before = sharingSeen;
+    sharingSeen = enabled;
+    if (!enabled && (before ?? true)) yield* signOutAfterDisable;
     // A sign-out that failed is retried before sharing comes back; if it fails again, sharing
     // goes back off, so a restart signs everyone out instead of reviving their credentials.
-    if (
-      previous?.collaboratorSharingEnabled !== true &&
-      settings.collaboratorSharingEnabled &&
-      (yield* environmentAuth.collaboratorSignOutPending)
-    ) {
+    if (before !== true && enabled && (yield* environmentAuth.collaboratorSignOutPending)) {
       yield* signOutAll.pipe(
         Effect.catchCause((cause) =>
           Effect.logError("Could not sign collaborators out; collaborator sharing stays off.", {
@@ -303,6 +337,11 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+  }, sharingLock.withPermits(1));
+  const watchSettings = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
+    const previous = previousSettings;
+    previousSettings = settings;
+    yield* watchSharing(settings);
     if (
       previous === undefined ||
       previous.ownerDisplayName !== settings.ownerDisplayName ||
@@ -512,10 +551,8 @@ const make = Effect.gen(function* () {
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
-    settlePendingSignOut: Effect.gen(function* () {
-      if (!(yield* environmentAuth.collaboratorSignOutPending)) return;
-      yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
-    }),
+    settlePendingSignOut,
+    setSharingEnabled,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

@@ -62,6 +62,8 @@ const layerFor = (collaboratorSharingEnabled: boolean) =>
 
 /** How many collaborator sign-outs fail before one succeeds. */
 const signOutFailures = { remaining: 0 };
+/** Runs once, before the next collaborator's sessions are revoked. */
+const beforeNextSignOut: { current: Effect.Effect<void> | undefined } = { current: undefined };
 const layerFlakySignOut = CollaboratorService.layer.pipe(
   Layer.provideMerge(
     Layer.effect(EnvironmentAuth.EnvironmentAuth, EnvironmentAuth.make).pipe(
@@ -76,11 +78,19 @@ const layerFlakySignOut = CollaboratorService.layer.pipe(
               ...store,
               revokeByCollaborator: (collaboratorId) =>
                 Effect.suspend(() => {
-                  if (signOutFailures.remaining === 0) {
-                    return store.revokeByCollaborator(collaboratorId);
-                  }
-                  signOutFailures.remaining -= 1;
-                  return Effect.die("session storage is unavailable");
+                  const before = beforeNextSignOut.current ?? Effect.void;
+                  beforeNextSignOut.current = undefined;
+                  return before.pipe(
+                    Effect.andThen(
+                      Effect.suspend(() => {
+                        if (signOutFailures.remaining === 0) {
+                          return store.revokeByCollaborator(collaboratorId);
+                        }
+                        signOutFailures.remaining -= 1;
+                        return Effect.die("session storage is unavailable");
+                      }),
+                    ),
+                  );
                 }),
             });
           }),
@@ -432,6 +442,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
         yield* service.settlePendingSignOut;
         expect(yield* auth.collaboratorSignOutPending).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
+    );
+
+    it.effect("stores turning sharing on only after a concurrent turn-off has signed out", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        const log: Array<string> = [];
+        const write = (enabled: boolean) =>
+          settings
+            .updateSettings({ collaboratorSharingEnabled: enabled })
+            .pipe(Effect.tap(() => Effect.sync(() => log.push(`stored ${enabled}`))));
+        const reached = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        beforeNextSignOut.current = Effect.sync(() => log.push("signing out"));
+
+        // Held after `false` is stored, before anything records that a sign-out is owed.
+        const disable = yield* service
+          .setSharingEnabled(
+            false,
+            write(false).pipe(
+              Effect.tap(() => Deferred.succeed(reached, undefined)),
+              Effect.tap(() => Deferred.await(release)),
+            ),
+          )
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Deferred.await(reached);
+        const enable = yield* service
+          .setSharingEnabled(true, write(true))
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        expect(log).toEqual(["stored false"]);
+
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(disable);
+        yield* Fiber.join(enable);
+        expect(log).toEqual(["stored false", "signing out", "stored true"]);
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
       }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
     );
 

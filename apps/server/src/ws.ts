@@ -3667,21 +3667,27 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            if (patch.collaboratorSharingEnabled === true && Option.isSome(collaboration)) {
-              yield* collaboration.value.collaborators.settlePendingSignOut.pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ServerSettingsError({
-                      settingsPath: config.settingsPath,
-                      operation: "write-file",
-                      cause,
+            const write =
+              providerInstanceMutation === undefined
+                ? serverSettings.updateSettings(nextPatch)
+                : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            const settings = yield* patch.collaboratorSharingEnabled !== undefined &&
+            Option.isSome(collaboration)
+              ? collaboration.value.collaborators
+                  .setSharingEnabled(patch.collaboratorSharingEnabled, write)
+                  .pipe(
+                    Effect.catchTags({
+                      CollaboratorError: (cause) =>
+                        Effect.fail(
+                          new ServerSettingsError({
+                            settingsPath: config.settingsPath,
+                            operation: "write-file",
+                            cause,
+                          }),
+                        ),
                     }),
-                ),
-              );
-            }
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+                  )
+              : write;
             return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
