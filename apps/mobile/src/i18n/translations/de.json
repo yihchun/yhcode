@@ -12784,6 +12784,8 @@
   "b0ef7fe4b1bf4c1d": "Der Thread wird geöffnet, sobald die Verbindung steht.",
   "4f612bf1873cfdc6": "Erneuter Versuch…",
   "9d34a23e813e610e": "Der Besitzer hat dich entfernt oder die Freigabe ausgeschaltet. Bitte um einen neuen Kopplungslink, um wieder Zugriff zu bekommen.",
+  "ee144aabe217e3e3": "Dieser Thread wird nicht mehr mit dir geteilt",
+  "344ab4e4b96dd753": "Der Besitzer teilt ihn nicht mehr. Threads, die noch mit dir geteilt werden, findest du in deiner Liste.",
   "4e7c2a355bae7758": ["Subagent von ", ["title"]],
   "6dc6e15aee107fc5": ["Von ", ["origin"]],
   "41205c2f80ac7c09": "Thread konnte nicht fortgesetzt werden",

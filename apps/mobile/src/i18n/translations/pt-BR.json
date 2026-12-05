@@ -12731,6 +12731,8 @@
   "b0ef7fe4b1bf4c1d": "A thread abre quando a conexão for feita.",
   "4f612bf1873cfdc6": "Tentando novamente…",
   "9d34a23e813e610e": "O proprietário removeu você ou desativou o compartilhamento. Peça a ele um novo link de pareamento para voltar.",
+  "ee144aabe217e3e3": "Esta thread não está mais compartilhada com você",
+  "344ab4e4b96dd753": "O proprietário parou de compartilhá-la. As threads ainda compartilhadas com você estão na sua lista.",
   "4e7c2a355bae7758": ["Subagente de ", ["title"]],
   "6dc6e15aee107fc5": ["De ", ["origin"]],
   "41205c2f80ac7c09": "Não foi possível retomar a thread",

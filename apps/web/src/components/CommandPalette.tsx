@@ -860,9 +860,14 @@ function OpenCommandPaletteDialog(props: {
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
-  const supportsTriage = (environmentId: EnvironmentId | null) =>
-    environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
-      ?.environment.capabilities.triage === true;
+  // Triage is the owner's; the host refuses it from a collaborator.
+  const supportsTriage = (environmentId: EnvironmentId | null) => {
+    const environment = environments.find((entry) => entry.environmentId === environmentId);
+    return (
+      environment?.entry.target.collaboratorId === undefined &&
+      environment?.serverConfig?.environment.capabilities.triage === true
+    );
+  };
   const triageEnvironmentId = pickTriageEnvironment({
     onScreen: currentProjectEnvironmentId,
     primary: primaryEnvironmentId,
@@ -1855,33 +1860,36 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push({
-    kind: "action",
-    value: "action:use-in-another-app",
-    searchTerms: [
-      "mcp",
-      "connector",
-      "another app",
-      "poke",
-      "claude",
-      "chatgpt",
-      "grok",
-      "muse",
-      "instinct",
-      "openclaw",
-      "hermes",
-    ],
-    title: gt`Use T3 Code in another app (MCP)`,
-    icon: <PlugIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      openUseInAnotherApp(
-        currentProjectEnvironmentId ??
-          (paletteRouteTarget?.kind === "server"
-            ? paletteRouteTarget.threadRef.environmentId
-            : null),
-      );
-    },
-  });
+  // A collaborator cannot mint the code another app signs in with.
+  if (!onlyCollaborator) {
+    actionItems.push({
+      kind: "action",
+      value: "action:use-in-another-app",
+      searchTerms: [
+        "mcp",
+        "connector",
+        "another app",
+        "poke",
+        "claude",
+        "chatgpt",
+        "grok",
+        "muse",
+        "instinct",
+        "openclaw",
+        "hermes",
+      ],
+      title: gt`Use T3 Code in another app (MCP)`,
+      icon: <PlugIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openUseInAnotherApp(
+          currentProjectEnvironmentId ??
+            (paletteRouteTarget?.kind === "server"
+              ? paletteRouteTarget.threadRef.environmentId
+              : null),
+        );
+      },
+    });
+  }
 
   if (workflowsReachable) {
     actionItems.push({
@@ -1946,7 +1954,8 @@ function OpenCommandPaletteDialog(props: {
           ),
         )
       : null) ?? null;
-  if (currentProjectGroup && canPinProjectGroup(currentProjectGroup)) {
+  // Project settings and pins are the owner's.
+  if (!onlyCollaborator && currentProjectGroup && canPinProjectGroup(currentProjectGroup)) {
     actionItems.push({
       kind: "action",
       value: "action:project-pin",
@@ -1962,7 +1971,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
-  if (contextualProjectGroup) {
+  if (!onlyCollaborator && contextualProjectGroup) {
     actionItems.push({
       kind: "action",
       value: "action:project-settings",

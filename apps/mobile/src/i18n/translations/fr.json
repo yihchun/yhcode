@@ -12791,6 +12791,8 @@
   "b0ef7fe4b1bf4c1d": "Le fil s’ouvrira dès la connexion.",
   "4f612bf1873cfdc6": "Nouvelle tentative…",
   "9d34a23e813e610e": "Le propriétaire vous a retiré ou a désactivé le partage. Demandez-lui un nouveau lien d’appairage pour revenir.",
+  "ee144aabe217e3e3": "Ce fil n’est plus partagé avec vous",
+  "344ab4e4b96dd753": "Le propriétaire a cessé de le partager. Les fils encore partagés avec vous se trouvent dans votre liste.",
   "4e7c2a355bae7758": ["Sous-agent de ", ["title"]],
   "6dc6e15aee107fc5": ["Depuis ", ["origin"]],
   "41205c2f80ac7c09": "Impossible de reprendre le fil",

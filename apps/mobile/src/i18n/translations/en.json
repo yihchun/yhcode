@@ -12534,6 +12534,8 @@
   "b0ef7fe4b1bf4c1d": "The thread opens once it connects.",
   "4f612bf1873cfdc6": "Retrying…",
   "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
+  "ee144aabe217e3e3": "This thread is no longer shared with you",
+  "344ab4e4b96dd753": "The owner stopped sharing it. Threads still shared with you are in your list.",
   "4e7c2a355bae7758": ["Subagent of ", ["title"]],
   "6dc6e15aee107fc5": ["From ", ["origin"]],
   "41205c2f80ac7c09": "Could not resume thread",

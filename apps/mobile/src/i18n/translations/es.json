@@ -12744,6 +12744,8 @@
   "b0ef7fe4b1bf4c1d": "El hilo se abre cuando se conecte.",
   "4f612bf1873cfdc6": "Reintentando…",
   "9d34a23e813e610e": "El propietario te ha quitado o ha desactivado el uso compartido. Pídele un nuevo enlace de emparejamiento para volver a entrar.",
+  "ee144aabe217e3e3": "Este hilo ya no se comparte contigo",
+  "344ab4e4b96dd753": "El propietario dejó de compartirlo. Los hilos que aún se comparten contigo están en tu lista.",
   "4e7c2a355bae7758": ["Subagente de ", ["title"]],
   "6dc6e15aee107fc5": ["De ", ["origin"]],
   "41205c2f80ac7c09": "No se pudo reanudar el hilo",

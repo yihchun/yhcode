@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -45,6 +46,7 @@ import {
   resolveProjectScripts,
 } from "@t3tools/shared/projectScripts";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { collaboratorEnvironment } from "../../state/collaborators";
 import { useConnectionsReady } from "../../state/workspace";
 import { useEnvironmentShellReadiness } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
@@ -381,6 +383,22 @@ function ThreadConnectionWaitScreen(props: {
 }
 
 /** A thread that can't load opens a new task in its environment instead of a dead end. */
+/**
+ * A thread that disappeared opens a new draft in its place, except for a collaborator: theirs was
+ * unshared, and a composer they may not be able to use would hide that.
+ */
+function UnavailableThreadFallback(props: {
+  readonly environmentId: EnvironmentId;
+  readonly noLongerShared: ReactNode;
+}) {
+  const viewer = useAtomValue(collaboratorEnvironment.viewer(props.environmentId));
+  return viewer === null ? (
+    <UnavailableThreadDraftRedirect environmentId={props.environmentId} />
+  ) : (
+    props.noLongerShared
+  );
+}
+
 function UnavailableThreadDraftRedirect(props: { readonly environmentId: EnvironmentId }) {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -582,7 +600,27 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
       threadWasShown: shownThreadKey === routeThreadKey,
     })
   ) {
-    return <UnavailableThreadDraftRedirect environmentId={environmentId} />;
+    const environment = routeEnvironment?.environmentLabel ?? environmentId;
+    return (
+      <UnavailableThreadFallback
+        environmentId={environmentId}
+        noLongerShared={withInspectorHeader(
+          <ThreadRouteMessage
+            title={gt`This thread is no longer shared with you`}
+            detail={gt`The owner stopped sharing it. Threads still shared with you are in your list.`}
+            subtitle={environment}
+          >
+            {navigation.canGoBack() ? (
+              <ThreadRouteButton
+                tone="secondary"
+                label={gt`Back`}
+                onPress={() => navigation.goBack()}
+              />
+            ) : null}
+          </ThreadRouteMessage>,
+        )}
+      />
+    );
   }
 
   return withInspectorHeader(
