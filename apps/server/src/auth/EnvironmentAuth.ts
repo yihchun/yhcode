@@ -42,6 +42,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -56,6 +57,7 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
+import { isRelayedRequest } from "./utils.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
@@ -505,9 +507,19 @@ export class ServerAuthConnectApprovalPendingError extends Schema.TaggedError<Se
 
 export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAuthMcpApprovalCodeError>()(
   "ServerAuthMcpApprovalCodeError",
-  { reason: Schema.Literals(["unknown_or_used", "not_a_pairing_code", "insufficient_scope"]) },
+  {
+    reason: Schema.Literals([
+      "unknown_or_used",
+      "not_a_pairing_code",
+      "insufficient_scope",
+      "collaborator_direct_only",
+    ]),
+  },
 ) {
   override get message(): string {
+    if (this.reason === "collaborator_direct_only") {
+      return "This environment accepts a collaborator's Peer Link only over a direct route, not T3 Connect. The code has not been used.";
+    }
     return this.reason === "insufficient_scope"
       ? "That pairing code cannot grant this access. It has not been used, so choose an access level it grants, or create a code with the standard scopes."
       : this.reason === "not_a_pairing_code"
@@ -743,10 +755,16 @@ export class EnvironmentAuth extends Context.Service<
       code: string,
       access: AuthMcpClientAccess,
       peerLink?: boolean,
+      /** The request came through T3 Connect; a collaborator's code then stays unspent unless allowed. */
+      relayed?: boolean,
     ) => Effect.Effect<
       { readonly access: AuthMcpClientAccess; readonly principal: SessionStore.SessionPrincipal },
       ServerAuthMcpApprovalCodeError | ServerAuthInternalError
     >;
+    /** False when `request` came through T3 Connect and collaborator Peer Links there are off. */
+    readonly collaboratorRouteAllowed: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => Effect.Effect<boolean>;
     /** Ends a collaborator's sessions and unspent pairing codes, firing session invalidation. */
     readonly revokeByCollaboratorId: (
       collaboratorId: CollaboratorId,
@@ -916,6 +934,16 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ),
   });
+  const relayedPeerLinksEnabled = Option.match(settingsService, {
+    onNone: () => Effect.succeed(true),
+    onSome: (service) =>
+      service.getSettings.pipe(
+        Effect.map((settings) => settings.collaboratorRelayedPeerLinksEnabled),
+        Effect.orElseSucceed(() => false),
+      ),
+  });
+  const collaboratorRouteAllowed = (request: HttpServerRequest.HttpServerRequest) =>
+    isRelayedRequest(request) ? relayedPeerLinksEnabled : Effect.succeed(true);
   /** While sharing is off, no collaborator credential signs in or keeps a session. */
   const refuseWhileSharingOff = <A extends { readonly collaboratorId?: CollaboratorId }>(
     session: A,
@@ -1878,8 +1906,14 @@ export const make = Effect.gen(function* () {
   const collaboratorMcpAccess = Effect.fnUntraced(function* (
     collaboratorId: CollaboratorId,
     access: AuthMcpClientAccess,
+    request: HttpServerRequest.HttpServerRequest,
   ) {
     yield* refuseWhileSharingOff({ collaboratorId });
+    if (!(yield* collaboratorRouteAllowed(request))) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "Collaborator Peer Links over T3 Connect are off on this environment.",
+      });
+    }
     const collaborator = yield* activeCollaborator(collaboratorId);
     if (Option.isNone(collaborator)) {
       return yield* new ServerAuthInvalidCredentialError({
@@ -1913,7 +1947,7 @@ export const make = Effect.gen(function* () {
             access:
               session.collaboratorId === undefined
                 ? access
-                : yield* collaboratorMcpAccess(session.collaboratorId, access),
+                : yield* collaboratorMcpAccess(session.collaboratorId, access, request),
             peerLink: session.peerLink === true,
             ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
           } satisfies McpClientSession;
@@ -1999,17 +2033,30 @@ export const make = Effect.gen(function* () {
     code,
     access,
     peerLink = false,
+    relayed = false,
   ) =>
-    resolveBootstrapGrant(code.trim(), {
-      requiredScopes: mcpClientScopes(access),
-      collaboratorRequiredScopes: collaboratorMcpClientScopes(access),
-      allowedSubject: `${peerLink ? PEER_LINK_PAIRING_SUBJECT_PREFIX : MCP_APPROVAL_SUBJECT_PREFIX}${access}`,
-      // The approval page has no client to show; the agent's host decides what it can do.
-      collaboratorCapable: true,
-    }).pipe(
+    (relayed ? relayedPeerLinksEnabled : Effect.succeed(true)).pipe(
+      Effect.flatMap((collaboratorAllowed) =>
+        resolveBootstrapGrant(code.trim(), {
+          requiredScopes: mcpClientScopes(access),
+          collaboratorRequiredScopes: collaboratorMcpClientScopes(access),
+          allowedSubject: `${peerLink ? PEER_LINK_PAIRING_SUBJECT_PREFIX : MCP_APPROVAL_SUBJECT_PREFIX}${access}`,
+          // The approval page has no client to show; the agent's host decides what it can do.
+          // Refusing it here leaves a collaborator's code unspent over a refused route.
+          collaboratorCapable: collaboratorAllowed,
+        }),
+      ),
       Effect.catchTags({
-        ServerAuthInvalidCredentialError: () =>
-          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
+        ServerAuthInvalidCredentialError: (error) =>
+          Effect.fail(
+            new ServerAuthMcpApprovalCodeError({
+              reason:
+                Predicate.hasProperty(error.cause, "_tag") &&
+                error.cause._tag === "BootstrapCredentialCapabilityRequiredError"
+                  ? "collaborator_direct_only"
+                  : "unknown_or_used",
+            }),
+          ),
         ServerAuthConnectApprovalPendingError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
         ServerAuthScopeNotGrantedError: () =>
@@ -2080,6 +2127,7 @@ export const make = Effect.gen(function* () {
     collaboratorRevocationCount: Ref.get(collaboratorRevocations),
     issueMcpClientSession,
     consumeMcpApprovalCode,
+    collaboratorRouteAllowed,
     revokeByCollaboratorId,
   });
 });

@@ -1572,6 +1572,13 @@ export const ServerSettings = Schema.Struct({
   collaboratorSharingEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /**
+   * Collaborator Peer Links over T3 Connect, not only direct routes. Off refuses them, linked and
+   * new, on every relayed request.
+   */
+  collaboratorRelayedPeerLinksEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   /** The levels the Share dialog offers. Levels already on a share stay shown either way. */
   enabledShareAccessLevels: Schema.NonEmptyArray(CollaboratorAccessLevel).pipe(
     Schema.withDecodingDefault(Effect.succeed([...COLLABORATOR_ACCESS_LEVELS] as const)),
@@ -2035,6 +2042,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   collaboratorSharingEnabled: Schema.optionalKey(Schema.Boolean),
+  collaboratorRelayedPeerLinksEnabled: Schema.optionalKey(Schema.Boolean),
   enabledShareAccessLevels: Schema.optionalKey(Schema.NonEmptyArray(CollaboratorAccessLevel)),
   ownerDisplayName: Schema.optionalKey(Schema.NullOr(CollaboratorName)),
   ownerInitials: Schema.optionalKey(Schema.NullOr(CollaboratorInitials)),

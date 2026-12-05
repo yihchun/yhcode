@@ -171,6 +171,7 @@ describe("collaborator RPCs", () => {
 describe("collaborator settings", () => {
   it("keeps sharing off with every Share dialog level enabled by default", () => {
     expect(DEFAULT_SERVER_SETTINGS.collaboratorSharingEnabled).toBe(false);
+    expect(DEFAULT_SERVER_SETTINGS.collaboratorRelayedPeerLinksEnabled).toBe(false);
     expect(DEFAULT_SERVER_SETTINGS.enabledShareAccessLevels).toEqual([
       "read",
       "read_fork",

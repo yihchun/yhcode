@@ -597,7 +597,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Collaborators"),
     to: "/settings/access",
     searchTerms: [
-      msg("share thread teammate people pairing peer link initials access level revoke owner name"),
+      msg(
+        "share thread teammate people pairing peer link initials access level revoke owner name t3 connect relay",
+      ),
     ],
   },
   {

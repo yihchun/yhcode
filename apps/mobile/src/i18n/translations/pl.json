@@ -11870,6 +11870,8 @@
   "dccedc8ceff1d6ca": "Inicjały",
   "0453cfe8fef26bcb": "Poziomy udostępniania",
   "aa682d8c1e05da67": "Poziomy, które oferuje Udostępnij. Poziom przypisany już do udostępnienia nadal się tam wyświetla.",
+  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
+  "24b164d50feb89e6": "Peer Links over T3 Connect",
   "46cec08fc67fa384": "Dodaj współpracownika",
   "ce98bac5837c9151": ["Do: ", ["mode"]],
   "1cc5cde41a380c13": ["Zalogowani: ", ["count"]],

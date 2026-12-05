@@ -9974,6 +9974,8 @@
   "dccedc8ceff1d6ca": "姓名缩写",
   "0453cfe8fef26bcb": "共享级别",
   "aa682d8c1e05da67": "“共享”提供的级别。已用于某个共享的级别仍会在那里显示。",
+  "b6e422a44870b738": "Off, a collaborator's Peer Link works only over a direct route. Turning it off cuts links that use T3 Connect.",
+  "24b164d50feb89e6": "Peer Links over T3 Connect",
   "46cec08fc67fa384": "添加协作者",
   "ce98bac5837c9151": ["最高 ", ["mode"]],
   "1cc5cde41a380c13": [["count"], " 个已登录"],
