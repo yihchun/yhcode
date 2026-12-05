@@ -250,8 +250,16 @@ export class TerminalManager extends Context.Service<
 
     readonly clear: (input: TerminalClearInput) => Effect.Effect<void, TerminalError>;
 
-    /** Omit terminalId to close all sessions for the thread. */
-    readonly close: (input: TerminalCloseInput) => Effect.Effect<void, TerminalError>;
+    /**
+     * Omit terminalId to close all sessions for the thread. `authorize` sees exactly the sessions
+     * about to close, under the thread's lock, so none can be reopened elsewhere in between.
+     */
+    readonly close: <E = never>(
+      input: TerminalCloseInput,
+      authorize?: (
+        terminals: ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null }>,
+      ) => Effect.Effect<void, E>,
+    ) => Effect.Effect<void, TerminalError | E>;
 
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
@@ -4419,16 +4427,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
-  const close: TerminalManager["Service"]["close"] = (input) =>
+  const close: TerminalManager["Service"]["close"] = (input, authorize) =>
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
         if (input.terminalId) {
+          if (authorize !== undefined) {
+            yield* authorize(Option.toArray(yield* getSession(input.threadId, input.terminalId)));
+          }
           yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
           return;
         }
 
         const threadSessions = yield* sessionsForThread(input.threadId);
+        if (authorize !== undefined) yield* authorize(threadSessions);
         yield* Effect.forEach(
           threadSessions,
           (session) => closeSession(input.threadId, session.terminalId, false),

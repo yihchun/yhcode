@@ -726,6 +726,35 @@ it.layer(
     }),
   );
 
+  it.effect("closes only the sessions its authorization accepts, as they are under the lock", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      yield* manager.open(openInput({ cwd: process.cwd(), terminalId: "second" }));
+      const seen: Array<ReadonlyArray<string>> = [];
+      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string }>) => {
+        seen.push(terminals.map((terminal) => terminal.cwd));
+        return Effect.fail("refused" as const);
+      };
+      expect(
+        yield* manager
+          .close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID }, refuse)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+      expect(yield* manager.close({ threadId: "thread-1" }, refuse).pipe(Effect.flip)).toBe(
+        "refused",
+      );
+      expect(seen).toEqual([[process.cwd()], [process.cwd(), process.cwd()]]);
+      expect(
+        Option.isSome(yield* manager.getSessionMetadata("thread-1", DEFAULT_TERMINAL_ID)),
+      ).toBe(true);
+      expect(Option.isSome(yield* manager.getSessionMetadata("thread-1", "second"))).toBe(true);
+
+      yield* manager.close({ threadId: "thread-1" }, () => Effect.void);
+      expect(yield* manager.getSessionMetadata("thread-1", "second")).toEqual(Option.none());
+    }),
+  );
+
   it.effect("keeps attach streams live when a terminal id is closed and reopened", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();

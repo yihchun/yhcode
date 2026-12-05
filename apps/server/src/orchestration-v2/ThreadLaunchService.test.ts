@@ -31,6 +31,8 @@ import {
   ThreadId,
   TextGenerationError,
   ServerSettingsError,
+  type TerminalCloseInput,
+  type TerminalError,
   VcsProcessExitError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -145,7 +147,7 @@ const claudeAdapter = {
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
 interface HarnessOptions {
-  readonly closeTerminal?: TerminalManager.TerminalManager["Service"]["close"];
+  readonly closeTerminal?: (input: TerminalCloseInput) => Effect.Effect<void, TerminalError>;
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>;
   readonly managedFolders?: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>;
   /** Defaults to a project that tracks no repository, so worktrees are single checkouts. */
@@ -216,7 +218,7 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerExternalServices = Layer.mergeAll(
     WorktreeSetupTracker.layer,
     Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
-    Layer.mock(TerminalManager.TerminalManager)({ close: closeTerminal }),
+    Layer.mock(TerminalManager.TerminalManager)({ close: (input) => closeTerminal(input) }),
     Layer.mock(CheckpointStore.CheckpointStore)({
       isGitRepository: options.isGitRepository ?? (() => Effect.succeed(true)),
     }),

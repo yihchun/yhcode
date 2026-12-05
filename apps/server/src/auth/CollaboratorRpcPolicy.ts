@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
@@ -60,6 +61,8 @@ export type CollaboratorRpcRule<P> =
        * must still be the thread's workspace too.
        */
       readonly terminalId?: (payload: P) => string | undefined;
+      /** A stream that forwards the terminal: checked again whenever that terminal changes. */
+      readonly watchesTerminal?: true;
     }
   | {
       /** `read` needs a visible root; `write` needs `cwd` to be a `write_content` thread's workspace. */
@@ -197,7 +200,11 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.vcsRemoveWorktree]: "scoped",
   [WS_METHODS.gitResolvePullRequest]: "owner_only",
 
-  [WS_METHODS.terminalObserve]: { ...read(), terminalId: (payload) => payload.terminalId },
+  [WS_METHODS.terminalObserve]: {
+    ...read(),
+    terminalId: (payload) => payload.terminalId,
+    watchesTerminal: true,
+  },
   // The shell starts in `cwd`; `worktreePath` names the checkout it leases.
   [WS_METHODS.terminalOpen]: {
     ...writeContent(),
@@ -210,6 +217,7 @@ export const COLLABORATOR_RPC_POLICY = {
     cwd: (payload) => payload.worktreePath ?? payload.cwd,
     within: (payload) => payload.cwd,
     terminalId: (payload) => payload.terminalId,
+    watchesTerminal: true,
   },
   [WS_METHODS.terminalWrite]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
   [WS_METHODS.terminalResize]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
@@ -469,22 +477,53 @@ export const collaboratorAccessEnded = (
     }),
   );
 
+type StoredTerminalLocation = { readonly cwd: string; readonly worktreePath: string | null };
+
+/** Where a thread's terminal by that id runs, if it has one; with no id, all of its terminals. */
+export type StoredTerminalLookup = (
+  threadId: string,
+  terminalId: string | undefined,
+) => Effect.Effect<ReadonlyArray<StoredTerminalLocation>>;
+
+/**
+ * Subscribes at once to changes of a thread's terminal by that id (all of them with none): a
+ * terminal reopened in another folder, or started under an id that had none.
+ */
+export type TerminalChangeSubscription = (
+  threadId: string,
+  terminalId: string | undefined,
+) => Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+
+/** Whether every one of these terminals still runs in the thread's workspace. */
+export const terminalsInThreadWorkspace = (
+  access: ThreadAccessService["Service"],
+  threadId: ThreadId,
+  terminals: ReadonlyArray<StoredTerminalLocation>,
+) =>
+  Effect.forEach(terminals, (terminal) =>
+    Effect.zipWith(
+      access.threadWorkspaceContains(threadId, terminal.cwd),
+      terminal.worktreePath === null
+        ? Effect.succeed(true)
+        : access.isThreadWorkspace(threadId, terminal.worktreePath),
+      (inside, checkout) => inside && checkout,
+    ),
+  ).pipe(Effect.map((checks) => checks.every(Boolean)));
+
+export const terminalOutsideWorkspace = (method: string) =>
+  refusal(method, "That folder is not this thread's workspace.");
+
 /**
  * Checks each request against the policy for a collaborator's session. A thread- or
  * folder-scoped call, streams included, then ends as soon as an unshare or revocation takes that
  * access away.
  */
-/** Where a thread's terminal by that id runs, if it has one; with no id, all of its terminals. */
-export type StoredTerminalLookup = (
-  threadId: string,
-  terminalId: string | undefined,
-) => Effect.Effect<ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null }>>;
-
 export const makeCollaboratorRpcGate = (
   collaboratorId: CollaboratorId,
   access: ThreadAccessService["Service"],
   collaborators: CollaboratorService["Service"],
   storedTerminal: StoredTerminalLookup,
+  terminalChanges: TerminalChangeSubscription = () => Effect.succeed(Stream.empty),
 ): CollaboratorRpcGate => {
   const actor = { kind: "collaborator", collaboratorId, via: "client" } as const;
   const ownerOnly = (method: string) =>
@@ -520,21 +559,10 @@ export const makeCollaboratorRpcGate = (
         rule.terminalId === undefined
           ? Effect.succeed(true)
           : storedTerminal(threadId, rule.terminalId(input)).pipe(
-              Effect.flatMap((stored) =>
-                Effect.forEach(stored, (terminal) =>
-                  Effect.zipWith(
-                    access.threadWorkspaceContains(threadId, terminal.cwd),
-                    terminal.worktreePath === null
-                      ? Effect.succeed(true)
-                      : access.isThreadWorkspace(threadId, terminal.worktreePath),
-                    (inside, checkout) => inside && checkout,
-                  ),
-                ),
-              ),
-              Effect.map((checks) => checks.every(Boolean)),
+              Effect.flatMap((stored) => terminalsInThreadWorkspace(access, threadId, stored)),
             );
       if (!(yield* isWorkspace) || !(yield* isWithin) || !(yield* terminalInWorkspace)) {
-        return yield* refusal(method, "That folder is not this thread's workspace.");
+        return yield* terminalOutsideWorkspace(method);
       }
       // Moving the thread's workspace takes its folders away as surely as an unshare.
       return Effect.all([
@@ -620,11 +648,22 @@ export const makeCollaboratorRpcGate = (
     return Effect.scoped(
       Effect.gen(function* () {
         const changes = yield* collaborators.subscribeChanges;
+        // Subscribed before the check, so a terminal that changes in between still wakes it.
+        const watchedThreadId =
+          "thread" in rule && rule.watchesTerminal === true
+            ? rule.threadId(payload as never)
+            : undefined;
+        const terminalChanged =
+          watchedThreadId === undefined || !("thread" in rule)
+            ? Stream.empty
+            : yield* terminalChanges(watchedThreadId, rule.terminalId?.(payload as never));
         const stillAllowed = yield* authorize(method, rule, payload as never).pipe(
           Effect.catchTags({ ThreadAccessError: failedCheck }),
         );
         const lost = changes.pipe(
           Stream.filter(affectsCollaborator(collaboratorId)),
+          Stream.map(() => undefined),
+          Stream.merge(terminalChanged),
           Stream.mapEffect(() => stillAllowed.pipe(Effect.orElseSucceed(() => false))),
           Stream.filter((allowed) => !allowed),
           Stream.runHead,

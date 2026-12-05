@@ -472,6 +472,63 @@ it.effect("ends an observed terminal when its thread's workspace moves", () =>
   }),
 );
 
+it.effect("ends an observed or attached terminal once it runs outside the workspace", () =>
+  Effect.gen(function* () {
+    for (const [method, payload, before] of [
+      [
+        "terminal.observe",
+        { threadId: sharedThread, terminalId: "t" },
+        Option.some({ cwd: sharedRoot, worktreePath: sharedRoot }),
+      ],
+      [
+        "terminal.attach",
+        { threadId: sharedThread, terminalId: "t", cwd: sharedRoot },
+        Option.some({ cwd: sharedRoot, worktreePath: sharedRoot }),
+      ],
+      // Watched before any terminal had that id, which then starts somewhere else.
+      ["terminal.observe", { threadId: sharedThread, terminalId: "t" }, Option.none()],
+    ] as const) {
+      const harness = yield* makeHarness;
+      yield* Ref.set(harness.level, "write_content");
+      yield* Ref.set(harness.terminal, before);
+      const terminalChanged = yield* PubSub.unbounded<void>();
+      const watching = yield* Deferred.make<void>();
+      const started = yield* Deferred.make<void>();
+      const gate = yield* Effect.gen(function* () {
+        const access = yield* ThreadAccessService;
+        const collaborators = yield* CollaboratorService;
+        return makeCollaboratorRpcGate(
+          bob,
+          access,
+          collaborators,
+          () => Ref.get(harness.terminal).pipe(Effect.map(Option.toArray)),
+          (threadId, terminalId) =>
+            PubSub.subscribe(terminalChanged).pipe(
+              Effect.tap(() => {
+                expect([threadId, terminalId]).toEqual([sharedThread, "t"]);
+                return Deferred.succeed(watching, undefined);
+              }),
+              Effect.map(Stream.fromSubscription),
+            ),
+        );
+      }).pipe(Effect.provide(harness.layer));
+      const fiber = yield* Effect.forkChild(
+        gate(
+          method,
+          payload,
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        ),
+      );
+      yield* Deferred.await(watching);
+      yield* Deferred.await(started);
+      // Reopened under the same id in a folder the thread does not have.
+      yield* Ref.set(harness.terminal, Option.some({ cwd: "/etc", worktreePath: null }));
+      yield* PubSub.publish(terminalChanged, undefined);
+      expect(Exit.isFailure(yield* Fiber.await(fiber)), `${method} ${before._tag}`).toBe(true);
+    }
+  }),
+);
+
 it.effect("ends an attached terminal named only by id when its thread's workspace moves", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;

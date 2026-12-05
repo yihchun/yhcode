@@ -289,6 +289,9 @@ import {
   collaboratorAccessEnded,
   makeCollaboratorRpcGate,
   type StoredTerminalLookup,
+  type TerminalChangeSubscription,
+  terminalOutsideWorkspace,
+  terminalsInThreadWorkspace,
 } from "./auth/CollaboratorRpcPolicy.ts";
 import * as CollaboratorService from "./collaboration/CollaboratorService.ts";
 import {
@@ -4372,7 +4375,26 @@ export const layerWsRpc = (
         [WS_METHODS.terminalResize]: (input, metadata) =>
           terminalManager.resize(input, terminalViewerId(metadata)),
         [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
-        [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
+        [WS_METHODS.terminalClose]: (input) =>
+          viewerCollaboratorId === undefined
+            ? terminalManager.close(input)
+            : // The policy checked the stored terminals; this binds that check to what closes.
+              terminalManager.close(input, (terminals) =>
+                withCollaboration(
+                  ThreadAccessService.ThreadAccessService.pipe(
+                    Effect.flatMap((access) =>
+                      terminalsInThreadWorkspace(access, ThreadId.make(input.threadId), terminals),
+                    ),
+                  ),
+                ).pipe(
+                  Effect.orElseSucceed(() => false),
+                  Effect.flatMap((inside) =>
+                    inside
+                      ? Effect.void
+                      : Effect.fail(terminalOutsideWorkspace(WS_METHODS.terminalClose)),
+                  ),
+                ),
+              ),
         [WS_METHODS.terminalObserve]: (input) =>
           terminalOutputStream(
             (listener, registerCleanup) =>
@@ -4791,6 +4813,24 @@ export const layer = Layer.unwrap(
             ),
           )
         : terminalManager.getSessionMetadata(threadId, terminalId).pipe(Effect.map(Option.toArray));
+    const terminalChanges: TerminalChangeSubscription = Effect.fn("ws.terminalChanges")(
+      function* (threadId, terminalId) {
+        const changed = yield* Queue.sliding<void>(1);
+        const concerns = (terminal: { readonly threadId: string; readonly terminalId: string }) =>
+          terminal.threadId === threadId &&
+          (terminalId === undefined || terminal.terminalId === terminalId);
+        yield* Effect.acquireRelease(
+          terminalManager.subscribeMetadata((event) =>
+            // A snapshot follows changes that were dropped, so it may hide one.
+            event.type === "snapshot" || concerns(event.type === "upsert" ? event.terminal : event)
+              ? Queue.offer(changed, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe),
+        );
+        return Stream.fromQueue(changed);
+      },
+    );
     const collaborationServices = Option.all([
       yield* Effect.serviceOption(ThreadAccessService.ThreadAccessService),
       yield* Effect.serviceOption(CollaboratorService.CollaboratorService),
@@ -4841,7 +4881,13 @@ export const layer = Layer.unwrap(
                     rpcAuthorizationError(RpcAuthorization.requiredScopeForRpcMethod(method)),
                   ),
                 onSome: ([access, collaborators]) =>
-                  makeCollaboratorRpcGate(collaboratorId, access, collaborators, storedTerminal),
+                  makeCollaboratorRpcGate(
+                    collaboratorId,
+                    access,
+                    collaborators,
+                    storedTerminal,
+                    terminalChanges,
+                  ),
               });
         // Revocation ends the session, and so the socket; turning sharing off ends it here.
         const accessEnded =
