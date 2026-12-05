@@ -145,6 +145,7 @@ vi.mock(import("~/state/collaborators"), async (importOriginal) => {
       ...actual.collaboratorEnvironment,
       viewer: (() => Atom.make(state.viewer)) as never,
     },
+    isCollaboratorOnAtom: (() => Atom.make(state.viewer !== null)) as never,
   };
 });
 // Neither folder is a repository by default, which is what the server reports for both.
@@ -215,7 +216,7 @@ function setup(input: {
   pullRequests?: ThreadPullRequestLink[];
   configLoaded?: boolean;
   hasServerThread?: boolean;
-  repo?: { currentBranch: string; refs: readonly VcsRef[] };
+  repo?: { currentBranch: string; refs: readonly VcsRef[]; noRemote?: boolean };
   draftId?: DraftId;
   /** Views the thread as this collaborator, at this level. */
   collaborator?: { readonly id: string; readonly access: string };
@@ -231,7 +232,7 @@ function setup(input: {
     ? Atom.make(
         AsyncResult.success({
           isRepo: true,
-          hasPrimaryRemote: true,
+          hasPrimaryRemote: input.repo.noRemote !== true,
           isDefaultRef: false,
           refName: input.repo.currentBranch,
           hasWorkingTreeChanges: false,
@@ -249,7 +250,7 @@ function setup(input: {
         AsyncResult.success({
           refs: input.repo.refs,
           isRepo: true,
-          hasPrimaryRemote: true,
+          hasPrimaryRemote: input.repo.noRemote !== true,
           nextCursor: null,
           totalCount: input.repo.refs.length,
         }),
@@ -419,6 +420,32 @@ it("shows a read-only collaborator none of the owner's workspace controls", asyn
   await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
   expect(page.getByRole("button", { name: "Initialize Git" }).query()).toBeNull();
   expect(page.getByText("Add project script").query()).toBeNull();
+});
+
+it("offers Publish repository to the owner and to no collaborator", async () => {
+  const repo = {
+    currentBranch: "main",
+    refs: [{ name: "main", current: true, isDefault: true, worktreePath: null }],
+    noRemote: true,
+  };
+  const owner = setup({ workspaceRoot: "/work/unpublished", folder: "/work/unpublished", repo });
+  {
+    await using _screen = await render(<Panel fixture={owner} isGitRepo />);
+    await expect.element(page.getByText("Publish repository").first()).toBeVisible();
+  }
+  owner[Symbol.dispose]();
+  using fixture = setup({
+    workspaceRoot: "/work/unpublished",
+    folder: "/work/unpublished",
+    repo,
+    collaborator: { id: "collab:alice", access: "write_content" },
+  });
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  // Send messages still reaches the checkout's git actions, just not publishing.
+  await expect.element(page.getByText("Commit", { exact: true })).toBeVisible();
+  expect(page.getByText("Publish repository").query()).toBeNull();
+  // Publishing was the only thing its menu held, so the menu has nothing to open.
+  await expect.element(page.getByRole("button", { name: "Git action options" })).toBeDisabled();
 });
 
 it("offers no Initialize Git before the server config says where No project lives", async () => {

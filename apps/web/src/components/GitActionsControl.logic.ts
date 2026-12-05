@@ -326,6 +326,8 @@ export function resolveQuickAction(
   isDefaultRef = false,
   hasPrimaryRemote = true,
   resolve: MessageResolver = m,
+  /** Publishing creates a repository on the owner's account, so collaborators never may. */
+  canPublish = true,
 ): GitQuickAction {
   if (isBusy) {
     return {
@@ -408,11 +410,14 @@ export function resolveQuickAction(
 
   if (!gitStatus.hasUpstream) {
     if (!hasPrimaryRemote) {
-      return {
-        label: resolve(msg("Publish repository")),
-        disabled: false,
-        kind: "open_publish",
-      };
+      return canPublish
+        ? { label: resolve(msg("Publish repository")), disabled: false, kind: "open_publish" }
+        : {
+            label: resolve(msg({ context: "verb, git action" })`Commit`),
+            disabled: true,
+            kind: "show_hint",
+            hint: resolve(msg("No changes to commit.")),
+          };
     }
     if (!isAhead) {
       if (hasOpenPr) {

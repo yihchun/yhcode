@@ -276,7 +276,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 compact={density !== "full"}
                 showActions={visible.gitActions && canChangeCheckout}
                 showChanges={visible.changes}
-                canPublish={!isCollaborator}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}

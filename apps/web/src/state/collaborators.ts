@@ -16,6 +16,13 @@ export const collaboratorEnvironment = createCollaboratorEnvironmentAtoms(connec
 export const readCollaboratorViewer = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(collaboratorEnvironment.viewer(environmentId));
 
+/** Whether this client acts as a collaborator on `environmentId`; false with no environment. */
+export const isCollaboratorOnAtom = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.make(
+    (get) => environmentId !== null && get(collaboratorEnvironment.viewer(environmentId)) !== null,
+  ).pipe(Atom.withLabel(`collaborators:is-collaborator:${environmentId ?? "none"}`)),
+);
+
 /**
  * Whether the owner may share threads on this environment: its Labs switch is on and this
  * session may hand out access. Collaborator sessions never can.

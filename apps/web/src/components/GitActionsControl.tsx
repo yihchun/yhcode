@@ -115,6 +115,7 @@ import {
   useDiffPanelStore,
 } from "~/diffPanelStore";
 import { useClientSettings } from "~/hooks/useSettings";
+import { isCollaboratorOnAtom } from "~/state/collaborators";
 import { serverEnvironment } from "~/state/server";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { threadEnvironment } from "~/state/threads";
@@ -159,8 +160,6 @@ export interface GitActionsBranchFollower {
 interface GitActionsViewProps {
   compact?: boolean;
   showActions?: boolean;
-  /** Publishing creates a repository on the owner's account, so collaborators never may. */
-  canPublish?: boolean;
   showChanges?: boolean;
   onOpenChanges?: () => void;
   workspaceMutationId?: string | null;
@@ -1011,7 +1010,6 @@ function CheckoutGitActionsControl({
   changesBaseRef = null,
   compact = false,
   showActions = true,
-  canPublish = true,
   showChanges = true,
   onOpenChanges,
   workspaceMutationId = null,
@@ -1027,6 +1025,8 @@ function CheckoutGitActionsControl({
     AuthSourceControlWriteScope,
   );
   const canOperateThread = useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
+  // Publishing creates a repository on the owner's account, so no collaborator may.
+  const canPublish = !useAtomValue(isCollaboratorOnAtom(activeEnvironmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(activeEnvironmentId));
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeEnvironmentId,
@@ -1153,6 +1153,7 @@ function CheckoutGitActionsControl({
     isDefaultRef,
     hasPrimaryRemote,
     messages,
+    canPublish,
   );
   const quickActionDisabledReason = !canWriteSourceControl
     ? gt`This connection cannot change source control.`
