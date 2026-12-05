@@ -24,7 +24,8 @@ export function filePreviewKey(source: FilePreviewItem): string {
     return JSON.stringify([
       source.environmentId,
       Object.entries(source.resource)
-        .filter(([key]) => key !== "mimeType" && key !== "fileName")
+        // The thread an attachment is signed through is not part of which file it is.
+        .filter(([key]) => key !== "mimeType" && key !== "fileName" && key !== "threadId")
         .sort(([a], [b]) => a.localeCompare(b)),
     ]);
   if ("attachment" in source) return `attachment:${source.attachment.id}`;

@@ -113,7 +113,7 @@ describe("image preview groups", () => {
       ),
     ];
 
-    for (const gallery of galleries) {
+    for (const [index, gallery] of galleries.entries()) {
       expect(filePreviewGallery(gallery[0]!, gallery)[1]?.actionsSource).toEqual({
         name: "b.png",
         mimeType: "image/png",
@@ -123,6 +123,8 @@ describe("image preview groups", () => {
           attachmentId: "uploaded-b",
           fileName: "b.png",
           mimeType: "image/png",
+          // A message's image is signed through its thread, for a collaborator's host.
+          ...(index === 0 ? { threadId: ThreadId.make("thread") } : {}),
         },
       });
     }
