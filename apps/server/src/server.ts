@@ -624,6 +624,7 @@ const layerCollaboration = ThreadAccessService.layer.pipe(
   Layer.merge(AttachmentUploads.layer),
   Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerServerSettings),
+  Layer.provide(layerServerEnvironment),
 );
 
 const layerCloudManagedEndpointRuntime = Layer.mergeAll(

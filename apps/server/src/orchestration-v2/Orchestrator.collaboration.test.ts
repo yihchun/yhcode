@@ -28,6 +28,7 @@ import * as CollaboratorService from "../collaboration/CollaboratorService.ts";
 import * as ThreadAccessService from "../collaboration/ThreadAccessService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -109,6 +110,11 @@ const layerAccess = ThreadAccessService.layer.pipe(
   Layer.provide(ProjectStore.layer.pipe(Layer.provide(layerDatabase))),
   Layer.provide(
     ServerSettings.layerTest({ collaboratorSharingEnabled: true, ownerDisplayName: "Alice" }),
+  ),
+  Layer.provide(
+    Layer.mock(ServerEnvironment.ServerEnvironment)({
+      getDescriptor: Effect.succeed({ label: "Host" } as never),
+    }),
   ),
   Layer.provide(NodeServices.layer),
 );

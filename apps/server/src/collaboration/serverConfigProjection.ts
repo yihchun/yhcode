@@ -1,4 +1,8 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerConfig } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ProviderInstanceConfigMap,
+  type ServerConfig,
+} from "@t3tools/contracts";
 
 /**
  * What a collaborator's client is told about this host: enough to render shared threads and pick
@@ -35,6 +39,14 @@ export const projectServerConfigForCollaborator = (config: ServerConfig): Server
     },
     settings: {
       ...DEFAULT_SERVER_SETTINGS,
+      // Clients resolve which instances are on from settings; without this the default settings
+      // leave only Codex and Claude on, and a shared thread's composer falls back to one of them.
+      providerInstances: Object.fromEntries(
+        config.providers.map((provider) => [
+          provider.instanceId,
+          { driver: provider.driver, enabled: provider.enabled },
+        ]),
+      ) satisfies ProviderInstanceConfigMap,
       collaboratorSharingEnabled: true,
       ...(config.settings.ownerDisplayName === undefined
         ? {}

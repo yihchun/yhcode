@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   parseThreadSegmentFromAttachmentId,
@@ -256,6 +257,12 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
+  // Settings promise that a blank owner name falls back to this machine's name.
+  const machineName = yield* Effect.cached(
+    (yield* ServerEnvironment.ServerEnvironment).getDescriptor.pipe(
+      Effect.map((descriptor) => descriptor.label),
+    ),
+  );
 
   const settings = serverSettings.getSettings.pipe(
     Effect.mapError((cause) => new ThreadAccessError({ cause })),
@@ -364,7 +371,7 @@ const make = Effect.gen(function* () {
 
   const ownerBadge = Effect.gen(function* () {
     const current = yield* settings;
-    const name = current.ownerDisplayName ?? "Owner";
+    const name = current.ownerDisplayName ?? (yield* machineName);
     return {
       kind: "owner",
       name,

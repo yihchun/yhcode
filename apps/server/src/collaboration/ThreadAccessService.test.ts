@@ -30,6 +30,7 @@ import * as Option from "effect/Option";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   collaboratorCommandRequirement,
   isClientMetadataUpdate,
@@ -195,7 +196,14 @@ const runtimeRequestKinds = new Map<string, string>([
   ["request:auth", "auth_refresh"],
 ]);
 
-const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: boolean } = {}) =>
+const layerAccess = (
+  input: {
+    readonly enabled?: boolean;
+    readonly bobRevoked?: boolean;
+    /** Null leaves the owner's name blank. */
+    readonly ownerDisplayName?: string | null;
+  } = {},
+) =>
   ThreadAccessService.layer.pipe(
     Layer.provide(
       Layer.mock(CollaboratorService.CollaboratorService)({
@@ -292,7 +300,14 @@ const layerAccess = (input: { readonly enabled?: boolean; readonly bobRevoked?: 
     Layer.provide(
       ServerSettings.layerTest({
         collaboratorSharingEnabled: input.enabled ?? true,
-        ownerDisplayName: "Alice Smith",
+        ...(input.ownerDisplayName === null
+          ? {}
+          : { ownerDisplayName: input.ownerDisplayName ?? "Alice Smith" }),
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getDescriptor: Effect.succeed({ label: "YHmac" } as never),
       }),
     ),
     Layer.provide(NodeServices.layer),
@@ -708,6 +723,18 @@ it.effect("lets a collaborator's prompt carry only this thread's files and reada
     expect(yield* send({ context: threadContext("thread:read") })).toBe("allow");
     expect(yield* send({ context: threadContext("thread:secret") })).toBe("deny");
   }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("names a blank owner after this machine, as Settings promises", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    expect(yield* access.attribution({ kind: "owner" })).toEqual({
+      kind: "owner",
+      name: "YHmac",
+      initials: "Y",
+      via: "client",
+    });
+  }).pipe(Effect.provide(layerAccess({ ownerDisplayName: null }))),
 );
 
 it.effect("stamps a person, never the server or an agent acting for someone", () =>
