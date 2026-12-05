@@ -26,7 +26,7 @@ import * as WorkspacePaths from "./WorkspacePaths.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, readdir: vi.fn(actual.readdir) };
+  return { ...actual, readdir: vi.fn(actual.readdir), lstat: vi.fn(actual.lstat) };
 });
 
 const layerTest = Layer.empty.pipe(
@@ -277,6 +277,70 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           .list({ cwd: sharedRoot, directoryPath: "sub" }, sharedRoot)
           .pipe(Effect.flip);
         expect(swapped._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
+    it.effect("refuses a confined index read whose root was swapped for a link while read", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+        );
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        yield* writeTextFile(outside, ".gitignore", "secret.txt\n");
+        yield* writeTextFile(outside, "secret.txt", "needle");
+        yield* writeTextFile(outside, "tracked.txt", "needle");
+        yield* git(outside, ["add", "tracked.txt", ".gitignore"]);
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => vi.mocked(NodeFSP.lstat).mockImplementation(native.lstat)),
+        );
+
+        const reads = {
+          list: (cwd: string) => workspaceEntries.list({ cwd }, sharedRoot).pipe(Effect.asVoid),
+          search: (cwd: string) =>
+            workspaceEntries.search({ cwd, query: "", limit: 100 }, sharedRoot).pipe(Effect.asVoid),
+          searchContents: (cwd: string) =>
+            workspaceEntries
+              .searchContents(
+                {
+                  cwd,
+                  query: "needle",
+                  limit: 100,
+                  caseSensitive: false,
+                  wholeWord: false,
+                  useRegex: false,
+                },
+                sharedRoot,
+              )
+              .pipe(Effect.asVoid),
+          listIgnoredFiles: (cwd: string) =>
+            workspaceEntries.listIgnoredFiles({ cwd }, sharedRoot).pipe(Effect.asVoid),
+        };
+        for (const [name, read] of Object.entries(reads)) {
+          const sub = path.join(sharedRoot, name);
+          yield* fileSystem.makeDirectory(sub);
+          // Swapped after the root was checked, before the index reads it.
+          vi.mocked(NodeFSP.lstat).mockImplementation((async (target: string) => {
+            const stat = await native.lstat(target);
+            if (target === sub) {
+              vi.mocked(NodeFSP.lstat).mockImplementation(native.lstat);
+              await native.rename(sub, `${sub}-moved`);
+              await native.symlink(outside, sub);
+            }
+            return stat;
+          }) as typeof NodeFSP.lstat);
+          expect((yield* Effect.flip(read(sub)))._tag, name).toBe(
+            "WorkspaceEntriesReadDirectoryError",
+          );
+          // A root that already leads outside is refused before it is read.
+          expect((yield* Effect.flip(read(sub)))._tag, name).toBe(
+            "WorkspaceEntriesReadDirectoryError",
+          );
+        }
       }),
     );
 

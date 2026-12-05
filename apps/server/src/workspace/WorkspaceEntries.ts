@@ -110,12 +110,15 @@ export class WorkspaceEntries extends Context.Service<
     ) => Effect.Effect<ProjectListEntriesResult, WorkspaceEntriesError>;
     readonly search: (
       input: ProjectSearchEntriesInput,
+      confineTo?: string,
     ) => Effect.Effect<ProjectSearchEntriesResult, WorkspaceEntriesError>;
     readonly listIgnoredFiles: (
       input: ProjectListIgnoredFilesInput,
+      confineTo?: string,
     ) => Effect.Effect<ProjectListIgnoredFilesResult, WorkspaceEntriesError>;
     readonly searchContents: (
       input: ProjectSearchContentsInput,
+      confineTo?: string,
     ) => Effect.Effect<ProjectSearchContentsResult, WorkspaceEntriesError>;
     readonly refresh: (cwd: string, mode?: "passive") => Effect.Effect<void>;
   }
@@ -318,30 +321,83 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  // An index lists what is under the folder it was built for, so a confined caller's is keyed on
+  // where the folder really is; a root swapped for a link while it was read discards the read.
+  const withinConfinedRoot = <A, E, R>(
+    normalizedCwd: string,
+    confineTo: string | undefined,
+    read: (root: string) => Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | WorkspaceEntriesReadDirectoryError, R> => {
+    if (confineTo === undefined) return read(normalizedCwd);
+    const refused = (cause: unknown) =>
+      new WorkspaceEntriesReadDirectoryError({
+        cwd: normalizedCwd,
+        partialPath: "",
+        parentPath: normalizedCwd,
+        cause,
+      });
+    return Effect.tryPromise({
+      try: async () => {
+        const realRoot = await NodeFSP.realpath(normalizedCwd);
+        if (!isSameOrInsideReal(confineTo, realRoot)) {
+          throw new Error("That folder is not inside a shared folder.");
+        }
+        return { realRoot, used: await NodeFSP.lstat(realRoot) };
+      },
+      catch: refused,
+    }).pipe(
+      Effect.flatMap(({ realRoot, used }) =>
+        read(realRoot).pipe(
+          Effect.flatMap((result) =>
+            Effect.flatMap(
+              Effect.promise(() => stillConfinedTo(confineTo, normalizedCwd, used)),
+              (confined) =>
+                confined
+                  ? Effect.succeed(result)
+                  : Effect.fail(
+                      refused(new Error("That folder moved outside a shared folder while read.")),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+
   const search: WorkspaceEntries["Service"]["search"] = Effect.fn("WorkspaceEntries.search")(
-    function* (input) {
+    function* (input, confineTo) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
       const normalizedQuery = normalizeSearchQuery(input.query, {
         trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
-      markSearched(indexKey, yield* Clock.currentTimeMillis);
-      const result = yield* Effect.gen(function* () {
-        const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-        return yield* searchIndex.search(normalizedQuery, input.limit, input.kind, input.imageOnly);
-      }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
-      if (input.kind === "directory" || input.imageOnly) return result;
-      const worktreeFiles = yield* findNestedWorktreeFiles(
-        normalizedCwd,
-        input.query,
-        result.entries,
+      return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+        Effect.gen(function* () {
+          const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "paths");
+          markSearched(indexKey, yield* Clock.currentTimeMillis);
+          const result = yield* Effect.gen(function* () {
+            const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
+            return yield* searchIndex.search(
+              normalizedQuery,
+              input.limit,
+              input.kind,
+              input.imageOnly,
+            );
+          }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+          if (input.kind === "directory" || input.imageOnly) return result;
+          const worktreeFiles = yield* findNestedWorktreeFiles(
+            root,
+            input.query,
+            result.entries,
+            confineTo,
+          );
+          if (worktreeFiles.length === 0) return result;
+          const entries = [...worktreeFiles, ...result.entries];
+          return {
+            entries: entries.slice(0, input.limit),
+            truncated: result.truncated || entries.length > input.limit,
+          };
+        }),
       );
-      if (worktreeFiles.length === 0) return result;
-      const entries = [...worktreeFiles, ...result.entries];
-      return {
-        entries: entries.slice(0, input.limit),
-        truncated: result.truncated || entries.length > input.limit,
-      };
     },
   );
 
@@ -351,6 +407,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     query: string,
     indexed: ReadonlyArray<ProjectEntry>,
+    confineTo: string | undefined,
   ) {
     // Like the index query, `./src/a.ts` names `src/a.ts`.
     const relativePath = query
@@ -408,7 +465,12 @@ export const make = Effect.gen(function* () {
       Promise.all(
         worktreeRoots.map(async (relativeRoot) => {
           const candidate = `${relativeRoot}/${relativePath}`;
-          const stat = await NodeFSP.stat(path.join(realCwd, candidate)).catch(() => null);
+          const absolute = path.join(realCwd, candidate);
+          if (confineTo !== undefined) {
+            const real = await NodeFSP.realpath(absolute).catch(() => undefined);
+            if (real === undefined || !isSameOrInsideReal(confineTo, real)) return null;
+          }
+          const stat = await NodeFSP.stat(absolute).catch(() => null);
           return stat?.isFile() ? candidate : null;
         }),
       ),
@@ -420,14 +482,18 @@ export const make = Effect.gen(function* () {
 
   const searchContents: WorkspaceEntries["Service"]["searchContents"] = Effect.fn(
     "WorkspaceEntries.searchContents",
-  )(function* (input) {
+  )(function* (input, confineTo) {
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
-    const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "content");
-    markSearched(indexKey, yield* Clock.currentTimeMillis);
-    return yield* Effect.gen(function* () {
-      const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-      return yield* searchIndex.searchContents(input);
-    }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+    return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+      Effect.gen(function* () {
+        const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "content");
+        markSearched(indexKey, yield* Clock.currentTimeMillis);
+        return yield* Effect.gen(function* () {
+          const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
+          return yield* searchIndex.searchContents(input);
+        }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+      }),
+    );
   });
 
   const list: WorkspaceEntries["Service"]["list"] = Effect.fn("WorkspaceEntries.list")(
@@ -692,43 +758,36 @@ export const make = Effect.gen(function* () {
           truncated: false,
         };
       }
-      // The index lists what is under the folder it was built for, so a confined caller's is
-      // keyed on where the folder really is, not on a path whose links may lead elsewhere.
-      const indexRoot =
-        confineTo === undefined
-          ? normalizedCwd
-          : yield* Effect.tryPromise({
-              try: async () => {
-                const realRoot = await NodeFSP.realpath(normalizedCwd);
-                if (!isSameOrInsideReal(confineTo, realRoot)) {
-                  throw new Error("That folder is not inside a shared folder.");
-                }
-                return realRoot;
-              },
-              catch: (cause) =>
-                new WorkspaceEntriesReadDirectoryError({
-                  cwd: normalizedCwd,
-                  partialPath: "",
-                  parentPath: normalizedCwd,
-                  cause,
-                }),
-            });
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(indexRoot, "paths");
-      markSearched(indexKey, yield* Clock.currentTimeMillis);
-      return yield* Effect.gen(function* () {
-        const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-        return yield* searchIndex.list();
-      }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+      return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+        Effect.gen(function* () {
+          const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "paths");
+          markSearched(indexKey, yield* Clock.currentTimeMillis);
+          return yield* Effect.gen(function* () {
+            const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
+            return yield* searchIndex.list();
+          }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+        }),
+      );
     },
   );
 
   const listIgnoredFiles: WorkspaceEntries["Service"]["listIgnoredFiles"] = Effect.fn(
     "WorkspaceEntries.listIgnoredFiles",
-  )(function* (input) {
-    const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+  )(function* (input, confineTo) {
+    return yield* withinConfinedRoot(
+      yield* normalizeWorkspaceRoot(input.cwd),
+      confineTo,
+      (normalizedCwd) => listIgnoredFilesIn(normalizedCwd, input.query),
+    );
+  });
+
+  const listIgnoredFilesIn = Effect.fn("WorkspaceEntries.listIgnoredFilesIn")(function* (
+    normalizedCwd: string,
+    rawQuery: string | undefined,
+  ) {
     // Filter while streaming so files past any output size stay reachable by search,
     // and keep only the first paths in sort order to bound memory.
-    const query = input.query?.toLowerCase() ?? "";
+    const query = rawQuery?.toLowerCase() ?? "";
     let paths: Array<string> = [];
     let truncated = false;
     let pending = Buffer.alloc(0);

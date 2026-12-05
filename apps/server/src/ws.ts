@@ -2745,6 +2745,14 @@ export const layerWsRpc = (
               Effect.orElseSucceed(() => null),
             );
 
+      const notSharedEntriesError = (cwd: string, partialPath = "") =>
+        new WorkspaceEntries.WorkspaceEntriesReadDirectoryError({
+          cwd,
+          partialPath,
+          parentPath: cwd,
+          cause: new Error("That folder is not shared with you."),
+        });
+
       // History may compare folders the thread has left, so each one compared is reviewed too.
       const diffScopeGate = (operation: string) =>
         viewerCollaboratorId === undefined
@@ -3936,7 +3944,12 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsSearchEntries]: (input) =>
-          workspaceEntries.search(input).pipe(
+          collaboratorReadRoot(input.cwd).pipe(
+            Effect.flatMap((root) =>
+              root === null
+                ? Effect.fail(notSharedEntriesError(input.cwd))
+                : workspaceEntries.search(input, root),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectSearchEntriesError({
@@ -3949,7 +3962,12 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsSearchContents]: (input) =>
-          workspaceEntries.searchContents(input).pipe(
+          collaboratorReadRoot(input.cwd).pipe(
+            Effect.flatMap((root) =>
+              root === null
+                ? Effect.fail(notSharedEntriesError(input.cwd))
+                : workspaceEntries.searchContents(input, root),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectSearchContentsError({
@@ -3965,14 +3983,7 @@ export const layerWsRpc = (
           collaboratorReadRoot(input.cwd).pipe(
             Effect.flatMap((root) =>
               root === null
-                ? Effect.fail(
-                    new WorkspaceEntries.WorkspaceEntriesReadDirectoryError({
-                      cwd: input.cwd,
-                      partialPath: input.directoryPath ?? "",
-                      parentPath: input.cwd,
-                      cause: new Error("That folder is not shared with you."),
-                    }),
-                  )
+                ? Effect.fail(notSharedEntriesError(input.cwd, input.directoryPath))
                 : workspaceEntries.list(input, root),
             ),
             Effect.mapError(
@@ -3985,7 +3996,12 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsListIgnoredFiles]: (input) =>
-          workspaceEntries.listIgnoredFiles(input).pipe(
+          collaboratorReadRoot(input.cwd).pipe(
+            Effect.flatMap((root) =>
+              root === null
+                ? Effect.fail(notSharedEntriesError(input.cwd))
+                : workspaceEntries.listIgnoredFiles(input, root),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectListEntriesError({
