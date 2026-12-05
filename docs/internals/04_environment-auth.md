@@ -134,7 +134,7 @@ model.
   on `/mcp`. Each refuses by default, so a new method, endpoint or tool stays owner-only until
   someone scopes it. The HTTP allowlist keys on the group's and endpoint's `identifier`: an
   `HttpApiEndpoint`'s `name` is its constructor's, the same for every endpoint. Only `read` is a
-  security boundary; see [SECURITY.md](../../SECURITY.md#collaborators).
+  security boundary; see [SECURITY.md](../../YHSECURITY.md#collaborators).
 - **The principal is bound end to end, never inferred.** Every `SessionStore` issuance names the
   owner or a collaborator. The collaborator id is signed into session claims and WebSocket tickets
   and stored on the session row; verify, renew, ticket checks and `awaitInvalidation` compare it,

@@ -25,7 +25,7 @@ import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { authLocationFlags, type CliAuthLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as RunningServer from "./runningServer.ts";
 
-/** Said wherever access is granted, in the words SECURITY.md uses. */
+/** Said wherever access is granted, in the words YHSECURITY.md uses. */
 export const COLLABORATOR_TRUST_NOTE =
   "read is read-only. read_fork, write_content and write_full let the collaborator make agents run as you on this machine, so they trust the teammate and are no protection against a malicious one.";
 

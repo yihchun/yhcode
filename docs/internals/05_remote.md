@@ -40,7 +40,7 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   a thread in Full access, both checked in
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) at every run.
 - **A collaborator's link acts as that collaborator.** A Peer Link code minted for a
-  [collaborator](../../SECURITY.md#collaborators) links their environment as them. Every `/mcp` call
+  [collaborator](../../YHSECURITY.md#collaborators) links their environment as them. Every `/mcp` call
   on it resolves through their shares and the tool allowlist in
   [`McpCollaboratorAccess`](../../apps/server/src/mcp/McpCollaboratorAccess.ts), whatever access the
   link was approved at: unlike `linkOrigin`, full access does not unfence it. It never forwards to

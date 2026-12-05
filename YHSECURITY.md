@@ -34,6 +34,52 @@ numbered docs (`00_`–`17_`+).
 - **Telemetry disabled by default.** Upstream analytics endpoints and keys are
   removed and telemetry defaults to off
   ([`AnalyticsService.ts`](./apps/server/src/telemetry/AnalyticsService.ts)).
+- **Collaborators (beta).** A new principal: a named person the owner shares
+  single threads with, who pairs with a pairing link or Peer Link code bound to
+  them. They reach only threads shared with them, and what each share's level
+  allows. `read` runs nothing on the host; every higher level drives the host's
+  agents. See [Collaborators](#collaborators).
+- **Signed asset URLs (amends finding 5 in `SECURITY.md`).** Signed asset URLs
+  last until they expire, except those minted for a collaborator, which are
+  checked again on every use.
+- **`filesystem:read` (amends finding 9 in `SECURITY.md`).** `filesystem:read`
+  covers the whole OS account, except for a collaborator, whose reads stay inside
+  the roots of threads shared with them.
+
+## Collaborators
+
+Collaborators are named people the owner shares single threads with, each share
+at one of four levels. Only `read` is a security boundary:
+
+- **`read`** is real isolation. The collaborator sees the shared thread, its
+  subagents and the files under that thread's project or worktree, and nothing
+  else. Nothing they can do starts a turn, a terminal, a file write, a Git or
+  pull request change, a device or preview action, or speech on the host's
+  keys.
+- **`read_fork`, `write_content` and `write_full`** are not. Each lets the
+  collaborator make an agent run on the host as the host's OS user, with the
+  host's provider credentials and filesystem, and a prompt is enough to steer
+  that agent anywhere its runtime mode allows. Above `read`, YHcode keeps a
+  trusted teammate to their threads and out of host administration (settings,
+  providers, access, relay), stops `write_content` from settling, archiving or
+  deleting the owner's thread, holds their agents to the runtime-mode ceiling
+  the owner sets for them (below Full access they can answer an agent's
+  questions but not approve its tools), and records who sent each prompt. None
+  of that holds against a malicious collaborator. Isolation from one needs a
+  separate OS user, container or VM.
+
+The MCP fence on a shared or collaborator-made thread's agent is cosmetic. It
+keeps T3's own tools for pull requests, issues, other threads, projects and
+linked environments out of the agent's reach, so a teammate doesn't wander into
+them by accident. It is not a boundary: the agent keeps the device tools, and its
+shell runs as the host's OS user with the host's credentials (`gh`, `curl`, the
+filesystem). A way around the fence is not a finding. A collaborator's own MCP
+client, connected over a Peer Link, is different: it acts as the collaborator, so
+its tool list is enforced like the rest of their access.
+
+Unsharing, revoking and turning collaborator sharing off end the collaborator's
+open streams, sockets, downloads and MCP calls at once. Signed asset URLs minted
+for a collaborator are checked again on every use, unlike the owner's.
 
 ## Additional boundaries (fork-specific)
 
@@ -53,6 +99,11 @@ a real finding in YHcode crosses one of these:
 3. **Incomplete offline compromise recovery.** Any pre-recovery session token,
    pairing code, or `pinKey` remaining accepted after `yhcode auth recover` (other
    than the dev-only `T3CODE_DEV_AUTH_TOKEN`).
+4. **Collaborator escape.** A collaborator's session or link reading a thread,
+   project or file that was not shared with them, acting above a share's level
+   through YHcode's own routes, or keeping access after an unshare, a revoke, or
+   collaborator sharing being turned off. For a `read` collaborator, also
+   anything that makes something run on the host.
 
 ## Intended, not vulnerabilities (fork-specific)
 
@@ -80,6 +131,13 @@ a real finding in YHcode crosses one of these:
   mandatory `AES-256` on BoringSSL, `SHA-384` in `key-pin`) and post-quantum
   DPoP (`ES256` in [`dpop.ts`](./packages/shared/src/dpop.ts)) are not targeted
   in `key-pin` `v: 1`.
+- **Collaborators above `read` run the host's agents.** A collaborator above
+  `read` can make the host's agents run as the host's OS user, with the host's
+  provider credentials and filesystem. A prompt they send to an agent with enough
+  access can therefore reach anything that agent can, including YHcode's own data
+  directory and `yhcode auth session issue`. `read_fork`, `write_content` and
+  `write_full` are guardrails for trusted teammates, not isolation from a
+  malicious one; see [Collaborators](#collaborators).
 
 ## Where fork enforcement lives
 
@@ -109,6 +167,11 @@ a real finding in YHcode crosses one of these:
   [`packages/client-runtime/src/connection/onboarding.ts`](./packages/client-runtime/src/connection/onboarding.ts),
   [`packages/client-runtime/src/connection/routes.ts`](./packages/client-runtime/src/connection/routes.ts),
   [`packages/client-runtime/src/connection/resolver.ts`](./packages/client-runtime/src/connection/resolver.ts)
+- Collaborators:
+  [`apps/server/src/collaboration/ThreadAccessService.ts`](./apps/server/src/collaboration/ThreadAccessService.ts),
+  [`apps/server/src/auth/CollaboratorRpcPolicy.ts`](./apps/server/src/auth/CollaboratorRpcPolicy.ts),
+  the HTTP allowlist in [`apps/server/src/auth/http.ts`](./apps/server/src/auth/http.ts),
+  [`apps/server/src/mcp/McpCollaboratorAccess.ts`](./apps/server/src/mcp/McpCollaboratorAccess.ts)
 
 ## Fork internal security docs
 
