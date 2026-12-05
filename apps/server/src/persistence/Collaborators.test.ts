@@ -3,6 +3,7 @@ import { CollaboratorId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { CollaboratorRepository, layer as collaboratorRepositoryLayer } from "./Collaborators.ts";
 import * as Sqlite from "./Sqlite.ts";
@@ -155,3 +156,68 @@ layer("CollaboratorRepository", (it) => {
     }),
   );
 });
+
+it.layer(collaboratorRepositoryLayer.pipe(Layer.provideMerge(Sqlite.layerMemory)))(
+  "CollaboratorRepository with rows this build cannot read",
+  (it) => {
+    it.effect("leaves an unreadable row out, and reads an unreadable fence as the narrowest", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const repository = yield* CollaboratorRepository;
+        yield* repository.create({
+          id: bob,
+          name: "Bob",
+          initials: "B",
+          defaultAccess: "read",
+          createdAt: at(1),
+        });
+        yield* sql`
+          INSERT INTO collaborators (id, name, initials, default_access, created_at, updated_at)
+          VALUES (${carol}, 'Carol', 'C', 'some_future_level', ${at(1)}, ${at(1)})
+        `;
+        yield* sql`
+          INSERT INTO projection_thread_shares (thread_id, collaborator_id, access, granted_at, updated_at)
+          VALUES (${thread}, ${bob}, 'read', ${at(1)}, ${at(1)}),
+            ('thread-2', ${bob}, 'some_future_level', ${at(1)}, ${at(1)})
+        `;
+        const payload = (fence: unknown) =>
+          JSON.stringify({ collaboration: { kind: "collaboration", shares: [], mcpFence: fence } });
+        for (const [threadId, fence] of [
+          ["thread-fenced", { kind: "collaborator", collaboratorId: bob }],
+          ["thread-odd-fence", { kind: "some_future_fence" }],
+        ] as const) {
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              created_at, updated_at, payload_json
+            ) VALUES (
+              ${threadId}, 'project', 'T', 'codex', 'full-access', 'default', ${at(1)}, ${at(1)},
+              ${payload(fence)}
+            )
+          `;
+        }
+
+        const listed = yield* repository.list({ includeRevoked: true });
+        assert.deepStrictEqual(
+          listed.map((collaborator) => collaborator.id),
+          [bob],
+        );
+        const shares = yield* repository.listThreadShares(bob);
+        assert.deepStrictEqual(
+          shares.map((row) => row.threadId),
+          [thread],
+        );
+        assert.deepStrictEqual(yield* repository.listMcpFences, [
+          {
+            threadId: ThreadId.make("thread-fenced"),
+            fence: { kind: "collaborator", collaboratorId: bob },
+          },
+          {
+            threadId: ThreadId.make("thread-odd-fence"),
+            fence: { kind: "thread_subagents", rootThreadId: ThreadId.make("thread-odd-fence") },
+          },
+        ]);
+      }),
+    );
+  },
+);

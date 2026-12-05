@@ -46,10 +46,27 @@ export type CollaboratorThreadShareRow = typeof ThreadShareRow.Type;
 
 const VersionRow = Schema.Struct({ version: NonNegativeInt });
 const WatermarkRow = Schema.Struct({ sequence: NonNegativeInt });
-const FenceRow = Schema.Struct({
-  threadId: ThreadId,
-  fence: Schema.fromJsonString(ThreadMcpFence),
-});
+const decodeCollaboratorRow = Schema.decodeUnknownOption(CollaboratorRow);
+const decodeThreadShareRow = Schema.decodeUnknownOption(ThreadShareRow);
+const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
+const decodeFence = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadMcpFence));
+
+/**
+ * The directory loads at startup, so one row this build cannot read is logged and left out rather
+ * than stopping the server. Leaving a collaborator or share out only takes access away.
+ */
+const keepReadable =
+  <A>(label: string, decode: (row: Record<string, unknown>) => Option.Option<A>) =>
+  (rows: ReadonlyArray<Record<string, unknown>>) =>
+    Effect.forEach(rows, (row) =>
+      Option.match(decode(row), {
+        onSome: (value) => Effect.succeed([value]),
+        onNone: () =>
+          Effect.logWarning(`Skipped an unreadable ${label} row.`, {
+            id: row.id ?? row.threadId,
+          }).pipe(Effect.as([])),
+      }),
+    ).pipe(Effect.map((kept) => kept.flat()));
 
 export type CollaboratorWriteResult =
   | {
@@ -165,14 +182,13 @@ export const make = Effect.gen(function* () {
       created_at AS "createdAt", updated_at AS "updatedAt", revoked_at AS "revokedAt"
     FROM collaborators
   `;
-  const listRows = SqlSchema.findAll({
-    Request: Schema.Boolean,
-    Result: CollaboratorRow,
-    execute: (includeRevoked) =>
-      includeRevoked
-        ? sql`${selectCollaborators} ORDER BY created_at, id`
-        : sql`${selectCollaborators} WHERE revoked_at IS NULL ORDER BY created_at, id`,
-  });
+  const listRows = (includeRevoked: boolean) =>
+    (includeRevoked
+      ? sql<Record<string, unknown>>`${selectCollaborators} ORDER BY created_at, id`
+      : sql<Record<string, unknown>>`
+          ${selectCollaborators} WHERE revoked_at IS NULL ORDER BY created_at, id
+        `
+    ).pipe(Effect.flatMap(keepReadable("collaborator", decodeCollaboratorRow)));
   const findRow = SqlSchema.findOneOption({
     Request: CollaboratorId,
     Result: CollaboratorRow,
@@ -202,17 +218,14 @@ export const make = Effect.gen(function* () {
       WHERE thread_id = ${threadId}
     `,
   });
-  const findCollaboratorShares = SqlSchema.findAll({
-    Request: CollaboratorId,
-    Result: ThreadShareRow,
-    execute: (collaboratorId) => sql`
+  const findCollaboratorShares = (collaboratorId: CollaboratorId) =>
+    sql<Record<string, unknown>>`
       SELECT thread_id AS "threadId", collaborator_id AS "collaboratorId", access AS "access",
         granted_at AS "grantedAt", updated_at AS "updatedAt"
       FROM projection_thread_shares
       WHERE collaborator_id = ${collaboratorId}
       ORDER BY thread_id
-    `,
-  });
+    `.pipe(Effect.flatMap(keepReadable("thread share", decodeThreadShareRow)));
   const findWatermark = SqlSchema.findOneOption({
     Request: CollaboratorId,
     Result: WatermarkRow,
@@ -393,18 +406,28 @@ export const make = Effect.gen(function* () {
       ({ collaboratorIds, sequence }) => advance(collaboratorIds, sequence),
       Effect.mapError(toRepositoryError("advanceCollaboratorVisibilityWatermarks")),
     ),
-    listMcpFences: SqlSchema.findAll({
-      Request: Schema.Void,
-      Result: FenceRow,
-      execute: () => sql`
-        SELECT thread_id AS "threadId",
-          json_extract(payload_json, '$.collaboration.mcpFence') AS fence
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL
-          AND json_valid(payload_json)
-          AND json_extract(payload_json, '$.collaboration.mcpFence') IS NOT NULL
-      `,
-    })(undefined).pipe(
+    // `instr` skips parsing every thread's payload; only shared ones name a fence.
+    listMcpFences: sql<Record<string, unknown>>`
+      SELECT thread_id AS "threadId",
+        json_extract(payload_json, '$.collaboration.mcpFence') AS fence
+      FROM orchestration_v2_projection_threads
+      WHERE deleted_at IS NULL
+        AND instr(payload_json, '"mcpFence"') > 0
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '$.collaboration.mcpFence') IS NOT NULL
+    `.pipe(
+      Effect.flatMap(
+        keepReadable("MCP fence", (row) =>
+          Option.map(decodeThreadId(row.threadId), (threadId) => ({
+            threadId,
+            // A fence this build cannot read keeps the agent to this thread and its subagents.
+            fence: Option.getOrElse(decodeFence(row.fence), (): ThreadMcpFence => ({
+              kind: "thread_subagents",
+              rootThreadId: threadId,
+            })),
+          })),
+        ),
+      ),
       Effect.mapError(toRepositoryError("listMcpFences")),
       Effect.withSpan("CollaboratorRepository.listMcpFences"),
     ),
