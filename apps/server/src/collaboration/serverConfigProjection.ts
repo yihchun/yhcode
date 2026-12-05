@@ -2,58 +2,109 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ProviderInstanceConfigMap,
   type ServerConfig,
+  type ServerProvider,
 } from "@t3tools/contracts";
+
+const pick = <K extends keyof ServerConfig>(
+  config: ServerConfig,
+  keys: ReadonlyArray<K>,
+): Partial<Pick<ServerConfig, K>> =>
+  Object.fromEntries(
+    keys.flatMap((key) => (config[key] === undefined ? [] : [[key, config[key]]])),
+  ) as Partial<Pick<ServerConfig, K>>;
+
+/**
+ * What a collaborator's composer and model picker need from a provider. Account, endpoint, path,
+ * version and usage details stay on the host; auth keeps only whether it is signed in.
+ */
+const projectProvider = (provider: ServerProvider): ServerProvider => ({
+  instanceId: provider.instanceId,
+  driver: provider.driver,
+  ...(provider.displayName === undefined ? {} : { displayName: provider.displayName }),
+  ...(provider.accentColor === undefined ? {} : { accentColor: provider.accentColor }),
+  ...(provider.iconUrl === undefined ? {} : { iconUrl: provider.iconUrl }),
+  ...(provider.badgeLabel === undefined ? {} : { badgeLabel: provider.badgeLabel }),
+  ...(provider.continuation === undefined ? {} : { continuation: provider.continuation }),
+  ...(provider.showInteractionModeToggle === undefined
+    ? {}
+    : { showInteractionModeToggle: provider.showInteractionModeToggle }),
+  ...(provider.reportsContextWindow === undefined
+    ? {}
+    : { reportsContextWindow: provider.reportsContextWindow }),
+  ...(provider.supportedRuntimeModes === undefined
+    ? {}
+    : { supportedRuntimeModes: provider.supportedRuntimeModes }),
+  ...(provider.supportsConversationRollback === undefined
+    ? {}
+    : { supportsConversationRollback: provider.supportsConversationRollback }),
+  enabled: provider.enabled,
+  installed: provider.installed,
+  version: null,
+  status: provider.status,
+  auth: { status: provider.auth.status },
+  checkedAt: provider.checkedAt,
+  ...(provider.availability === undefined ? {} : { availability: provider.availability }),
+  models: provider.models,
+  ...(provider.subProviders === undefined ? {} : { subProviders: provider.subProviders }),
+  ...(provider.modelsRetained === undefined ? {} : { modelsRetained: provider.modelsRetained }),
+  ...(provider.modelsIncomplete === undefined
+    ? {}
+    : { modelsIncomplete: provider.modelsIncomplete }),
+  slashCommands: provider.slashCommands,
+  // A skill's file lives in the owner's home, which the collaborator cannot open anyway.
+  skills: provider.skills.map(({ path: _path, ...skill }) => ({ ...skill, path: skill.name })),
+});
 
 /**
  * What a collaborator's client is told about this host: enough to render shared threads and pick
- * a model, nothing about its folders, keybindings, editors, routes, telemetry or settings. The
+ * a model, nothing about its folders, keybindings, editors, routes, accounts, telemetry or
+ * settings. An allowlist, so a new config field stays on the host until someone decides. The
  * required fields carry neutral values so older clients still decode it.
  */
-export const projectServerConfigForCollaborator = (config: ServerConfig): ServerConfig => {
-  const {
-    hostname: _hostname,
-    remoteOpenTargets: _remoteOpenTargets,
-    directEndpoints: _directEndpoints,
-    scratchWorkspaceRoot: _scratchWorkspaceRoot,
-    newProjectsRoot: _newProjectsRoot,
-    lastEventLoopStall: _lastEventLoopStall,
-    managedPolicy: _managedPolicy,
-    ...rest
-  } = config;
-  return {
-    ...rest,
-    cwd: "~",
-    keybindingsConfigPath: "~",
-    keybindings: [],
-    issues: [],
-    availableEditors: [],
-    providers: config.providers.map(
-      ({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider,
-    ),
-    observability: {
-      logsDirectoryPath: "~",
-      localTracingEnabled: false,
-      otlpTracesEnabled: false,
-      otlpMetricsEnabled: false,
-      otlpLogsEnabled: false,
-    },
-    settings: {
-      ...DEFAULT_SERVER_SETTINGS,
-      // Clients resolve which instances are on from settings; without this the default settings
-      // leave only Codex and Claude on, and a shared thread's composer falls back to one of them.
-      providerInstances: Object.fromEntries(
-        config.providers.map((provider) => [
-          provider.instanceId,
-          { driver: provider.driver, enabled: provider.enabled },
-        ]),
-      ) satisfies ProviderInstanceConfigMap,
-      collaboratorSharingEnabled: true,
-      ...(config.settings.ownerDisplayName === undefined
-        ? {}
-        : { ownerDisplayName: config.settings.ownerDisplayName }),
-      ...(config.settings.ownerInitials === undefined
-        ? {}
-        : { ownerInitials: config.settings.ownerInitials }),
-    },
-  };
-};
+export const projectServerConfigForCollaborator = (config: ServerConfig): ServerConfig => ({
+  environment: config.environment,
+  auth: config.auth,
+  cwd: "~",
+  keybindingsConfigPath: "~",
+  keybindings: [],
+  issues: [],
+  providers: config.providers.map(projectProvider),
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "~",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+    otlpLogsEnabled: false,
+  },
+  settings: {
+    ...DEFAULT_SERVER_SETTINGS,
+    // Clients resolve which instances are on from settings; without this the default settings
+    // leave only Codex and Claude on, and a shared thread's composer falls back to one of them.
+    providerInstances: Object.fromEntries(
+      config.providers.map((provider) => [
+        provider.instanceId,
+        { driver: provider.driver, enabled: provider.enabled },
+      ]),
+    ) satisfies ProviderInstanceConfigMap,
+    collaboratorSharingEnabled: true,
+    ...(config.settings.ownerDisplayName === undefined
+      ? {}
+      : { ownerDisplayName: config.settings.ownerDisplayName }),
+    ...(config.settings.ownerInitials === undefined
+      ? {}
+      : { ownerInitials: config.settings.ownerInitials }),
+  },
+  // Wire capabilities the shared-thread views read.
+  ...pick(config, [
+    "shellResumeCompletionMarker",
+    "shellThreadFamilies",
+    "threadLinkMetadata",
+    "shellOlderSettled",
+    "threadResumeCompletionMarker",
+    "threadSnapshotPagination",
+    "threadFind",
+    "threadFindProgressive",
+    "serverTime",
+  ]),
+});

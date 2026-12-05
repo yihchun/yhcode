@@ -22,6 +22,23 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
         instanceId: "codex",
         driver: "codex",
         enabled: true,
+        installed: true,
+        version: "0.99.1-owner",
+        status: "ready",
+        checkedAt: "2026-12-05T00:00:00.000Z",
+        message: "Signed in as owner@example.com",
+        auth: {
+          status: "authenticated",
+          email: "owner@example.com",
+          endpoint: "https://llm.internal.example",
+          profileId: "profile-owner",
+          workspaceId: "workspace-owner",
+        },
+        runtimePaths: { homePath: "/Users/owner/.codex", shadowHomePath: null },
+        models: [],
+        slashCommands: [{ name: "review" }],
+        skills: [{ name: "deploy", path: "/Users/owner/.codex/skills/deploy", enabled: true }],
+        usageLimits: { windows: [] },
         workspaceSnapshots: [{ cwd: "/Users/owner/secret" }],
       },
     ],
@@ -36,10 +53,37 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
   } as unknown as ServerConfig;
   const projected = projectServerConfigForCollaborator(config);
   const wire = JSON.stringify(projected);
-  for (const secret of ["/Users/owner", "owners-mac", "10.0.0.2", "cursor", "otel", "mod+k"]) {
+  for (const secret of [
+    "/Users/owner",
+    "owners-mac",
+    "10.0.0.2",
+    "cursor",
+    "otel",
+    "mod+k",
+    "owner@example.com",
+    "llm.internal.example",
+    "profile-owner",
+    "workspace-owner",
+    "0.99.1-owner",
+    "usageLimits",
+  ]) {
     expect(wire).not.toContain(secret);
   }
-  expect(projected.providers).toEqual([{ instanceId: "codex", driver: "codex", enabled: true }]);
+  expect(projected.providers).toEqual([
+    {
+      instanceId: "codex",
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-05T00:00:00.000Z",
+      models: [],
+      slashCommands: [{ name: "review" }],
+      skills: [{ name: "deploy", path: "deploy", enabled: true }],
+    },
+  ]);
   expect(projected.settings.ownerDisplayName).toBe("Alice");
   expect(projected.threadFind).toBe(true);
 });
@@ -47,8 +91,8 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
 it("keeps the host's enabled instances on, so a shared thread's composer keeps its provider", () => {
   const config = {
     providers: [
-      { instanceId: "devReplay", driver: "devReplay", enabled: true },
-      { instanceId: "codex", driver: "codex", enabled: false },
+      { instanceId: "devReplay", driver: "devReplay", enabled: true, auth: {}, skills: [] },
+      { instanceId: "codex", driver: "codex", enabled: false, auth: {}, skills: [] },
     ],
     observability: {},
     settings: DEFAULT_SERVER_SETTINGS,
