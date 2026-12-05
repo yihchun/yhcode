@@ -127,8 +127,13 @@ export class WorkspaceFileSystem extends Context.Service<
       input: FilesystemGetMetadataInput,
     ) => Effect.Effect<FilesystemGetMetadataResult>;
 
+    /**
+     * With `confineTo`, a real folder path, the file actually opened must lie inside it: a caller
+     * that checked the path earlier binds that check to this read.
+     */
     readonly readFile: (
       input: ProjectReadFileInput,
+      confineTo?: string,
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -395,7 +400,7 @@ export const make = Effect.gen(function* () {
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
-  )(function* (input) {
+  )(function* (input, confineTo) {
     const target = yield* resolveReadTarget(input);
     const absentResult = {
       relativePath: target.relativePath,
@@ -406,7 +411,10 @@ export const make = Effect.gen(function* () {
     };
     const realTargetPath = target.realTargetPath;
     if (realTargetPath === null) return absentResult;
-    if (yield* isServerInternalPath(realTargetPath)) {
+    if (
+      (confineTo !== undefined && !isInsideRealRoot(confineTo, realTargetPath)) ||
+      (yield* isServerInternalPath(realTargetPath))
+    ) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -419,7 +427,10 @@ export const make = Effect.gen(function* () {
         try: () =>
           NodeFSP.open(
             realTargetPath,
-            NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NONBLOCK ?? 0),
+            NodeFS.constants.O_RDONLY |
+              (NodeFS.constants.O_NONBLOCK ?? 0) |
+              // A confined read opened its checked real path; a link put there since is refused.
+              (confineTo === undefined ? 0 : (NodeFS.constants.O_NOFOLLOW ?? 0)),
           ),
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({

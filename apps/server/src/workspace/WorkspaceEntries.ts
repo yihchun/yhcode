@@ -102,8 +102,10 @@ export class WorkspaceEntries extends Context.Service<
     readonly browse: (
       input: FilesystemBrowseInput,
     ) => Effect.Effect<FilesystemBrowseResult, WorkspaceEntriesBrowseError>;
+    /** With `confineTo`, a real folder path, a listed folder and its links must stay inside it. */
     readonly list: (
       input: ProjectListEntriesInput,
+      confineTo?: string,
     ) => Effect.Effect<ProjectListEntriesResult, WorkspaceEntriesError>;
     readonly search: (
       input: ProjectSearchEntriesInput,
@@ -428,7 +430,7 @@ export const make = Effect.gen(function* () {
   });
 
   const list: WorkspaceEntries["Service"]["list"] = Effect.fn("WorkspaceEntries.list")(
-    function* (input) {
+    function* (input, confineTo) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
       if (input.directoryPath !== undefined) {
         const directoryPath = input.directoryPath;
@@ -462,13 +464,16 @@ export const make = Effect.gen(function* () {
             // `filesystem:read` covers the whole OS account, so links may lead out of the
             // root, but not onto a share: Windows signs in to it with the user's credentials.
             const isListable = (resolved: string) =>
-              isSameOrInside(root, resolved)
+              (confineTo === undefined || isSameOrInside(confineTo, resolved)) &&
+              (isSameOrInside(root, resolved)
                 ? !path.relative(root, resolved).split(path.sep).includes(".git")
-                : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git");
+                : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git"));
             const directory = await NodeFSP.realpath(target.absolutePath);
             const relative = path.relative(root, directory);
             if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {
-              throw new Error("Directory must not be a network share or inside .git.");
+              throw new Error(
+                "Directory must not be a network share, inside .git, or outside a shared folder.",
+              );
             }
             const children = await NodeFSP.readdir(directory, { withFileTypes: true });
             // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.

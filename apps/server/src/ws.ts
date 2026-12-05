@@ -2715,6 +2715,20 @@ export const layerWsRpc = (
               ),
             );
 
+      // The policy checked a collaborator's path before the call; reading inside the shared root
+      // it names binds that check to what is opened. Undefined for the owner, null when refused.
+      const collaboratorReadRoot = (cwd: string): Effect.Effect<string | null | undefined> =>
+        viewerCollaboratorId === undefined
+          ? Effect.undefined
+          : withCollaboration(
+              ThreadAccessService.ThreadAccessService.pipe(
+                Effect.flatMap((access) => access.visibleRootFor(viewerCollaboratorId, cwd)),
+              ),
+            ).pipe(
+              Effect.map((root) => (Option.isSome(root) ? root.value.rootPath : null)),
+              Effect.orElseSucceed(() => null),
+            );
+
       // History may compare folders the thread has left, so each one compared is reviewed too.
       const diffScopeGate = (operation: string) =>
         viewerCollaboratorId === undefined
@@ -3914,7 +3928,19 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsListEntries]: (input) =>
-          workspaceEntries.list(input).pipe(
+          collaboratorReadRoot(input.cwd).pipe(
+            Effect.flatMap((root) =>
+              root === null
+                ? Effect.fail(
+                    new WorkspaceEntries.WorkspaceEntriesReadDirectoryError({
+                      cwd: input.cwd,
+                      partialPath: input.directoryPath ?? "",
+                      parentPath: input.cwd,
+                      cause: new Error("That folder is not shared with you."),
+                    }),
+                  )
+                : workspaceEntries.list(input, root),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectListEntriesError({
@@ -3936,7 +3962,17 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsReadFile]: (input) =>
-          workspaceFileSystem.readFile(input).pipe(
+          collaboratorReadRoot(input.cwd).pipe(
+            Effect.flatMap((root) =>
+              root === null
+                ? Effect.fail(
+                    new WorkspacePaths.WorkspacePathOutsideRootError({
+                      workspaceRoot: input.cwd,
+                      relativePath: input.relativePath,
+                    }),
+                  )
+                : workspaceFileSystem.readFile(input, root),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectReadFileError({

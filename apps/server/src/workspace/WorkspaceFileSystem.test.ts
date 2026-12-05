@@ -627,6 +627,17 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const inside = yield* workspaceFileSystem.readFile({ cwd, relativePath: "inside.md" });
           expect(inside.readOnly).toBeUndefined();
 
+          // A collaborator's read is confined to the shared root it was checked against.
+          const sharedRoot = yield* fileSystem.realPath(cwd);
+          const confined = yield* workspaceFileSystem
+            .readFile({ cwd, relativePath: "_files/specs/design.md" }, sharedRoot)
+            .pipe(Effect.flip);
+          expect(confined._tag).toBe("WorkspacePathOutsideRootError");
+          expect(
+            (yield* workspaceFileSystem.readFile({ cwd, relativePath: "inside.md" }, sharedRoot))
+              .contents,
+          ).toBe("inside\n");
+
           const missing = yield* workspaceFileSystem.readFile({
             cwd,
             relativePath: "_files/missing/t3.json",

@@ -202,6 +202,21 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           entries: [{ path: "outside-link/outside.txt", kind: "file" }],
           truncated: false,
         });
+
+        // A collaborator's listing stays inside the shared root it was checked against.
+        const sharedRoot = yield* fileSystem.realPath(cwd);
+        const confined = yield* workspaceEntries.list({ cwd, directoryPath: "" }, sharedRoot);
+        expect(confined.entries.map((entry) => entry.path).toSorted()).toEqual([
+          "link.txt",
+          "linkdir",
+          "real.txt",
+          "realdir",
+        ]);
+        expect(
+          (yield* workspaceEntries
+            .list({ cwd, directoryPath: "outside-link" }, sharedRoot)
+            .pipe(Effect.flip))._tag,
+        ).toBe("WorkspaceEntriesReadDirectoryError");
       }),
     );
 
