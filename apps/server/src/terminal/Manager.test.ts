@@ -248,6 +248,16 @@ const historyLogPath = (logsDir: string, threadId = "thread-1") =>
     Effect.map(({ join }) => join(logsDir, `terminal_${Base64Url.encode(threadId)}.log`)),
   );
 
+/** Records that the history at `historyPath` was written where `openInput` opens by default. */
+const recordHistoryFolder = (historyPath: string) =>
+  Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) =>
+    fs.writeFileString(
+      historyPath.replace(/\.log$/, ".cwd"),
+      JSON.stringify({ cwd: process.cwd(), worktreePath: null }),
+    ),
+  );
+const histories = (names: ReadonlyArray<string>) => names.filter((name) => name.endsWith(".log"));
+
 interface CreateManagerOptions {
   shellResolver?: () => string;
   env?: NodeJS.ProcessEnv;
@@ -752,6 +762,28 @@ it.layer(
 
       yield* manager.close({ threadId: "thread-1" }, () => Effect.void);
       expect(yield* manager.getSessionMetadata("thread-1", "second")).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("replays a terminal's history only in the folder it was written in", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const here = openInput({ cwd: process.cwd() });
+      const elsewhere = openInput({ cwd: baseDir });
+      const closeTerminal = manager.close({ threadId: "thread-1" });
+      yield* manager.open(here);
+      ptyAdapter.processes[0]!.emitData("private\n");
+      yield* closeTerminal;
+      expect((yield* manager.open(here)).history).toBe("private\n");
+      yield* closeTerminal;
+
+      expect((yield* manager.open(elsewhere)).history).toBe("");
+      ptyAdapter.processes[2]!.emitData("shared\n");
+      // Reopened here without closing, which keeps the session and replaces its shell.
+      yield* manager.open(here);
+      ptyAdapter.processes[3]!.emitData("private again\n");
+      yield* closeTerminal;
+      expect((yield* manager.open(elsewhere)).history).toBe("");
     }),
   );
 
@@ -2271,6 +2303,7 @@ it.layer(
         const path = yield* historyLogPath(logsDir);
         yield* fs.makeDirectory(logsDir, { recursive: true });
         yield* fs.writeFileString(path, persisted);
+        yield* recordHistoryFolder(path);
         expect((yield* manager.open(openInput())).history).toBe(restored);
         expect(yield* fs.readFileString(path)).toBe(restored);
       }
@@ -2292,7 +2325,9 @@ it.layer(
               .writeFileString(path, data, options)
               .pipe(
                 Effect.tap(() =>
-                  data.length > 0 ? Queue.offer(writes, Buffer.byteLength(data)) : Effect.void,
+                  data.length > 0 && path.endsWith(".log")
+                    ? Queue.offer(writes, Buffer.byteLength(data))
+                    : Effect.void,
                 ),
               ),
         }),
@@ -2335,6 +2370,7 @@ it.layer(
         const recoveredPath = yield* historyLogPath(recovered.logsDir);
         yield* fs.makeDirectory(recovered.logsDir, { recursive: true });
         yield* fs.writeFileString(recoveredPath, persisted);
+        yield* recordHistoryFolder(recoveredPath);
         const snapshot = yield* recovered.manager.open(openInput());
         expect(snapshot.status).toBe("running");
         expect(snapshot.history).toBe(expected);
@@ -2342,7 +2378,7 @@ it.layer(
         expect(yield* fs.readFileString(recoveredPath)).toBe(
           failure === undefined ? expected : persisted,
         );
-        expect(yield* fs.readDirectory(recovered.logsDir)).toHaveLength(1);
+        expect(histories(yield* fs.readDirectory(recovered.logsDir))).toHaveLength(1);
       }
       yield* manager.close({ threadId: "thread-1" });
       expect((yield* manager.open(openInput())).history).toBe(expected);
@@ -2370,7 +2406,11 @@ it.layer(
             return fs
               .writeFileString(path, data, options)
               .pipe(
-                Effect.tap(() => (data.length > 0 ? Queue.offer(writes, undefined) : Effect.void)),
+                Effect.tap(() =>
+                  data.length > 0 && path.endsWith(".log")
+                    ? Queue.offer(writes, undefined)
+                    : Effect.void,
+                ),
               );
           },
         }),
@@ -2849,6 +2889,7 @@ it.layer(
       const logPath = yield* historyLogPath(logsDir, threadId);
       yield* fs.makeDirectory(logsDir, { recursive: true });
       yield* fs.writeFileString(logPath, "before upgrade\n");
+      yield* recordHistoryFolder(logPath);
 
       expect((yield* manager.open(openInput({ threadId }))).history).toBe("before upgrade\n");
       // A long terminal id pushes only this terminal's name past the limit, so the thread's
@@ -2904,9 +2945,11 @@ it.layer(
       yield* manager.open(openInput({ threadId, terminalId }));
       ptyAdapter.processes[0]!.emitData("setup output\n");
       yield* manager.close({ threadId, terminalId });
+      // The history and the record of its folder.
       const names = yield* fs.readDirectory(logsDir);
-      expect(names).toHaveLength(1);
-      expect(Buffer.byteLength(names[0]!)).toBeLessThanOrEqual(143);
+      expect(names).toHaveLength(2);
+      expect(histories(names)).toHaveLength(1);
+      for (const name of names) expect(Buffer.byteLength(name)).toBeLessThanOrEqual(143);
       expect((yield* manager.open(openInput({ threadId, terminalId }))).history).toBe(
         "setup output\n",
       );
@@ -2916,9 +2959,9 @@ it.layer(
       );
       ptyAdapter.processes[2]!.emitData("other output\n");
       yield* manager.close({ threadId: otherThread, terminalId });
-      expect(yield* fs.readDirectory(logsDir)).toHaveLength(2);
+      expect(yield* fs.readDirectory(logsDir)).toHaveLength(4);
       yield* manager.close({ threadId, terminalId, deleteHistory: true });
-      expect(yield* fs.readDirectory(logsDir)).toHaveLength(1);
+      expect(yield* fs.readDirectory(logsDir)).toHaveLength(2);
       yield* manager.close({ threadId: otherThread, deleteHistory: true });
       expect(yield* fs.readDirectory(logsDir)).toEqual([]);
     }),
@@ -2928,31 +2971,32 @@ it.layer(
     { source: "encoded", terminalId: DEFAULT_TERMINAL_ID },
     { source: "encoded", terminalId: "setup-setup-worktree-2" },
     { source: "sanitized", terminalId: DEFAULT_TERMINAL_ID },
-  ])("migrates oversized $source history for $terminalId", ({ source, terminalId }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { manager, logsDir } = yield* createManager();
-      const threadId = "m".repeat(100);
-      const oldPath =
-        source === "encoded"
-          ? path.join(
-              logsDir,
-              `terminal_${Base64Url.encode(threadId)}${terminalId === DEFAULT_TERMINAL_ID ? "" : `_${Base64Url.encode(terminalId)}`}.log`,
-            )
-          : path.join(logsDir, `${threadId}.log`);
-      yield* fs.writeFileString(oldPath, "old output\n");
-      expect((yield* manager.open(openInput({ threadId, terminalId }))).history).toBe(
-        "old output\n",
-      );
-      const names = yield* fs.readDirectory(logsDir);
-      expect(names).toHaveLength(1);
-      expect(Buffer.byteLength(names[0]!)).toBeLessThanOrEqual(143);
-      expect(yield* fs.exists(oldPath)).toBe(false);
-      expect(yield* fs.readFileString(path.join(logsDir, names[0]!))).toBe("old output\n");
-      yield* manager.close({ threadId, terminalId, deleteHistory: true });
-      expect(yield* fs.readDirectory(logsDir)).toEqual([]);
-    }),
+  ])(
+    "drops oversized $source history saved before folders were recorded, for $terminalId",
+    ({ source, terminalId }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { manager, logsDir } = yield* createManager();
+        const threadId = "m".repeat(100);
+        const oldPath =
+          source === "encoded"
+            ? path.join(
+                logsDir,
+                `terminal_${Base64Url.encode(threadId)}${terminalId === DEFAULT_TERMINAL_ID ? "" : `_${Base64Url.encode(terminalId)}`}.log`,
+              )
+            : path.join(logsDir, `${threadId}.log`);
+        yield* fs.writeFileString(oldPath, "old output\n");
+        expect((yield* manager.open(openInput({ threadId, terminalId }))).history).toBe("");
+        // Only the record of the folder it now runs in.
+        const names = yield* fs.readDirectory(logsDir);
+        expect(names).toHaveLength(1);
+        expect(names[0]!.endsWith(".cwd")).toBe(true);
+        expect(Buffer.byteLength(names[0]!)).toBeLessThanOrEqual(143);
+        expect(yield* fs.exists(oldPath)).toBe(false);
+        yield* manager.close({ threadId, terminalId, deleteHistory: true });
+        expect(yield* fs.readDirectory(logsDir)).toEqual([]);
+      }),
   );
 
   it.effect.each(["terminal", "thread"] as const)(
@@ -3001,7 +3045,7 @@ it.layer(
   it.effect("retains encoded history if migration cannot write the bounded file", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      let failNextWrite = true;
+      let failNextWrite = false;
       const limited = FileSystem.FileSystem.of({
         ...fs,
         writeFileString: (filePath, data, options) => {
@@ -3025,12 +3069,19 @@ it.layer(
         Effect.provideService(FileSystem.FileSystem, limited),
       );
       const threadId = "f".repeat(100);
+      // Recorded in this folder, with only an older copy of its history left.
+      yield* manager.open(openInput({ threadId }));
+      yield* manager.close({ threadId });
+      for (const name of histories(yield* fs.readDirectory(logsDir))) {
+        yield* fs.remove(`${logsDir}/${name}`);
+      }
       const oldPath = yield* historyLogPath(logsDir, threadId);
       yield* fs.writeFileString(oldPath, "preserve me\n");
+      failNextWrite = true;
 
       expect(Exit.isFailure(yield* Effect.exit(manager.open(openInput({ threadId }))))).toBe(true);
       expect(yield* fs.readFileString(oldPath)).toBe("preserve me\n");
-      expect(yield* fs.readDirectory(logsDir)).toHaveLength(1);
+      expect(histories(yield* fs.readDirectory(logsDir))).toHaveLength(1);
       expect((yield* manager.open(openInput({ threadId }))).history).toBe("preserve me\n");
     }),
   );
@@ -3042,6 +3093,7 @@ it.layer(
       const legacyPath = path.join(logsDir, "thread-1.log");
       const nextPath = yield* historyLogPath(logsDir);
       yield* writeFileString(legacyPath, "legacy-line\n");
+      yield* recordHistoryFolder(nextPath);
 
       const snapshot = yield* manager.open(openInput());
 

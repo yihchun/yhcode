@@ -2281,6 +2281,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     ]),
   ];
 
+  // Records the folder a history was written in, so a reopen elsewhere never replays it. Named
+  // like the history itself, so it fits the same filename limit.
+  const workspaceRecordPath = (threadId: string, terminalId: string) =>
+    historyPath(threadId, terminalId).replace(/\.log$/, ".cwd");
+  const workspaceRecord = (cwd: string, worktreePath: string | null) =>
+    JSON.stringify({ cwd, worktreePath });
+
   const historyExists = (filePath: string) => {
     const name = path.basename(filePath);
     // An oversized old path can itself fail on access. Directory entries also
@@ -2745,27 +2752,50 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
   });
 
+  /** Whether every copy of the history, and the record of its folder, is gone. */
   const deleteHistory = Effect.fn("terminal.deleteHistory")(function* (
     threadId: string,
     terminalId: string,
   ) {
-    yield* Effect.forEach(
-      historyPaths(threadId, terminalId),
+    const removed = yield* Effect.forEach(
+      [...historyPaths(threadId, terminalId), workspaceRecordPath(threadId, terminalId)],
       (filePath) =>
         Effect.gen(function* () {
           if (yield* historyExists(filePath)) {
             yield* fileSystem.remove(filePath, { force: true });
           }
+          return true;
         }).pipe(
           Effect.catch((error) =>
             Effect.logWarning("failed to delete terminal history", {
               threadId,
               terminalId,
               error,
-            }),
+            }).pipe(Effect.as(false)),
           ),
         ),
-      { discard: true },
+    );
+    return removed.every(Boolean);
+  });
+
+  /**
+   * Starts a terminal's history over in this folder. The folder is recorded only once every copy
+   * of the old history is gone, so a failure leaves that history under its own folder or none.
+   */
+  const restartHistoryIn = Effect.fn("terminal.restartHistoryIn")(function* (
+    threadId: string,
+    terminalId: string,
+    record: string,
+  ) {
+    if (!(yield* deleteHistory(threadId, terminalId))) return;
+    yield* fileSystem.writeFileString(workspaceRecordPath(threadId, terminalId), record).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("failed to record terminal history folder", {
+          threadId,
+          terminalId,
+          error,
+        }),
+      ),
     );
   });
 
@@ -2780,7 +2810,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       entries.filter(
         (name) =>
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
-          threadParts.some((part) => name === `${part}.log` || name.startsWith(`${part}_`)),
+          threadParts.some(
+            (part) =>
+              name === `${part}.log` || name === `${part}.cwd` || name.startsWith(`${part}_`),
+          ),
       ),
       (name) =>
         fileSystem.remove(path.join(logsDir, name), { force: true }).pipe(
@@ -3613,7 +3646,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
-      const inherited = yield* readHistory(input.threadId, terminalId);
+      const record = workspaceRecord(input.cwd, input.worktreePath ?? null);
+      const recorded = yield* fileSystem
+        .readFileString(workspaceRecordPath(input.threadId, terminalId))
+        .pipe(Effect.option);
+      // History from another folder, or saved before folders were recorded, is not replayed:
+      // whoever may see this folder's terminal may not have seen that one.
+      const inherited =
+        Option.getOrUndefined(recorded) === record
+          ? yield* readHistory(input.threadId, terminalId)
+          : yield* restartHistoryIn(input.threadId, terminalId, record).pipe(
+              Effect.as(new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit)),
+            );
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
@@ -3689,10 +3733,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const runtimeEnvChanged = !Equal.equals(currentRuntimeEnv, nextRuntimeEnv);
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
-    const launchContextChanged =
-      liveSession.cwd !== input.cwd ||
-      runtimeEnvChanged ||
-      liveSession.worktreePath !== nextWorktreePath;
+    const folderChanged =
+      liveSession.cwd !== input.cwd || liveSession.worktreePath !== nextWorktreePath;
+    const launchContextChanged = folderChanged || runtimeEnvChanged;
 
     if (launchContextChanged) {
       yield* stopProcess(liveSession);
@@ -3705,6 +3748,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.pendingProcessEventIndex = 0;
       liveSession.processEventDrainRunning = false;
       yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+      if (folderChanged) {
+        yield* restartHistoryIn(
+          liveSession.threadId,
+          liveSession.terminalId,
+          workspaceRecord(liveSession.cwd, liveSession.worktreePath),
+        );
+      }
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.worktreePath = nextWorktreePath;
