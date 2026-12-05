@@ -361,6 +361,7 @@ import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
+const isVcsRepositoryDetectionError = Schema.is(VcsRepositoryDetectionError);
 
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
@@ -2692,6 +2693,28 @@ export const layerWsRpc = (
         });
       };
 
+      // Checkpoints snapshot the whole repository, so a thread's diffs are reviewed like it is.
+      const threadDiffRead = <A, E, R>(
+        operation: string,
+        threadId: ThreadId,
+        read: Effect.Effect<A, E, R>,
+      ) =>
+        viewerCollaboratorId === undefined
+          ? read
+          : threadWorkspaceRoot(threadId).pipe(
+              Effect.flatMap((root) =>
+                root === undefined
+                  ? Effect.fail(
+                      new VcsRepositoryDetectionError({
+                        operation,
+                        cwd: "",
+                        detail: "This thread has no workspace.",
+                      }),
+                    )
+                  : reviewRead(operation, root, read),
+              ),
+            );
+
       const removeWorktree = (input: VcsRemoveWorktreeInput) =>
         // A thread's worktree may be a task folder: its repositories' worktrees go with it.
         taskFolders
@@ -2842,21 +2865,33 @@ export const layerWsRpc = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: (input) =>
-          checkpointDiffQuery.getTurnDiff(input).pipe(
+          threadDiffRead(
+            "CheckpointDiffQuery.getTurnDiff",
+            input.threadId,
+            checkpointDiffQuery.getTurnDiff(input),
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationGetTurnDiffError({
-                  message: "Failed to load turn diff",
+                  message: isVcsRepositoryDetectionError(cause)
+                    ? "This repository is larger than the folder shared with you."
+                    : "Failed to load turn diff",
                   cause,
                 }),
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: (input) =>
-          checkpointDiffQuery.getFullThreadDiff(input).pipe(
+          threadDiffRead(
+            "CheckpointDiffQuery.getFullThreadDiff",
+            input.threadId,
+            checkpointDiffQuery.getFullThreadDiff(input),
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationGetFullThreadDiffError({
-                  message: "Failed to load full thread diff",
+                  message: isVcsRepositoryDetectionError(cause)
+                    ? "This repository is larger than the folder shared with you."
+                    : "Failed to load full thread diff",
                   cause,
                 }),
             ),

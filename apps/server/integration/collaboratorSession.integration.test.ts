@@ -621,7 +621,7 @@ it.live(
         { bearer: owner, json: { name: "Ada Reader", defaultAccess: "read" } },
       );
       const collaboratorId = added.body.collaborator!.id;
-      yield* shareProjectThread("app", app, collaboratorId);
+      const appThread = yield* shareProjectThread("app", app, collaboratorId);
       const pairing = yield* http<{ readonly credential: string }>(
         origin,
         "POST",
@@ -674,10 +674,39 @@ it.live(
         Effect.exit,
       );
       assert.isTrue(Exit.isFailure(commitsBelow));
+      // Checkpoints snapshot the whole repository too, so neither are the thread's diffs.
+      const failureMessage = (exit: Exit.Exit<unknown, unknown>) =>
+        Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : undefined;
+      assert.include(
+        failureMessage(
+          yield* readerRpc[ORCHESTRATION_V2_WS_METHODS.getTurnDiff]({
+            threadId: appThread,
+            fromTurnCount: 0,
+            toTurnCount: 1,
+          }).pipe(Effect.exit),
+        ),
+        "larger than the folder shared with you",
+      );
+      assert.include(
+        failureMessage(
+          yield* readerRpc[ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]({
+            threadId: appThread,
+            toTurnCount: 1,
+          }).pipe(Effect.exit),
+        ),
+        "larger than the folder shared with you",
+      );
       // Shared at the repository's root, it can be.
       const repoThread = yield* shareProjectThread("repo", repo, collaboratorId);
       const wholeRepoReview = yield* readerRpc[WS_METHODS.reviewGetDiffPreview]({ cwd: repo });
       assert.isAbove(wholeRepoReview.sources.length, 0);
+      const wholeRepoDiff = failureMessage(
+        yield* readerRpc[ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]({
+          threadId: repoThread,
+          toTurnCount: 1,
+        }).pipe(Effect.exit),
+      );
+      assert.notInclude(wholeRepoDiff ?? "", "larger than the folder shared with you");
       const wholeRepoStatus = yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: repo });
       assert.deepEqual(
         wholeRepoStatus.workingTree.files.map((file) => file.path),
