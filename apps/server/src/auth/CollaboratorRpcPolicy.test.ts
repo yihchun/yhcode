@@ -108,12 +108,20 @@ const makeHarness = Effect.gen(function* () {
 
 type StoredTerminal = Option.Option<{ readonly cwd: string; readonly worktreePath: string | null }>;
 
-const gateFor = (terminal?: Ref.Ref<StoredTerminal>) =>
+const gateFor = (
+  terminal?: Ref.Ref<StoredTerminal>,
+  /** Every terminal on the thread, for a call that names none. */
+  threadTerminals: ReadonlyArray<Option.Option.Value<StoredTerminal>> = [],
+) =>
   Effect.gen(function* () {
     const access = yield* ThreadAccessService;
     const collaborators = yield* CollaboratorService;
-    return makeCollaboratorRpcGate(bob, access, collaborators, () =>
-      terminal === undefined ? Effect.succeedNone : Ref.get(terminal),
+    return makeCollaboratorRpcGate(bob, access, collaborators, (_threadId, terminalId) =>
+      terminalId === undefined
+        ? Effect.succeed(threadTerminals)
+        : terminal === undefined
+          ? Effect.succeed([])
+          : Ref.get(terminal).pipe(Effect.map(Option.toArray)),
     );
   });
 
@@ -409,6 +417,58 @@ it.effect("reaches a running terminal only while it still runs in the thread's w
       Option.some({ cwd: `${sharedRoot}/src`, worktreePath: "/work/old" }),
     );
     expect(yield* allowed("terminal.attach")).toBe(false);
+  }),
+);
+
+it.effect("observes or closes a terminal only while it runs in the thread's workspace", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.level, "write_content");
+    const gate = yield* gateFor(harness.terminal).pipe(Effect.provide(harness.layer));
+    const allowed = (method: string) =>
+      gate(method, { threadId: sharedThread, terminalId: "t" }, Effect.void).pipe(
+        Effect.exit,
+        Effect.map(Exit.isSuccess),
+      );
+    yield* Ref.set(harness.terminal, Option.some({ cwd: `${sharedRoot}/src`, worktreePath: null }));
+    expect(yield* allowed("terminal.observe")).toBe(true);
+    expect(yield* allowed("terminal.close")).toBe(true);
+    yield* Ref.set(harness.terminal, Option.some({ cwd: "/work/old", worktreePath: "/work/old" }));
+    expect(yield* allowed("terminal.observe")).toBe(false);
+    expect(yield* allowed("terminal.close")).toBe(false);
+
+    // Closing with no id closes every terminal on the thread: refused if any runs outside.
+    const closeAll = (terminals: ReadonlyArray<Option.Option.Value<StoredTerminal>>) =>
+      gateFor(harness.terminal, terminals).pipe(
+        Effect.provide(harness.layer),
+        Effect.flatMap((closing) =>
+          closing("terminal.close", { threadId: sharedThread }, Effect.void),
+        ),
+        Effect.exit,
+        Effect.map(Exit.isSuccess),
+      );
+    const inside = { cwd: sharedRoot, worktreePath: sharedRoot };
+    expect(yield* closeAll([inside])).toBe(true);
+    expect(yield* closeAll([inside, { cwd: "/etc", worktreePath: null }])).toBe(false);
+  }),
+);
+
+it.effect("ends an observed terminal when its thread's workspace moves", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.terminal, Option.some({ cwd: sharedRoot, worktreePath: sharedRoot }));
+    const gate = yield* gateFor(harness.terminal).pipe(Effect.provide(harness.layer));
+    const fiber = yield* Effect.forkChild(
+      gate("terminal.observe", { threadId: sharedThread, terminalId: "t" }, Effect.never),
+    );
+    yield* Deferred.await(harness.subscribed);
+    yield* Ref.set(harness.workspace, "/work/moved");
+    yield* PubSub.publish(harness.changes, {
+      type: "shares.updated",
+      threadId: sharedThread,
+      collaboratorIds: [bob],
+    });
+    expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
   }),
 );
 

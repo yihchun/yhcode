@@ -55,10 +55,11 @@ export type CollaboratorRpcRule<P> =
       /** A folder the call runs in, which must resolve inside the thread's own workspace. */
       readonly within?: (payload: P) => string | undefined;
       /**
-       * A terminal the call reaches. One already running keeps the folder it started in, which
-       * the payload need not name, so that folder must still be the thread's workspace too.
+       * A terminal the call reaches, or with no id every terminal on the thread. One already
+       * running keeps the folder it started in, which the payload need not name, so that folder
+       * must still be the thread's workspace too.
        */
-      readonly terminalId?: (payload: P) => string;
+      readonly terminalId?: (payload: P) => string | undefined;
     }
   | {
       /** `read` needs a visible root; `write` needs `cwd` to be a `write_content` thread's workspace. */
@@ -196,7 +197,7 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.vcsRemoveWorktree]: "scoped",
   [WS_METHODS.gitResolvePullRequest]: "owner_only",
 
-  [WS_METHODS.terminalObserve]: read(),
+  [WS_METHODS.terminalObserve]: { ...read(), terminalId: (payload) => payload.terminalId },
   // The shell starts in `cwd`; `worktreePath` names the checkout it leases.
   [WS_METHODS.terminalOpen]: {
     ...writeContent(),
@@ -213,7 +214,8 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.terminalWrite]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
   [WS_METHODS.terminalResize]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
   [WS_METHODS.terminalClear]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
-  [WS_METHODS.terminalClose]: writeContent(),
+  // Without an id it closes every terminal on the thread, so each must be in its workspace.
+  [WS_METHODS.terminalClose]: { ...writeContent(), terminalId: (payload) => payload.terminalId },
   [WS_METHODS.subscribeTerminalMetadata]: "owner_only",
 
   [WS_METHODS.previewList]: read(),
@@ -472,11 +474,11 @@ export const collaboratorAccessEnded = (
  * folder-scoped call, streams included, then ends as soon as an unshare or revocation takes that
  * access away.
  */
-/** Where a thread's terminal runs, if it has one by that id. */
+/** Where a thread's terminal by that id runs, if it has one; with no id, all of its terminals. */
 export type StoredTerminalLookup = (
   threadId: string,
-  terminalId: string,
-) => Effect.Effect<Option.Option<{ readonly cwd: string; readonly worktreePath: string | null }>>;
+  terminalId: string | undefined,
+) => Effect.Effect<ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null }>>;
 
 export const makeCollaboratorRpcGate = (
   collaboratorId: CollaboratorId,
@@ -514,22 +516,22 @@ export const makeCollaboratorRpcGate = (
         within === undefined
           ? Effect.succeed(true)
           : access.threadWorkspaceContains(threadId, within);
-      const terminalId = rule.terminalId?.(input);
       const terminalInWorkspace =
-        terminalId === undefined
+        rule.terminalId === undefined
           ? Effect.succeed(true)
-          : storedTerminal(threadId, terminalId).pipe(
+          : storedTerminal(threadId, rule.terminalId(input)).pipe(
               Effect.flatMap((stored) =>
-                Option.isNone(stored)
-                  ? Effect.succeed(true)
-                  : Effect.zipWith(
-                      access.threadWorkspaceContains(threadId, stored.value.cwd),
-                      stored.value.worktreePath === null
-                        ? Effect.succeed(true)
-                        : access.isThreadWorkspace(threadId, stored.value.worktreePath),
-                      (inside, checkout) => inside && checkout,
-                    ),
+                Effect.forEach(stored, (terminal) =>
+                  Effect.zipWith(
+                    access.threadWorkspaceContains(threadId, terminal.cwd),
+                    terminal.worktreePath === null
+                      ? Effect.succeed(true)
+                      : access.isThreadWorkspace(threadId, terminal.worktreePath),
+                    (inside, checkout) => inside && checkout,
+                  ),
+                ),
               ),
+              Effect.map((checks) => checks.every(Boolean)),
             );
       if (!(yield* isWorkspace) || !(yield* isWithin) || !(yield* terminalInWorkspace)) {
         return yield* refusal(method, "That folder is not this thread's workspace.");

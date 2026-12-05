@@ -712,6 +712,20 @@ it.layer(
     }),
   );
 
+  it.effect("looks up one terminal's metadata by thread and id", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const found = yield* manager.getSessionMetadata("thread-1", DEFAULT_TERMINAL_ID);
+      expect(Option.map(found, ({ threadId, cwd }) => ({ threadId, cwd }))).toEqual(
+        Option.some({ threadId: "thread-1", cwd: process.cwd() }),
+      );
+      expect(yield* manager.getSessionMetadata("thread-2", DEFAULT_TERMINAL_ID)).toEqual(
+        Option.none(),
+      );
+    }),
+  );
+
   it.effect("keeps attach streams live when a terminal id is closed and reopened", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();

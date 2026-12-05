@@ -4766,15 +4766,13 @@ export const layer = Layer.unwrap(
     const sql = yield* SqlClient.SqlClient;
     const terminalManager = yield* TerminalManager.TerminalManager;
     const storedTerminal: StoredTerminalLookup = (threadId, terminalId) =>
-      terminalManager.listMetadata.pipe(
-        Effect.map((terminals) =>
-          Option.fromNullishOr(
-            terminals.find(
-              (terminal) => terminal.threadId === threadId && terminal.terminalId === terminalId,
+      terminalId === undefined
+        ? terminalManager.listMetadata.pipe(
+            Effect.map((terminals) =>
+              terminals.filter((terminal) => terminal.threadId === threadId),
             ),
-          ),
-        ),
-      );
+          )
+        : terminalManager.getSessionMetadata(threadId, terminalId).pipe(Effect.map(Option.toArray));
     const collaborationServices = Option.all([
       yield* Effect.serviceOption(ThreadAccessService.ThreadAccessService),
       yield* Effect.serviceOption(CollaboratorService.CollaboratorService),

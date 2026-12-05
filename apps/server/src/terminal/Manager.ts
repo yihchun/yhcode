@@ -269,6 +269,12 @@ export class TerminalManager extends Context.Service<
 
     readonly listMetadata: Effect.Effect<ReadonlyArray<TerminalSummary>>;
 
+    /** One session's metadata, without building and sorting every session's. */
+    readonly getSessionMetadata: (
+      threadId: string,
+      terminalId: string,
+    ) => Effect.Effect<Option.Option<TerminalSummary>>;
+
     readonly subscribeMetadata: (
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
     ) => Effect.Effect<() => void>;
@@ -3813,6 +3819,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     ),
   );
 
+  const getSessionMetadata: TerminalManager["Service"]["getSessionMetadata"] = (
+    threadId,
+    terminalId,
+  ) =>
+    readManagerState.pipe(
+      Effect.map((state) =>
+        Option.map(
+          Option.fromNullishOr(state.sessions.get(toSessionKey(threadId, terminalId))),
+          summary,
+        ),
+      ),
+    );
+
   const subscribe: TerminalManager["Service"]["subscribe"] = (listener, registerCleanup) =>
     Effect.sync(() => {
       terminalEventListeners.add(listener);
@@ -4520,6 +4539,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     hasActiveSubprocess,
     subscribe,
     listMetadata,
+    getSessionMetadata,
     subscribeMetadata,
   });
 });
