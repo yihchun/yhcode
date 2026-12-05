@@ -43,6 +43,7 @@ import type { ThreadAccessActor } from "./CommandAccessActor.ts";
 import {
   collaboratorCommandRequirement,
   isCollaboratorCommand,
+  startsFreshContext,
 } from "./collaboratorCommandPolicy.ts";
 
 /** A thread the actor cannot see at all resolves to `none`. */
@@ -485,8 +486,11 @@ const make = Effect.gen(function* () {
       case "thread.share.leave":
         return command.collaboratorId === collaboratorId;
       case "message.dispatch":
+        // Here as well as at socket ingress, so an MCP send obeys it too.
+        if (startsFreshContext(command) && !threadAccessAtLeast(level, "write_full")) return false;
         return yield* promptContentAllowed(collaboratorId, command.threadId, command);
       case "queued-run.edit":
+        if (startsFreshContext(command) && !threadAccessAtLeast(level, "write_full")) return false;
         if (!(yield* promptContentAllowed(collaboratorId, command.threadId, command))) return false;
         if (threadAccessAtLeast(level, "write_full")) return true;
         return yield* ownsQueuedRun(collaboratorId, command.threadId, command.runId);

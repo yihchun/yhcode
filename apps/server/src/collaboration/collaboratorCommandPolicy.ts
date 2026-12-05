@@ -140,6 +140,12 @@ export const isClientMetadataUpdate = (
     ([field, value]) => value === undefined || CLIENT_METADATA_FIELDS.has(field),
   );
 
+/** Starting over drops everyone's context, so it needs `write_full` from a collaborator. */
+export const startsFreshContext = (command: {
+  readonly text: string;
+  readonly freshContext?: boolean | undefined;
+}) => command.freshContext === true || /^\s*\/clear(?:\s|$)/u.test(command.text);
+
 export function collaboratorCommandRequirement(
   command: OrchestrationV2Command,
 ): CollaboratorCommandRequirement {

@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { ThreadAccessActor } from "./CommandAccessActor.ts";
-import { isClientMetadataUpdate } from "./collaboratorCommandPolicy.ts";
+import { isClientMetadataUpdate, startsFreshContext } from "./collaboratorCommandPolicy.ts";
 import { type ThreadAccessError, ThreadAccessService } from "./ThreadAccessService.ts";
 
 /**
@@ -40,8 +40,6 @@ export const withoutClientAttribution = (
 
 /** A collaborator's client cannot claim another origin for what it sends or creates. */
 const CLIENT_PROVENANCE = { createdBy: "user", creationSource: "web" } as const;
-
-const isClearCommand = (text: string) => /^\s*\/clear(?:\s|$)/u.test(text);
 
 /** A launch folder must be a visible root of the project the thread goes in. */
 const isVisibleRootOf = Effect.fnUntraced(function* (
@@ -76,7 +74,7 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
           return deny("Only a thread launch can hold a message for later.");
         }
         if (
-          (command.freshContext === true || isClearCommand(command.text)) &&
+          startsFreshContext(command) &&
           !(yield* access.allows(actor, command.threadId, "write_full"))
         ) {
           return deny("Starting fresh context needs full access to this thread.");

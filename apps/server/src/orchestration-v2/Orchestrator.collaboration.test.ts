@@ -370,6 +370,31 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
     }),
   );
 
+  it.effect("needs full access to start fresh context, from MCP as from a client", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:fresh-context");
+      yield* createThread(threadId, "full-access");
+      yield* share(threadId, bob, "write_content");
+      // An MCP send reaches the orchestrator without socket ingress, so the guard decides alone.
+      const viaLink = as({ kind: "collaborator", collaboratorId: bob, via: "peer_link" });
+      const queued = { dispatchMode: { type: "queue_after_active" } } as const;
+      const fresh = failureOf(
+        yield* Effect.exit(
+          viaLink(send(threadId, "message:fresh", { ...queued, freshContext: true })),
+        ),
+      );
+      assert.equal(fresh?._tag, "OrchestratorThreadAccessDeniedError");
+      const clear = failureOf(
+        yield* Effect.exit(viaLink(send(threadId, "message:clear", { ...queued, text: "/clear" }))),
+      );
+      assert.equal(clear?._tag, "OrchestratorThreadAccessDeniedError");
+      yield* viaLink(send(threadId, "message:plain", queued));
+
+      yield* share(threadId, bob, "write_full");
+      yield* viaLink(send(threadId, "message:fresh-full", { ...queued, freshContext: true }));
+    }),
+  );
+
   it.effect("stamps who edited a queued prompt, keeping who sent it", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
