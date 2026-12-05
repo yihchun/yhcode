@@ -123,10 +123,8 @@ it.effect("keeps a collaborator's read marks off the owner's thread", () =>
       threadId: contentThread,
       visitedAt: "2026-12-01T00:00:00.000Z",
     } as unknown as OrchestrationV2Command;
-    expect(yield* prepareClientCommand(asBob, visit)).toEqual({
-      _tag: "ignore",
-      threadId: contentThread,
-    });
+    // The ack names no thread, so it cannot tell a shared thread from an unshared one.
+    expect(yield* prepareClientCommand(asBob, visit)).toEqual({ _tag: "ignore" });
     expect((yield* prepareClientCommand({ kind: "owner" }, visit))._tag).toBe("dispatch");
   }).pipe(Effect.provide(layer)),
 );

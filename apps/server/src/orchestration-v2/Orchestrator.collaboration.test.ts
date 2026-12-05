@@ -283,6 +283,16 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
       );
       assert.deepEqual(visit.storedEvents, []);
       assert.isNull((yield* threadOf(threadId)).lastVisitedAt);
+      // Its ack is the host's head, so a missing or unshared thread answers the same.
+      const missing = yield* as(asBob)(
+        orchestrator.dispatch({
+          type: "thread.mark-unread",
+          commandId: nextCommandId("unread"),
+          threadId: ThreadId.make("thread:missing"),
+        }),
+      );
+      assert.equal(missing.sequence, visit.sequence);
+      assert.isAbove(visit.sequence, 0);
 
       // The refusal recorded nothing, so the same id still runs once access allows it.
       yield* share(threadId, bob, "write_content");

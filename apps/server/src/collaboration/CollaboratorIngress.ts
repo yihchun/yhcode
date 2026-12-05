@@ -18,7 +18,8 @@ import { type ThreadAccessError, ThreadAccessService } from "./ThreadAccessServi
 export type IngressDecision<Command> =
   | { readonly _tag: "dispatch"; readonly command: Command }
   /** A collaborator's read marks: the owner's unread state stays theirs. */
-  | { readonly _tag: "ignore"; readonly threadId: ThreadId }
+  /** Acknowledged with no thread's sequence, so it says nothing about the thread it named. */
+  | { readonly _tag: "ignore" }
   | { readonly _tag: "deny"; readonly detail: string };
 
 const dispatch = <Command>(command: Command): IngressDecision<Command> => ({
@@ -69,7 +70,7 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
     switch (command.type) {
       case "thread.visit":
       case "thread.mark-unread":
-        return { _tag: "ignore", threadId: command.threadId } as const;
+        return { _tag: "ignore" } as const;
       case "message.dispatch": {
         if (command.dispatchMode.type === "defer_start") {
           return deny("Only a thread launch can hold a message for later.");

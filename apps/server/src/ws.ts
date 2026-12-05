@@ -2744,7 +2744,7 @@ export const layerWsRpc = (
             Effect.flatMap((decision) => {
               switch (decision._tag) {
                 case "ignore":
-                  return applicationEvents.latestAgentSequence(decision.threadId).pipe(
+                  return applicationEvents.latestAgentSequence(undefined).pipe(
                     Effect.map((sequence) => ({ sequence })),
                     Effect.mapError(
                       (cause) =>

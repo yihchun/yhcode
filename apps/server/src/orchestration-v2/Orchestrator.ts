@@ -17932,9 +17932,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (restricted) {
       const decision = yield* authorizeActor(actor, command, cascadeIds);
       if (decision === "ignore") {
-        const sequence = yield* mapDispatchError(command)(
-          eventSink.latestSequence({ threadId: commandThreadId(command) }),
-        );
+        // The host's head, not the thread's, which would tell whether an unshared thread exists.
+        const sequence = yield* mapDispatchError(command)(eventSink.latestSequence());
         return { sequence, storedEvents: [] } satisfies OrchestratorV2DispatchResult;
       }
       if (decision === "deny") return yield* accessDenied(command);
