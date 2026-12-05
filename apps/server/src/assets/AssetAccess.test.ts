@@ -1593,6 +1593,38 @@ describe("AssetAccess", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("signs a collaborator's absolute page in the shared project around a worktree", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-workspace-collaborator-nested-" }),
+      );
+      const worktree = path.join(root, ".worktrees", "wt1");
+      yield* fs.makeDirectory(worktree, { recursive: true });
+      yield* fs.makeDirectory(path.join(root, "docs"));
+      const page = path.join(root, "docs", "preview.html");
+      yield* fs.writeFileString(page, "<p>docs</p>");
+      const grant = (rootPath: string) => ({
+        collaboratorId: CollaboratorId.make("collab:bob"),
+        sessionId: AuthSessionId.make("session:bob"),
+        target: { kind: "project_root" as const, rootPath },
+      });
+      const issue = (collaborator?: ReturnType<typeof grant>) =>
+        issueAssetUrl({
+          resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: page },
+          workspaceRoot: worktree,
+          ...(collaborator === undefined ? {} : { collaborator }),
+        });
+      yield* issue(grant(root));
+      // A grant on the worktree alone still keeps the page out, as the owner's path does.
+      expect((yield* issue(grant(worktree)).pipe(Effect.flip))._tag).toBe(
+        "AssetWorkspacePathValidationError",
+      );
+      expect((yield* issue().pipe(Effect.flip))._tag).toBe("AssetWorkspacePathValidationError");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "signs a collaborator's URL as version 2, which servers without collaborators refuse",
     () =>

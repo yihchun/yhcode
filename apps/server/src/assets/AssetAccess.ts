@@ -777,8 +777,20 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
             }),
         ),
       );
+      // A collaborator's absolute path may name the shared project around a nested worktree:
+      // their grant's root serves it, and the claim is held to that root below.
+      const grantRoot =
+        input.collaborator?.target.kind === "project_root"
+          ? input.collaborator.target.rootPath
+          : undefined;
       const finalized = yield* finalizeWorkspaceFileAsset({
-        workspaceRoot,
+        workspaceRoot:
+          grantRoot !== undefined &&
+          path.isAbsolute(input.resource.path) &&
+          !isWithinRoot(path, input.resource.path, workspaceRoot) &&
+          isWithinRoot(path, input.resource.path, grantRoot)
+            ? grantRoot
+            : workspaceRoot,
         requestedPath: input.resource.path,
         resource: input.resource,
         expiresAt,
