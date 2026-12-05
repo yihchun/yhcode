@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect's realPath keeps the requested letter case.
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 import {
   type ChatAttachment,
@@ -45,6 +46,15 @@ import {
   isCollaboratorCommand,
   startsFreshContext,
 } from "./collaboratorCommandPolicy.ts";
+
+/**
+ * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
+ * reads accept but a collaborator's never do.
+ */
+export const collaboratorFileTarget = (cwd: string, file: string): string | undefined =>
+  NodePath.isAbsolute(file) || NodePath.win32.isAbsolute(file) || /^(~|[A-Za-z]:)/.test(file)
+    ? undefined
+    : NodePath.resolve(cwd, file);
 
 /** A thread the actor cannot see at all resolves to `none`. */
 export type EffectiveThreadAccess = ThreadAccess | "none";
@@ -191,6 +201,11 @@ export class ThreadAccessService extends Context.Service<
       threadId: ThreadId,
       cwd: string,
     ) => Effect.Effect<boolean, ThreadAccessError>;
+    /** Whether `path` resolves inside the thread's own workspace, after symlinks. */
+    readonly threadWorkspaceContains: (
+      threadId: ThreadId,
+      path: string,
+    ) => Effect.Effect<boolean, ThreadAccessError>;
     /**
      * Whether the collaborator may change what `cwd` has checked out. Every live thread on that
      * checkout, private ones included, must be theirs at `write_full`; a project's root checkout
@@ -283,6 +298,10 @@ const make = Effect.gen(function* () {
         if (path.dirname(candidate) === candidate) return absolute;
       }
     });
+  // A path a collaborator names. Handlers expand `~` and trim, and resolve a relative one against
+  // their own folder, so only a path that means the same everywhere is checked at all.
+  const requestedPath = (value: string) =>
+    path.isAbsolute(value) && value === value.trim() ? realPath(value) : Effect.succeed(undefined);
 
   /** Live: off when sharing is off or the collaborator is gone or revoked. */
   const isActive = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
@@ -533,7 +552,8 @@ const make = Effect.gen(function* () {
   ) {
     const shared = yield* sharedThreads(collaboratorId);
     if (shared.length === 0) return Option.none();
-    const resolved = yield* realPath(target);
+    const resolved = yield* requestedPath(target);
+    if (resolved === undefined) return Option.none();
     const candidates = new Map<string, ProjectId>();
     // Shared threads often share a project; read each project's root once.
     const roots = new Map<ProjectId, Option.Option<string>>();
@@ -548,6 +568,17 @@ const make = Effect.gen(function* () {
       if (isWithinRoot(path, resolved, rootPath)) return Option.some({ projectId, rootPath });
     }
     return Option.none();
+  });
+
+  /** The thread's own workspace and a requested path, both after symlinks. */
+  const threadWorkspaceAnd = Effect.fnUntraced(function* (threadId: ThreadId, requested: string) {
+    const thread = yield* findThread(threadId);
+    if (thread === null || thread.deletedAt !== null) return undefined;
+    const resolved = yield* requestedPath(requested);
+    const workspace =
+      thread.worktreePath ?? Option.getOrUndefined(yield* projectRoot(thread.projectId));
+    if (resolved === undefined || workspace === undefined) return undefined;
+    return { workspace: yield* realPath(workspace), resolved };
   });
 
   const authorizeCommand: ThreadAccessService["Service"]["authorizeCommand"] = Effect.fn(
@@ -723,7 +754,8 @@ const make = Effect.gen(function* () {
     visibleRootFor: Effect.fn("ThreadAccessService.visibleRootFor")(visibleRootFor),
     writableThreadForCwd: Effect.fn("ThreadAccessService.writableThreadForCwd")(
       function* (collaboratorId, cwd) {
-        const resolved = yield* realPath(cwd);
+        const resolved = yield* requestedPath(cwd);
+        if (resolved === undefined) return Option.none();
         for (const { thread, access } of yield* sharedThreads(collaboratorId)) {
           if (!threadAccessAtLeast(access, "write_content")) continue;
           const workspace =
@@ -741,7 +773,9 @@ const make = Effect.gen(function* () {
     ) {
       // Git runs in `cwd`, so it must be a shared folder too.
       if (Option.isNone(yield* visibleRootFor(collaboratorId, cwd))) return "denied";
-      const resolved = yield* realPath(target);
+      // Git resolves `path` against `cwd`; both being absolute keeps this check and that removal on one folder.
+      const resolved = yield* requestedPath(target);
+      if (resolved === undefined) return "denied";
       const bound = yield* projections
         .getThreadWorktreePaths({ includeArchived: true })
         .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
@@ -758,16 +792,20 @@ const make = Effect.gen(function* () {
     }),
     isThreadWorkspace: Effect.fn("ThreadAccessService.isThreadWorkspace")(
       function* (threadId, cwd) {
-        const thread = yield* findThread(threadId);
-        if (thread === null || thread.deletedAt !== null) return false;
-        const workspace =
-          thread.worktreePath ?? Option.getOrUndefined(yield* projectRoot(thread.projectId));
-        return workspace !== undefined && (yield* realPath(workspace)) === (yield* realPath(cwd));
+        const paths = yield* threadWorkspaceAnd(threadId, cwd);
+        return paths !== undefined && paths.workspace === paths.resolved;
+      },
+    ),
+    threadWorkspaceContains: Effect.fn("ThreadAccessService.threadWorkspaceContains")(
+      function* (threadId, target) {
+        const paths = yield* threadWorkspaceAnd(threadId, target);
+        return paths !== undefined && isWithinRoot(path, paths.resolved, paths.workspace);
       },
     ),
     mayChangeCheckout: Effect.fn("ThreadAccessService.mayChangeCheckout")(
       function* (collaboratorId, cwd) {
-        const resolved = yield* realPath(cwd);
+        const resolved = yield* requestedPath(cwd);
+        if (resolved === undefined) return false;
         const bound = yield* projections
           .getThreadWorktreePaths({ includeArchived: true })
           .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));

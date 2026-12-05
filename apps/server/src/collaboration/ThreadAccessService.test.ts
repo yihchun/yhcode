@@ -57,7 +57,10 @@ const archivedRoot = NodePath.join(sandbox, "archived");
 // Bob's own fully shared worktree, and one he shares with a private thread of the owner's.
 const ownTree = NodePath.join(sandbox, "own-tree");
 const sharedTree = NodePath.join(sandbox, "shared-tree");
+// A worktree kept inside its project's own checkout.
+const nestedTree = NodePath.join(sharedRoot, ".worktrees", "nested");
 for (const dir of [
+  NodePath.join(nestedTree, "src"),
   ownTree,
   sharedTree,
   sharedRoot,
@@ -147,6 +150,7 @@ const threads = [
   thread("thread:own-tree", { shares: [[bob, "write_full"]], worktreePath: ownTree }),
   thread("thread:shared-tree", { shares: [[bob, "write_full"]], worktreePath: sharedTree }),
   thread("thread:owners-tree", { worktreePath: sharedTree }),
+  thread("thread:nested", { shares: [[bob, "write_content"]], worktreePath: nestedTree }),
 ];
 const byId = new Map(threads.map((entry) => [entry.id, entry]));
 
@@ -405,6 +409,38 @@ it.effect("contains paths in visible roots after symlinks and matches write cwds
     // The project checkout is only shared read-only, and a subfolder is not the thread's cwd.
     expect(yield* writable(sharedRoot)).toBeUndefined();
     expect(yield* writable(NodePath.join(worktree, "src"))).toBeUndefined();
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("refuses home, relative and padded paths a handler would resolve elsewhere", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    // Resolved against this process's folder it lands in the shared root; a handler expands `~`
+    // to the home folder and resolves relative paths against its own folder instead.
+    const relativeIntoShared = NodePath.relative(process.cwd(), NodePath.join(sharedRoot, "src"));
+    const relativeIntoWorktree = NodePath.relative(process.cwd(), worktree);
+    for (const requested of ["~", "~/x", relativeIntoShared, ` ${sharedRoot}`, `${sharedRoot} `]) {
+      expect(Option.isNone(yield* access.visibleRootFor(bob, requested))).toBe(true);
+    }
+    for (const requested of ["~", relativeIntoWorktree, ` ${worktree}`]) {
+      expect(Option.isNone(yield* access.writableThreadForCwd(bob, requested))).toBe(true);
+      expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), requested)).toBe(false);
+    }
+    expect(yield* access.mayChangeCheckout(bob, NodePath.relative(process.cwd(), ownTree))).toBe(
+      false,
+    );
+    expect(
+      yield* access.worktreeRemoval(bob, {
+        cwd: sharedRoot,
+        path: NodePath.relative(process.cwd(), ownTree),
+      }),
+    ).toBe("denied");
+    expect(
+      yield* access.worktreeRemoval(bob, {
+        cwd: NodePath.relative(process.cwd(), sharedRoot),
+        path: ownTree,
+      }),
+    ).toBe("denied");
   }).pipe(Effect.provide(layerAccess())),
 );
 
@@ -810,6 +846,7 @@ it.effect("sees direct shares and their subagents, never a fork or another's thr
         [ThreadId.make("thread:archived"), "read_fork"],
         [ThreadId.make("thread:own-tree"), "write_full"],
         [ThreadId.make("thread:shared-tree"), "write_full"],
+        [ThreadId.make("thread:nested"), "write_content"],
       ]),
     );
     expect([...(yield* access.visibleThreads(carol)).keys()]).toEqual([
@@ -838,6 +875,26 @@ it.effect("removes or switches a worktree only when every thread on it is the co
     expect(yield* access.mayChangeCheckout(bob, sharedRoot)).toBe(false);
     expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), worktree)).toBe(true);
     expect(yield* access.isThreadWorkspace(ThreadId.make("thread:write"), sharedRoot)).toBe(false);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("finds a folder inside a thread's own worktree even when it sits in the project", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    const nested = ThreadId.make("thread:nested");
+    // The project root contains it too, and is the first visible root it matches.
+    expect(
+      Option.getOrUndefined(yield* access.visibleRootFor(bob, NodePath.join(nestedTree, "src")))
+        ?.rootPath,
+    ).toBe(sharedRoot);
+    expect(yield* access.threadWorkspaceContains(nested, NodePath.join(nestedTree, "src"))).toBe(
+      true,
+    );
+    expect(yield* access.threadWorkspaceContains(nested, nestedTree)).toBe(true);
+    expect(yield* access.threadWorkspaceContains(nested, NodePath.join(sharedRoot, "src"))).toBe(
+      false,
+    );
+    expect(yield* access.threadWorkspaceContains(nested, "~")).toBe(false);
   }).pipe(Effect.provide(layerAccess())),
 );
 

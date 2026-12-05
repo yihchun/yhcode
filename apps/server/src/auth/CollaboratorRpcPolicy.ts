@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - The gate is a plain function the socket builds per session.
-import * as NodePath from "node:path";
-
 import {
   type CollaboratorAccessLevel,
   type CollaboratorId,
@@ -22,7 +19,10 @@ import {
   affectsCollaborator,
   type CollaboratorService,
 } from "../collaboration/CollaboratorService.ts";
-import type { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import {
+  collaboratorFileTarget,
+  type ThreadAccessService,
+} from "../collaboration/ThreadAccessService.ts";
 import {
   type CollaboratorRpcGate,
   requiredScopeForRpcMethod,
@@ -431,15 +431,6 @@ const refusal = (method: string, message: string) =>
     requiredPermission: "owner",
   });
 
-/**
- * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
- * reads accept but a collaborator's never do.
- */
-const collaboratorFileTarget = (cwd: string, file: string): string | undefined =>
-  NodePath.isAbsolute(file) || NodePath.win32.isAbsolute(file) || /^(~|[A-Za-z]:)/.test(file)
-    ? undefined
-    : NodePath.resolve(cwd, file);
-
 /** The same refusal whether a thread is missing or unshared, so a collaborator learns neither. */
 export const threadNotVisibleMessage = "That thread does not exist or is not shared with you.";
 
@@ -480,14 +471,8 @@ export const makeCollaboratorRpcGate = (
         return yield* refusal(method, "That folder is not this thread's workspace.");
       }
       const within = rule.within?.(input);
-      if (within !== undefined) {
-        const root = yield* access.visibleRootFor(collaboratorId, within);
-        if (
-          Option.isNone(root) ||
-          !(yield* access.isThreadWorkspace(threadId, root.value.rootPath))
-        ) {
-          return yield* refusal(method, "That folder is not this thread's workspace.");
-        }
+      if (within !== undefined && !(yield* access.threadWorkspaceContains(threadId, within))) {
+        return yield* refusal(method, "That folder is not this thread's workspace.");
       }
       return access.allows(actor, threadId, rule.thread);
     }

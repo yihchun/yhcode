@@ -57,6 +57,11 @@ const makeHarness = Effect.gen(function* () {
           ),
         ),
       isThreadWorkspace: (_threadId, cwd) => Effect.succeed(cwd === sharedRoot),
+      threadWorkspaceContains: (_threadId, path) =>
+        Effect.succeed(
+          (path === sharedRoot || path.startsWith(`${sharedRoot}/`)) &&
+            !path.startsWith(`${sharedRoot}/escape`),
+        ),
       // `escape` stands for a link in the shared folder that resolves out of it.
       visibleRootFor: (_collaboratorId, path) =>
         Effect.succeed(
