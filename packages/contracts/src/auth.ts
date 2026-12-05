@@ -723,10 +723,20 @@ export type AuthCreatePairingCredentialInput = typeof AuthCreatePairingCredentia
  * A collaborator's pairing link. Its own route, so a server without collaborators answers 404
  * instead of ignoring `collaboratorId` and minting an owner's link.
  */
-export const AuthCreateCollaboratorPairingCredentialInput = Schema.Struct({
-  ...pairingCredentialFields,
-  collaboratorId: CollaboratorId,
-});
+export const AuthCreateCollaboratorPairingCredentialInput = Schema.Union([
+  Schema.Struct({
+    ...pairingCredentialFields,
+    collaboratorId: CollaboratorId,
+    access: Schema.optionalKey(AuthMcpClientAccess),
+    purpose: Schema.optionalKey(Schema.Undefined),
+  }),
+  Schema.Struct({
+    ...pairingCredentialFields,
+    collaboratorId: CollaboratorId,
+    access: AuthMcpClientAccess,
+    purpose: Schema.Literal("peer-link"),
+  }),
+]);
 export type AuthCreateCollaboratorPairingCredentialInput =
   typeof AuthCreateCollaboratorPairingCredentialInput.Type;
 

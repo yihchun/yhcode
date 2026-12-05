@@ -5,21 +5,50 @@ import type {
   AuthAccessStreamEvent,
   AuthAccessStreamSnapshotEvent,
   AuthCreatePairingCredentialInput,
+  AuthPairingCredentialResult,
   AuthRevokeClientSessionInput,
   AuthRevokePairingLinkInput,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
+import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { subscribe } from "../rpc/client.ts";
+import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
+
+/** The host answered a collaborator mint with a link for someone else, or for nobody. */
+export class CollaboratorPairingUnboundError extends Schema.TaggedError<CollaboratorPairingUnboundError>()(
+  "CollaboratorPairingUnboundError",
+  {
+    message: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
+  },
+) {}
+
+/** A link that names no collaborator, or another one, would pair someone as the owner. */
+export function requireCollaboratorBinding(
+  input: AuthCreatePairingCredentialInput,
+  result: AuthPairingCredentialResult,
+): Effect.Effect<AuthPairingCredentialResult, CollaboratorPairingUnboundError> {
+  return input.collaboratorId === undefined || result.collaboratorId === input.collaboratorId
+    ? Effect.succeed(result)
+    : Effect.fail(
+        new CollaboratorPairingUnboundError(
+          translatableMessage(
+            msg("This host could not make a link for that collaborator. Update it and try again."),
+          ),
+        ),
+      );
+}
 
 export const EMPTY_AUTH_ACCESS_SNAPSHOT: AuthAccessSnapshot = {
   pairingLinks: [],
@@ -92,14 +121,30 @@ export function createAuthEnvironmentAtoms<R, E>(
   return {
     createPairingCredential: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-create-pairing-credential",
-      execute: (input: AuthCreatePairingCredentialInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.pairingCredential(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.pairingCredential({ headers, payload: input }),
-        }),
+      execute: (input: AuthCreatePairingCredentialInput) => {
+        const collaboratorId = input.collaboratorId;
+        // The collaborator route, so a server without collaborators refuses instead of
+        // ignoring `collaboratorId` and minting an owner's code.
+        const minted =
+          collaboratorId === undefined
+            ? executeConnectedEnvironmentHttpRequest({
+                group: "auth",
+                method: "POST",
+                url: (urls) => urls.pairingCredential(),
+                timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+                request: ({ client, headers }) =>
+                  client.pairingCredential({ headers, payload: input }),
+              })
+            : executeConnectedEnvironmentHttpRequest({
+                group: "collaborators",
+                method: "POST",
+                url: (urls) => urls.pairingCredential(),
+                timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+                request: ({ client, headers }) =>
+                  client.pairingCredential({ headers, payload: { ...input, collaboratorId } }),
+              });
+        return minted.pipe(Effect.flatMap((result) => requireCollaboratorBinding(input, result)));
+      },
     }),
     revokePairingLink: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-revoke-pairing-link",

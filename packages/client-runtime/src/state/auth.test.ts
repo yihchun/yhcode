@@ -1,8 +1,13 @@
-import { AuthSessionId } from "@t3tools/contracts";
+import { AuthSessionId, CollaboratorId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
-import { applyAuthAccessStreamEvent, EMPTY_AUTH_ACCESS_SNAPSHOT } from "./auth.ts";
+import {
+  applyAuthAccessStreamEvent,
+  EMPTY_AUTH_ACCESS_SNAPSHOT,
+  requireCollaboratorBinding,
+} from "./auth.ts";
 
 describe("applyAuthAccessStreamEvent", () => {
   it("accumulates rapid pairing-link and client updates into one snapshot", () => {
@@ -74,4 +79,34 @@ describe("applyAuthAccessStreamEvent", () => {
 
     expect(snapshot).toEqual(EMPTY_AUTH_ACCESS_SNAPSHOT);
   });
+});
+
+describe("requireCollaboratorBinding", () => {
+  const ada = CollaboratorId.make("collab:ada");
+  const minted = {
+    id: "link",
+    credential: "CODE",
+    expiresAt: DateTime.makeUnsafe("2036-04-07T00:05:00.000Z"),
+  };
+
+  it.effect("refuses a collaborator link that names nobody or someone else", () =>
+    Effect.gen(function* () {
+      const asked = { collaboratorId: ada, purpose: "peer-link", access: "read-only" } as const;
+      for (const answer of [
+        minted,
+        { ...minted, collaboratorId: CollaboratorId.make("collab:bob") },
+      ]) {
+        const error = yield* requireCollaboratorBinding(asked, answer).pipe(Effect.flip);
+        expect(error._tag).toBe("CollaboratorPairingUnboundError");
+      }
+      const bound = { ...minted, collaboratorId: ada };
+      expect(yield* requireCollaboratorBinding(asked, bound)).toBe(bound);
+    }),
+  );
+
+  it.effect("passes an owner's link through", () =>
+    Effect.gen(function* () {
+      expect(yield* requireCollaboratorBinding({ label: "Phone" }, minted)).toBe(minted);
+    }),
+  );
 });
