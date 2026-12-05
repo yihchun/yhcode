@@ -16,7 +16,7 @@ import type {
   ConnectionAttemptStage,
   PreparedConnection,
 } from "./model.ts";
-import { ConnectionTransientError } from "./model.ts";
+import { ConnectionBlockedError, ConnectionTransientError } from "./model.ts";
 import { isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
@@ -31,6 +31,7 @@ import {
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { fetchCookieSessionState } from "../authorization/remote.ts";
 
 export type ConnectionDriverProgress =
   | {
@@ -274,6 +275,37 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  // A browser hides why it could not open a cookie-signed socket. A host that no longer knows
+  // the session (revoked, or a collaborator whose access ended) must not look like one that is
+  // down, or the page retries forever.
+  const explainCookieSocketFailure = (
+    prepared: PreparedConnection,
+    error: ConnectionTransientError,
+  ): Effect.Effect<never, ConnectionAttemptError> =>
+    prepared.target._tag !== "PrimaryConnectionTarget" ||
+    prepared.httpAuthorization !== null ||
+    error.reason !== "transport"
+      ? Effect.fail(error)
+      : fetchCookieSessionState({
+          httpBaseUrl: prepared.httpBaseUrl,
+          timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.option,
+          Effect.flatMap((session) =>
+            Effect.fail(
+              Option.exists(session, (state) => !state.authenticated)
+                ? new ConnectionBlockedError({
+                    reason: "authentication",
+                    ...translatableDetail(msg("The environment credential is invalid.")),
+                    hop: "server",
+                    via: "direct",
+                  })
+                : error,
+            ),
+          ),
+        );
+
   const connect = Effect.fn("ConnectionDriver.connect")(function* (
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
@@ -292,9 +324,16 @@ export const make = Effect.gen(function* () {
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
         yield* reportProgress({ stage: "opening", prepared });
-        const session = yield* sessions.connect(prepared);
-        yield* reportProgress({ stage: "synchronizing", prepared, session });
-        yield* session.ready;
+        const session = yield* Effect.gen(function* () {
+          const session = yield* sessions.connect(prepared);
+          yield* reportProgress({ stage: "synchronizing", prepared, session });
+          yield* session.ready;
+          return session;
+        }).pipe(
+          Effect.catchTags({
+            ConnectionTransientError: (error) => explainCookieSocketFailure(prepared, error),
+          }),
+        );
         // The server closes a socket when its session expires, unless the same key renewed it.
         if (prepared.httpAuthorization?._tag === "Dpop") {
           yield* remote

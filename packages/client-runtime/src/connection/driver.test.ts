@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -16,6 +18,7 @@ import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   ConnectionTransientError,
+  PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
   type PreparedConnection,
@@ -80,6 +83,85 @@ describe("ConnectionDriver", () => {
       ]);
     }),
   );
+
+  describe("a cookie-signed page whose socket will not open", () => {
+    const primary = new PrimaryConnectionTarget({
+      environmentId: EnvironmentId.make("environment-1"),
+      label: "Host",
+      httpBaseUrl: "http://127.0.0.1:1",
+      wsBaseUrl: "ws://127.0.0.1:1",
+    });
+    const connectWith = (session: Response) => {
+      const sessionReads: Array<string> = [];
+      const httpClient = HttpClient.make((request) => {
+        sessionReads.push(new URL(request.url).pathname);
+        return Effect.succeed(HttpClientResponse.fromWeb(request, session.clone()));
+      });
+      return ConnectionDriver.make.pipe(
+        Effect.flatMap((driver) =>
+          driver
+            .connect(
+              { target: primary, profile: Option.none(), enabled: true, alternateRoutes: [] },
+              () => Effect.void,
+            )
+            .pipe(Effect.scoped, Effect.flip),
+        ),
+        Effect.map((error) => ({ error, sessionReads })),
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ConnectionResolver.ConnectionResolver)({
+              prepare: (entry) =>
+                Effect.succeed({
+                  environmentId: entry.target.environmentId,
+                  label: entry.target.label,
+                  httpBaseUrl: "http://127.0.0.1:1",
+                  socketUrl: "ws://127.0.0.1:1/ws",
+                  httpAuthorization: null,
+                  target: entry.target,
+                } satisfies PreparedConnection),
+            }),
+            Layer.mock(RpcSession.RpcSessionFactory)({
+              connect: () =>
+                Effect.fail(
+                  new ConnectionTransientError({ reason: "transport", detail: "Socket closed." }),
+                ),
+            }),
+            Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({}),
+            Layer.succeed(HttpClient.HttpClient, httpClient),
+          ),
+        ),
+      );
+    };
+
+    it.effect("stops retrying once the host says it no longer knows the session", () =>
+      Effect.gen(function* () {
+        const { error, sessionReads } = yield* connectWith(
+          Response.json({
+            authenticated: false,
+            auth: {
+              policy: "loopback-browser",
+              bootstrapMethods: ["one-time-token"],
+              sessionMethods: ["browser-session-cookie"],
+              sessionCookieName: "t3_session",
+            },
+          }),
+        );
+        expect(sessionReads).toEqual(["/api/auth/session"]);
+        expect(error).toMatchObject({
+          _tag: "ConnectionBlockedError",
+          reason: "authentication",
+          hop: "server",
+        });
+      }),
+    );
+
+    it.effect("keeps retrying a host that cannot answer", () =>
+      Effect.gen(function* () {
+        const { error } = yield* connectWith(new Response("Bad gateway", { status: 502 }));
+        expect(error).toMatchObject({ _tag: "ConnectionTransientError", reason: "transport" });
+      }),
+    );
+  });
 
   it.effect("a silent route's network failure does not hide an answered route's refusal", () =>
     Effect.gen(function* () {

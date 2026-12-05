@@ -193,6 +193,18 @@ export const fetchRemoteSessionState = Effect.fn(
   );
 });
 
+/** The session this page's cookie signs it in as, with no other credential. */
+export const fetchCookieSessionState = Effect.fn(
+  "clientRuntime.authorization.fetchCookieSessionState",
+)(function* (input: { readonly httpBaseUrl: string; readonly timeoutMs?: number }) {
+  const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
+  return yield* executeEnvironmentHttpRequest(
+    environmentEndpointUrl(input.httpBaseUrl, "/api/auth/session"),
+    input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    client.session({ headers: {} }),
+  );
+});
+
 const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
   use === undefined ? "/api/auth/websocket-ticket" : `/api/auth/websocket-ticket/${use}`;
 
