@@ -48,6 +48,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
@@ -999,6 +1001,31 @@ export const make = Effect.gen(function* () {
     return { collaborator: { id, name, initials } satisfies CollaboratorSessionSummary };
   });
 
+  const sql = yield* SqlClient.SqlClient;
+  /**
+   * Checks a collaborator and issues their session in one write transaction. Revoking one and
+   * turning sharing off write their cascades in one too, so a cascade either revokes the new
+   * session or commits first and this check refuses it.
+   */
+  const issueAsPrincipal = <A, E>(
+    collaboratorId: CollaboratorId | undefined,
+    issue: Effect.Effect<A, E>,
+  ): Effect.Effect<
+    readonly [Effect.Success<ReturnType<typeof collaboratorSummaryField>>, A],
+    E | Effect.Error<ReturnType<typeof collaboratorSummaryField>>
+  > => {
+    const checked = Effect.all([collaboratorSummaryField(collaboratorId), issue]);
+    return collaboratorId === undefined
+      ? checked
+      : sql
+          .withTransaction(checked)
+          .pipe(
+            Effect.catchIf(SqlError.isSqlError, (cause) =>
+              Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
+            ),
+          );
+  };
+
   const authenticateToken = (
     token: string,
   ): Effect.Effect<
@@ -1197,24 +1224,28 @@ export const make = Effect.gen(function* () {
     const grant = yield* bootstrapCredentials
       .consume(credential, { collaboratorCapable: isCollaboratorCapable(capabilities) })
       .pipe(Effect.mapError(toBootstrapExchangeError));
-    const collaborator = yield* collaboratorSummaryField(grant.collaboratorId);
-    const session = yield* issueUnlessOthersRevokedSince(
+    const [collaborator, session] = yield* issueUnlessOthersRevokedSince(
       revocationsAtStart,
-      sessions
-        .issue({
-          principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
-          method: "browser-session-cookie",
-          subject: grant.subject,
-          scopes: grant.scopes,
-          ...(previousSession?.method === "browser-session-cookie"
-            ? { replaceSessionId: previousSession.sessionId }
-            : {}),
-          client: {
-            ...requestMetadata,
-            ...(grant.label ? { label: grant.label } : {}),
-          },
-        })
-        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
+      issueAsPrincipal(
+        grant.collaboratorId,
+        sessions
+          .issue({
+            principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
+            method: "browser-session-cookie",
+            subject: grant.subject,
+            scopes: grant.scopes,
+            ...(previousSession?.method === "browser-session-cookie"
+              ? { replaceSessionId: previousSession.sessionId }
+              : {}),
+            client: {
+              ...requestMetadata,
+              ...(grant.label ? { label: grant.label } : {}),
+            },
+          })
+          .pipe(
+            Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+          ),
+      ),
     );
     return {
       response: {
@@ -1290,8 +1321,17 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const toAccessTokenResult = (session: SessionStore.IssuedSession, pinKey?: string) =>
-    Effect.all([DateTime.now, collaboratorSummaryField(session.collaboratorId)]).pipe(
+  const toAccessTokenResult = (
+    session: SessionStore.IssuedSession,
+    pinKey?: string,
+    checkedCollaborator?: Effect.Success<ReturnType<typeof collaboratorSummaryField>>,
+  ) =>
+    Effect.all([
+      DateTime.now,
+      checkedCollaborator === undefined
+        ? collaboratorSummaryField(session.collaboratorId)
+        : Effect.succeed(checkedCollaborator),
+    ]).pipe(
       Effect.map(
         ([now, collaborator]) =>
           ({
@@ -1362,32 +1402,35 @@ export const make = Effect.gen(function* () {
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
                 grant.subject === PAIRING_LINK_SUBJECT;
-              const issue = sessions
-                .issue({
-                  principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
-                  method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
-                  subject: grant.subject,
-                  scopes: grantedScopes,
-                  ...(input?.proofKeyThumbprint
-                    ? {
-                        proofKeyThumbprint: input.proofKeyThumbprint,
-                        ttl: renewable ? RENEWABLE_ACCESS_TOKEN_TTL : Duration.hours(1),
-                      }
-                    : {}),
-                  ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
-                  replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
-                  client: {
-                    ...requestMetadata,
-                    ...(grant.label ? { label: grant.label } : {}),
-                  },
-                })
-                .pipe(
-                  Effect.mapError(
-                    (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+              const issue = issueAsPrincipal(
+                grant.collaboratorId,
+                sessions
+                  .issue({
+                    principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
+                    method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
+                    subject: grant.subject,
+                    scopes: grantedScopes,
+                    ...(input?.proofKeyThumbprint
+                      ? {
+                          proofKeyThumbprint: input.proofKeyThumbprint,
+                          ttl: renewable ? RENEWABLE_ACCESS_TOKEN_TTL : Duration.hours(1),
+                        }
+                      : {}),
+                    ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
+                    replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
+                    client: {
+                      ...requestMetadata,
+                      ...(grant.label ? { label: grant.label } : {}),
+                    },
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    ),
                   ),
-                );
+              );
               // A proof-key exchange holds the lock from before it spends its credential.
-              const issuedSession = yield* input?.proofKeyThumbprint
+              const [collaborator, issuedSession] = yield* input?.proofKeyThumbprint
                 ? issue
                 : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
               // Pin keys are issued only on direct TLS sockets for real pairing grants (never dev tokens).
@@ -1395,10 +1438,12 @@ export const make = Effect.gen(function* () {
                 input?.directTls === true && grant.method !== "reusable-dev-token"
                   ? yield* sessions.derivePinKeyForIssuedSession(issuedSession.sessionId)
                   : undefined;
-              return { session: issuedSession, pinKey } as const;
+              return { session: issuedSession, pinKey, collaborator } as const;
             }),
           ),
-          Effect.flatMap(({ session, pinKey }) => toAccessTokenResult(session, pinKey)),
+          Effect.flatMap(({ session, pinKey, collaborator }) =>
+            toAccessTokenResult(session, pinKey, collaborator),
+          ),
           (exchange) =>
             input?.proofKeyThumbprint ? connectTrustLock.withPermits(1)(exchange) : exchange,
         );
@@ -2006,35 +2051,34 @@ export const make = Effect.gen(function* () {
     const collaboratorId =
       input.principal.kind === "collaborator" ? input.principal.collaboratorId : undefined;
     const issue = Effect.gen(function* () {
-      if (collaboratorId !== undefined) {
-        yield* refuseWhileSharingOff({ collaboratorId });
-        // A collaborator revoked or signed out between approval and exchange gets nothing.
-        if (
-          Option.isNone(yield* activeCollaborator(collaboratorId)) ||
-          (input.approvedAtCollaboratorRevocationCount !== undefined &&
-            input.approvedAtCollaboratorRevocationCount !==
-              (yield* Ref.get(collaboratorRevocations)))
-        ) {
-          return yield* new ServerAuthInvalidCredentialError({
-            diagnostic: "The collaborator was signed out before the sign-in finished.",
-          });
-        }
+      // A collaborator signed out between approval and exchange gets nothing.
+      if (
+        collaboratorId !== undefined &&
+        input.approvedAtCollaboratorRevocationCount !== undefined &&
+        input.approvedAtCollaboratorRevocationCount !== (yield* Ref.get(collaboratorRevocations))
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "The collaborator was signed out before the sign-in finished.",
+        });
       }
-      const issued = yield* sessions
-        .issue({
-          principal: input.principal,
-          subject: MCP_CLIENT_SUBJECT,
-          method: "bearer-access-token",
-          scopes:
-            collaboratorId === undefined
-              ? mcpClientScopes(input.access)
-              : collaboratorMcpClientScopes(input.access),
-          ttl: MCP_CLIENT_SESSION_TTL,
-          ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
-          peerLink: input.peerLink,
-          client: { ...input.client, label: input.label, deviceType: "bot" },
-        })
-        .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })));
+      const [, issued] = yield* issueAsPrincipal(
+        collaboratorId,
+        sessions
+          .issue({
+            principal: input.principal,
+            subject: MCP_CLIENT_SUBJECT,
+            method: "bearer-access-token",
+            scopes:
+              collaboratorId === undefined
+                ? mcpClientScopes(input.access)
+                : collaboratorMcpClientScopes(input.access),
+            ttl: MCP_CLIENT_SESSION_TTL,
+            ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+            peerLink: input.peerLink,
+            client: { ...input.client, label: input.label, deviceType: "bot" },
+          })
+          .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause }))),
+      );
       const session = {
         sessionId: issued.sessionId,
         token: issued.token,

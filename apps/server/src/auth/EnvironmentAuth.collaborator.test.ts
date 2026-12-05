@@ -9,20 +9,60 @@ import {
   collaboratorMcpClientScopes,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 
 const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" })),
+);
+
+/** Runs once, the next time a session is about to be written. */
+const beforeNextIssue: { run: Effect.Effect<void> } = { run: Effect.void };
+const layerSessionStoreWithHook = Layer.effect(
+  SessionStore.SessionStore,
+  Effect.gen(function* () {
+    const store = yield* SessionStore.SessionStore;
+    return SessionStore.SessionStore.of({
+      ...store,
+      issue: (input) =>
+        Effect.suspend(() => {
+          const hook = beforeNextIssue.run;
+          beforeNextIssue.run = Effect.void;
+          return hook;
+        }).pipe(Effect.andThen(store.issue(input))),
+    });
+  }),
+).pipe(Layer.provide(SessionStore.layer));
+
+const layerEnvironmentAuthWithSettings = Layer.effect(
+  EnvironmentAuth.EnvironmentAuth,
+  EnvironmentAuth.make,
+).pipe(
+  Layer.provideMerge(Collaborators.layer),
+  Layer.provideMerge(PairingGrantStore.layer),
+  Layer.provideMerge(layerSessionStoreWithHook),
+  Layer.provideMerge(EnvironmentAuthPolicy.layer),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(ManagedPolicy.layerTest()),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(ServerSecretStore.layer),
@@ -280,6 +320,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // The owner's own link is untouched.
         yield* auth.createBrowserSession(owner.credential, requestMetadata);
       }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("never leaves a session behind for a sharing-off cascade that races sign-in", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* addBob();
+        const signIns = [
+          (credential: string) =>
+            auth
+              .createBrowserSession(
+                credential,
+                requestMetadata,
+                undefined,
+                COLLABORATOR_ACCESS_CAPABILITY,
+              )
+              .pipe(Effect.map((result) => result.sessionToken)),
+          (credential: string) =>
+            auth
+              .exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata, {
+                capabilities: COLLABORATOR_ACCESS_CAPABILITY,
+              })
+              .pipe(Effect.map((result) => result.access_token)),
+        ];
+        for (const signIn of signIns) {
+          yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+          const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+          // Sharing goes off just before the session is written, and the sign-out cascade
+          // (written the way CollaboratorService writes it) runs alongside.
+          const reachedIssue = yield* Deferred.make<void>();
+          const cascadeStarted = yield* Deferred.make<void>();
+          beforeNextIssue.run = settings
+            .updateSettings({ collaboratorSharingEnabled: false })
+            .pipe(
+              Effect.andThen(Deferred.succeed(reachedIssue, undefined)),
+              Effect.andThen(Deferred.await(cascadeStarted)),
+              Effect.orDie,
+            );
+          const signingIn = yield* signIn(link.credential).pipe(Effect.forkChild);
+          yield* Deferred.await(reachedIssue);
+          const cascade = yield* Deferred.succeed(cascadeStarted, undefined).pipe(
+            Effect.andThen(sql.withTransaction(auth.revokeByCollaboratorId(bob))),
+            Effect.forkChild,
+          );
+          const token = yield* Fiber.join(signingIn);
+          yield* Fiber.join(cascade);
+
+          // Turning sharing back on revives nothing.
+          yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+          expect((yield* Effect.flip(auth.authenticateHttpRequest(bearer(token))))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* auth.listSessions()).filter((session) => session.collaboratorId === bob),
+          ).toEqual([]);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 
     it.effect("tells only a revoked collaborator's own credential that its access ended", () =>
