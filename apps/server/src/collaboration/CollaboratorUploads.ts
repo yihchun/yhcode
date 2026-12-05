@@ -2,6 +2,7 @@ import type {
   AttachmentCreateUploadUrlRequest,
   AuthSessionId,
   CollaboratorId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,7 +18,7 @@ import { collaboratorAccessLost } from "./collaboratorHttp.ts";
 import { ThreadAccessService } from "./ThreadAccessService.ts";
 
 const targetAllowed = Effect.fn("CollaboratorUploads.targetAllowed")(function* (
-  target: AttachmentUploadCollaborator,
+  target: Pick<AttachmentUploadCollaborator, "collaboratorId" | "threadId" | "projectId">,
 ) {
   const access = yield* ThreadAccessService;
   if (target.threadId !== undefined) {
@@ -94,3 +95,59 @@ export const ownsPendingUpload = Effect.fn("CollaboratorUploads.ownsPendingUploa
   const upload = yield* uploads.get(attachmentId);
   return Option.isSome(upload) && upload.value.ownerCollaboratorId === collaboratorId;
 });
+
+/**
+ * A collaborator's inline images are written before the message that sends them, so no thread
+ * shows them yet. Record them as theirs for this thread, which that message then claims. False when
+ * one is already recorded for someone or somewhere else.
+ */
+export const recordPersistedAttachments = Effect.fn("CollaboratorUploads.recordPersisted")(
+  function* (
+    collaboratorId: CollaboratorId,
+    threadId: ThreadId,
+    attachmentIds: ReadonlyArray<string>,
+  ) {
+    const uploads = yield* AttachmentUploadRepository;
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    for (const attachmentId of attachmentIds) {
+      const existing = yield* uploads.get(attachmentId);
+      if (Option.isSome(existing)) {
+        if (
+          existing.value.ownerCollaboratorId !== collaboratorId ||
+          existing.value.targetThreadId !== threadId
+        ) {
+          return false;
+        }
+        continue;
+      }
+      yield* uploads.record({
+        attachmentId,
+        ownerCollaboratorId: collaboratorId,
+        targetThreadId: threadId,
+        targetProjectId: null,
+        createdAt,
+      });
+    }
+    return true;
+  },
+);
+
+/**
+ * Whether a collaborator may open this pending upload: theirs, and still for a thread they can
+ * write in or a project they can start threads in. No message holds it yet, so no thread shows it.
+ */
+export const ownedPendingUploadAllowed = Effect.fn("CollaboratorUploads.ownedPendingUploadAllowed")(
+  function* (collaboratorId: CollaboratorId, attachmentId: string) {
+    const uploads = yield* Effect.serviceOption(AttachmentUploadRepository);
+    if (Option.isNone(uploads)) return false;
+    const upload = yield* uploads.value
+      .get(attachmentId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(upload) || upload.value.ownerCollaboratorId !== collaboratorId) return false;
+    return yield* targetAllowed({
+      collaboratorId,
+      ...(upload.value.targetThreadId === null ? {} : { threadId: upload.value.targetThreadId }),
+      ...(upload.value.targetProjectId === null ? {} : { projectId: upload.value.targetProjectId }),
+    });
+  },
+);

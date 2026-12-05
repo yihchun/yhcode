@@ -1,4 +1,4 @@
-import { AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import { AuthSessionId, CollaboratorId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -9,6 +9,10 @@ import * as Stream from "effect/Stream";
 
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetGrantHolds, assetGrantLost, collaboratorAssetGrant } from "./CollaboratorAssets.ts";
+import {
+  AttachmentUploadRepository,
+  type AttachmentUploadRecord,
+} from "../persistence/AttachmentUploads.ts";
 import { CollaboratorService } from "./CollaboratorService.ts";
 import { uploadTargetAllowed, uploadTargetLost } from "./CollaboratorUploads.ts";
 import { collaboratorFileTarget, ThreadAccessService } from "./ThreadAccessService.ts";
@@ -127,3 +131,70 @@ it("reads an absolute path as one only on the platform it belongs to", () => {
   expect(target("C:a.png", "win32")).toBeUndefined();
   expect(collaboratorFileTarget("/work", "/work/a.png")).toBeUndefined();
 });
+
+it.effect("a collaborator opens their own pending upload only while they may still send it", () =>
+  Effect.gen(function* () {
+    const carol = CollaboratorId.make("collab:carol");
+    const bobsUpload = "pending-00000000-0000-4000-8000-0000000000b0-png";
+    const bobsDraftUpload = "pending-00000000-0000-4000-8000-0000000000b1-png";
+    const carolsUpload = "pending-00000000-0000-4000-8000-0000000000c0-png";
+    const record = (
+      attachmentId: string,
+      ownerCollaboratorId: CollaboratorId,
+      target: Pick<AttachmentUploadRecord, "targetThreadId" | "targetProjectId">,
+    ): AttachmentUploadRecord => ({
+      attachmentId,
+      ownerCollaboratorId,
+      createdAt: "2026-12-05T00:00:00.000Z",
+      ...target,
+    });
+    const records = new Map([
+      [bobsUpload, record(bobsUpload, bob, { targetThreadId: thread, targetProjectId: null })],
+      [
+        bobsDraftUpload,
+        record(bobsDraftUpload, bob, {
+          targetThreadId: null,
+          targetProjectId: ProjectId.make("project:shared"),
+        }),
+      ],
+      [
+        carolsUpload,
+        record(carolsUpload, carol, { targetThreadId: thread, targetProjectId: null }),
+      ],
+    ]);
+    let writable = true;
+    const grant = (attachmentId: string) =>
+      collaboratorAssetGrant(bob, liveSession, { _tag: "attachment", attachmentId }, undefined);
+    yield* Effect.gen(function* () {
+      const own = yield* grant(bobsUpload);
+      expect(Option.getOrUndefined(own)?.target).toEqual({
+        kind: "pending_upload",
+        attachmentId: bobsUpload,
+      });
+      expect(Option.isSome(yield* grant(bobsDraftUpload))).toBe(true);
+      expect(Option.isNone(yield* grant(carolsUpload))).toBe(true);
+      expect(yield* assetGrantHolds(Option.getOrThrow(own))).toBe(true);
+      // Unshared down to read: the upload can no longer be sent there, so it no longer opens.
+      writable = false;
+      expect(yield* assetGrantHolds(Option.getOrThrow(own))).toBe(false);
+      expect(Option.isNone(yield* grant(bobsUpload))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadAccessService)({
+            allows: (_actor, _threadId, level) => Effect.succeed(level === "read" || writable),
+            canLaunchInProject: () => Effect.succeed(true),
+          }),
+          Layer.mock(AttachmentUploadRepository)({
+            get: (id) => Effect.succeed(Option.fromNullishOr(records.get(id))),
+          }),
+          Layer.mock(SessionStore.SessionStore)({
+            cookieName: "t3_session",
+            legacyCookieName: undefined,
+            isActive: () => Effect.succeed(true),
+          }),
+        ),
+      ),
+    );
+  }),
+);

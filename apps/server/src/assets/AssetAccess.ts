@@ -145,6 +145,8 @@ export const AssetCollaboratorGrant = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
     Schema.Struct({ kind: Schema.Literal("project_root"), rootPath: Schema.String }),
     Schema.Struct({ kind: Schema.Literal("open") }),
+    /** Their own upload that no message holds yet, while they may still send it where it was for. */
+    Schema.Struct({ kind: Schema.Literal("pending_upload"), attachmentId: Schema.String }),
   ]),
 });
 export type AssetCollaboratorGrant = typeof AssetCollaboratorGrant.Type;
@@ -260,6 +262,9 @@ const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
  * on the requested path; a drive or home mapping, or a link, can land the signed file elsewhere.
  */
 const claimWithinGrant = (path: Path.Path, claims: AssetClaims, grant: AssetCollaboratorGrant) => {
+  if (grant.target.kind === "pending_upload") {
+    return claims.kind === "attachment" && claims.attachmentId === grant.target.attachmentId;
+  }
   if (grant.target.kind !== "project_root") return true;
   const root = grant.target.rootPath;
   switch (claims.kind) {

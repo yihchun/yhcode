@@ -297,6 +297,7 @@ import { dispatchShareCommand, readThreadShares } from "./collaboration/threadSh
 import * as AttachmentUploads from "./persistence/AttachmentUploads.ts";
 import {
   issueCollaboratorUploadUrl,
+  recordPersistedAttachments,
   ownsPendingUpload,
 } from "./collaboration/CollaboratorUploads.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
@@ -3977,7 +3978,31 @@ export const layerWsRpc = (
             ? issueAssetFor(input, undefined)
             : issueCollaboratorAsset(viewerCollaboratorId, input),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
-          persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
+          persistChatAttachments(input).pipe(
+            Effect.tap((attachments) =>
+              viewerCollaboratorId === undefined
+                ? Effect.void
+                : withCollaboration(
+                    recordPersistedAttachments(
+                      viewerCollaboratorId,
+                      input.threadId,
+                      attachments.map((attachment) => attachment.id),
+                    ),
+                  ).pipe(
+                    Effect.orElseSucceed(() => false),
+                    Effect.flatMap((recorded) =>
+                      recorded
+                        ? Effect.void
+                        : Effect.fail(
+                            new PersistChatAttachmentsError({
+                              message: "Could not save these images for this thread.",
+                            }),
+                          ),
+                    ),
+                  ),
+            ),
+            Effect.map((attachments) => ({ attachments })),
+          ),
         [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
         [WS_METHODS.vcsRefreshBranch]: (input) =>
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),

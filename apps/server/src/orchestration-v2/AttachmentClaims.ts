@@ -40,7 +40,7 @@ export const validateAttachmentLimits = Effect.fn("AttachmentClaims.validateAtta
 export interface ClaimedAttachments {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly claimedPaths: ReadonlyArray<string>;
-  /** The new ids of this call's claims: copies of the sender's own uploads. */
+  /** The ids this call claimed: copies of the sender's own uploads and their own inline images. */
   readonly claimedIds: ReadonlyArray<string>;
 }
 
@@ -117,11 +117,42 @@ const requireOwnedUploads = Effect.fn("AttachmentClaims.requireOwnedUploads")(fu
   }
 });
 
+/**
+ * A collaborator's inline images, already written for this thread by `assets.persistChatAttachments`
+ * and recorded as theirs. No thread shows them until this command lands.
+ */
+const ownedPersistedIds = Effect.fn("AttachmentClaims.ownedPersistedIds")(function* (
+  collaboratorId: CollaboratorId,
+  input: { readonly threadId: string; readonly attachments: ReadonlyArray<ChatAttachment> },
+) {
+  const uploads = yield* Effect.serviceOption(AttachmentUploadRepository);
+  if (Option.isNone(uploads)) return [];
+  const owned: string[] = [];
+  for (const attachment of input.attachments) {
+    if (attachmentIsPendingUpload(attachment)) continue;
+    const record = yield* uploads.value
+      .get(attachment.id)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (
+      Option.isSome(record) &&
+      record.value.ownerCollaboratorId === collaboratorId &&
+      record.value.targetThreadId === input.threadId
+    ) {
+      owned.push(attachment.id);
+    }
+  }
+  return owned;
+});
+
 /** An accepted upload is the message's now, so its upload record ends. */
 export const forgetAcceptedUploads = Effect.fn("AttachmentClaims.forgetAcceptedUploads")(function* (
   sent: ReadonlyArray<ChatAttachment>,
 ) {
-  const pending = sent.filter(attachmentIsPendingUpload).map((attachment) => attachment.id);
+  const actor = yield* CommandAccessActor;
+  // A collaborator's inline images are recorded too; the owner's never are.
+  const pending = (
+    actor.kind === "collaborator" ? sent : sent.filter(attachmentIsPendingUpload)
+  ).map((attachment) => attachment.id);
   if (pending.length === 0) return;
   const uploads = yield* Effect.serviceOption(AttachmentUploadRepository);
   if (Option.isSome(uploads)) yield* uploads.value.removeMany(pending).pipe(Effect.ignore);
@@ -137,6 +168,8 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
   }) {
     yield* validateAttachmentLimits(input.attachments);
     const actor = yield* CommandAccessActor;
+    const persistedIds =
+      actor.kind === "collaborator" ? yield* ownedPersistedIds(actor.collaboratorId, input) : [];
     if (actor.kind === "collaborator") yield* requireOwnedUploads(actor.collaboratorId, input);
     if (
       new Set(input.attachments.map((attachment) => attachment.id)).size !==
@@ -150,13 +183,13 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
       return {
         attachments: input.attachments,
         claimedPaths: [],
-        claimedIds: [],
+        claimedIds: persistedIds,
       } satisfies ClaimedAttachments;
     }
     const serverConfig = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const claimedPaths: string[] = [];
-    const claimedIds: string[] = [];
+    const claimedIds: string[] = [...persistedIds];
     const documents = yield* DocumentText.DocumentText;
     const attachments = yield* Effect.forEach(
       input.attachments,

@@ -7,12 +7,13 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { AuthSessionId, ChatAttachmentId, CollaboratorId } from "@t3tools/contracts";
+import { AuthSessionId, ChatAttachmentId, CollaboratorId, ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -22,8 +23,15 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
 import {
   claimPendingAttachments,
+  forgetAcceptedUploads,
   releaseClaimedAttachments,
 } from "../orchestration-v2/AttachmentClaims.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { recordPersistedAttachments } from "../collaboration/CollaboratorUploads.ts";
+import {
+  AttachmentUploadRepository,
+  type AttachmentUploadRecord,
+} from "../persistence/AttachmentUploads.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   deletePendingAttachment,
@@ -540,6 +548,58 @@ describe("AttachmentUpload", () => {
       expect(failed).toMatchObject({ ok: false, status: 500 });
       expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
       expect(yield* storeAttachmentUpload(claims, new Uint8Array(6))).toEqual({ ok: true });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("a collaborator's inline images are theirs to send to that thread only", () =>
+    Effect.gen(function* () {
+      const bob = CollaboratorId.make("collab:bob");
+      const carol = CollaboratorId.make("collab:carol");
+      const shared = ThreadId.make("thread:shared");
+      const other = ThreadId.make("thread:other");
+      const imageId = "thread-shared-00000000-0000-4000-8000-0000000000aa-png";
+      const records = new Map<string, AttachmentUploadRecord>();
+      const repository = Layer.mock(AttachmentUploadRepository)({
+        get: (id) => Effect.succeed(Option.fromNullishOr(records.get(id))),
+        record: (upload) => Effect.sync(() => void records.set(upload.attachmentId, upload)),
+        removeMany: (ids) => Effect.sync(() => ids.forEach((id) => records.delete(id))),
+      });
+      const asCollaborator = (collaboratorId: CollaboratorId) =>
+        Effect.provideService(CommandAccessActor, {
+          kind: "collaborator",
+          collaboratorId,
+          via: "client",
+        });
+      yield* Effect.gen(function* () {
+        // `assets.persistChatAttachments` records them; a retry of the same write is the same claim.
+        expect(yield* recordPersistedAttachments(bob, shared, [imageId])).toBe(true);
+        expect(yield* recordPersistedAttachments(bob, shared, [imageId])).toBe(true);
+        expect(yield* recordPersistedAttachments(carol, shared, [imageId])).toBe(false);
+        expect(yield* recordPersistedAttachments(bob, other, [imageId])).toBe(false);
+
+        const image = {
+          type: "image" as const,
+          id: ChatAttachmentId.make(imageId),
+          name: "pasted.png",
+          mimeType: "image/png",
+          sizeBytes: 3,
+        };
+        const claim = (collaboratorId: CollaboratorId, threadId: ThreadId) =>
+          claimPendingAttachments({ threadId, attachments: [image] }).pipe(
+            Effect.map((claimed) => claimed.claimedIds),
+            asCollaborator(collaboratorId),
+          );
+        // The message that carries them claims them, so the thread's access check lets them in.
+        expect(yield* claim(bob, shared)).toEqual([imageId]);
+        expect(yield* claim(bob, other)).toEqual([]);
+        expect(yield* claim(carol, shared)).toEqual([]);
+        expect(
+          (yield* claimPendingAttachments({ threadId: shared, attachments: [image] })).claimedIds,
+        ).toEqual([]);
+
+        yield* forgetAcceptedUploads([image]).pipe(asCollaborator(bob));
+        expect(records.has(imageId)).toBe(false);
+      }).pipe(Effect.provide(repository));
     }).pipe(Effect.provide(layerTest)),
   );
 

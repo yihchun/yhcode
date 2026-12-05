@@ -4,8 +4,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { AssetCollaboratorGrant } from "../assets/AssetAccess.ts";
+import {
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
+} from "../attachmentStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { collaboratorAccessLost } from "./collaboratorHttp.ts";
+import { ownedPendingUploadAllowed } from "./CollaboratorUploads.ts";
 import {
   collaboratorFileTarget,
   type ThreadAccessError,
@@ -45,6 +50,14 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
         ? forThread(resource.threadId)
         : none;
     case "attachment": {
+      if (
+        parseThreadSegmentFromAttachmentId(resource.attachmentId) ===
+        PENDING_ATTACHMENT_THREAD_SEGMENT
+      ) {
+        return (yield* ownedPendingUploadAllowed(collaboratorId, resource.attachmentId))
+          ? grantFor({ kind: "pending_upload", attachmentId: resource.attachmentId })
+          : none;
+      }
       if (resource.threadId === undefined) return none;
       if (!(yield* access.allows(actor, resource.threadId, "read"))) return none;
       return (yield* access.threadShowsAttachment(resource.threadId, resource.attachmentId))
@@ -86,6 +99,8 @@ const grantTargetHolds = Effect.fn("CollaboratorAssets.grantTargetHolds")(functi
       return Option.isSome(
         yield* access.visibleRootFor(grant.collaboratorId, grant.target.rootPath),
       );
+    case "pending_upload":
+      return yield* ownedPendingUploadAllowed(grant.collaboratorId, grant.target.attachmentId);
   }
 });
 
