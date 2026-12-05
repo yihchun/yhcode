@@ -95,6 +95,8 @@ import {
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { SharedThreadPills } from "../collaboration/ParticipantPills";
+import { threadLifecycleAllowed } from "@t3tools/client-runtime/collaboration";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -576,10 +578,9 @@ export function SortableThreadRow(
   },
 ) {
   const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
-  const canOperateThread = useEnvironmentScope(
-    rowProps.thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
+  const canOperateThread =
+    useEnvironmentScope(rowProps.thread.environmentId, AuthOrchestrationOperateScope) &&
+    threadLifecycleAllowed(rowProps.thread);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
     disabled:
@@ -820,11 +821,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
-  const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
-  const canTriageThread = !useEnvironmentScopeDenied(
-    thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
+  // A collaborator below full access keeps the owner's lifecycle; the server refuses it anyway.
+  const lifecycleAllowed = threadLifecycleAllowed(thread);
+  const canOperateThread =
+    useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope) && lifecycleAllowed;
+  const canTriageThread =
+    !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
+    lifecycleAllowed;
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1274,6 +1277,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ) : null}
     </span>
   );
+  const titleWithPeople =
+    thread.participants === undefined ? (
+      title
+    ) : (
+      <>
+        {title}
+        <SharedThreadPills thread={thread} className="ms-1" />
+      </>
+    );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1629,7 +1641,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
-            {title}
+            {titleWithPeople}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>

@@ -47,6 +47,10 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
 
 import { APP_VERSION } from "../branding";
+import {
+  peekPrimarySessionCollaboratorId,
+  readPrimarySessionCollaboratorId,
+} from "../environments/primary/auth";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
@@ -725,12 +729,17 @@ const loadPrimaryConnectionRegistration = Effect.fn(
     Effect.provide(PrimaryEnvironmentHttpLayer.layer),
     Effect.mapError(mapRemoteEnvironmentError),
   );
+  // Known before the first hydration, so a collaborator's page never reads the owner's cache.
+  const collaboratorId = yield* Effect.promise(() =>
+    readPrimarySessionCollaboratorId().catch(() => null),
+  );
   return new PrimaryConnectionRegistration({
     target: new PrimaryConnectionTarget({
       environmentId: descriptor.environmentId,
       label: descriptor.label,
       httpBaseUrl: resolved.target.httpBaseUrl,
       wsBaseUrl: resolved.target.wsBaseUrl,
+      ...(collaboratorId === null ? {} : { collaboratorId }),
     }),
   });
 });
@@ -950,7 +959,8 @@ const layerPlatformConnectionSource = Layer.effect(
         });
       } else if (primaryTopologyRead.target !== null) {
         const primaryTarget = primaryTopologyRead.target;
-        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}`;
+        // Signing in again as someone else rebuilds the registration, and with it the cache view.
+        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}|${peekPrimarySessionCollaboratorId() ?? ""}`;
         const cached = previous.get(PRIMARY_LOCAL_ENVIRONMENT_ID);
         if (
           cached !== undefined &&

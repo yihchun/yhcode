@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentAuthInvalidError,
   type AuthBrowserSessionResult,
@@ -163,7 +164,9 @@ describe("resolveInitialServerAuthGateState", () => {
     await Promise.all([resolveInitialServerAuthGateState(), resolveInitialServerAuthGateState()]);
 
     expect(testApi.calls.session).toBe(2);
-    expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
+    expect(testApi.calls.browserSession).toEqual([
+      { credential: "desktop-bootstrap-token", capabilities: CLIENT_CAPABILITIES },
+    ]);
   });
 
   it("retries the desktop bootstrap while the backend is still unreachable", async () => {
@@ -211,7 +214,9 @@ describe("resolveInitialServerAuthGateState", () => {
       expect(resolveInitialServerAuthGateState()).resolves.toEqual({ status: "authenticated" }),
       vi.advanceTimersByTimeAsync(1_000),
     ]);
-    expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
+    expect(testApi.calls.browserSession).toEqual([
+      { credential: "desktop-bootstrap-token", capabilities: CLIENT_CAPABILITIES },
+    ]);
   });
 
   it("takes a pairing token from the location hash and strips it immediately", async () => {
@@ -265,7 +270,9 @@ describe("resolveInitialServerAuthGateState", () => {
       expect(token).toBe("replacement-token");
       await submitServerAuthCredential(token!);
 
-      expect(testApi.calls.browserSession).toEqual([{ credential: "replacement-token" }]);
+      expect(testApi.calls.browserSession).toEqual([
+        { credential: "replacement-token", capabilities: CLIENT_CAPABILITIES },
+      ]);
       await expect(fetchSessionState()).resolves.toMatchObject({
         authenticated: true,
         scopes: ["orchestration:read", "orchestration:operate"],
@@ -342,7 +349,9 @@ describe("resolveInitialServerAuthGateState", () => {
         finishExchange.resolve();
         await rejected;
         await expect(resolveInitialServerAuthGateState()).resolves.toEqual(requiresAuth);
-        expect(testApi.calls.browserSession).toEqual([{ credential: "invalid-replacement" }]);
+        expect(testApi.calls.browserSession).toEqual([
+          { credential: "invalid-replacement", capabilities: CLIENT_CAPABILITIES },
+        ]);
         await expect(fetchSessionState()).resolves.toEqual(existingSession);
 
         testWindow.history.replaceState({}, "", "/");
@@ -414,7 +423,9 @@ describe("resolveInitialServerAuthGateState", () => {
     } as const;
     await expect(explicitPairing).resolves.toEqual(rejectedState);
     await expect(laterCaller).resolves.toEqual(rejectedState);
-    expect(testApi.calls.browserSession).toEqual([{ credential: "reusable-token" }]);
+    expect(testApi.calls.browserSession).toEqual([
+      { credential: "reusable-token", capabilities: CLIENT_CAPABILITIES },
+    ]);
     expect(testApi.calls.session).toBe(2);
   });
 
@@ -444,6 +455,8 @@ describe("resolveInitialServerAuthGateState", () => {
       status: "requires-auth",
       auth: LOOPBACK_AUTH,
     });
-    expect(testApi.calls.browserSession).toEqual([{ credential: "rejected-token" }]);
+    expect(testApi.calls.browserSession).toEqual([
+      { credential: "rejected-token", capabilities: CLIENT_CAPABILITIES },
+    ]);
   });
 });

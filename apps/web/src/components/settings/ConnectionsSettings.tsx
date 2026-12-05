@@ -48,6 +48,7 @@ import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
+import { CollaboratorsSettings } from "./CollaboratorsSettings";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
@@ -1491,6 +1492,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 )}
               </ScrollArea>
             </FoldedSettingsSection>
+          ) : null}
+          {accessEnvironmentId !== null && canReadAccess ? (
+            <CollaboratorsSettings
+              environmentId={accessEnvironmentId}
+              canWriteAccess={canWriteAccess}
+              onPairingLinkCreated={handlePairingLinkCreated}
+            />
           ) : null}
           {canReadAccess &&
           connectDevices !== null &&

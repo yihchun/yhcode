@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadCollaborationKind } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -24,6 +24,10 @@ export type ThreadActionMenuId =
   | "regenerate-title"
   | "mark-unread"
   | "share-guest"
+  | "share-collaborators"
+  | "collaboration-kind:borrowed"
+  | "collaboration-kind:collaboration"
+  | "leave-thread"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -132,6 +136,90 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Set on environments with collaborator sharing; absent keeps the menu as it always was. */
+  readonly collaboration?: ThreadActionCollaboration;
+}
+
+export interface ThreadActionCollaboration {
+  /** The owner, with sharing on, may open Share. */
+  readonly canShare: boolean;
+  /** A collaborator who holds a share on this thread itself. */
+  readonly canLeave: boolean;
+  /** The kind to offer switching from, for a shared thread the viewer may send on. */
+  readonly kind: ThreadCollaborationKind | null;
+  /** False hides settle, snooze, pin, rename, move, archive, delete and the rest. */
+  readonly canManageLifecycle: boolean;
+  /** Collaborators keep no read marks and cannot open the owner's project settings. */
+  readonly isCollaborator: boolean;
+  /** Starting a thread in the project needs at least Read and fork. */
+  readonly canLaunch: boolean;
+}
+
+const LIFECYCLE_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
+  "pin",
+  "unpin",
+  "settle",
+  "unsettle",
+  "snooze",
+  "unsnooze",
+  "rename",
+  "regenerate-title",
+  "move-workspace",
+  "continue-elsewhere",
+  "turn-into-project",
+  "auto-settle",
+  "archive",
+  "delete",
+]);
+
+/** What a collaborator's level leaves of the menu; owners keep every item. */
+function withCollaborationItems(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+  collaboration: ThreadActionCollaboration,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const kept = items.filter(
+    (item) =>
+      (collaboration.canManageLifecycle || !LIFECYCLE_ACTIONS.has(item.id)) &&
+      !(
+        collaboration.isCollaborator &&
+        (item.id === "mark-unread" || item.id === "project-settings")
+      ) &&
+      (collaboration.canLaunch || item.id !== "new-thread-on-branch"),
+  );
+  const added: Array<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(collaboration.canShare
+      ? [{ id: "share-collaborators" as const, label: resolve(msg("Share with…")), icon: "users" }]
+      : []),
+    ...(collaboration.kind === null
+      ? []
+      : [
+          collaboration.kind === "borrowed"
+            ? {
+                id: "collaboration-kind:collaboration" as const,
+                label: resolve(msg("Move to Collaboration")),
+                icon: "arrow-left-right",
+              }
+            : {
+                id: "collaboration-kind:borrowed" as const,
+                label: resolve(msg("Switch to Borrowed")),
+                icon: "arrow-left-right",
+              },
+        ]),
+  ];
+  const copyIndex = kept.findIndex((item) => item.id === "copy");
+  const next = [...kept];
+  next.splice(copyIndex === -1 ? next.length : copyIndex, 0, ...added);
+  if (collaboration.canLeave) {
+    next.push({
+      id: "leave-thread",
+      label: resolve(msg("Leave thread")),
+      icon: "log-out",
+      destructive: true,
+      separatorBefore: true,
+    });
+  }
+  return next;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -142,6 +230,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "project-settings",
     "mark-unread",
     "share-guest",
+    "share-collaborators",
+    "leave-thread",
     "copy",
     "copy-path",
     "copy-branch",
@@ -360,9 +450,13 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const shaped =
+    state.collaboration === undefined
+      ? items
+      : withCollaborationItems(items, state.collaboration, resolve);
   return state.canOperate
-    ? items
-    : items.map((item) =>
+    ? shaped
+    : shaped.map((item) =>
         threadActionRequiresOperate(item.id) &&
         !(state.canTriage === true && isThreadTriageAction(item.id))
           ? {

@@ -50,6 +50,9 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { ThreadHeaderPills } from "../collaboration/ParticipantPills";
+import { threadLifecycleAllowed } from "@t3tools/client-runtime/collaboration";
+import { readThreadShell } from "~/state/entities";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -177,7 +180,8 @@ export const ChatHeader = memo(function ChatHeader({
   const startRename = () => {
     if (
       !isServerThread ||
-      !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
+      !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope) ||
+      !threadLifecycleAllowed(readThreadShell(activeThreadRef) ?? {})
     )
       return;
     renameCommittedRef.current = false;
@@ -423,6 +427,7 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {isServerThread ? <ThreadHeaderPills threadRef={activeThreadRef} /> : null}
     </div>
   );
 });

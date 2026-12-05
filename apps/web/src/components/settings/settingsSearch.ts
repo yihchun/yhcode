@@ -586,6 +586,21 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta link another machine vps peer agents work there delegate")],
   },
   {
+    id: "collaborator-sharing",
+    title: msg("Collaborator sharing"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("beta share thread teammate collaborator read only fork borrowed people")],
+  },
+  {
+    id: "collaborators",
+    title: msg("Collaborators"),
+    to: "/settings/access",
+    searchTerms: [
+      msg("share thread teammate people pairing peer link initials access level revoke owner name"),
+    ],
+  },
+  {
     id: "workflows-beta",
     title: msg("Workflows"),
     to: "/settings/labs",

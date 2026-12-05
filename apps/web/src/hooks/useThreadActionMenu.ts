@@ -2,6 +2,19 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { openThreadShareDialog } from "../components/chat/threadShareDialogState";
+import {
+  holdsDirectShare,
+  threadCapabilities,
+  visibleParticipantsForViewer,
+} from "@t3tools/client-runtime/collaboration";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  canShareWithCollaboratorsAtom,
+  collaboratorEnvironment,
+  readCollaboratorViewer,
+} from "../state/collaborators";
+import { useAtomCommand } from "../state/use-atom-command";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -102,6 +115,10 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const leaveThread = useAtomCommand(collaboratorEnvironment.leave, { reportFailure: false });
+  const setCollaborationKind = useAtomCommand(collaboratorEnvironment.setCollaborationKind, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -137,6 +154,28 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const viewer = readCollaboratorViewer(threadRef.environmentId);
+    const canShareWithCollaborators = appAtomRegistry.get(
+      canShareWithCollaboratorsAtom(threadRef.environmentId),
+    );
+    const capabilities = threadCapabilities(thread, viewer);
+    // Owners who never share keep today's menu exactly.
+    const collaboration =
+      viewer !== null || canShareWithCollaborators || thread.collaborationKind !== undefined
+        ? {
+            canShare: canShareWithCollaborators,
+            canLeave:
+              holdsDirectShare(thread, viewer) ||
+              (viewer !== null && visibleParticipantsForViewer(thread, viewer).overflow > 0),
+            kind:
+              thread.collaborationKind !== undefined && capabilities.canSwitchKind
+                ? thread.collaborationKind
+                : null,
+            canManageLifecycle: capabilities.canManageLifecycle,
+            isCollaborator: viewer !== null,
+            canLaunch: capabilities.canFork,
+          }
+        : undefined;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -162,6 +201,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      ...(collaboration === undefined ? {} : { collaboration }),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -289,6 +329,39 @@ export function useThreadActionMenu(input: {
         case "share-guest":
           openGuestShareDialog(threadRef);
           return;
+        case "share-collaborators":
+          openThreadShareDialog(threadRef);
+          return;
+        case "collaboration-kind:borrowed":
+        case "collaboration-kind:collaboration":
+          await reportFailure(m(msg("Could not change the thread's kind")), () =>
+            setCollaborationKind({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: threadRef.threadId,
+                kind: action === "collaboration-kind:borrowed" ? "borrowed" : "collaboration",
+              },
+            }),
+          );
+          return;
+        case "leave-thread": {
+          const confirmed = await settlePromise(() =>
+            api.dialogs.confirm(
+              m(
+                msg`Leave "${{ title: thread.title }}"? It disappears from your threads until it is shared with you again.`,
+              ),
+              { variant: "destructive" },
+            ),
+          );
+          if (confirmed._tag === "Failure" || !confirmed.value) return;
+          await reportFailure(m(msg("Could not leave the thread")), () =>
+            leaveThread({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId },
+            }),
+          );
+          return;
+        }
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
           if (result._tag === "Success") {

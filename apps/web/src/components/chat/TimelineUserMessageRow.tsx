@@ -13,6 +13,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { messageAuthorLabel } from "@t3tools/client-runtime/collaboration";
+import { useAtomValue } from "@effect/atom-react";
+import { collaboratorEnvironment } from "~/state/collaborators";
+import { MessageAuthorLine } from "../collaboration/MessageAuthorLine";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
@@ -512,6 +516,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const viewer = useAtomValue(collaboratorEnvironment.viewer(ctx.activeThreadEnvironmentId));
+  // Set only on shared threads: who sent the prompt and who edited it while queued.
+  const author = messageAuthorLabel(row.message, viewer);
+  const ownLabel = gt({ context: "author of the user's own message" })`You`;
+  const authorName = author === null || author.isViewer ? ownLabel : author.name;
   // A linked environment's agent sent it from a thread there.
   const senderRef =
     row.message.linkedSender ??
@@ -971,6 +980,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
+      <MessageAuthorLine author={author} />
       {/* The row's heading already names the guest for screen readers. */}
       {userMessage.guestName !== undefined ? (
         <div aria-hidden>
@@ -988,9 +998,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
-          <MessageAuthorHeading>
-            {gt({ context: "author of the user's own message" })`You`}
-          </MessageAuthorHeading>
+          <MessageAuthorHeading>{authorName}</MessageAuthorHeading>
           {mediaBlock}
         </div>
       ) : null}
@@ -1014,7 +1022,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             {folded
               ? senderLabel
               : userMessage.guestName === undefined
-                ? gt({ context: "author of the user's own message" })`You`
+                ? authorName
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}

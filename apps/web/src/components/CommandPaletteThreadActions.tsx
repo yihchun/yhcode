@@ -1,6 +1,7 @@
 import type { ContextMenuItem, KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
+  ArrowLeftRightIcon,
   CircleCheckIcon,
   ClockIcon,
   CopyIcon,
@@ -8,6 +9,7 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   HashIcon,
+  LogOutIcon,
   type LucideIcon,
   MailOpenIcon,
   MessageSquareIcon,
@@ -18,6 +20,7 @@ import {
   RefreshCwIcon,
   TimerIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
@@ -31,6 +34,7 @@ import type { ThreadActionMenuId } from "./threadActionMenu.logic";
 
 const ICONS: Record<string, LucideIcon> = {
   archive: ArchiveIcon,
+  "arrow-left-right": ArrowLeftRightIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -38,6 +42,7 @@ const ICONS: Record<string, LucideIcon> = {
   "folder-plus": FolderPlusIcon,
   "git-branch": GitBranchIcon,
   hash: HashIcon,
+  "log-out": LogOutIcon,
   "mail-open": MailOpenIcon,
   "message-square": MessageSquareIcon,
   "message-square-plus": MessageSquarePlusIcon,
@@ -47,6 +52,7 @@ const ICONS: Record<string, LucideIcon> = {
   "refresh-cw": RefreshCwIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
+  users: UsersIcon,
 };
 
 // The palette has its own rows for these, and no inline title editor for rename.

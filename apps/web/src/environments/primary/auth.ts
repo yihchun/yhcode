@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type {
   AuthBrowserSessionResult,
@@ -7,6 +8,7 @@ import type {
   ServerAuthSessionMethod,
   AuthSessionId,
   AuthSessionState,
+  CollaboratorId,
 } from "@t3tools/contracts";
 import { EnvironmentHttpCommonError, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import type { EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType } from "@t3tools/contracts";
@@ -177,14 +179,33 @@ function getDesktopBootstrapCredential(): string | null {
     : null;
 }
 
+/** Who this page's cookie session acts as, once a session read has said; undefined until then. */
+let primarySessionCollaboratorId: CollaboratorId | null | undefined;
+
+/**
+ * The collaborator this page signed in as, or null for the owner. The auth gate has normally read
+ * the session already, so this costs no request.
+ */
+export function peekPrimarySessionCollaboratorId(): CollaboratorId | null | undefined {
+  return primarySessionCollaboratorId;
+}
+
+export async function readPrimarySessionCollaboratorId(): Promise<CollaboratorId | null> {
+  if (primarySessionCollaboratorId !== undefined) return primarySessionCollaboratorId;
+  const session = await fetchSessionState();
+  return session.collaborator?.id ?? null;
+}
+
 export async function fetchSessionState(): Promise<AuthSessionState> {
   return retryTransientBootstrap(async () => {
     try {
-      return await runPrimaryHttp(
+      const session = await runPrimaryHttp(
         PrimaryEnvironmentHttpClient.pipe(
           Effect.flatMap((client) => client.auth.session({ headers: {} })),
         ),
       );
+      if (session.authenticated) primarySessionCollaboratorId = session.collaborator?.id ?? null;
+      return session;
     } catch (error) {
       throw PrimaryEnvironmentRequestError.fromCause({
         operation: "fetch-session-state",
@@ -225,7 +246,11 @@ async function exchangeBootstrapCredential(credential: string): Promise<AuthBrow
     try {
       return await runPrimaryHttp(
         PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.browserSession({ payload: { credential } })),
+          Effect.flatMap((client) =>
+            client.auth.browserSession({
+              payload: { credential, capabilities: CLIENT_CAPABILITIES },
+            }),
+          ),
         ),
       );
     } catch (error) {
@@ -408,6 +433,7 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
 
 export function __resetServerAuthBootstrapForTests() {
   bootstrapPromise = null;
+  primarySessionCollaboratorId = undefined;
   resolvedAuthenticatedGateState = null;
   explicitPairingRequested = false;
 }

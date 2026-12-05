@@ -85,6 +85,9 @@ export interface ChatMessage {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
+  /** Who sent and who last edited it, on a shared thread. */
+  readonly author?: import("@t3tools/contracts").MessageAuthorAttribution;
+  readonly editedBy?: import("@t3tools/contracts").MessageAuthorAttribution;
   readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
   readonly createdAt: string;
   readonly updatedAt: string;

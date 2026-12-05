@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { messageAuthorLabel } from "@t3tools/client-runtime/collaboration";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -21,8 +23,11 @@ import {
   type MessageId,
   type RunId,
   type ThreadId,
+  type OrchestrationV2ConversationMessage,
 } from "@t3tools/contracts";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { collaboratorEnvironment } from "~/state/collaborators";
+import { MessageAuthorLine } from "../collaboration/MessageAuthorLine";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -556,6 +561,9 @@ function QueuedMessage(props: {
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
+      {props.message?.author === undefined ? null : (
+        <QueuedMessageAuthor environmentId={props.environmentId} message={props.message} />
+      )}
       {presentation?.guestName === undefined ? null : (
         <GuestMessageName name={presentation.guestName} />
       )}
@@ -659,5 +667,19 @@ function QueuedMessage(props: {
         {props.children}
       </div>
     </>
+  );
+}
+
+/** Who queued a prompt on a shared thread, and who changed it since. */
+function QueuedMessageAuthor(props: {
+  readonly environmentId: EnvironmentId;
+  readonly message: Pick<OrchestrationV2ConversationMessage, "author" | "editedBy">;
+}) {
+  const viewer = useAtomValue(collaboratorEnvironment.viewer(props.environmentId));
+  return (
+    <MessageAuthorLine
+      author={messageAuthorLabel(props.message, viewer)}
+      testId="queued-message-author"
+    />
   );
 }

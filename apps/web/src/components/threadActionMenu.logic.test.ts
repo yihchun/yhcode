@@ -91,3 +91,73 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
 });
+
+describe("buildThreadActionMenuItems with collaborators", () => {
+  const ids = (state: ThreadActionMenuState) =>
+    buildThreadActionMenuItems(state).map((item) => item.id);
+  const owner = {
+    canShare: true,
+    canLeave: false,
+    kind: null,
+    canManageLifecycle: true,
+    isCollaborator: false,
+    canLaunch: true,
+  } as const;
+
+  it("leaves the menu exactly as it was when sharing is not in play", () => {
+    expect(ids(baseState)).not.toContain("share-collaborators");
+    expect(ids({ ...baseState, collaboration: { ...owner, canShare: false } })).toEqual(
+      ids(baseState),
+    );
+  });
+
+  it("offers the owner Share and the kind switch beside the other actions", () => {
+    const items = ids({ ...baseState, collaboration: { ...owner, kind: "collaboration" } });
+    expect(items).toContain("share-collaborators");
+    expect(items).toContain("collaboration-kind:borrowed");
+    expect(items.indexOf("share-collaborators")).toBeLessThan(items.indexOf("copy"));
+    expect(ids({ ...baseState, collaboration: { ...owner, kind: "borrowed" } })).toContain(
+      "collaboration-kind:collaboration",
+    );
+  });
+
+  it("hides the owner's lifecycle from a collaborator who can only send", () => {
+    const items = ids({
+      ...baseState,
+      collaboration: {
+        canShare: false,
+        canLeave: true,
+        kind: "collaboration",
+        canManageLifecycle: false,
+        isCollaborator: true,
+        canLaunch: true,
+      },
+    });
+    for (const lifecycle of ["pin", "settle", "snooze", "rename", "archive", "delete"] as const) {
+      expect(items).not.toContain(lifecycle);
+    }
+    expect(items).not.toContain("mark-unread");
+    expect(items).not.toContain("project-settings");
+    expect(items).not.toContain("share-collaborators");
+    expect(items.at(-1)).toBe("leave-thread");
+  });
+
+  it("keeps Leave usable without the operate scope, so a read-only collaborator can go", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      branch: "main",
+      canOperate: false,
+      collaboration: {
+        canShare: false,
+        canLeave: true,
+        kind: "collaboration",
+        canManageLifecycle: false,
+        isCollaborator: true,
+        canLaunch: false,
+      },
+    });
+    expect(items.find((item) => item.id === "leave-thread")?.disabled).toBeUndefined();
+    expect(items.find((item) => item.id === "collaboration-kind:borrowed")?.disabled).toBe(true);
+    expect(items.map((item) => item.id)).not.toContain("new-thread-on-branch");
+  });
+});

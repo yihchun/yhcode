@@ -36,6 +36,13 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../state/collaborators", () => ({
+  canShareWithCollaboratorsAtom: () => "can-share",
+  collaboratorEnvironment: { leave: "leave", setCollaborationKind: "kind" },
+  readCollaboratorViewer: () => null,
+}));
+vi.mock("../components/chat/threadShareDialogState", () => ({ openThreadShareDialog: vi.fn() }));
+vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => false } }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),

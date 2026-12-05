@@ -42,6 +42,7 @@ export function LabsSettingsPanel() {
         {/* Guest links require T3 Connect, which is disabled in YHcode. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : null}
         <LinkedEnvironmentsRow />
+        <CollaboratorSharingRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
@@ -197,6 +198,39 @@ function LinkedEnvironmentsRow() {
             updateSettings({ linkedEnvironmentsEnabled: Boolean(checked) })
           }
           aria-label={gt`Linked environments`}
+        />
+      }
+    />
+  );
+}
+
+function CollaboratorSharingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("collaborator-sharing")}
+      settingKeys={["collaboratorSharingEnabled"]}
+      description={
+        <T>
+          Share single threads with teammates who connect directly. Add them in{" "}
+          <Link to="/settings/access" className="underline underline-offset-2">
+            Sharing & access
+          </Link>
+          . Levels above Read only run agents as you. Off signs collaborators out.
+        </T>
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["collaboratorSharingEnabled"]}
+          checked={settings.collaboratorSharingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ collaboratorSharingEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Collaborator sharing`}
         />
       }
     />
