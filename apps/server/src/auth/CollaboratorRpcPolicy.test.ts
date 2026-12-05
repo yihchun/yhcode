@@ -2,7 +2,6 @@ import {
   CollaboratorId,
   COLLABORATOR_WS_METHODS,
   ProjectId,
-  type TerminalAttachStreamEvent,
   ThreadId,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -29,7 +28,6 @@ import {
   COLLABORATOR_RPC_POLICY,
   collaboratorAccessEnded,
   type CollaboratorRpcRule,
-  confineTerminalStream,
   makeCollaboratorRpcGate,
   threadNotVisibleMessage,
 } from "./CollaboratorRpcPolicy.ts";
@@ -587,56 +585,5 @@ it.effect("ends an attached terminal when its thread's workspace moves", () =>
       collaboratorIds: [bob],
     });
     expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
-  }),
-);
-
-it.effect("ends a terminal stream before forwarding a session reopened outside the workspace", () =>
-  Effect.gen(function* () {
-    const session = (cwd: string) => ({
-      threadId: sharedThread,
-      terminalId: "t",
-      cwd,
-      worktreePath: null,
-      status: "running" as const,
-      pid: 1,
-      history: `history in ${cwd}`,
-      exitCode: null,
-      exitSignal: null,
-      label: "zsh",
-      updatedAt: "2026-12-01T00:00:00.000Z",
-    });
-    const output = (data: string) => ({
-      type: "output" as const,
-      threadId: sharedThread,
-      terminalId: "t",
-      data,
-    });
-    const checked: Array<ReadonlyArray<string>> = [];
-    const forwarded: Array<TerminalAttachStreamEvent> = [];
-    // One array, as a burst the listener queued together would arrive.
-    const events: Array<TerminalAttachStreamEvent> = [
-      { type: "snapshot", snapshot: session(sharedRoot) },
-      output("shared"),
-    ];
-    const stream = Stream.concat(
-      Stream.fromArray(events),
-      Stream.fromArray<TerminalAttachStreamEvent>([
-        { type: "snapshot", snapshot: session("/private") },
-        output("private"),
-      ]),
-    );
-    const exit = yield* confineTerminalStream(stream, (terminals) => {
-      checked.push(terminals.map((terminal) => terminal.cwd));
-      return terminals.every((terminal) => terminal.cwd.startsWith(sharedRoot))
-        ? Effect.void
-        : Effect.fail("outside" as const);
-    }).pipe(
-      Stream.runForEach((event) => Effect.sync(() => forwarded.push(event))),
-      Effect.exit,
-    );
-
-    expect(exit).toEqual(Exit.fail("outside"));
-    expect(checked).toEqual([[sharedRoot], ["/private"]]);
-    expect(forwarded).toEqual(events);
   }),
 );

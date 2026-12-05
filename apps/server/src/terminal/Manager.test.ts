@@ -928,6 +928,88 @@ it.layer(
     }),
   );
 
+  it.effect("opens nothing when its authorization refuses the session it reaches", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      ptyAdapter.processes[0]!.emitData("kept\n");
+      const seen: Array<ReadonlyArray<string>> = [];
+      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) => {
+        seen.push(terminals.map((terminal) => terminal?.cwd ?? ""));
+        return Effect.fail("refused" as const);
+      };
+
+      const refused = yield* manager
+        .open(openInput({ cwd: baseDir, cols: 120 }), { authorize: refuse })
+        .pipe(Effect.flip);
+      expect(refused).toBe("refused");
+      expect(seen).toEqual([[yield* fs.realPath(process.cwd()), yield* fs.realPath(baseDir)]]);
+      expect(ptyAdapter.processes).toHaveLength(1);
+      expect(ptyAdapter.processes[0]!.resizeCalls).toEqual([]);
+      expect((yield* manager.open(openInput({ cwd: process.cwd() }))).history).toBe("kept\n");
+    }),
+  );
+
+  it.effect("attaches to or observes a terminal only once its authorization accepts it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const pty = ptyAdapter.processes[0]!;
+      const resizesBefore = pty.resizeCalls.length;
+      const refuse = () => Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+
+      const attached = yield* manager
+        .attachStream(
+          { ...target, cwd: process.cwd(), cols: 40, rows: 10 },
+          () => Effect.void,
+          undefined,
+          "viewer",
+          refuse,
+        )
+        .pipe(Effect.flip);
+      expect(attached).toBe("refused");
+      expect(pty.resizeCalls).toHaveLength(resizesBefore);
+      expect(
+        yield* manager
+          .observeStream(target, () => Effect.void, undefined, refuse)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+    }),
+  );
+
+  it.effect("ends a confined stream as closed when its terminal starts or fails elsewhere", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const here = yield* fs.realPath(process.cwd());
+      const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === here)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const events: Array<TerminalAttachStreamEvent> = [];
+      yield* manager.attachStream(
+        { ...target, cwd: process.cwd() },
+        (event) => Effect.sync(() => events.push(event)),
+        undefined,
+        "viewer",
+        onlyHere,
+      );
+
+      ptyAdapter.spawnFailures.push(new Error("spawn /private/shell failed"));
+      yield* Effect.exit(manager.open(openInput({ cwd: baseDir })));
+      yield* manager.open(openInput({ cwd: baseDir }));
+      ptyAdapter.processes.at(-1)!.emitData("elsewhere\n");
+
+      expect(events.map((event) => event.type)).not.toContain("error");
+      expect(events.filter((event) => event.type === "snapshot")).toHaveLength(1);
+      expect(events.at(-1)).toEqual({ type: "closed", ...target });
+    }),
+  );
+
   it.effect("writes, resizes and clears only once its authorization accepts the session", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, getEvents } = yield* createManager();

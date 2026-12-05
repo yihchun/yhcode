@@ -208,11 +208,18 @@ interface LaunchLocation {
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
-    /** `closeOnInterrupt` closes what a cancelled open started before another open can reuse it. */
-    readonly open: (
+    /**
+     * `closeOnInterrupt` closes what a cancelled open started before another open can reuse it.
+     * `authorize` sees, under the thread's lock and before anything changes, the session the open
+     * reaches and where it would start one.
+     */
+    readonly open: <E = never>(
       input: TerminalOpenInput,
-      options?: { readonly closeOnInterrupt?: boolean },
-    ) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
+      options?: {
+        readonly closeOnInterrupt?: boolean;
+        readonly authorize?: TerminalAuthorization<E> | undefined;
+      },
+    ) => Effect.Effect<TerminalSessionSnapshot, TerminalError | NoInfer<E>>;
 
     readonly getShell: (input: TerminalObserveInput) => Effect.Effect<string, TerminalError>;
 
@@ -221,33 +228,39 @@ export class TerminalManager extends Context.Service<
      * still sees the whole TUI. Streams and resizes with the same `viewerId` (one client
      * connection) count as one viewer; streams without one are each their own viewer.
      */
-    readonly attachStream: (
+    readonly attachStream: <E = never>(
       input: TerminalAttachInput,
       listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
       registerCleanup?: (stop: () => void) => void,
       viewerId?: string,
-    ) => Effect.Effect<() => void, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<() => void, TerminalError | NoInfer<E>>;
 
     /**
      * The `terminal.attach` RPC stream. Overflow recovery swaps the inner subscription, so
-     * `viewerId` and the size it reported stay attached until the whole stream ends.
+     * `viewerId` and the size it reported stay attached until the whole stream ends. With
+     * `authorize`, as on `open`, a stream sees only sessions it accepts; a session that later
+     * starts or fails where it refuses ends the stream as closed.
      */
-    readonly attachOutputStream: (
+    readonly attachOutputStream: <E = never>(
       input: TerminalAttachInput,
       viewerId: string,
-    ) => Stream.Stream<TerminalAttachStreamEvent, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Stream.Stream<TerminalAttachStreamEvent, TerminalError | NoInfer<E>>;
 
-    readonly observeStream: (
+    readonly observeStream: <E = never>(
       input: TerminalObserveInput,
       listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
       registerCleanup?: (stop: () => void) => void,
-    ) => Effect.Effect<() => void, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<() => void, TerminalError | NoInfer<E>>;
 
-    readonly resyncStream: (
+    readonly resyncStream: <E = never>(
       input: TerminalObserveInput,
       listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
       registerCleanup?: (stop: () => void) => void,
-    ) => Effect.Effect<() => void, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<() => void, TerminalError | NoInfer<E>>;
 
     /**
      * Attached viewers share one reply owner per PTY until it detaches or falls behind. Marked replies
@@ -2148,7 +2161,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const closedSessionKeys = new Set<string>();
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
-  const terminalEventListeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
+  // Lifecycle events carry where their session launched, which eviction cannot take away.
+  type LocatedListener = (
+    event: TerminalEvent,
+    launch?: LaunchLocation | null,
+  ) => Effect.Effect<void>;
+  const terminalEventListeners = new Set<LocatedListener>();
   const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
@@ -2246,7 +2264,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const publishEvent =
     /* Provider events include streaming deltas; avoid a span for each update. */
-    Effect.fnUntraced(function* (event: TerminalEvent) {
+    Effect.fnUntraced(function* (event: TerminalEvent, launch?: LaunchLocation | null) {
       if (shouldPublishTerminalMetadataEvent(event)) {
         enqueueMetadataChange({
           type: "changed",
@@ -2255,7 +2273,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         });
       }
       for (const listener of terminalEventListeners) {
-        yield* listener(event).pipe(Effect.ignoreCause({ log: true }));
+        yield* listener(event, launch).pipe(Effect.ignoreCause({ log: true }));
       }
     });
 
@@ -3323,13 +3341,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               return [undefined, state] as const;
             });
 
-            yield* publishEvent({
-              type: eventType,
-              threadId: session.threadId,
-              terminalId: session.terminalId,
-              sequence: eventStamp.sequence,
-              snapshot: snapshot(session),
-            });
+            yield* publishEvent(
+              {
+                type: eventType,
+                threadId: session.threadId,
+                terminalId: session.terminalId,
+                sequence: eventStamp.sequence,
+                snapshot: snapshot(session),
+              },
+              session.launch,
+            );
             // Publish startup before draining any events replayed during subscription.
             eventsActivated = true;
             if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
@@ -3370,13 +3391,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       yield* evictInactiveSessionsIfNeeded();
 
-      yield* publishEvent({
-        type: "error",
-        threadId: session.threadId,
-        terminalId: session.terminalId,
-        sequence: session.eventSequence,
-        message,
-      });
+      yield* publishEvent(
+        {
+          type: "error",
+          threadId: session.threadId,
+          terminalId: session.terminalId,
+          sequence: session.eventSequence,
+          message,
+        },
+        session.launch,
+      );
       yield* Effect.logError("failed to start terminal", {
         threadId: session.threadId,
         terminalId: session.terminalId,
@@ -3655,8 +3679,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }).pipe(Effect.ignoreCause({ log: true })),
   );
 
-  const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
+  const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* <E = never>(
     requestedInput: TerminalOpenInput,
+    authorize?: TerminalAuthorization<E>,
   ) {
     const terminalId = requestedInput.terminalId;
     yield* assertValidCwd(requestedInput.cwd);
@@ -3680,6 +3705,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
       const launch = yield* resolveLaunch(input.cwd, input.worktreePath ?? null);
+      if (authorize !== undefined) yield* authorize([launch]);
       const record = launchRecord(launch);
       const recorded = yield* fileSystem
         .readFileString(workspaceRecordPath(input.threadId, terminalId))
@@ -3759,7 +3785,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const liveSession = existing;
-    if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
     const currentRuntimeEnv = liveSession.runtimeEnv;
     const targetCols = input.cols ?? liveSession.cols;
@@ -3768,6 +3793,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
     const launch = yield* resolveLaunch(input.cwd, nextWorktreePath);
+    if (authorize !== undefined) yield* authorize([liveSession.launch, launch]);
+    if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const folderChanged =
       liveSession.cwd !== input.cwd ||
       liveSession.worktreePath !== nextWorktreePath ||
@@ -3832,10 +3859,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return liveSession;
   });
 
-  const openLocked = (input: TerminalOpenInput, supportsSnapshotSequenceState?: boolean) =>
+  const openLocked = <E = never>(
+    input: TerminalOpenInput,
+    supportsSnapshotSequenceState?: boolean,
+    authorize?: TerminalAuthorization<E>,
+  ) =>
     withWorkspaceLease(
       path.resolve(input.worktreePath ?? input.cwd),
-      openWithWorkspaceLease(input).pipe(
+      openWithWorkspaceLease(input, authorize).pipe(
         Effect.scoped,
         Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
       ),
@@ -3845,7 +3876,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     withThreadLock(
       input.threadId,
       resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap(openLocked),
+        Effect.flatMap((resolved) => openLocked(resolved, undefined, options?.authorize)),
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
               closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
@@ -3862,7 +3893,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return session.shell;
   });
 
-  const openOrAttachForStream = Effect.fnUntraced(function* (requestedInput: TerminalAttachInput) {
+  const openOrAttachForStream = Effect.fnUntraced(function* <E = never>(
+    requestedInput: TerminalAttachInput,
+    authorize?: TerminalAuthorization<E>,
+  ) {
     const terminalId = requestedInput.terminalId;
     const input = withSharedGrid(toSessionKey(requestedInput.threadId, terminalId), requestedInput);
     const existing = yield* getSession(input.threadId, terminalId);
@@ -3884,11 +3918,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cwd: input.cwd,
       });
       return yield* Effect.uninterruptible(
-        openLocked(resolvedInput, input.supportsSnapshotSequenceState),
+        openLocked(resolvedInput, input.supportsSnapshotSequenceState, authorize),
       );
     }
 
     const session = existing.value;
+    if (authorize !== undefined) yield* authorize([session.launch]);
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
 
@@ -3899,7 +3934,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cwd: input.cwd,
       });
       return yield* Effect.uninterruptible(
-        openLocked(resolvedInput, input.supportsSnapshotSequenceState),
+        openLocked(resolvedInput, input.supportsSnapshotSequenceState, authorize),
       );
     }
 
@@ -3944,7 +3979,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const subscribe: TerminalManager["Service"]["subscribe"] = (listener, registerCleanup) =>
+  const subscribe = (listener: LocatedListener, registerCleanup?: (stop: () => void) => void) =>
     Effect.sync(() => {
       terminalEventListeners.add(listener);
       const stop = () => {
@@ -3956,32 +3991,56 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
 
   // Subscribe after taking the lock so contention cannot accumulate an unbounded replay.
-  // Snapshot listeners run under that lock and must not block.
-  const streamSession = (
+  // Snapshot listeners run under that lock and must not block. With `authorize`, which also
+  // checks the initial snapshot's session (callers do, under the same lock), a session started or
+  // failing where it refuses ends the stream as closed instead of reaching the listener.
+  const streamSession = <E = never>(
     input: TerminalObserveInput,
-    initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError>,
+    initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError | E>,
     listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
     registerCleanup?: (stop: () => void) => void,
+    authorize?: TerminalAuthorization<E>,
   ) => {
     let unsubscribe: (() => void) | null = null;
     const stop = () => {
       unsubscribe?.();
       unsubscribe = null;
     };
+    let refused = false;
+    const forward = (event: TerminalEvent, launch: LaunchLocation | null | undefined) => {
+      if (refused) return Effect.void;
+      const forwarded = Effect.suspend(() => listener(terminalEventToAttachEvent(event)));
+      if (authorize === undefined || launch === undefined) return forwarded;
+      return authorize([launch]).pipe(
+        Effect.matchEffect({
+          onSuccess: () => forwarded,
+          onFailure: () =>
+            Effect.suspend(() => {
+              refused = true;
+              stop();
+              return listener({
+                type: "closed",
+                threadId: input.threadId,
+                terminalId: input.terminalId,
+              });
+            }),
+        }),
+      );
+    };
 
     return Effect.gen(function* () {
-      const bufferedEvents: TerminalEvent[] = [];
+      const bufferedEvents: Array<readonly [TerminalEvent, LaunchLocation | null | undefined]> = [];
       let deliverLive = false;
       let snapshotFloor: number | null = null;
 
       yield* subscribe(
-        (event) => {
+        (event, launch) => {
           if (event.threadId !== input.threadId || event.terminalId !== input.terminalId) {
             return Effect.void;
           }
 
           if (!deliverLive) {
-            bufferedEvents.push(event);
+            bufferedEvents.push([event, launch]);
             return Effect.void;
           }
 
@@ -4000,8 +4059,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
           }
 
-          const attachEvent = terminalEventToAttachEvent(event);
-          return listener(attachEvent);
+          return forward(event, launch);
         },
         (cleanup) => {
           unsubscribe = cleanup;
@@ -4017,13 +4075,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : { type: "snapshot", snapshot: initialSnapshot },
       );
 
-      for (const event of bufferedEvents) {
+      for (const [event, launch] of bufferedEvents) {
         if (initialSnapshot !== null && isDuplicateAttachSnapshotEvent(event, initialSnapshot)) {
           continue;
         }
-
-        const attachEvent = terminalEventToAttachEvent(event);
-        yield* listener(attachEvent);
+        yield* forward(event, launch);
       }
       // The live listener keeps this closure, so release replayed output.
       bufferedEvents.length = 0;
@@ -4060,19 +4116,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     listener,
     registerCleanup,
     viewerId,
+    authorize,
   ) => {
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
-    const initial = Effect.suspend(() => {
-      detach = retainViewerOnce(
-        input,
-        viewer,
-        input.cols !== undefined && input.rows !== undefined
-          ? { cols: input.cols, rows: input.rows }
-          : null,
-      );
-      return openOrAttachForStream(input);
-    });
+    // Checked before the viewer counts toward the terminal's size.
+    const authorizeExisting =
+      authorize === undefined
+        ? Effect.void
+        : Effect.flatMap(getSession(input.threadId, input.terminalId), (found) =>
+            Option.isSome(found) ? authorize([found.value.launch]) : Effect.void,
+          );
+    const initial = authorizeExisting.pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          detach = retainViewerOnce(
+            input,
+            viewer,
+            input.cols !== undefined && input.rows !== undefined
+              ? { cols: input.cols, rows: input.rows }
+              : null,
+          );
+          return openOrAttachForStream(input, authorize);
+        }),
+      ),
+    );
     return streamSession(
       input,
       initial,
@@ -4083,6 +4151,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             stop();
             detach();
           })),
+      authorize,
     ).pipe(
       Effect.map((stop) => () => {
         stop();
@@ -4096,37 +4165,45 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input,
     listener,
     registerCleanup,
+    authorize,
   ) =>
     streamSession(
       input,
       requireSession(input.threadId, input.terminalId).pipe(
+        Effect.tap((session) => authorize?.([session.launch]) ?? Effect.void),
         Effect.map((session) => snapshot(session, input.supportsSnapshotSequenceState)),
       ),
       listener,
       registerCleanup,
+      authorize,
     );
 
   const resyncStream: TerminalManager["Service"]["resyncStream"] = (
     input,
     listener,
     registerCleanup,
+    authorize,
   ) =>
     streamSession(
       input,
       getSession(input.threadId, input.terminalId).pipe(
-        Effect.map((session) =>
-          Option.isSome(session)
-            ? snapshot(session.value, input.supportsSnapshotSequenceState)
-            : null,
+        Effect.flatMap((session) =>
+          Option.isNone(session)
+            ? Effect.succeed(null)
+            : (authorize?.([session.value.launch]) ?? Effect.void).pipe(
+                Effect.as(snapshot(session.value, input.supportsSnapshotSequenceState)),
+              ),
         ),
       ),
       listener,
       registerCleanup,
+      authorize,
     );
 
   const attachOutputStream: TerminalManager["Service"]["attachOutputStream"] = (
     input,
     viewerId,
+    authorize,
   ) => {
     const { maxHistoryBytes, supportsSnapshotSequenceState } = input;
     const retained = (listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>) =>
@@ -4174,11 +4251,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.as(
           terminalOutputStream(
             (listener, registerCleanup) =>
-              attachStream(input, retained(listener), stopsBehind(registerCleanup), viewerId),
+              attachStream(
+                input,
+                retained(listener),
+                stopsBehind(registerCleanup),
+                viewerId,
+                authorize,
+              ),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
-                return resyncStream(input, retained(listener), stopsBehind(registerCleanup));
+                return resyncStream(
+                  input,
+                  retained(listener),
+                  stopsBehind(registerCleanup),
+                  authorize,
+                );
               }),
           ),
         ),

@@ -115,7 +115,6 @@ import {
   ServerSettingsError,
   type ServerSettings as ServerSettingsValue,
   type ServerProvider,
-  type TerminalAttachStreamEvent,
   serverProviderDeltas,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
@@ -289,7 +288,6 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
 import {
   collaboratorAccessEnded,
-  confineTerminalStream,
   makeCollaboratorRpcGate,
   type StoredTerminalLookup,
   type TerminalChangeSubscription,
@@ -1787,14 +1785,6 @@ export const layerWsRpc = (
                     inside ? Effect.void : Effect.fail(terminalOutsideWorkspace(method)),
                   ),
                 );
-      const confineTerminalOutput = <E, R>(
-        method: string,
-        threadId: string,
-        stream: Stream.Stream<TerminalAttachStreamEvent, E, R>,
-      ) =>
-        collaboratorTerminalCheck === undefined
-          ? stream
-          : confineTerminalStream(stream, collaboratorTerminalCheck(method, threadId));
       /** The threads a collaborator session sees; undefined for the owner, who sees all. */
       const visibleThreadsForViewer = Effect.suspend(() =>
         viewerCollaboratorId === undefined
@@ -4392,11 +4382,14 @@ export const layerWsRpc = (
             input.cwd,
             review.getDiffFileContents(input),
           ),
+        // The policy checked the stored terminals; these bind that check to the sessions reached.
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
             Effect.flatMap((launch) =>
               terminalManager
-                .open(launch.input)
+                .open(launch.input, {
+                  authorize: collaboratorTerminalCheck?.(WS_METHODS.terminalOpen, input.threadId),
+                })
                 .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
             ),
           ),
@@ -4404,19 +4397,16 @@ export const layerWsRpc = (
           Stream.unwrap(
             prepareTerminalLaunch(input).pipe(
               Effect.map((launch) =>
-                confineTerminalOutput(
-                  WS_METHODS.terminalAttach,
-                  input.threadId,
-                  terminalManager
-                    .attachOutputStream(launch.input, terminalViewerId(metadata))
-                    .pipe(
-                      Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
-                    ),
-                ),
+                terminalManager
+                  .attachOutputStream(
+                    launch.input,
+                    terminalViewerId(metadata),
+                    collaboratorTerminalCheck?.(WS_METHODS.terminalAttach, input.threadId),
+                  )
+                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
               ),
             ),
           ),
-        // The policy checked the stored terminals; these bind that check to the session reached.
         [WS_METHODS.terminalWrite]: (input, metadata) =>
           terminalManager.write(
             input,
@@ -4439,17 +4429,15 @@ export const layerWsRpc = (
             input,
             collaboratorTerminalCheck?.(WS_METHODS.terminalClose, input.threadId),
           ),
-        [WS_METHODS.terminalObserve]: (input) =>
-          confineTerminalOutput(
-            WS_METHODS.terminalObserve,
-            input.threadId,
-            terminalOutputStream(
-              (listener, registerCleanup) =>
-                terminalManager.observeStream(input, listener, registerCleanup),
-              (listener, registerCleanup) =>
-                terminalManager.resyncStream(input, listener, registerCleanup),
-            ),
-          ),
+        [WS_METHODS.terminalObserve]: (input) => {
+          const authorize = collaboratorTerminalCheck?.(WS_METHODS.terminalObserve, input.threadId);
+          return terminalOutputStream(
+            (listener, registerCleanup) =>
+              terminalManager.observeStream(input, listener, registerCleanup, authorize),
+            (listener, registerCleanup) =>
+              terminalManager.resyncStream(input, listener, registerCleanup, authorize),
+          );
+        },
         [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
           Stream.callback<TerminalMetadataStreamEvent>((queue) =>
             Effect.acquireRelease(
