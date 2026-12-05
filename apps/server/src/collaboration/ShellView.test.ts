@@ -220,3 +220,30 @@ it.effect("refreshes badges on a rename without a sequence, and ends when access
     expect(exit.value._tag).toBe("Failure");
   }).pipe(Effect.scoped),
 );
+
+it.effect("archiving a shared thread takes it off the collaborator's active list", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    if (Option.isNone(harness.view.loadSnapshot)) throw new Error("expected a snapshot loader");
+    yield* harness.view.loadSnapshot.value;
+    // Still shared, so still visible: only the active list loses it.
+    const items = yield* run(harness, [
+      {
+        kind: "thread.removed",
+        sequence: 21,
+        location: "active",
+        threadId: ThreadId.make("thread:a"),
+      },
+    ]);
+    expect(items).toEqual([
+      {
+        kind: "visibility.delta",
+        sequence: 21,
+        upsertProjects: [],
+        upsertThreads: [],
+        removeThreadIds: ["thread:a"],
+        removeProjectIds: [],
+      },
+    ]);
+  }),
+);

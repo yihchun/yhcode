@@ -271,6 +271,15 @@ export const makeCollaboratorShellView = Effect.fn("ShellView.makeCollaboratorSh
       for (const id of addedThreadIds) {
         if (!upserted.has(id) && current.visible.has(id)) removeThreadIds.push(id);
       }
+      // Archiving keeps a thread shared, so it stays visible yet leaves the active list.
+      if (
+        item.kind === "thread.removed" &&
+        item.location === "active" &&
+        next.visible.has(item.threadId) &&
+        !removeThreadIds.includes(item.threadId)
+      ) {
+        removeThreadIds.push(item.threadId);
+      }
       if (
         removeThreadIds.length === 0 &&
         upsertThreads.length === 0 &&
