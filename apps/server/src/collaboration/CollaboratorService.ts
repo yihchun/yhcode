@@ -109,13 +109,15 @@ export class CollaboratorService extends Context.Service<
      */
     readonly settlePendingSignOut: Effect.Effect<void, CollaboratorError>;
     /**
-     * Stores a change of the sharing switch with `write`, one change at a time: turning it on
-     * first signs everyone out if a sign-out is owed or the stored switch is off, and turning it
-     * off always signs everyone out before another change may start. Edits to the settings file are caught up by the watcher.
+     * Stores a change of the sharing switch with `write`, one at a time. Turning it off signs
+     * everyone out before the next change; turning it on first does if a sign-out is owed or the
+     * switch on disk is off, which `write` hands `beforeWrite` under the settings write lock.
      */
     readonly setSharingEnabled: <A, E, R>(
       enabled: boolean,
-      write: Effect.Effect<A, E, R>,
+      write: (
+        beforeWrite: (stored: ServerSettingsValue) => Effect.Effect<void, CollaboratorError>,
+      ) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | CollaboratorError, R>;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
@@ -286,14 +288,13 @@ const make = Effect.gen(function* () {
     if (!(yield* environmentAuth.collaboratorSignOutPending)) return;
     yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
   });
-  // The file may have been turned off by hand with the watcher yet to act on it; a sign-out it
-  // owes must not be skipped by storing `true` first.
-  const settleBeforeEnable = Effect.gen(function* () {
-    const stored = yield* serverSettings.getSettings.pipe(
-      Effect.map((settings) => settings.collaboratorSharingEnabled),
-      Effect.orElseSucceed(() => false),
-    );
-    if (stored && !(yield* environmentAuth.collaboratorSignOutPending)) return;
+  // Given the switch as stored on disk, which a hand edit may have turned off with the watcher
+  // yet to act on it; a sign-out it owes must not be skipped by storing `true` first.
+  const settleBeforeEnable = Effect.fn("CollaboratorService.settleBeforeEnable")(function* (
+    stored: ServerSettingsValue,
+  ) {
+    if (stored.collaboratorSharingEnabled && !(yield* environmentAuth.collaboratorSignOutPending))
+      return;
     yield* signOutAll.pipe(Effect.catchCause(persistenceFailed));
   });
   // The debt is stored before `false` is, and both or neither happen, so an interruption
@@ -313,13 +314,12 @@ const make = Effect.gen(function* () {
     sharingLock.withPermits(1)(
       Effect.gen(function* () {
         if (enabled) {
-          yield* settleBeforeEnable;
-          const written = yield* write;
+          const written = yield* write(settleBeforeEnable);
           sharingSeen = true;
           return written;
         }
         const written = yield* Effect.uninterruptible(
-          markSignOutOwed.pipe(Effect.andThen(Effect.exit(write))),
+          markSignOutOwed.pipe(Effect.andThen(Effect.exit(write(() => Effect.void)))),
         );
         // Signed out even if storing `false` failed: the owner asked for it, and the debt is owed.
         if (Exit.isSuccess(written)) {

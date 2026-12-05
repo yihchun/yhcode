@@ -113,6 +113,7 @@ import {
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
   ServerSettingsError,
+  type ServerSettings as ServerSettingsValue,
   type ServerProvider,
   serverProviderDeltas,
   type FilesystemBrowseFailure,
@@ -3680,10 +3681,16 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const write =
+            const write = <E = never>(
+              beforeWrite?: (stored: ServerSettingsValue) => Effect.Effect<void, E>,
+            ) =>
               providerInstanceMutation === undefined
-                ? serverSettings.updateSettings(nextPatch)
-                : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+                ? serverSettings.updateSettings(nextPatch, beforeWrite)
+                : serverSettings.updateProviderInstance(
+                    providerInstanceMutation,
+                    nextPatch,
+                    beforeWrite,
+                  );
             const settings = yield* patch.collaboratorSharingEnabled !== undefined &&
             Option.isSome(collaboration)
               ? collaboration.value.collaborators
@@ -3700,7 +3707,7 @@ export const layerWsRpc = (
                         ),
                     }),
                   )
-              : write;
+              : write();
             return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,

@@ -2,6 +2,7 @@ import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   COLLABORATOR_ACCESS_CAPABILITY,
+  type CollaboratorError,
   CollaboratorId,
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ServerSettingsValue,
@@ -32,6 +33,8 @@ import * as CollaboratorService from "./CollaboratorService.ts";
 
 /** While set, a stored change is not published, as a file edit the watcher has yet to see. */
 const changesUnseen = { value: false };
+/** While set, reads return it instead of what is stored, as a cache yet to reload the file. */
+const cachedSettings: { value: ServerSettingsValue | undefined } = { value: undefined };
 // The test settings publish no changes; the service watches them, so this one does.
 const settingsLayer = (collaboratorSharingEnabled: boolean) =>
   Layer.effect(
@@ -41,9 +44,15 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
       const changes = yield* PubSub.unbounded<ServerSettingsValue>();
       return {
         ...base,
-        updateSettings: (patch: Parameters<typeof base.updateSettings>[0]) =>
+        getSettings: Effect.suspend(() =>
+          cachedSettings.value ? Effect.succeed(cachedSettings.value) : base.getSettings,
+        ),
+        updateSettings: <E = never>(
+          patch: Parameters<typeof base.updateSettings>[0],
+          beforeWrite?: (stored: ServerSettingsValue) => Effect.Effect<void, E>,
+        ) =>
           base
-            .updateSettings(patch)
+            .updateSettings(patch, beforeWrite)
             .pipe(
               Effect.tap((next) =>
                 changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
@@ -468,19 +477,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           COLLABORATOR_ACCESS_CAPABILITY,
         );
         const log: Array<string> = [];
-        const write = (enabled: boolean) =>
-          settings
-            .updateSettings({ collaboratorSharingEnabled: enabled })
-            .pipe(Effect.tap(() => Effect.sync(() => log.push(`stored ${enabled}`))));
+        const write =
+          (enabled: boolean) =>
+          (beforeWrite: (stored: ServerSettingsValue) => Effect.Effect<void, CollaboratorError>) =>
+            settings
+              .updateSettings({ collaboratorSharingEnabled: enabled }, beforeWrite)
+              .pipe(Effect.tap(() => Effect.sync(() => log.push(`stored ${enabled}`))));
         const reached = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         beforeNextSignOut.current = Effect.sync(() => log.push("signing out"));
 
         // Held after `false` is stored, before anything records that a sign-out is owed.
         const disable = yield* service
-          .setSharingEnabled(
-            false,
-            write(false).pipe(
+          .setSharingEnabled(false, (beforeWrite) =>
+            write(false)(beforeWrite).pipe(
               Effect.tap(() => Deferred.succeed(reached, undefined)),
               Effect.tap(() => Deferred.await(release)),
             ),
@@ -505,7 +515,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
     );
 
     it.effect(
-      "signs out before turning sharing on over a turn-off the watcher has yet to see",
+      "signs out before turning sharing on over a turn-off neither the watcher nor the cache has seen",
       () =>
         Effect.gen(function* () {
           const service = yield* CollaboratorService.CollaboratorService;
@@ -521,13 +531,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             COLLABORATOR_ACCESS_CAPABILITY,
           );
           changesUnseen.value = true;
-          yield* Effect.addFinalizer(() => Effect.sync(() => (changesUnseen.value = false)));
-          yield* settings.updateSettings({ collaboratorSharingEnabled: false });
-
-          yield* service.setSharingEnabled(
-            true,
-            settings.updateSettings({ collaboratorSharingEnabled: true }),
+          cachedSettings.value = yield* settings.getSettings;
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              changesUnseen.value = false;
+              cachedSettings.value = undefined;
+            }),
           );
+          yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+          expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+
+          yield* service.setSharingEnabled(true, (beforeWrite) =>
+            settings.updateSettings({ collaboratorSharingEnabled: true }, beforeWrite),
+          );
+          cachedSettings.value = undefined;
           expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
           expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
             "SessionTokenRevokedError",
@@ -543,9 +560,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const sessions = yield* SessionStore.SessionStore;
         const settings = yield* ServerSettings.ServerSettingsService;
         const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
-        yield* service.setSharingEnabled(
-          false,
-          settings.updateSettings({ collaboratorSharingEnabled: false }),
+        yield* service.setSharingEnabled(false, (beforeWrite) =>
+          settings.updateSettings({ collaboratorSharingEnabled: false }, beforeWrite),
         );
         changesUnseen.value = true;
         yield* Effect.addFinalizer(() => Effect.sync(() => (changesUnseen.value = false)));
@@ -558,9 +574,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           COLLABORATOR_ACCESS_CAPABILITY,
         );
 
-        yield* service.setSharingEnabled(
-          false,
-          settings.updateSettings({ collaboratorSharingEnabled: false }),
+        yield* service.setSharingEnabled(false, (beforeWrite) =>
+          settings.updateSettings({ collaboratorSharingEnabled: false }, beforeWrite),
         );
         expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
           "SessionTokenRevokedError",
@@ -578,9 +593,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const stored = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const disable = yield* service
-          .setSharingEnabled(
-            false,
-            settings.updateSettings({ collaboratorSharingEnabled: false }).pipe(
+          .setSharingEnabled(false, (beforeWrite) =>
+            settings.updateSettings({ collaboratorSharingEnabled: false }, beforeWrite).pipe(
               Effect.tap(() => Deferred.succeed(stored, undefined)),
               Effect.tap(() => Deferred.await(release)),
             ),

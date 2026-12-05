@@ -541,6 +541,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "runs beforeWrite on an external edit the cache has not reloaded, storing nothing if it fails",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        yield* serverSettings.updateSettings({ collaboratorSharingEnabled: true });
+
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": false }`,
+        });
+        assert.equal((yield* serverSettings.getSettings).collaboratorSharingEnabled, true);
+        const seen: Array<boolean> = [];
+        const refused = yield* Effect.flip(
+          serverSettings.updateSettings({ collaboratorSharingEnabled: true }, (stored) =>
+            Effect.sync(() => seen.push(stored.collaboratorSharingEnabled)).pipe(
+              Effect.andThen(Effect.fail("refused" as const)),
+            ),
+          ),
+        );
+        assert.equal(refused, "refused");
+        assert.deepEqual(seen, [false]);
+        assert.equal((yield* serverSettings.getSettings).collaboratorSharingEnabled, false);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("refuses to save over a settings file it cannot parse", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
