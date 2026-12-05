@@ -1,0 +1,204 @@
+theory T3TicketsPQC
+begin
+
+/*
+ * PQC TLS 1.3 session tickets, psk_dhe_ke resumption, and the per-environment
+ * KEM ratchet as documented in docs/internals/_-01_pinned-tls.md.
+ *
+ * - Full TLS 1.3 handshakes establish a fresh ephemeral KEM secret (~eph),
+ *   providing forward secrecy: a later TLS identity key leak (Leak_TLS_Key or
+ *   CRQC_Break_P256) does not expose past traffic. Active impersonation
+ *   (Client_Send_Full_MITM) requires holding ltk BEFORE the handshake.
+ * - Classical ECDHE handshakes emit ClassicalKEX(~eph), which Break_Classical_KEX
+ *   can expose (Harvest-Now-Decrypt-Later). Hybrid PQ KEM handshakes do not.
+ * - Resumption requires psk_dhe_ke: kdf('resume', <t, ~eph2>) mixes the ticket
+ *   PSK t with a fresh ephemeral KEM secret ~eph2, so a later STEK leak
+ *   (Leak_Ticket_Key) does not break past resumed traffic. Tickets are isolated
+ *   per pin and per KEM mode (ratcheting to PQ does not resume classical tickets).
+ * - Per-environment KEM ratchet: once UsedPQ(cid, env) occurs, KemRatchet forbids
+ *   any later classical-only connection to that environment.
+ * - Three disjoint unsafe alternatives (terminal, cannot affect honest rules):
+ *   1. Client_Send_StaleTicket: resuming with an earlier pin's ticket.
+ *   2. Client_Send_ClassicalFallback: retrying with classical ECDHE after UsedPQ.
+ *   3. Client_Send_PSKOnly: psk_ke resumption without fresh ephemeral ~eph2.
+ */
+
+builtins: symmetric-encryption
+functions: pk/1, kdf/2
+
+/* Per-environment KEM ratchet: no classical-only KEX after PQ KEM succeeded. */
+restriction KemRatchet:
+  "All cid env #p #c. UsedPQ(cid, env) @p & UsedClassical(cid, env) @c ==> #c < #p"
+
+/* Environments and server keys (supports dual-cert, P-256-only, upgrades, rotations) */
+
+rule Env_Create:
+  [ Fr(~env) ] --> [ !Env(~env), Out(~env) ]
+
+rule Env_Key_MLDSA:
+  [ !Env(env), Fr(~ltk) ]
+  --[ KeyCreated(env, 'mldsa', pk(~ltk)) ]->
+  [ !EnvKey(env, 'mldsa', ~ltk), Out(pk(~ltk)) ]
+
+rule Env_Key_P256:
+  [ !Env(env), Fr(~ltk) ]
+  --[ KeyCreated(env, 'p256', pk(~ltk)) ]->
+  [ !EnvKey(env, 'p256', ~ltk), Out(pk(~ltk)) ]
+
+/* Attacker capabilities */
+
+rule Leak_TLS_Key:
+  [ !EnvKey(env, alg, ltk) ]
+  --[ LeakKey(env, alg, pk(ltk)) ]->
+  [ Out(ltk) ]
+
+rule CRQC_Break_P256:
+  [ !EnvKey(env, 'p256', ltk) ]
+  --[ BreakP256(env, pk(ltk)), LeakKey(env, 'p256', pk(ltk)) ]->
+  [ Out(ltk) ]
+
+rule Break_Classical_KEX:
+  [ ClassicalKEX(eph) ]
+  --[ BreakClassical(eph) ]->
+  [ Out(eph) ]
+
+rule Leak_Ticket_Key:
+  [ !Ticket(cid, env, alg, pk, kem, t) ]
+  --[ LeakTicket(cid, env, alg, pk, t) ]->
+  [ Out(t) ]
+
+/* Clients and trusted pins (initial pin and any later pin change or upgrade) */
+
+rule Client_Create:
+  [ !Env(env), Fr(~cid) ] --> [ !ClientEnv(~cid, env) ]
+
+rule Client_Pin:
+  [ !ClientEnv(cid, env), !EnvKey(env, alg, ltk) ]
+  --[ Pinned(cid, env, alg, pk(ltk)) ]->
+  [ !Pin(cid, env, alg, ltk) ]
+
+/* Full TLS 1.3 handshakes (ephemeral KEM -> forward secrecy) */
+
+rule Client_Send_Full_PQ:
+  [ !Pin(cid, env, alg, ltk), Fr(~eph), Fr(~m) ]
+  --[ Sent(cid, env, alg, pk(ltk), 'pq', ~m),
+      UsedPQ(cid, env) ]->
+  [ !Ticket(cid, env, alg, pk(ltk), 'pq', kdf('ticket', ~eph)),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
+rule Client_Send_Full_Classical:
+  [ !Pin(cid, env, alg, ltk), Fr(~eph), Fr(~m) ]
+  --[ Sent(cid, env, alg, pk(ltk), 'classical', ~m),
+      UsedClassical(cid, env) ]->
+  [ !Ticket(cid, env, alg, pk(ltk), 'classical', kdf('ticket', ~eph)),
+    ClassicalKEX(~eph),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
+/* Active MITM on a full handshake requires ltk BEFORE the handshake.
+   The MITM reads ~m directly and may issue an attacker-known ticket ~t_att. */
+rule Client_Send_Full_MITM:
+  [ !Pin(cid, env, alg, ltk), In(ltk), Fr(~t_att), Fr(~m) ]
+  --[ Sent(cid, env, alg, pk(ltk), 'pq', ~m),
+      UsedPQ(cid, env),
+      ActiveFullMITM(cid, env, alg, pk(ltk)) ]->
+  [ !Ticket(cid, env, alg, pk(ltk), 'pq', ~t_att),
+    Out(~t_att), Out(~m) ]
+
+/* psk_dhe_ke PQ resumption: same pin, PQ ticket, fresh PQ ephemeral ~eph2. */
+rule Client_Send_Resumed_PQ:
+  [ !Pin(cid, env, alg, ltk), !Ticket(cid, env, alg, pk(ltk), 'pq', t), Fr(~eph2), Fr(~m) ]
+  --[ Sent(cid, env, alg, pk(ltk), 'pq', ~m),
+      Resumed(cid, ~m),
+      UsedPQ(cid, env) ]->
+  [ Out(senc(~m, kdf('resume', <t, ~eph2>))) ]
+
+/* Active MITM on a resumed handshake requires knowing the ticket PSK t BEFORE resumption. */
+rule Client_Send_Resumed_MITM:
+  [ !Pin(cid, env, alg, ltk), !Ticket(cid, env, alg, pk(ltk), 'pq', t), In(t), Fr(~m) ]
+  --[ Sent(cid, env, alg, pk(ltk), 'pq', ~m),
+      Resumed(cid, ~m),
+      UsedPQ(cid, env),
+      ActiveResumedMITM(cid, env, alg, pk(ltk)) ]->
+  [ Out(~m) ]
+
+/* Unsafe alternative 1: resuming with a ticket from an earlier pin. */
+rule Client_Send_StaleTicket:
+  [ !Pin(cid, env, alg, ltk), !Ticket(cid, env, algOld, pkOld, kemOld, t), In(t), Fr(~m) ]
+  --[ SentStale(cid, env, alg, pk(ltk), ~m) ]->
+  [ Out(~m) ]
+
+/* Unsafe alternative 2: falling back to classical ECDHE after UsedPQ (middlebox drop). */
+rule Client_Send_ClassicalFallback:
+  [ !Pin(cid, env, alg, ltk), Fr(~eph), Fr(~m) ]
+  --[ SentFallback(cid, env, alg, pk(ltk), ~m) ]->
+  [ ClassicalKEX(~eph), Out(senc(~m, kdf('full', ~eph))) ]
+
+/* Unsafe alternative 3: psk_ke resumption without fresh ephemeral ~eph2. */
+rule Client_Send_PSKOnly:
+  [ !Pin(cid, env, alg, ltk), !Ticket(cid, env, alg, pk(ltk), 'pq', t), Fr(~m) ]
+  --[ SentPSKOnly(cid, env, alg, pk(ltk), ~m) ]->
+  [ Out(senc(~m, t)) ]
+
+/* Sanity: honest PQ full + resumed send exists. */
+lemma exec_pq_full_and_resumed: exists-trace
+  "Ex cid env pk m #i.
+     Sent(cid, env, 'mldsa', pk, 'pq', m) @i & Resumed(cid, m) @i
+   & not (Ex e a k #l. LeakKey(e, a, k) @l)
+   & not (Ex c e a k t #l. LeakTicket(c, e, a, k, t) @l)
+   & not (Ex eph #b. BreakClassical(eph) @b)"
+
+/* Main property 1 (PQ forward secrecy + per-pin ticket isolation + HNDL resistance):
+   Any request sent over a PQ connection (full or psk_dhe_ke resumed) is secret
+   even if the server's TLS key leaks LATER, STEK leaks LATER, CRQC breaks P-256
+   at any time, or HNDL breaks classical KEX at any time. Compromise requires an
+   active MITM holding the current pin's TLS key or STEK BEFORE the send. */
+lemma requests_secret_pq_forward_secrecy [reuse]:
+  "All cid env alg pk m #i.
+     Sent(cid, env, alg, pk, 'pq', m) @i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex #l. LeakKey(env, alg, pk) @l & #l < #i)
+   | (Ex t #l. LeakTicket(cid, env, alg, pk, t) @l & #l < #i)"
+
+/* Main property 2 (KEM ratchet): once UsedPQ(cid, env) has succeeded, EVERY later
+   request to that environment (regardless of kem variable) enjoys the same
+   PQ forward secrecy and HNDL protection. */
+lemma ratchet_forces_pq [reuse, heuristic=C]:
+  "All cid env alg pk kem m #p #i.
+     UsedPQ(cid, env) @p & Sent(cid, env, alg, pk, kem, m) @i & #p < #i ==> kem = 'pq'"
+
+lemma requests_secret_under_pq_ratchet [heuristic=C]:
+  "All cid env alg pk kem m #p #i.
+     UsedPQ(cid, env) @p & Sent(cid, env, alg, pk, kem, m) @i & #p < #i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex #l. LeakKey(env, alg, pk) @l & #l < #i)
+   | (Ex t #l. LeakTicket(cid, env, alg, pk, t) @l & #l < #i)"
+
+/* Expected to FAIL: resuming with an earlier pin's ticket exposes requests under
+   the new ML-DSA pin when the earlier P-256 pin was broken (or classical HNDL broke
+   the earlier handshake), even though the current ML-DSA key and its tickets are safe. */
+lemma requests_secret_with_stale_tickets:
+  "All cid env pk m #i.
+     SentStale(cid, env, 'mldsa', pk, m) @i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex #l. LeakKey(env, 'mldsa', pk) @l)
+   | (Ex t #l. LeakTicket(cid, env, 'mldsa', pk, t) @l)"
+
+/* Expected to FAIL: falling back to classical ECDHE after UsedPQ exposes requests
+   to HNDL (Break_Classical_KEX) with zero key leaks and zero ticket leaks. */
+lemma requests_secret_with_classical_fallback:
+  "All cid env alg pk m #p #i.
+     UsedPQ(cid, env) @p & SentFallback(cid, env, alg, pk, m) @i & #p < #i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex e a k #l. LeakKey(e, a, k) @l)
+   | (Ex c e a k t #l. LeakTicket(c, e, a, k, t) @l)"
+
+/* Expected to FAIL: psk_ke resumption without fresh ephemeral ~eph2 loses forward
+   secrecy — a LATER STEK leak (#i < #l) decrypts already-sent resumed traffic. */
+lemma requests_secret_with_psk_only_resume:
+  "All cid env alg pk m #i.
+     SentPSKOnly(cid, env, alg, pk, m) @i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex e a k #l. LeakKey(e, a, k) @l)
+   | (Ex t #l. LeakTicket(cid, env, alg, pk, t) @l & #l < #i)"
+
+end

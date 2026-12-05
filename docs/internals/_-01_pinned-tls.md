@@ -1,0 +1,265 @@
+# Pinned post-quantum TLS for direct connections
+
+YHcode servers multiplex TLS 1.3 and plain HTTP on the same listening port so
+desktop, CLI, and peer-link clients authenticate and encrypt direct `http://`
+connections without a public CA, hostname trust, or extra pairing URL fields.
+See [YHSECURITY.md](../../YHSECURITY.md) for the fork-wide threat boundary and
+enforcement map.
+
+## Transport & identity invariants
+
+- **Single-port TLS 1.3 sniffer.**
+  [`tlsSniffer.ts`](../../apps/server/src/tlsSniffer.ts) peeks only the first
+  byte (`0x16`) and unshifts it without assuming a single-segment `ClientHello`
+  (hybrid `X25519MLKEM768` hellos regularly span two TCP segments). Direct-TLS
+  socket metadata (`certDer`, `certPin`, `alg`, `sessionReused`) is stored in a
+  `WeakMap` on the server’s own TLS socket—no HTTP header can claim it.
+- **Pinned TLS sits below HTTP.** The server never derives an `https://` request
+  URL from a direct TLS socket
+  ([`requestUrl.ts`](../../apps/server/src/requestUrl.ts)); routes keep their
+  `http://` URLs so DPoP proofs, OAuth metadata, and redirects remain unchanged.
+- **Dual-certificate server identity.**
+  [`ServerTlsIdentity.ts`](../../apps/server/src/auth/ServerTlsIdentity.ts)
+  persists non-expiring (`notAfter = 99991231235959Z`) self-signed **ML-DSA-65**
+  (seed-only RFC 9881 PKCS#8) and **ECDSA P-256** identities in the server
+  secret store. Standalone Node (`OpenSSL 3.5+`) loads both and negotiates
+  `ML-DSA-65` with ML-DSA-capable clients (Node peer links and CLI). Electron’s
+  BoringSSL runtime loads `P-256` only while retaining the seed-only `ML-DSA-65`
+  identity ready for a future BoringSSL upgrade.
+- **Tagged DER certificate pins.** A pin is
+  `"sha256:" + base64url(SHA-256(certDer))`
+  ([`keyPin.ts`](../../packages/shared/src/keyPin.ts)). Tagging the hash
+  explicitly keeps pin verification uniform across `ML-DSA-65` and `P-256` and
+  leaves room for `"sha384:"` in a future protocol version.
+- **Direct full-handshake TLS only on `/api/auth/key-pin`.**
+  [`keyPinHttp.ts`](../../apps/server/src/auth/keyPinHttp.ts) returns `421` for
+  non-direct or resumed TLS sockets (OpenSSL exposes the negotiated server
+  certificate reliably only on full handshakes) and enforces body, concurrency,
+  and per-address rate limits (exempting loopback so `ssh -L` clients do not
+  lock each other out; [`KeyPinService.ts`](../../apps/server/src/auth/KeyPinService.ts)).
+- **`algorithms` and `environmentId` are MAC-bound.** `POST /api/auth/key-pin`
+  (`v: 1`) derives `K = HKDF-SHA256(ikm = C, salt = nonce, info = "t3-key-pin-v1", len = 32)`
+  and returns `HMAC-SHA256(K, "pin\0" || environmentId || "\0" || pin || "\0" || canonicalAlgorithms)`
+  for the exact certificate presented on that socket. Authenticating
+  `algorithms` under the symmetric secret stops a CRQC holding a broken `P-256`
+  private key from downgrading a lone ML-DSA-capable client on a dual-cert
+  server.
+- **Pairing code length is an unforgeable version signal.**
+  [`PairingGrantStore.ts`](../../apps/server/src/auth/PairingGrantStore.ts)
+  issues 20-character (100-bit) codes for TTL ≤ 15 minutes and 28-character
+  (140-bit) codes for TTL > 15 minutes (capped at 30 days) only when the server
+  serves TLS, and excludes 12-character (60-bit) codes from `key-pin`. Clients
+  holding a 20- or 28-character code fail closed and never fall back to plain
+  HTTP; 12-character codes require explicit opt-in (`--allow-plaintext` or UI
+  confirmation).
+
+## Sticky pins, ratchets & key lifecycle
+
+Once an environment is pinned, no direct `http://` route carries credentials in
+clear again. Clearing a pin or ratchet requires removing and re-adding the
+environment.
+
+- **Identity-algorithm ratchet (`ml-dsa-65` → `p256` forbidden).** Once pinned
+  to `ml-dsa-65`, a `pinKey` re-pin never replaces it with `p256`. Because
+  standalone Node (`ml-dsa-65` + `p256`) and Electron’s BoringSSL backend
+  (`p256` only) have different active algorithm sets, pointing both runtimes at
+  the same state directory causes `ml-dsa-65`-pinned clients to reject the
+  BoringSSL runtime as an algorithm downgrade until returning to an ML-DSA
+  runtime or re-pairing. Conversely, `p256`-pinned clients silently upgrade to
+  `ml-dsa-65` via `pinKey` once both ends support it.
+- **Per-environment hybrid PQ KEM ratchet.** Once a pinned environment
+  negotiates a hybrid PQ group (`X25519MLKEM768`, `SecP384r1MLKEM1024`, or
+  `SecP256r1MLKEM768`), the client sets `pqKem: true`, discards session tickets
+  from earlier classical handshakes, and refuses classical-only ECDHE thereafter
+  without retrying dropped large `ClientHello`s
+  ([`pinnedTlsClient.ts`](../../packages/shared/src/pinnedTlsClient.ts)).
+- **Ephemeral resumption & per-pin isolation.** TLS 1.3 early data (0-RTT) is
+  disabled, server session ticket keys are ephemeral in memory, resumption
+  requires `psk_dhe_ke` (never PSK-only `psk_ke`), and each pin owns an isolated
+  TLS context, connection pool, and session cache that is closed and discarded
+  on pin replacement.
+- **`pinKey` lifecycle.** A session’s 256-bit `pinKey` is derived on demand as
+  `HKDF-SHA256(ikm = signingSecret, salt = "t3-pin-key-v1", info = sessionId, len = 32)`
+  ([`SessionStore.ts`](../../apps/server/src/auth/SessionStore.ts)) and returned
+  once inside the direct-TLS pairing response (`/oauth/token` or
+  `/oauth/mcp/token`). Tokens never re-pin. Any pin replacement learned over a
+  trusted `https://` route or via re-pairing discards the old `pinKey` and
+  aborts any in-flight re-pin so a previously leaked `pinKey` cannot move the
+  client back to an attacker key after recovery.
+- **Learned pins over `https://` vs. pinned routes.** Over a CA-validated
+  `https://` route, reported `pins` may install or replace the direct-route pin
+  (discarding any old `pinKey`). Over a pinned connection, a differing pin for
+  the current algorithm is ignored, and a stronger advertised algorithm acts
+  only as a hint to run a `pinKey`-authenticated `key-pin` upgrade.
+- **Downgrade-safe peer-link storage.** Pinned peer links keep their `http://`
+  addresses in `pinned_urls_json` and store `[]` in `urls_json`
+  ([`ForkMigrations.ts`](../../apps/server/src/persistence/ForkMigrations.ts),
+  [`PeerLinks.ts`](../../apps/server/src/peer/PeerLinks.ts)) so a downgraded
+  server that ignores `key_pin_json` has no URL to send tokens to in clear.
+
+## Offline code guessing & Grover bounds
+
+Intercepting the first bootstrap connection gives an active network attacker
+`(nonce, codeId)` where `codeId = HMAC-SHA256(HKDF-SHA256(code, nonce, "t3-key-pin-v1"), "id")`.
+That enables an offline dictionary check against the pairing code (redeeming it
+before server expiry, or impersonating the server before the client’s durable
+15-minute per-code deadline in [`keyPin.ts`](../../packages/shared/src/keyPin.ts),
+[`DesktopPinnedTlsStore.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsStore.ts),
+and [`PeerLinks.ts`](../../apps/server/src/peer/PeerLinks.ts)).
+
+Each guess costs three HMAC-SHA256 calls (~12 SHA-256 compressions). A uniformly
+random `b`-bit code resists:
+
+- **Classical search:** success probability `≈ G·T / 2^b` at `G` guesses/s over
+  window `T`.
+- **Grover search:** `≈ (π/4)·2^(b/2)` sequential oracle evaluations; because
+  Grover parallelizes only as `sqrt(P)`, `q` sequential queries on one machine
+  succeed with probability `≈ 4·q² / 2^b`.
+- **Multi-target work reuse:** the 16-byte per-request nonce prevents both
+  classical precomputation and quantum multi-target oracle sharing across
+  intercepted codes.
+
+| Code (32-symbol alphabet)                           | Window  | Classical (`G = 2·10^15`/s) | Full Grover (`π/4·2^(b/2)`) |
+| --------------------------------------------------- | ------- | --------------------------- | --------------------------- |
+| 12 chars, 60 bits (legacy, excluded from `key-pin`) | 5 min   | `~0.5`                      | `~8.4·10^8`                 |
+| 16 chars, 80 bits (rejected in design)              | 15 min  | `~1.5·10^-6`                | `~8.6·10^11`                |
+| 20 chars, 100 bits (default, TTL ≤ 15 min)          | 15 min  | `~1.4·10^-12`               | `~8.8·10^14`                |
+| 28 chars, 140 bits (TTL > 15 min, max 30 days)      | 30 days | `~3.7·10^-21`               | `~9.3·10^20`                |
+
+Inside the 15-minute client deadline (`900 s`), an optimistic fault-tolerant
+quantum computer running `10^7` logical T-gate layers/s (~200 HKDF+HMAC oracle
+queries/s, `q ≈ 1.8·10^5`) has single-machine success probability `~10^-19`
+against a 100-bit code; 140-bit long-lived codes clear NIST’s ≥128-bit
+symmetric threshold outright and keep 30-day depth-limited Grover probability
+below `10^-24`. Longer codes avoid the server-DoS and mobile-CPU latency of a
+memory-hard KDF like scrypt on an unauthenticated endpoint. Because `pinKey`
+and token signatures are 256-bit (128-bit post-quantum security), re-pinning
+and reconnections never add offline guessing surface.
+
+## Post-quantum posture & compromise recovery
+
+- **Passive HNDL:** Defended on stacks negotiating a hybrid PQ KEM with
+  `psk_dhe_ke` and 0-RTT off (Node `>=22.20` / `>=24.10`, Electron 44). Not
+  defended on plain-HTTP routes (browsers, mobile pending native pinning,
+  unpinned WireGuard/Tailscale), pre-9.0 OpenSSH forwards, or classical-only
+  proxies/relays.
+- **Active CRQC authentication:** Defended on Node peer links and CLI talking
+  to standalone Node servers (`ML-DSA-65` + MAC over `algorithms`). Not
+  defended while either endpoint authenticates with `P-256` (Electron/BoringSSL
+  today), or if a pairing code is reused across a `P-256`-only device and an
+  `ML-DSA-65`-capable device while a CRQC breaks `P-256`.
+- **Grover symmetric security:** 256-bit `signingSecret`, 256-bit `pinKey`,
+  `HKDF-SHA256`, `HMAC-SHA256`, and `"sha256:…"` pins provide 128-bit
+  post-quantum security (NIST IR 8547). CNSA 2.0 (Category 5) and PQ DPoP are
+  out of scope for `v: 1`.
+- **Offline compromise recovery (`yhcode auth recover`):** Run with the server
+  stopped (enforced by server ownership lock in
+  [`ServerRecovery.ts`](../../apps/server/src/auth/ServerRecovery.ts)). Revokes
+  all active pairing codes, replaces the signing secret (invalidating all
+  session tokens and derived `pinKey`s), and rotates both `ML-DSA-65` and
+  `P-256` TLS identities while leaving unrelated secret-store entries intact.
+  For a desktop-managed server, quit the desktop app too so its in-memory
+  bootstrap secret is discarded. Clients pinned to a stolen key that the
+  attacker isolates from trusted `https://` routes must be notified out of band
+  to re-pair.
+
+## Formal verification (Tamarin proofs)
+
+Three symbolic Tamarin theories verify the protocol and live in
+[`docs/internals/_-01_pinned-tls/`](./_-01_pinned-tls/):
+
+- [`pairing.spthy`](./_-01_pinned-tls/pairing.spthy) (`T3PairingPQC`): dual-cert
+  and P-256-only servers, ML-DSA-capable and P-256-only clients, `algorithms`
+  in the `key-pin` MAC, hybrid PQ vs. classical redemption, `pinKey` issuance,
+  CRQC breaking `P-256`, and classical-KEX HNDL.
+- [`repin.spthy`](./_-01_pinned-tls/repin.spthy) (`T3RepinPQC`): `pinKey`
+  re-pinning and silent `p256 → ml-dsa-65` upgrades, server upgrade from
+  P-256-only to dual-cert, the `ml-dsa-65 → p256` ratchet, recovery, trusted
+  `https://` replacement retiring `pinKey`, and stolen tokens/TLS keys/pin keys.
+- [`tickets.spthy`](./_-01_pinned-tls/tickets.spthy) (`T3TicketsPQC`): full TLS
+  1.3 handshakes and `psk_dhe_ke` resumption across pin changes, per-pin and
+  per-KEM ticket isolation, forward secrecy against later TLS key or STEK
+  leaks, classical-KEX HNDL, and the per-environment KEM ratchet.
+
+### Running the proofs
+
+Each theory proved in full with Tamarin 1.12.0 and Maude 3.5.1 with zero
+well-formedness warnings (`+RTS -N2 -RTS`: pairing ~62 s, re-pinning ~134 s,
+tickets ~18 s):
+
+```bash
+tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/pairing.spthy
+tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/repin.spthy
+tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/tickets.spthy
+```
+
+If using Maude from a release zip rather than a system package, set `MAUDE_LIB`
+to the directory containing `prelude.maude`.
+
+### Verified properties & negative controls
+
+Ten lemmas are **intentionally falsified** to confirm the model catches attacks
+the design blocks (or explicitly documents as a boundary):
+
+- `pairing.spthy`: `pair_pin_auth_ignoring_guesses`,
+  `pin_key_secrecy_classical_hndl`,
+  `no_pqc_downgrade_if_p256_device_reuses_code`, `no_pqc_downgrade_without_algs`
+- `repin.spthy`: `repin_auth_ignoring_leaks`,
+  `no_downgrade_without_algs_and_ratchet`, `kept_pin_key_after_recovery`
+- `tickets.spthy`: `requests_secret_with_stale_tickets`,
+  `requests_secret_with_classical_fallback`,
+  `requests_secret_with_psk_only_resume`
+
+| Property                                                                                                                                                                                                  | Theory    | Result                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------- |
+| Client pins server’s own cert and active `algorithms` endorsed for its nonce, unless the code leaked first (guess, ML-DSA leak, classical-KEX HNDL, or broken P-256 redemption)                           | `pairing` | Verified                  |
+| Same without the code-leak condition (`pair_pin_auth_ignoring_guesses`)                                                                                                                                   | `pairing` | Falsified (expected)      |
+| ML-DSA-capable client on a dual-cert server never pins `p256`, even under CRQC breaking P-256, unless the code leaked first                                                                               | `pairing` | Verified                  |
+| Same omitting `algorithms` from the MAC (`no_pqc_downgrade_without_algs`)                                                                                                                                 | `pairing` | Falsified (expected)      |
+| Same when a second P-256-only device reuses the code under CRQC breaking P-256 (`no_pqc_downgrade_if_p256_device_reuses_code`)                                                                            | `pairing` | Falsified (expected)      |
+| `pinKey` received over `ML-DSA-65` + PQ-KEM pairing is the server’s and stays secret under CRQC breaking P-256 unless the code leaked first or the pinned ML-DSA key leaks                                | `pairing` | Verified                  |
+| Same over classical ECDHE under HNDL (`pin_key_secrecy_classical_hndl`), zero leaks/guesses                                                                                                               | `pairing` | Falsified (expected)      |
+| Every re-pin or `p256 → ml-dsa-65` upgrade installs a cert and `algorithms` endorsed for that session and nonce unless `pinKey` leaked first (stolen tokens, TLS keys, and CRQC-broken P-256 do not help) | `repin`   | Verified                  |
+| Same without the `pinKey`-leak condition (`repin_auth_ignoring_leaks`)                                                                                                                                    | `repin`   | Falsified (expected)      |
+| Once pinned to `ml-dsa-65`, client never silently re-pins to `p256` via `pinKey` (even if `pinKey` leaked or P-256 broke)                                                                                 | `repin`   | Verified                  |
+| On a dual-cert server (or after upgrade to dual-cert), client never re-pins to `p256` under CRQC breaking P-256 unless `pinKey` leaked first or server endorsed `p256` before upgrading                   | `repin`   | Verified                  |
+| Same without `algorithms` in the MAC and the `ml-dsa-65 → p256` ratchet (`no_downgrade_without_algs_and_ratchet`)                                                                                         | `repin`   | Falsified (expected)      |
+| After a pin learned over trusted `https://`, client never re-pins with its old `pinKey` (even mid-re-pin or mid-upgrade)                                                                                  | `repin`   | Verified                  |
+| Keeping `pinKey` after recovery (`kept_pin_key_after_recovery`): leaked `pinKey` moves client to attacker key                                                                                             | `repin`   | Falsified (expected)      |
+| Every PQ request (full or `psk_dhe_ke` resumed)—and every request after the KEM ratchet engages—keeps PQ forward secrecy against later TLS/STEK leaks, CRQC P-256 breaks, and HNDL                        | `tickets` | Verified                  |
+| Resuming under an `ml-dsa-65` pin with an earlier pin’s ticket (`requests_secret_with_stale_tickets`)                                                                                                     | `tickets` | Falsified (expected)      |
+| Falling back to classical ECDHE after the KEM ratchet engages under HNDL (`requests_secret_with_classical_fallback`)                                                                                      | `tickets` | Falsified (expected)      |
+| Resuming with PSK-only `psk_ke` against a later STEK leak (`requests_secret_with_psk_only_resume`)                                                                                                        | `tickets` | Falsified (expected)      |
+| Honest reachability: pairing across capability pairs, silent `p256 → ml-dsa-65` upgrade, two successive re-pins, and PQ full + `psk_dhe_ke` resumed sends                                                 | all       | Verified (`exists-trace`) |
+
+### Model abstractions & design consequences
+
+- **TLS abstraction:** `pairing.spthy` and `repin.spthy` model TLS as
+  `aenc(k, pk)` plus `Break_Classical_KEX` (no forward secrecy in those two
+  theories, so any ML-DSA key leak counts against `pinKey` secrecy there);
+  `tickets.spthy` models ephemeral KEM secrets (`~eph`) directly to prove PQ
+  forward secrecy, `psk_dhe_ke` resumption, ticket isolation, and the KEM
+  ratchet.
+- **CRQC & certs:** `Leak_TLS_Key` on `alg = 'p256'` models either a leak or a
+  CRQC recovering P-256 keys while `ML-DSA-65` and symmetric secrets hold;
+  certificate DER hashes are `h(cert(alg, pk))`; `algorithms` is `'dual'` or
+  `'p256'`.
+- **Time, codes & recovery:** Time is unmodeled—the 15-minute deadline rests on
+  the classical/Grover bounds above. `key-pin` does not consume codes (more
+  permissive than the server, so proofs remain sound), recovery ends all prior
+  sessions, and the pre-upgrade token path shares `repin.spthy`’s shape with a
+  token in place of `pinKey` (treated as leaked since tokens cross every request).
+
+Three concrete design rules came directly out of these models:
+
+1. A stolen TLS key exposes every pairing code sent to it, which can mislead
+   another device still pairing with that code—hence `yhcode auth recover` revokes
+   every outstanding code in addition to rotating keys.
+2. Binding `algorithms` into the `key-pin` MAC protects a lone ML-DSA client
+   against a CRQC breaking P-256, but reusing the same code on a P-256-only
+   device still leaks it—never share one pairing code across P-256-only and
+   ML-DSA-capable devices when a CRQC is in scope.
+3. Engaging the per-environment PQ KEM ratchet must discard tickets minted over
+   earlier classical handshakes, or a CRQC that broke an earlier classical
+   handshake could recover its ticket PSK and active-MITM a later `psk_dhe_ke`
+   resumption.

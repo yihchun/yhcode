@@ -83,10 +83,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   all others" removes them.
 - `filesystem:read` reads anything the server's OS user can read, including
   paths outside projects.
-- Plain HTTP on a LAN or tailnet is the user's choice when a client cannot pin
-  TLS (browsers, and mobile until native pinning lands) or opts into a legacy
-  peer (`--allow-plaintext`). Upgraded desktop, CLI, and peer-link clients pin
-  TLS 1.3 automatically for direct HTTP addresses. `t3 serve` warns when
+- Plain HTTP on a LAN or tailnet is the user's choice. `t3 serve` warns when
   advertising a non-loopback HTTP address. The iOS app allows arbitrary loads so
   it can reach these addresses.
 - `access-control-allow-origin: *` on the environment API. Auth is a bearer

@@ -1,0 +1,285 @@
+theory T3RepinPQC
+begin
+
+/*
+ * PQC re-pinning, silent p256 -> ml-dsa-65 upgrade, identity-algorithm ratchet,
+ * and recovery as documented in docs/internals/_-01_pinned-tls.md.
+ *
+ * - Servers start dual-cert (srvAlgs = 'dual', ML-DSA-65 + P-256) or P-256-only
+ *   (srvAlgs = 'p256', e.g. Electron/BoringSSL). A P-256-only server may later
+ *   upgrade to dual-cert (Env_Upgrade_To_Dual).
+ * - Certificate DER hashes are modelled as h(cert(alg, pk(ltk))), binding both
+ *   the SPKI algorithm OID and the public key.
+ * - Server key-pin endorses h(cert(alg, pk(ltk))) AND its active algorithms
+ *   ($srvAlgs) under K = kdf(P, n). Once upgraded to 'dual', the server no
+ *   longer advertises 'p256'-only.
+ * - ML-DSA-capable client re-pin policy (RepinAlgPolicy):
+ *   1. Never silently re-pins from 'mldsa' back to 'p256' via pinKey (ratchet).
+ *   2. Refuses 'p256' whenever authenticated algorithms are 'dual'.
+ *   3. A client pinned to 'p256' can silently upgrade to 'mldsa' via pinKey once
+ *      the server is dual-cert (including when hinted by reported pins).
+ * - Recovery ends all earlier sessions. Trusted replacement retires pinKey, even
+ *   mid re-pin or mid p256 -> mldsa upgrade.
+ * - Leak_TLS_Key models either host key compromise or a CRQC breaking 'p256'
+ *   while 'mldsa' and symmetric keys remain intact.
+ * - Two disjoint unsafe alternatives (separate terminal states):
+ *   1. Client_Trusted_Replace_KeepPinKey: keeping pinKey across trusted replacement.
+ *   2. Client_Repin_NoAlgs_*: re-pinning without algorithms in MAC or mldsa -> p256 ratchet.
+ */
+
+builtins: hashing, asymmetric-encryption, symmetric-encryption
+functions: hmac/2, kdf/2, cert/2
+
+restriction NoEndorseAfterRevoke:
+  "All env sid #i #j. Revoked(env, sid) @i & UseSession(env, sid) @j ==> #j < #i"
+
+/* Recovery replaces the signing secret, so no earlier session is endorsed after it. */
+restriction SessionsEndAtRecovery:
+  "All env sid P #p #r #u.
+     PinKeyIssued(env, sid, P) @p & Recovered(env) @r & UseSession(env, sid) @u & #p < #r
+     ==> #u < #r"
+
+/* Once a P-256-only server upgrades to dual-cert, it stops advertising 'p256'-only.
+   An 'mldsa' key is never endorsed with srvAlgs = 'p256'. */
+restriction ValidServerAlgs:
+  "(All env alg #u #s. UpgradedToDual(env) @u & ServeAlgs(env, alg, 'p256') @s ==> #s < #u)
+ & (All env #s. ServeAlgs(env, 'mldsa', 'p256') @s ==> F)"
+
+/* ML-DSA-capable client re-pin policy & identity-algorithm ratchet. */
+restriction RepinAlgPolicy:
+  "(All srvAlgs #i. CheckRepinPolicy('mldsa', 'p256', srvAlgs) @i ==> F)
+ & (All algOld #i. CheckRepinPolicy(algOld, 'p256', 'dual') @i ==> F)"
+
+/* Environments and TLS keys */
+
+rule Env_Create_Dual:
+  [ Fr(~env) ]
+  --[ EnvCreated(~env, 'dual') ]->
+  [ !Env(~env), !EnvAlgs(~env, 'dual'), Out(~env) ]
+
+rule Env_Create_P256:
+  [ Fr(~env) ]
+  --[ EnvCreated(~env, 'p256') ]->
+  [ !Env(~env), !EnvAlgs(~env, 'p256'), Out(~env) ]
+
+/* A P-256-only server (e.g. Electron/BoringSSL) later adds ML-DSA-65. */
+rule Env_Upgrade_To_Dual:
+  [ !EnvAlgs(env, 'p256') ]
+  --[ UpgradedToDual(env) ]->
+  [ !EnvAlgs(env, 'dual') ]
+
+rule Env_Key_MLDSA:
+  [ !EnvAlgs(env, 'dual'), Fr(~ltk) ]
+  --[ KeyCreated(env, 'mldsa', pk(~ltk)) ]->
+  [ !EnvKey(env, 'mldsa', ~ltk), Out(pk(~ltk)) ]
+
+rule Env_Key_P256:
+  [ !Env(env), Fr(~ltk) ]
+  --[ KeyCreated(env, 'p256', pk(~ltk)) ]->
+  [ !EnvKey(env, 'p256', ~ltk), Out(pk(~ltk)) ]
+
+rule Recover:
+  [ !Env(env) ] --[ Recovered(env) ]-> [ ]
+
+/* Host key leak or CRQC breaking 'p256' while 'mldsa' and symmetric keys hold. */
+rule Leak_TLS_Key:
+  [ !EnvKey(env, $alg, ltk) ] --[ LeakKey(env, $alg, pk(ltk)) ]-> [ Out(ltk) ]
+
+/* Secure pairing (from pairing theory), starting on either 'mldsa' or 'p256'. */
+rule Pair:
+  [ !EnvKey(env, $alg, ltk), Fr(~cid), Fr(~sid), Fr(~P), Fr(~tok) ]
+  --[ ClientPaired(~cid, env, ~sid, ~P, $alg, pk(ltk)), PinKeyIssued(env, ~sid, ~P) ]->
+  [ !Session(env, ~sid, ~P, ~tok), !ClientKey(~cid, env, ~sid, ~P),
+    Cl(~cid, <'idle', $alg, pk(ltk)>), Out(~sid) ]
+
+rule Server_TLS:
+  [ !EnvKey(env, $alg, ltk), In(aenc(k, pk(ltk))) ]
+  -->
+  [ ServerConn(env, $alg, ltk, k) ]
+
+/* Re-pinning and silent p256 -> mldsa upgrade via pinKey */
+
+rule Client_Repin_KeyPin:
+  [ Cl(cid, <'idle', $algOld, pkOld>), !ClientKey(cid, env, sid, P),
+    In(pkS), Fr(~k), Fr(~n) ]
+  --[ LiveState(cid) ]->
+  [ Cl(cid, <'repin', $algOld, pkOld, $certAlg, ~n, ~k, pkS>),
+    Out(aenc(~k, pkS)),
+    Out(senc(<'keypin_session', ~n, sid>, ~k)) ]
+
+rule Server_KeyPin_Session:
+  [ ServerConn(env, $alg, ltk, k), !EnvAlgs(env, $srvAlgs), !Session(env, sid, P, tok),
+    In(senc(<'keypin_session', n, sid>, k)) ]
+  --[ UseSession(env, sid),
+      ServeAlgs(env, $alg, $srvAlgs),
+      EndorseSession(env, sid, $alg, pk(ltk), $srvAlgs, n) ]->
+  [ Out(senc(<env, $srvAlgs, hmac(kdf(P, n), <'pin', env, h(cert($alg, pk(ltk))), $srvAlgs>)>, k)) ]
+
+rule Client_Repin_Verify:
+  [ Cl(cid, <'repin', $algOld, pkOld, $certAlg, n, k, pkS>), !ClientKey(cid, env, sid, P),
+    In(senc(<env, $srvAlgs, hmac(kdf(P, n), <'pin', env, h(cert($certAlg, pkS)), $srvAlgs>)>, k)) ]
+  --[ LiveState(cid),
+      CheckRepinPolicy($algOld, $certAlg, $srvAlgs),
+      ClientRepinned(cid, env, sid, P, $algOld, pkOld, $certAlg, pkS, $srvAlgs, n) ]->
+  [ Cl(cid, <'idle', $certAlg, pkS>) ]
+
+/* A pin reported over a trusted https:// route retires pinKey, even mid re-pin/upgrade. */
+
+rule Client_Trusted_Replace:
+  [ Cl(cid, <'idle', $algOld, pkOld>), !ClientKey(cid, env, sid, P), !EnvKey(env, $algNew, ltk) ]
+  --[ LiveState(cid), TrustedReplace(cid, env, $algNew, pk(ltk)) ]->
+  [ Cl(cid, <'noPinKey', $algNew, pk(ltk)>) ]
+
+rule Client_Trusted_Replace_Pending:
+  [ Cl(cid, <'repin', $algOld, pkOld, $certAlg, n, k, pkS>), !ClientKey(cid, env, sid, P),
+    !EnvKey(env, $algNew, ltk) ]
+  --[ LiveState(cid), TrustedReplace(cid, env, $algNew, pk(ltk)) ]->
+  [ Cl(cid, <'noPinKey', $algNew, pk(ltk)>) ]
+
+/* Unsafe alternative 1: keep pinKey across a trusted replacement. */
+rule Client_Trusted_Replace_KeepPinKey:
+  [ Cl(cid, <'idle', $algOld, pkOld>), !ClientKey(cid, env, sid, P), !EnvKey(env, $algNew, ltk) ]
+  --[ LiveState(cid), TrustedReplaceKeep(cid, env, $algNew, pk(ltk)) ]->
+  [ Cl(cid, <'kept', $algNew, pk(ltk)>) ]
+
+rule Client_Kept_Repin_KeyPin:
+  [ Cl(cid, <'kept', $algOld, pkOld>), !ClientKey(cid, env, sid, P),
+    In(pkS), Fr(~k), Fr(~n) ]
+  -->
+  [ Cl(cid, <'keptRepin', $algOld, pkOld, $certAlg, ~n, ~k, pkS>),
+    Out(aenc(~k, pkS)),
+    Out(senc(<'keypin_session', ~n, sid>, ~k)) ]
+
+rule Client_Kept_Repin_Verify:
+  [ Cl(cid, <'keptRepin', $algOld, pkOld, $certAlg, n, k, pkS>), !ClientKey(cid, env, sid, P),
+    In(senc(<env, $srvAlgs, hmac(kdf(P, n), <'pin', env, h(cert($certAlg, pkS)), $srvAlgs>)>, k)) ]
+  --[ ClientRepinnedAfterKeep(cid, env, sid, P, $algOld, pkOld, $certAlg, pkS, $srvAlgs, n) ]->
+  [ Cl(cid, <'keptDone', $certAlg, pkS>) ]
+
+/* Unsafe alternative 2: re-pin without algorithms in MAC or mldsa -> p256 ratchet. */
+rule Server_KeyPin_Session_NoAlgs:
+  [ ServerConn(env, $alg, ltk, k), !Session(env, sid, P, tok),
+    In(senc(<'keypin_session_noalgs', n, sid>, k)) ]
+  --[ UseSession(env, sid) ]->
+  [ Out(senc(<env, hmac(kdf(P, n), <'pin_noalgs', env, h(cert($alg, pk(ltk)))>)>, k)) ]
+
+rule Client_Repin_NoAlgs_KeyPin:
+  [ Cl(cid, <'idle', 'mldsa', pkOld>), !ClientKey(cid, env, sid, P),
+    In(pkS), Fr(~k), Fr(~n) ]
+  -->
+  [ Cl(cid, <'noAlgsRepin', pkOld, ~n, ~k, pkS>),
+    Out(aenc(~k, pkS)),
+    Out(senc(<'keypin_session_noalgs', ~n, sid>, ~k)) ]
+
+rule Client_Repin_NoAlgs_Verify:
+  [ Cl(cid, <'noAlgsRepin', pkOld, n, k, pkS>), !ClientKey(cid, env, sid, P),
+    In(senc(<env, hmac(kdf(P, n), <'pin_noalgs', env, h(cert('p256', pkS))>)>, k)) ]
+  --[ ClientDowngradedNoAlgs(cid, env, sid, P, pkOld, pkS, n) ]->
+  [ Cl(cid, <'noAlgsDone', 'p256', pkS>) ]
+
+/* Compromise and revocation */
+
+rule Leak_PinKey:
+  [ !Session(env, sid, P, tok) ] --[ LeakP(env, sid) ]-> [ Out(P) ]
+
+rule Leak_Token:
+  [ !Session(env, sid, P, tok) ] --[ LeakToken(env, sid) ]-> [ Out(tok) ]
+
+rule Revoke_Session:
+  [ !Session(env, sid, P, tok) ] --[ Revoked(env, sid) ]-> [ ]
+
+/* Helper: pin key is learned only by leaking it. */
+lemma pinkey_secrecy [reuse, use_induction]:
+  "All env sid P #i #j. PinKeyIssued(env, sid, P) @i & K(P) @j ==>
+     Ex #l. LeakP(env, sid) @l & #l < #j"
+
+/* Sanity: honest silent p256 -> mldsa upgrade after server upgrades to dual-cert. */
+lemma exec_p256_to_mldsa_upgrade [heuristic=C]: exists-trace
+  "Ex cid env sid P old new n #e #u #i.
+     EnvCreated(env, 'p256') @e
+   & UpgradedToDual(env) @u & #e < #u
+   & ClientRepinned(cid, env, sid, P, 'p256', old, 'mldsa', new, 'dual', n) @i
+   & (All e2 s2 q a1 b1 a2 b2 algs2 m #l.
+        ClientRepinned(cid, e2, s2, q, a1, b1, a2, b2, algs2, m) @l ==> #l = #i)
+   & not (Ex e2 a k #m. LeakKey(e2, a, k) @m)
+   & not (Ex e2 s #m. LeakP(e2, s) @m)"
+
+/* Sanity: two successive re-pins (p256 -> mldsa -> new mldsa). */
+lemma exec_two_repins [heuristic=C]: exists-trace
+  "Ex cid env sid P k0 k1 k2 n1 n2 #i #j.
+     ClientRepinned(cid, env, sid, P, 'p256', k0, 'mldsa', k1, 'dual', n1) @i
+   & ClientRepinned(cid, env, sid, P, 'mldsa', k1, 'mldsa', k2, 'dual', n2) @j
+   & #i < #j
+   & (All e2 s2 q a1 b1 a2 b2 algs2 m #l.
+        ClientRepinned(cid, e2, s2, q, a1, b1, a2, b2, algs2, m) @l ==> #l = #i | #l = #j)
+   & not (k1 = k2)
+   & not (Ex e2 a k #m. LeakKey(e2, a, k) @m)
+   & not (Ex e2 s #m. LeakP(e2, s) @m)"
+
+/* Authentication: every re-pin installs (algNew, pkNew, srvAlgs) endorsed by the
+   server for this session and nonce, unless P leaked first. Stolen tokens,
+   stolen TLS keys, and CRQC breaking P-256 do not help. */
+lemma repin_auth:
+  "All cid env sid P algOld pkOld algNew pkNew srvAlgs n #i.
+     ClientRepinned(cid, env, sid, P, algOld, pkOld, algNew, pkNew, srvAlgs, n) @i ==>
+     (Ex #j. EndorseSession(env, sid, algNew, pkNew, srvAlgs, n) @j & #j < #i)
+   | (Ex #l. LeakP(env, sid) @l & #l < #i)"
+
+/* Identity-algorithm ratchet: once pinned to 'mldsa', the client NEVER silently
+   re-pins back to 'p256' via pinKey (even if P leaked or CRQC broke P-256). */
+lemma no_downgrade_from_mldsa:
+  "All cid env sid P pkOld pkNew srvAlgs n #i.
+     ClientRepinned(cid, env, sid, P, 'mldsa', pkOld, 'p256', pkNew, srvAlgs, n) @i ==> F"
+
+/* Anti-downgrade on dual-cert servers: a client re-pinning against a dual-cert
+   server (or one that has already upgraded to dual-cert) NEVER pins 'p256',
+   even if CRQC breaks P-256, unless P leaked first (or the server endorsed 'p256'
+   before upgrading to dual-cert). */
+lemma no_pqc_downgrade_repin_on_dual:
+  "All cid env sid P algOld pkOld pkNew srvAlgs n #i.
+     ClientRepinned(cid, env, sid, P, algOld, pkOld, 'p256', pkNew, srvAlgs, n) @i
+   & ((Ex #e. EnvCreated(env, 'dual') @e)
+      | (Ex #u. UpgradedToDual(env) @u & #u < #i)) ==>
+     (Ex #l. LeakP(env, sid) @l & #l < #i)
+   | (Ex #u #e. UpgradedToDual(env) @u & EndorseSession(env, sid, 'p256', pkNew, 'p256', n) @e & #e < #u)"
+
+/* Helper: after a trusted replacement, the client has no live state left. */
+lemma no_live_state_after_retirement [reuse, use_induction, heuristic=C]:
+  "All cid env algB pkB #i #j.
+     TrustedReplace(cid, env, algB, pkB) @i & LiveState(cid) @j ==>
+     #j < #i | #j = #i"
+
+/* After a trusted replacement, the client never re-pins with its old pin key,
+   even if P leaked and even if a re-pin or p256 -> mldsa upgrade was in progress. */
+lemma trusted_replacement_retires_pin_key:
+  "All cid env algB pkB sid P algOld pkOld algNew pkNew srvAlgs n #i #j.
+     TrustedReplace(cid, env, algB, pkB) @i
+   & ClientRepinned(cid, env, sid, P, algOld, pkOld, algNew, pkNew, srvAlgs, n) @j
+     ==> #j < #i"
+
+/* Expected to FAIL: with P leaked, the attacker can move the client. */
+lemma repin_auth_ignoring_leaks:
+  "All cid env sid P algOld pkOld algNew pkNew srvAlgs n #i.
+     ClientRepinned(cid, env, sid, P, algOld, pkOld, algNew, pkNew, srvAlgs, n) @i ==>
+     (Ex #j. EndorseSession(env, sid, algNew, pkNew, srvAlgs, n) @j & #j < #i)"
+
+/* Expected to FAIL: without algorithms in the MAC and the mldsa -> p256 ratchet,
+   an 'mldsa'-pinned client on a dual-cert server can be downgraded to the server's
+   CRQC-broken 'p256' cert with NO pin-key leak and NO ML-DSA key leak. */
+lemma no_downgrade_without_algs_and_ratchet:
+  "All cid env sid P pkOld pkNew n #i.
+     ClientDowngradedNoAlgs(cid, env, sid, P, pkOld, pkNew, n) @i ==>
+     (Ex #l. LeakP(env, sid) @l)
+   | (Ex k #m. LeakKey(env, 'mldsa', k) @m)
+   | not (Ex #b. LeakKey(env, 'p256', pkNew) @b)"
+
+/* Expected to FAIL: keeping pinKey across a trusted replacement after recovery
+   lets an attacker with the leaked pin key move the client again. */
+lemma kept_pin_key_after_recovery:
+  "All cid env algB pkB sid P algOld pkOld algNew pkNew srvAlgs n #r #i #j.
+     Recovered(env) @r & TrustedReplaceKeep(cid, env, algB, pkB) @i & #r < #i
+   & ClientRepinnedAfterKeep(cid, env, sid, P, algOld, pkOld, algNew, pkNew, srvAlgs, n) @j
+   & not (Ex e s q a1 b1 a2 b2 al2 m #l. ClientRepinned(cid, e, s, q, a1, b1, a2, b2, al2, m) @l)
+     ==> Ex #e. EndorseSession(env, sid, algNew, pkNew, srvAlgs, n) @e & #e < #j"
+
+end

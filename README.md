@@ -13,7 +13,7 @@
 
 YHcode forks T3 Code to focus on two features that diverge from upstream:
 
-1. **Proper, verified encryption:** Direct remote connections use self-signed TLS certificates with SHA-256 SPKI certificate pinning (`pinnedSpkiSha256`) and hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`) over custom hosts and forwarded ports—without depending on a third-party relay or public CA.
+1. **Proper, verified encryption:** Direct `http://` connections from desktop, CLI, and server-to-server peer links use TLS 1.3 with hybrid post-quantum key exchange (`X25519MLKEM768` preferred), self-signed `ML-DSA-65` + `P-256` server identities, and `POST /api/auth/key-pin` MAC authentication—without depending on a third-party relay or public CA. See [YHSECURITY.md](./YHSECURITY.md) and [Pinned post-quantum TLS](./docs/internals/_-01_pinned-tls.md) (including [Tamarin proofs](./docs/internals/_-01_pinned-tls/)).
 2. **Trusted-user sharing:** Direct multi-user sharing between trusted peers rather than hosted guest relays.
 
 ## What was removed or changed
@@ -55,6 +55,12 @@ gh workflow run fork-release.yml --repo yihchun/yhcode --ref yihchun -f channel=
 
 - `main`: clean mirror of `upstream/main` (`pingdotgg/t3code`)
 - `yihchun`: integration branch with fork features (`feat/pinned-pqc-tls`, YHcode branding, `yhcode` CLI / `~/.yhcode`, T3 Connect & telemetry disabled, fork release workflow)
+
+## Security
+
+- Fork security model, boundaries & enforcement: [YHSECURITY.md](./YHSECURITY.md)
+- Pinned PQC TLS invariants & Tamarin proofs: [`docs/internals/_-01_pinned-tls.md`](./docs/internals/_-01_pinned-tls.md) ([models](./docs/internals/_-01_pinned-tls/))
+- Upstream T3 Code security model: [SECURITY.md](./SECURITY.md)
 
 ## License & Trademarks
 
