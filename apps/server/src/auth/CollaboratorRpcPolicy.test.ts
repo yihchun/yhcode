@@ -38,6 +38,8 @@ const sharedRoot = "/work/shared";
 /** Bob holds `read` on one thread in one project, and can write nowhere. */
 const makeHarness = Effect.gen(function* () {
   const level = yield* Ref.make<EffectiveThreadAccess>("read");
+  // Whether Bob may write in the shared folder; off for the read-only checks.
+  const writable = yield* Ref.make(false);
   const changes = yield* PubSub.unbounded<CollaboratorChange>();
   const subscribed = yield* Deferred.make<void>();
   const threadLevel = (threadId: ThreadId) =>
@@ -62,8 +64,19 @@ const makeHarness = Effect.gen(function* () {
             ? Option.some({ projectId: ProjectId.make("project:shared"), rootPath: sharedRoot })
             : Option.none(),
         ),
-      writableThreadForCwd: () => Effect.succeedNone,
-      mayChangeCheckout: () => Effect.succeed(false),
+      writableThreadForCwd: (_collaboratorId, cwd) =>
+        Ref.get(writable).pipe(
+          Effect.map((on) =>
+            on && cwd === sharedRoot ? Option.some(sharedThread) : Option.none(),
+          ),
+        ),
+      mayChangeCheckout: () => Ref.get(writable),
+      visibleThreads: () =>
+        Effect.succeed(
+          new Map([
+            [sharedThread, { access: "write_full", projectId: ProjectId.make("project:shared") }],
+          ]),
+        ),
     }),
     Layer.mock(CollaboratorService)({
       subscribeChanges: PubSub.subscribe(changes).pipe(
@@ -72,7 +85,7 @@ const makeHarness = Effect.gen(function* () {
       ),
     }),
   );
-  return { level, changes, subscribed, layer };
+  return { level, writable, changes, subscribed, layer };
 });
 
 const gateFor = Effect.gen(function* () {
@@ -245,4 +258,27 @@ it.effect("keeps a collaborator's file reads and listings inside the shared fold
     expect(yield* list("..")).toBe(false);
     expect(yield* list("/etc")).toBe(false);
   }),
+);
+
+it.effect(
+  "runs a git action for a thread only when that thread is the collaborator's to change",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Ref.set(harness.level, "write_full");
+      yield* Ref.set(harness.writable, true);
+      const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+      const allowed = (method: string, payload: object) =>
+        gate(method, payload, Effect.void).pipe(Effect.exit, Effect.map(Exit.isSuccess));
+      const stacked = (threadId: ThreadId | undefined) =>
+        allowed("git.runStackedAction", { cwd: sharedRoot, threadId });
+      expect(yield* stacked(undefined)).toBe(true);
+      expect(yield* stacked(sharedThread)).toBe(true);
+      // Another thread's history would go into the pull request, which is then linked to it.
+      expect(yield* stacked(ThreadId.make("thread:private"))).toBe(false);
+      const prepare = (threadId: ThreadId) =>
+        allowed("git.preparePullRequestThread", { cwd: sharedRoot, mode: "worktree", threadId });
+      expect(yield* prepare(sharedThread)).toBe(true);
+      expect(yield* prepare(ThreadId.make("thread:private"))).toBe(false);
+    }),
 );

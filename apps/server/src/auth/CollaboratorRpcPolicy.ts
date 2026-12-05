@@ -61,6 +61,14 @@ export type CollaboratorRpcRule<P> =
       readonly file?: (payload: P) => string | undefined;
       /** Changes what a checkout has out, which every thread sharing it must allow. */
       readonly switchesCheckout?: (payload: P) => boolean;
+      /**
+       * A thread the call reads or writes for, which needs `write_content`. `cwd` must be its
+       * workspace, or with `inProject` a folder of its project.
+       */
+      readonly forThread?: {
+        readonly threadId: (payload: P) => string | undefined;
+        readonly inProject?: true;
+      };
     };
 
 const read = <P extends { readonly threadId: string }>() => ({
@@ -165,10 +173,17 @@ export const COLLABORATOR_RPC_POLICY = {
     switchesCheckout: (payload) => payload.switchRef === true,
   },
   [WS_METHODS.vcsSwitchRef]: { ...writePath(), switchesCheckout: () => true },
-  [WS_METHODS.gitRunStackedAction]: { ...writePath(), switchesCheckout: () => true },
+  [WS_METHODS.gitRunStackedAction]: {
+    ...writePath(),
+    switchesCheckout: () => true,
+    // Its history goes into the commit and pull request, which is then linked to it.
+    forThread: { threadId: (payload) => payload.threadId },
+  },
   [WS_METHODS.gitPreparePullRequestThread]: {
     ...writePath(),
     switchesCheckout: (payload) => payload.mode === "local",
+    // A worktree for the thread, made from its project's checkout, runs the setup script for it.
+    forThread: { threadId: (payload) => payload.threadId, inProject: true },
   },
   // Removal checks every thread on the worktree itself; see the handler.
   [WS_METHODS.vcsRemoveWorktree]: "scoped",
@@ -488,7 +503,28 @@ export const makeCollaboratorRpcGate = (
         "Another thread uses this checkout, so only someone with full access to all of them can switch it.",
       );
     }
-    return writable;
+    const forThreadId = rule.forThread?.threadId(input) as ThreadId | undefined;
+    if (forThreadId === undefined) return writable;
+    if (!(yield* access.allows(actor, forThreadId, "write_content"))) {
+      return yield* refusal(method, threadNotVisibleMessage);
+    }
+    const belongs =
+      rule.forThread?.inProject === true
+        ? Effect.zipWith(
+            access.visibleThreads(collaboratorId),
+            access.visibleRootFor(collaboratorId, cwd),
+            (visible, root) =>
+              Option.isSome(root) && visible.get(forThreadId)?.projectId === root.value.projectId,
+          )
+        : access.isThreadWorkspace(forThreadId, cwd);
+    if (!(yield* belongs)) {
+      return yield* refusal(method, "That folder is not this thread's workspace.");
+    }
+    return Effect.zipWith(
+      writable,
+      access.allows(actor, forThreadId, "write_content"),
+      (a, b) => a && b,
+    );
   });
 
   return (method, payload, effect) => {

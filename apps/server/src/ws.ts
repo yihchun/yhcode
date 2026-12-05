@@ -3990,6 +3990,8 @@ export const layerWsRpc = (
                         result,
                         commandId: serverCommandId("pr-created-link"),
                       }).pipe(
+                        // As the caller: a collaborator links only where they may.
+                        Effect.provideService(CommandAccessActor, accessActor),
                         Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
                         Effect.provideService(ProjectService.ProjectService, projectService),
                         Effect.provideService(
