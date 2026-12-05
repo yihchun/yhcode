@@ -141,6 +141,7 @@ const ImportRequestMarker = Schema.Struct({
   installedTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   installedWithoutBackup: Schema.optionalKey(Schema.Array(Schema.String)),
   restoredTargets: Schema.optionalKey(Schema.Array(Schema.String)),
+  trashPaths: Schema.optionalKey(Schema.Array(Schema.String)),
   phase: Schema.optionalKey(Schema.Literals(["pending", "swapping", "rolling-back", "applied"])),
 });
 const decodeImportRequestMarker = Schema.decodeUnknownEffect(
@@ -1461,59 +1462,50 @@ const sanitizeExportedDatabase = Effect.fn("T3CodeMigration.sanitizeExportedData
         if (tables.has("orchestration_v2_projection_turn_items")) {
           const cols = yield* tableColumnSet("orchestration_v2_projection_turn_items");
           if (cols.has("status") && cols.has("updated_at") && cols.has("payload_json")) {
-            const hasType = cols.has("type");
-            if (hasType) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_turn_items
+              SET status = 'cancelled',
+                  updated_at = ${nowIso},
+                  payload_json = CASE
+                    WHEN NOT json_valid(payload_json) THEN payload_json
+                    WHEN json_extract(payload_json, '$.streaming') IS NOT NULL THEN json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.streaming', json('false'),
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                      '$.updatedAt', ${nowIso}
+                    )
+                    ELSE json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                      '$.updatedAt', ${nowIso}
+                    )
+                  END
+              WHERE status IN ('pending', 'running', 'waiting')
+            `;
+            // Cancel pending sub-status on all interactive request cards so exported cards are never actionable.
+            for (const [cardType, statusKey] of [
+              ["secret_request", "secretStatus"],
+              ["link_request", "linkStatus"],
+              ["handoff_request", "handoffStatus"],
+              ["feedback_request", "feedbackStatus"],
+            ] as const) {
+              const jsonPath = `$.${statusKey}`;
               yield* sql`
                 UPDATE orchestration_v2_projection_turn_items
                 SET status = 'cancelled',
                     updated_at = ${nowIso},
-                    payload_json = CASE
-                      WHEN NOT json_valid(payload_json) THEN payload_json
-                      WHEN json_extract(payload_json, '$.streaming') IS NOT NULL THEN json_set(
-                        payload_json,
-                        '$.status', 'cancelled',
-                        '$.streaming', json('false'),
-                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
-                        '$.updatedAt', ${nowIso}
-                      )
-                      WHEN type = 'secret_request' AND json_extract(payload_json, '$.secretStatus') = 'pending' THEN json_set(
-                        payload_json,
-                        '$.status', 'cancelled',
-                        '$.secretStatus', 'cancelled',
-                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
-                        '$.updatedAt', ${nowIso}
-                      )
-                      ELSE json_set(
-                        payload_json,
-                        '$.status', 'cancelled',
-                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
-                        '$.updatedAt', ${nowIso}
-                      )
-                    END
-                WHERE status IN ('pending', 'running', 'waiting')
-              `;
-            } else {
-              yield* sql`
-                UPDATE orchestration_v2_projection_turn_items
-                SET status = 'cancelled',
-                    updated_at = ${nowIso},
-                    payload_json = CASE
-                      WHEN NOT json_valid(payload_json) THEN payload_json
-                      WHEN json_extract(payload_json, '$.streaming') IS NOT NULL THEN json_set(
-                        payload_json,
-                        '$.status', 'cancelled',
-                        '$.streaming', json('false'),
-                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
-                        '$.updatedAt', ${nowIso}
-                      )
-                      ELSE json_set(
-                        payload_json,
-                        '$.status', 'cancelled',
-                        '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
-                        '$.updatedAt', ${nowIso}
-                      )
-                    END
-                WHERE status IN ('pending', 'running', 'waiting')
+                    payload_json = json_set(
+                      payload_json,
+                      '$.status', 'cancelled',
+                      ${jsonPath}, 'cancelled',
+                      '$.completedAt', COALESCE(json_extract(payload_json, '$.completedAt'), ${nowIso}),
+                      '$.updatedAt', ${nowIso}
+                    )
+                WHERE json_valid(payload_json)
+                  AND json_extract(payload_json, '$.type') = ${cardType}
+                  AND json_extract(payload_json, ${jsonPath}) = 'pending'
               `;
             }
           }
@@ -2102,21 +2094,30 @@ const pathEntryExists = (filePath: string): boolean => {
   }
 };
 
-const cleanupMoveTrashSiblings = (dirs: ReadonlyArray<string>): void => {
-  for (const dir of new Set(dirs)) {
-    let entries: ReadonlyArray<NodeFS.Dirent>;
+const isAllowedTrashPath = (
+  candidate: string,
+  allowedParentDirs: ReadonlySet<string>,
+): string | null => {
+  const resolved = NodePath.resolve(candidate);
+  const parent = NodePath.dirname(resolved);
+  const base = NodePath.basename(resolved);
+  if (!allowedParentDirs.has(parent) || !base.startsWith(MOVE_TRASH_PREFIX)) {
+    return null;
+  }
+  return resolved;
+};
+
+const cleanupRecordedTrashPaths = (
+  trashPaths: Iterable<string>,
+  allowedParentDirs: ReadonlySet<string>,
+): void => {
+  for (const candidate of new Set(trashPaths)) {
+    const resolved = isAllowedTrashPath(candidate, allowedParentDirs);
+    if (resolved === null) continue;
     try {
-      entries = NodeFS.readdirSync(dir, { withFileTypes: true });
+      NodeFS.rmSync(resolved, { recursive: true, force: true });
     } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.name.startsWith(MOVE_TRASH_PREFIX)) continue;
-      try {
-        NodeFS.rmSync(NodePath.join(dir, entry.name), { recursive: true, force: true });
-      } catch {
-        // Best-effort cleanup of tombstone siblings left by interrupted EXDEV moves.
-      }
+      // Best-effort cleanup of recorded EXDEV tombstone paths.
     }
   }
 };
@@ -2127,6 +2128,7 @@ export const movePathSafe = (
   dst: string,
   options?: {
     readonly onDestinationPublished?: () => void;
+    readonly onTrashPathAllocated?: (trashPath: string) => void;
     readonly renameSync?: typeof NodeFS.renameSync;
     readonly rmSync?: typeof NodeFS.rmSync;
   },
@@ -2156,7 +2158,7 @@ export const movePathSafe = (
     throw copyError;
   }
   options?.onDestinationPublished?.();
-  // Atomically hide src behind a sibling tombstone before recursive delete so a crash mid-rmSync
+  // Atomically hide src behind a recorded sibling tombstone before recursive delete so a crash mid-rmSync
   // never leaves a half-deleted directory at src's live path.
   const trashSrc = NodePath.join(
     NodePath.dirname(src),
@@ -2164,10 +2166,11 @@ export const movePathSafe = (
   );
   let removalPath = src;
   try {
+    options?.onTrashPathAllocated?.(trashSrc);
     renameSync(src, trashSrc);
     removalPath = trashSrc;
   } catch {
-    // Fall back to direct removal if a sibling rename is unsupported.
+    // Fall back to direct removal if allocating or renaming the sibling tombstone fails.
   }
   rmSync(removalPath, { recursive: true, force: true });
 };
@@ -2520,6 +2523,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
     readonly installedTargets?: ReadonlyArray<string> | undefined;
     readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
     readonly restoredTargets?: ReadonlyArray<string> | undefined;
+    readonly trashPaths?: ReadonlyArray<string> | undefined;
     readonly onEnterSwapping: (
       backupDir: string,
     ) => Effect.Effect<void, T3MigrationError, FileSystem.FileSystem>;
@@ -2528,6 +2532,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
       progress: {
         readonly backedUpComplete: boolean;
         readonly installedTargets: ReadonlyArray<string>;
+        readonly trashPaths: ReadonlyArray<string>;
       },
     ) => void;
     readonly onEnterRollingBackSync?: (
@@ -2536,6 +2541,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         readonly hadTargetDb: boolean;
         readonly installedWithoutBackup: ReadonlyArray<string>;
         readonly restoredTargets: ReadonlyArray<string>;
+        readonly trashPaths: ReadonlyArray<string>;
       },
     ) => void;
     readonly onUpdateRollingBackSync?: (
@@ -2544,6 +2550,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         readonly hadTargetDb: boolean;
         readonly installedWithoutBackup: ReadonlyArray<string>;
         readonly restoredTargets: ReadonlyArray<string>;
+        readonly trashPaths: ReadonlyArray<string>;
       },
     ) => void;
     readonly onRollbackRestored?: () => void;
@@ -2628,20 +2635,31 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
 
   const dbSlot = allSlots[0]!;
   const allowedTargets = new Set(allSlots.map((slot) => slot.target));
-  const trashDirs = [
-    input.targetStateDir,
-    input.targetBaseDir,
-    input.stagingDir,
-    stagedUserdata,
-    backupDir,
-    backupUserdata,
-  ];
+  const allowedTrashParents = new Set(
+    [
+      input.targetStateDir,
+      input.targetBaseDir,
+      input.stagingDir,
+      stagedUserdata,
+      backupDir,
+      backupUserdata,
+    ].map((dir) => NodePath.resolve(dir)),
+  );
+  const recordedTrashPaths = new Set<string>(
+    (input.resume?.trashPaths ?? []).flatMap((candidate) => {
+      const valid = isAllowedTrashPath(candidate, allowedTrashParents);
+      return valid === null ? [] : [valid];
+    }),
+  );
 
   const performRollbackSync = (
     targetsToRemoveWithoutBackup: ReadonlyArray<string>,
     expectTargetDb: boolean,
     restoredTargets: Set<string>,
-    onPersistRestored: (nextRestored: ReadonlyArray<string>) => void,
+    onPersistRollback: (next: {
+      readonly restoredTargets: ReadonlyArray<string>;
+      readonly trashPaths: ReadonlyArray<string>;
+    }) => void,
   ): boolean => {
     let allRestored = true;
     for (const target of targetsToRemoveWithoutBackup) {
@@ -2682,14 +2700,24 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         movePathSafe(slot.backup, slot.target, {
           onDestinationPublished: () => {
             restoredTargets.add(slot.target);
-            onPersistRestored([...restoredTargets]);
+            onPersistRollback({
+              restoredTargets: [...restoredTargets],
+              trashPaths: [...recordedTrashPaths],
+            });
+          },
+          onTrashPathAllocated: (trashPath) => {
+            recordedTrashPaths.add(trashPath);
+            onPersistRollback({
+              restoredTargets: [...restoredTargets],
+              trashPaths: [...recordedTrashPaths],
+            });
           },
         });
       } catch {
         allRestored = false;
       }
     }
-    cleanupMoveTrashSiblings(trashDirs);
+    cleanupRecordedTrashPaths(recordedTrashPaths, allowedTrashParents);
     if (allSlots.some((slot) => pathEntryExists(slot.backup))) {
       allRestored = false;
     }
@@ -2703,6 +2731,16 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
   yield* Effect.try({
     try: () => {
       if (resumingRollback) {
+        if (input.resume?.restoredTargets === undefined) {
+          const ambiguousSlot = allSlots.find(
+            (slot) => pathEntryExists(slot.backup) && pathEntryExists(slot.target),
+          );
+          if (ambiguousSlot !== undefined) {
+            throw new T3MigrationError({
+              reason: `Legacy T3 Code migration rollback journal lacks restore tracking while both ${ambiguousSlot.target} and ${ambiguousSlot.backup} exist. Leaving both copies and backup at ${backupDir} intact for manual recovery.`,
+            });
+          }
+        }
         const expectTargetDb = hadTargetDbBeforeSwap || pathEntryExists(dbSlot.backup);
         const restoredTargets = new Set(
           (input.resume?.restoredTargets ?? []).filter((target) => allowedTargets.has(target)),
@@ -2712,11 +2750,12 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
           installedWithoutBackup,
           expectTargetDb,
           restoredTargets,
-          (nextRestored) => {
+          (next) => {
             input.resume?.onUpdateRollingBackSync?.(backupDir, {
               hadTargetDb: expectTargetDb,
               installedWithoutBackup,
-              restoredTargets: nextRestored,
+              restoredTargets: next.restoredTargets,
+              trashPaths: next.trashPaths,
             });
           },
         );
@@ -2737,9 +2776,26 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
         });
       }
 
+      if (
+        resumingSwap &&
+        (input.resume?.backedUpComplete === undefined ||
+          input.resume?.installedTargets === undefined)
+      ) {
+        const ambiguousSlot = allSlots.find(
+          (item) => pathEntryExists(item.staged) && pathEntryExists(item.target),
+        );
+        if (ambiguousSlot !== undefined) {
+          throw new T3MigrationError({
+            reason: `Legacy T3 Code migration swap journal lacks progress tracking while both ${ambiguousSlot.staged} and ${ambiguousSlot.target} exist. Leaving target, staging, and backup at ${backupDir} intact for manual recovery.`,
+          });
+        }
+      }
+
       let backedUpComplete = resumingSwap && input.resume?.backedUpComplete === true;
       const persistedInstalledTargets = new Set(
-        (input.resume?.installedTargets ?? []).filter((target) => allowedTargets.has(target)),
+        resumingSwap
+          ? (input.resume?.installedTargets ?? []).filter((target) => allowedTargets.has(target))
+          : [],
       );
       const backedUpTargets = new Set<string>();
       const installed: Array<string> = [...persistedInstalledTargets];
@@ -2766,6 +2822,14 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
                 onDestinationPublished: () => {
                   backedUpTargets.add(item.target);
                 },
+                onTrashPathAllocated: (trashPath) => {
+                  recordedTrashPaths.add(trashPath);
+                  input.resume?.onUpdateSwappingSync?.(backupDir, {
+                    backedUpComplete: false,
+                    installedTargets: [...persistedInstalledTargets],
+                    trashPaths: [...recordedTrashPaths],
+                  });
+                },
               });
             }
             if (item.isDb) {
@@ -2778,6 +2842,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
           input.resume?.onUpdateSwappingSync?.(backupDir, {
             backedUpComplete: true,
             installedTargets: [...persistedInstalledTargets],
+            trashPaths: [...recordedTrashPaths],
           });
         }
 
@@ -2805,6 +2870,15 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
               input.resume?.onUpdateSwappingSync?.(backupDir, {
                 backedUpComplete: true,
                 installedTargets: [...persistedInstalledTargets],
+                trashPaths: [...recordedTrashPaths],
+              });
+            },
+            onTrashPathAllocated: (trashPath) => {
+              recordedTrashPaths.add(trashPath);
+              input.resume?.onUpdateSwappingSync?.(backupDir, {
+                backedUpComplete: true,
+                installedTargets: [...persistedInstalledTargets],
+                trashPaths: [...recordedTrashPaths],
               });
             },
           });
@@ -2817,7 +2891,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
           }
         }
 
-        cleanupMoveTrashSiblings(trashDirs);
+        cleanupRecordedTrashPaths(recordedTrashPaths, allowedTrashParents);
 
         // Never mark applied if targetDbPath is absent (e.g. a crash during a prior rollback left the DB in backupDir).
         if (statRegularFileIdentity(targetDbPath) === null) {
@@ -2836,6 +2910,7 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
                 hadTargetDb: hadTargetDbBeforeSwap,
                 installedWithoutBackup,
                 restoredTargets: [],
+                trashPaths: [...recordedTrashPaths],
               });
               persistedRollingBack = true;
             } catch {
@@ -2847,11 +2922,12 @@ const applyStagedImport = Effect.fn("T3CodeMigration.applyStagedImport")(functio
               installedWithoutBackup,
               hadTargetDbBeforeSwap,
               restoredTargets,
-              (nextRestored) => {
+              (next) => {
                 input.resume?.onUpdateRollingBackSync?.(backupDir, {
                   hadTargetDb: hadTargetDbBeforeSwap,
                   installedWithoutBackup,
-                  restoredTargets: nextRestored,
+                  restoredTargets: next.restoredTargets,
+                  trashPaths: next.trashPaths,
                 });
               },
             );
@@ -3002,6 +3078,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
         readonly installedTargets?: ReadonlyArray<string> | undefined;
         readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
         readonly restoredTargets?: ReadonlyArray<string> | undefined;
+        readonly trashPaths?: ReadonlyArray<string> | undefined;
       }) =>
         encodeImportRequestMarker({
           stagingDir,
@@ -3024,6 +3101,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
             ? {}
             : { installedWithoutBackup: next.installedWithoutBackup }),
           ...(next.restoredTargets === undefined ? {} : { restoredTargets: next.restoredTargets }),
+          ...(next.trashPaths === undefined ? {} : { trashPaths: next.trashPaths }),
         }).pipe(
           Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
           Effect.mapError(
@@ -3040,6 +3118,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
           readonly hadTargetDb: boolean;
           readonly installedWithoutBackup: ReadonlyArray<string>;
           readonly restoredTargets: ReadonlyArray<string>;
+          readonly trashPaths: ReadonlyArray<string>;
         },
       ) => {
         recordedBackup = backupDir;
@@ -3057,6 +3136,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
             hadTargetDb: context.hadTargetDb,
             installedWithoutBackup: context.installedWithoutBackup,
             restoredTargets: context.restoredTargets,
+            trashPaths: context.trashPaths,
             phase: "rolling-back",
           }),
         );
@@ -3074,7 +3154,13 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
             resume: {
               phase: "pending",
               onEnterSwapping: (backupDir) =>
-                persistMarker({ phase: "swapping", backupDir }).pipe(
+                persistMarker({
+                  phase: "swapping",
+                  backupDir,
+                  backedUpComplete: false,
+                  installedTargets: [],
+                  trashPaths: [],
+                }).pipe(
                   Effect.tap(() =>
                     Effect.sync(() => {
                       enteredSwapping = true;
@@ -3097,6 +3183,7 @@ export const importFromT3Offline = Effect.fn("T3CodeMigration.importFromT3Offlin
                     backupDir,
                     backedUpComplete: progress.backedUpComplete,
                     installedTargets: progress.installedTargets,
+                    trashPaths: progress.trashPaths,
                     phase: "swapping",
                   }),
                 );
@@ -3567,6 +3654,28 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       }
       yield* fs.remove(files.request, { force: true }).pipe(Effect.ignore);
       yield* fs.remove(files.failure, { force: true }).pipe(Effect.ignore);
+      if (marker.trashPaths !== undefined && marker.trashPaths.length > 0) {
+        const validatedAppliedBackup =
+          marker.backupDir === undefined
+            ? null
+            : validateDirectChildDir(path, resolvedStateDir, marker.backupDir, BACKUP_DIR_PREFIX, {
+                mustExist: false,
+              });
+        const appliedTrashParents = new Set(
+          [
+            resolvedStateDir,
+            resolvedBaseDir,
+            expectedStaging,
+            path.join(expectedStaging, "userdata"),
+            ...(validatedAppliedBackup === null
+              ? []
+              : [validatedAppliedBackup, path.join(validatedAppliedBackup, "userdata")]),
+          ].map((dir) => NodePath.resolve(dir)),
+        );
+        yield* Effect.sync(() =>
+          cleanupRecordedTrashPaths(marker.trashPaths!, appliedTrashParents),
+        );
+      }
       yield* Effect.sync(() => NodeFS.rmSync(expectedStaging, { recursive: true, force: true }));
       yield* Effect.logInfo("Completed cleanup for applied T3 Code migration.");
       return;
@@ -3636,6 +3745,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       readonly installedTargets?: ReadonlyArray<string> | undefined;
       readonly installedWithoutBackup?: ReadonlyArray<string> | undefined;
       readonly restoredTargets?: ReadonlyArray<string> | undefined;
+      readonly trashPaths?: ReadonlyArray<string> | undefined;
     }) =>
       encodeImportRequestMarker({
         stagingDir: expectedStaging,
@@ -3654,6 +3764,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
           ? {}
           : { installedWithoutBackup: next.installedWithoutBackup }),
         ...(next.restoredTargets === undefined ? {} : { restoredTargets: next.restoredTargets }),
+        ...(next.trashPaths === undefined ? {} : { trashPaths: next.trashPaths }),
       }).pipe(
         Effect.flatMap((payload) => writeMarkerAtomic(files.request, payload)),
         Effect.mapError(
@@ -3672,6 +3783,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
       installedTargets: marker.installedTargets,
       installedWithoutBackup: marker.installedWithoutBackup,
       restoredTargets: marker.restoredTargets,
+      trashPaths: marker.trashPaths,
     });
 
     yield* Effect.logInfo("Applying staged T3 Code migration while database is closed.", {
@@ -3686,6 +3798,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         readonly hadTargetDb: boolean;
         readonly installedWithoutBackup: ReadonlyArray<string>;
         readonly restoredTargets: ReadonlyArray<string>;
+        readonly trashPaths: ReadonlyArray<string>;
       },
     ) => {
       enteredSwapping = true;
@@ -3704,6 +3817,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
           hadTargetDb: context.hadTargetDb,
           installedWithoutBackup: context.installedWithoutBackup,
           restoredTargets: context.restoredTargets,
+          trashPaths: context.trashPaths,
           phase: "rolling-back",
         }),
       );
@@ -3723,8 +3837,15 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
         installedTargets: marker.installedTargets,
         installedWithoutBackup: marker.installedWithoutBackup,
         restoredTargets: marker.restoredTargets,
+        trashPaths: marker.trashPaths,
         onEnterSwapping: (backupDir) =>
-          persistMarker({ phase: "swapping", backupDir }).pipe(
+          persistMarker({
+            phase: "swapping",
+            backupDir,
+            backedUpComplete: false,
+            installedTargets: [],
+            trashPaths: [],
+          }).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 enteredSwapping = true;
@@ -3748,6 +3869,7 @@ export const runRequestedImport = Effect.fn("T3CodeMigration.runRequestedImport"
               backupDir,
               backedUpComplete: progress.backedUpComplete,
               installedTargets: progress.installedTargets,
+              trashPaths: progress.trashPaths,
               phase: "swapping",
             }),
           );

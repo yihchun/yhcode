@@ -2876,6 +2876,7 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
             attempts: 1,
             backupDir: symRbBackup,
             hadTargetDb: true,
+            restoredTargets: [],
             phase: "rolling-back",
           }),
         );
@@ -3014,6 +3015,8 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
             overwrite: true,
             attempts: 1,
             backupDir: fwdLoop1Backup,
+            backedUpComplete: false,
+            installedTargets: [],
             phase: "swapping",
           }),
         );
@@ -3403,6 +3406,384 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
               Layer.provide(NodeCrypto.layerDigest),
               Layer.provideMerge(
                 NodeSqliteClient.layer({ filename: midExportedDb, readonly: true }),
+              ),
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "Round 6 regressions: recorded-only trash cleanup, ambiguous legacy rolling-back and swapping fail-closed guards, and export request-card sub-status cancellation",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-mig-r6-" }),
+        );
+
+        // R6-B1a: movePathSafe notifies onTrashPathAllocated BEFORE renaming src to the tombstone.
+        const allocRoot = path.join(root, "r6-alloc");
+        const allocSrc = path.join(allocRoot, "workflows");
+        const allocDst = path.join(allocRoot, "workflows-dst");
+        yield* fs.makeDirectory(allocSrc, { recursive: true });
+        yield* fs.writeFileString(path.join(allocSrc, "a.py"), "# a\n");
+        let allocatedTrashPath: string | null = null;
+        let allocatedBeforeRename = false;
+        let allocRenames = 0;
+        T3CodeMigration.movePathSafe(allocSrc, allocDst, {
+          onTrashPathAllocated: (trashPath) => {
+            allocatedTrashPath = trashPath;
+          },
+          renameSync: (from, to) => {
+            allocRenames += 1;
+            if (allocRenames === 1) {
+              const err = new Error("EXDEV") as NodeJS.ErrnoException;
+              err.code = "EXDEV";
+              throw err;
+            }
+            if (allocRenames === 3) {
+              allocatedBeforeRename = allocatedTrashPath === String(to);
+            }
+            NodeFS.renameSync(from, to);
+          },
+        });
+        assert.isNotNull(allocatedTrashPath);
+        assert.isTrue(allocatedBeforeRename);
+
+        // R6-B1b: Unrelated .t3-mig-trash-personal/saved survives BOTH forward swap recovery AND rollback,
+        // while recorded migration tombstones ARE deleted and tampered out-of-scope trashPaths are ignored.
+        const outsideVictim = path.join(root, ".t3-mig-trash-outside");
+        yield* fs.writeFileString(outsideVictim, "must-not-delete");
+
+        const fwdTrashBase = path.join(root, "r6-fwd-trash");
+        const fwdTrashState = path.join(fwdTrashBase, "userdata");
+        const fwdTrashDb = path.join(fwdTrashState, "statev2.sqlite");
+        const fwdTrashStage = path.join(fwdTrashState, ".t3-import-staging-r6-trash");
+        const fwdTrashBackup = path.join(fwdTrashState, "pre-t3-import-20261205-020201-111111");
+        const fwdPersonalBase = path.join(fwdTrashBase, ".t3-mig-trash-personal", "saved");
+        const fwdPersonalState = path.join(fwdTrashState, ".t3-mig-trash-personal", "saved");
+        const fwdRecordedTrash = path.join(fwdTrashBase, ".t3-mig-trash-workflows-actual");
+        yield* fs.makeDirectory(path.join(fwdTrashStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(fwdTrashBackup, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(fwdPersonalBase), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(fwdPersonalState), { recursive: true });
+        yield* fs.makeDirectory(fwdRecordedTrash, { recursive: true });
+        yield* fs.writeFileString(fwdPersonalBase, "keep-base");
+        yield* fs.writeFileString(fwdPersonalState, "keep-state");
+        yield* fs.writeFileString(path.join(fwdRecordedTrash, "old.py"), "trash");
+        yield* seedRealSchemaDatabase(fwdTrashDb, { projectPrefix: "r6-f", threadPrefix: "r6-f" });
+        yield* fs.writeFileString(
+          path.join(fwdTrashState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: fwdTrashStage,
+            requestedAt: 1,
+            requestId: "req-r6-fwd-trash",
+            overwrite: true,
+            attempts: 1,
+            backupDir: fwdTrashBackup,
+            backedUpComplete: true,
+            installedTargets: [fwdTrashDb],
+            trashPaths: [fwdRecordedTrash, outsideVictim],
+            phase: "swapping",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(fwdTrashState, fwdTrashBase, { onStartup: true });
+        assert.equal(yield* fs.readFileString(fwdPersonalBase), "keep-base");
+        assert.equal(yield* fs.readFileString(fwdPersonalState), "keep-state");
+        assert.isFalse(yield* fs.exists(fwdRecordedTrash));
+        assert.equal(yield* fs.readFileString(outsideVictim), "must-not-delete");
+
+        const rbTrashBase = path.join(root, "r6-rb-trash");
+        const rbTrashState = path.join(rbTrashBase, "userdata");
+        const rbTrashDb = path.join(rbTrashState, "statev2.sqlite");
+        const rbTrashStage = path.join(rbTrashState, ".t3-import-staging-r6-rb-trash");
+        const rbTrashBackup = path.join(rbTrashState, "pre-t3-import-20261205-020202-222222");
+        const rbPersonalBase = path.join(rbTrashBase, ".t3-mig-trash-personal", "saved");
+        const rbPersonalState = path.join(rbTrashState, ".t3-mig-trash-personal", "saved");
+        const rbRecordedTrash = path.join(rbTrashState, ".t3-mig-trash-settings.json-actual");
+        yield* fs.makeDirectory(path.join(rbTrashStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(rbTrashBackup, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(rbPersonalBase), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(rbPersonalState), { recursive: true });
+        yield* fs.writeFileString(rbPersonalBase, "keep-rb-base");
+        yield* fs.writeFileString(rbPersonalState, "keep-rb-state");
+        yield* fs.writeFileString(rbRecordedTrash, "trash-rb");
+        yield* seedRealSchemaDatabase(rbTrashDb, { projectPrefix: "r6-r", threadPrefix: "r6-r" });
+        yield* fs.writeFileString(
+          path.join(rbTrashState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: rbTrashStage,
+            requestedAt: 1,
+            requestId: "req-r6-rb-trash",
+            overwrite: true,
+            attempts: 1,
+            backupDir: rbTrashBackup,
+            hadTargetDb: true,
+            restoredTargets: [],
+            trashPaths: [rbRecordedTrash, outsideVictim],
+            phase: "rolling-back",
+          }),
+        );
+        yield* T3CodeMigration.runRequestedImport(rbTrashState, rbTrashBase, { onStartup: true });
+        assert.equal(yield* fs.readFileString(rbPersonalBase), "keep-rb-base");
+        assert.equal(yield* fs.readFileString(rbPersonalState), "keep-rb-state");
+        assert.isFalse(yield* fs.exists(rbRecordedTrash));
+        assert.equal(yield* fs.readFileString(outsideVictim), "must-not-delete");
+
+        // R6-B2: Legacy rolling-back journal (omitting restoredTargets) with BOTH target/{a,b} and backup/{b}
+        // refuses loudly and preserves both target, backup, and journal intact.
+        const legRbBase = path.join(root, "r6-legacy-rb");
+        const legRbState = path.join(legRbBase, "userdata");
+        const legRbDb = path.join(legRbState, "statev2.sqlite");
+        const legRbStage = path.join(legRbState, ".t3-import-staging-r6-leg-rb");
+        const legRbBackup = path.join(legRbState, "pre-t3-import-20261205-020203-333333");
+        const legRbTargetWf = path.join(legRbBase, "workflows");
+        const legRbBackupWf = path.join(legRbBackup, "workflows");
+        yield* fs.makeDirectory(path.join(legRbStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(legRbTargetWf, { recursive: true });
+        yield* fs.makeDirectory(legRbBackupWf, { recursive: true });
+        yield* seedRealSchemaDatabase(legRbDb, { projectPrefix: "leg-rb", threadPrefix: "leg-rb" });
+        yield* fs.writeFileString(path.join(legRbTargetWf, "a.py"), "# complete a\n");
+        yield* fs.writeFileString(path.join(legRbTargetWf, "b.py"), "# complete b\n");
+        yield* fs.writeFileString(path.join(legRbBackupWf, "b.py"), "# partial b\n");
+        yield* fs.writeFileString(
+          path.join(legRbState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: legRbStage,
+            requestedAt: 1,
+            requestId: "req-r6-leg-rb",
+            overwrite: true,
+            attempts: 1,
+            backupDir: legRbBackup,
+            hadTargetDb: true,
+            phase: "rolling-back",
+          }),
+        );
+        const legRbErr = yield* T3CodeMigration.runRequestedImport(legRbState, legRbBase, {
+          onStartup: true,
+        }).pipe(Effect.flip);
+        assert.equal(legRbErr._tag, "T3MigrationError");
+        assert.include(legRbErr.reason, legRbBackup);
+        assert.isTrue(yield* fs.exists(path.join(legRbState, "t3-import-requested.json")));
+        assert.isFalse(yield* fs.exists(path.join(legRbState, "t3-import-last-applied.json")));
+        assert.equal(yield* fs.readFileString(path.join(legRbTargetWf, "a.py")), "# complete a\n");
+        assert.equal(yield* fs.readFileString(path.join(legRbTargetWf, "b.py")), "# complete b\n");
+        assert.equal(yield* fs.readFileString(path.join(legRbBackupWf, "b.py")), "# partial b\n");
+
+        // R6-B3: Legacy swapping journal (omitting backedUpComplete/installedTargets) with backup, target/{a,b},
+        // and staging/{b} refuses loudly without writing last-applied and preserves target, backup, staging, journal.
+        const legSwBase = path.join(root, "r6-legacy-swap");
+        const legSwState = path.join(legSwBase, "userdata");
+        const legSwDb = path.join(legSwState, "statev2.sqlite");
+        const legSwStage = path.join(legSwState, ".t3-import-staging-r6-leg-sw");
+        const legSwBackup = path.join(legSwState, "pre-t3-import-20261205-020204-444444");
+        const legSwTargetWf = path.join(legSwBase, "workflows");
+        const legSwStageWf = path.join(legSwStage, "workflows");
+        const legSwBackupWf = path.join(legSwBackup, "workflows");
+        yield* fs.makeDirectory(path.join(legSwStage, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(legSwTargetWf, { recursive: true });
+        yield* fs.makeDirectory(legSwStageWf, { recursive: true });
+        yield* fs.makeDirectory(legSwBackupWf, { recursive: true });
+        yield* seedRealSchemaDatabase(legSwDb, { projectPrefix: "leg-sw", threadPrefix: "leg-sw" });
+        yield* fs.writeFileString(path.join(legSwTargetWf, "a.py"), "# installed a\n");
+        yield* fs.writeFileString(path.join(legSwTargetWf, "b.py"), "# installed b\n");
+        yield* fs.writeFileString(path.join(legSwStageWf, "b.py"), "# partial b\n");
+        yield* fs.writeFileString(path.join(legSwBackupWf, "orig.py"), "# orig\n");
+        yield* fs.writeFileString(
+          path.join(legSwState, "t3-import-requested.json"),
+          JSON.stringify({
+            stagingDir: legSwStage,
+            requestedAt: 1,
+            requestId: "req-r6-leg-sw",
+            overwrite: true,
+            attempts: 1,
+            backupDir: legSwBackup,
+            phase: "swapping",
+          }),
+        );
+        const legSwErr = yield* T3CodeMigration.runRequestedImport(legSwState, legSwBase, {
+          onStartup: true,
+        }).pipe(Effect.flip);
+        assert.equal(legSwErr._tag, "T3MigrationError");
+        assert.include(legSwErr.reason, legSwBackup);
+        assert.isTrue(yield* fs.exists(path.join(legSwState, "t3-import-requested.json")));
+        assert.isFalse(yield* fs.exists(path.join(legSwState, "t3-import-last-applied.json")));
+        assert.equal(yield* fs.readFileString(path.join(legSwTargetWf, "a.py")), "# installed a\n");
+        assert.equal(yield* fs.readFileString(path.join(legSwTargetWf, "b.py")), "# installed b\n");
+        assert.equal(yield* fs.readFileString(path.join(legSwStageWf, "b.py")), "# partial b\n");
+        assert.equal(yield* fs.readFileString(path.join(legSwBackupWf, "orig.py")), "# orig\n");
+
+        // R6-B4: Export cancels pending sub-status on ALL FOUR request cards (secret, link, handoff, feedback)
+        // and decodes cleanly through real ProjectionStore.getThreadSnapshot.
+        const cardsHome = path.join(root, "home-r6-cards");
+        const cardsBase = path.join(cardsHome, ".yhcode");
+        const cardsState = path.join(cardsBase, "userdata");
+        const cardsDb = path.join(cardsState, "statev2.sqlite");
+        yield* fs.makeDirectory(cardsState, { recursive: true });
+        const cardsThreadId = ThreadId.make("r6-cards-thread");
+        const cardsRunId = RunId.make("r6-cards-run");
+        const cardsNodeId = NodeId.make("r6-cards-node");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations();
+          yield* sql`
+            INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
+            VALUES ('r6-p1', 'Cards Project', '/tmp/r6-cards', '[]', ${NOW_ISO}, ${NOW_ISO}, NULL)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              provider_instance_id, created_at, updated_at, archived_at, deleted_at, payload_json
+            )
+            VALUES (
+              ${cardsThreadId}, 'r6-p1', 'Cards Thread', 'codex', 'auto', 'default',
+              'codex', ${NOW_ISO}, ${NOW_ISO}, NULL, NULL,
+              ${JSON.stringify({
+                id: cardsThreadId,
+                projectId: "r6-p1",
+                title: "Cards Thread",
+                createdBy: "user",
+                creationSource: "web",
+                providerInstanceId: "codex",
+                modelSelection: { instanceId: "codex", model: "gpt-6" },
+                runtimeMode: "auto",
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+                activeProviderThreadId: null,
+                lineage: {
+                  parentThreadId: null,
+                  relationshipToParent: null,
+                  rootThreadId: cardsThreadId,
+                },
+                forkedFrom: null,
+                createdAt: NOW_ISO,
+                updatedAt: NOW_ISO,
+                archivedAt: null,
+                deletedAt: null,
+                settledOverride: null,
+                settledAt: null,
+                lastVisitedAt: null,
+              })}
+            )
+          `;
+          const baseCard = (id: string, ordinal: number, title: string) => ({
+            id,
+            threadId: cardsThreadId,
+            runId: cardsRunId,
+            nodeId: cardsNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "waiting",
+            title,
+            startedAt: NOW_ISO,
+            completedAt: null,
+            updatedAt: NOW_ISO,
+          });
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+              parent_item_id, ordinal, type, status, updated_at, payload_json
+            )
+            VALUES
+              (
+                'card-secret', ${cardsThreadId}, ${cardsRunId}, ${cardsNodeId}, NULL, NULL,
+                NULL, 1, 'secret_request', 'waiting', ${NOW_ISO},
+                ${JSON.stringify({
+                  ...baseCard("card-secret", 1, "Secret"),
+                  type: "secret_request",
+                  requestId: "sec-1",
+                  label: "API Key",
+                  reason: "Needed",
+                  secretStatus: "pending",
+                })}
+              ),
+              (
+                'card-link', ${cardsThreadId}, ${cardsRunId}, ${cardsNodeId}, NULL, NULL,
+                NULL, 2, 'link_request', 'waiting', ${NOW_ISO},
+                ${JSON.stringify({
+                  ...baseCard("card-link", 2, "Link VPS"),
+                  type: "link_request",
+                  reason: "Link remote host",
+                  hint: "vps",
+                  linkStatus: "pending",
+                })}
+              ),
+              (
+                'card-handoff', ${cardsThreadId}, ${cardsRunId}, ${cardsNodeId}, NULL, NULL,
+                NULL, 3, 'handoff_request', 'waiting', ${NOW_ISO},
+                ${JSON.stringify({
+                  ...baseCard("card-handoff", 3, "Handoff"),
+                  type: "handoff_request",
+                  handoffStatus: "pending",
+                })}
+              ),
+              (
+                'card-feedback', ${cardsThreadId}, ${cardsRunId}, ${cardsNodeId}, NULL, NULL,
+                NULL, 4, 'feedback_request', 'waiting', ${NOW_ISO},
+                ${JSON.stringify({
+                  ...baseCard("card-feedback", 4, "Feedback"),
+                  type: "feedback_request",
+                  preview: {
+                    kind: "bug",
+                    subject: "Test report",
+                    expected: "Expected",
+                    actual: "Actual",
+                    workaround: "",
+                    trace: null,
+                  },
+                  feedbackStatus: "pending",
+                })}
+              )
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: cardsDb })));
+
+        const cardsExportDir = path.join(root, "r6-cards-export");
+        yield* T3CodeMigration.exportToT3Snapshot({
+          sourceBaseDir: cardsBase,
+          sourceStateDir: cardsState,
+          sourceDbPath: cardsDb,
+          worktreesDir: path.join(cardsBase, "worktrees"),
+          destinationDir: cardsExportDir,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, cardsHome));
+
+        const cardsExportedDb = path.join(cardsExportDir, "userdata", "statev2.sqlite");
+        yield* Effect.gen(function* () {
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const snap = yield* projections.getThreadSnapshot(cardsThreadId);
+          const secret = snap.projection.turnItems.find((i) => i.id === "card-secret");
+          const link = snap.projection.turnItems.find((i) => i.id === "card-link");
+          const handoff = snap.projection.turnItems.find((i) => i.id === "card-handoff");
+          const feedback = snap.projection.turnItems.find((i) => i.id === "card-feedback");
+          assert.equal(secret?.status, "cancelled");
+          assert.equal(
+            secret?.type === "secret_request" ? secret.secretStatus : "pending",
+            "cancelled",
+          );
+          assert.equal(link?.status, "cancelled");
+          assert.equal(link?.type === "link_request" ? link.linkStatus : "pending", "cancelled");
+          assert.equal(handoff?.status, "cancelled");
+          assert.equal(
+            handoff?.type === "handoff_request" ? handoff.handoffStatus : "pending",
+            "cancelled",
+          );
+          assert.equal(feedback?.status, "cancelled");
+          assert.equal(
+            feedback?.type === "feedback_request" ? feedback.feedbackStatus : "pending",
+            "cancelled",
+          );
+        }).pipe(
+          Effect.provide(
+            ProjectionStore.layer.pipe(
+              Layer.provide(NodeCrypto.layerDigest),
+              Layer.provideMerge(
+                NodeSqliteClient.layer({ filename: cardsExportedDb, readonly: true }),
               ),
             ),
           ),
