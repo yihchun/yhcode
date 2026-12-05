@@ -23,12 +23,15 @@ import {
   connectionRouteId,
   connectionRouteLabelText,
   connectionRoutes,
+  connectionRouteTransportPosture,
   isLearned,
   pendingRouteOrder,
 } from "@t3tools/client-runtime/connection";
+import { peerLinkTransportLabel } from "@t3tools/client-runtime/link-request";
+import type { DesktopPinnedTlsPosture } from "@t3tools/contracts";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { environmentCatalog } from "~/connection/catalog";
@@ -36,6 +39,7 @@ import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -59,6 +63,39 @@ export function EnvironmentRoutesList({
   const gt = useGT();
   const messages = useMessages();
   const prepared = usePreparedConnection(environment.environmentId);
+  const hasPinnedRoute = routes.some((route) => route.target._tag === "PinnedTlsConnectionTarget");
+  const [pinnedPostureState, setPinnedPostureState] = useState<{
+    readonly environmentId: string;
+    readonly posture: DesktopPinnedTlsPosture | null;
+  } | null>(null);
+  const connectionPhase = environment.connection.phase;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads pinned TLS transport posture from desktop main over IPC
+  useEffect(() => {
+    const pinnedTls = window.desktopBridge?.pinnedTls;
+    if (!hasPinnedRoute || pinnedTls === undefined || connectionPhase === "connecting") {
+      return;
+    }
+    let cancelled = false;
+    void pinnedTls.getPosture(environment.environmentId).then(
+      (posture) => {
+        if (!cancelled) {
+          setPinnedPostureState({ environmentId: environment.environmentId, posture });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setPinnedPostureState({ environmentId: environment.environmentId, posture: null });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [environment.environmentId, connectionPhase, hasPinnedRoute]);
+  const pinnedPosture =
+    hasPinnedRoute && pinnedPostureState?.environmentId === environment.environmentId
+      ? pinnedPostureState.posture
+      : null;
   const activeRouteId =
     prepared._tag === "Some" && environment.connection.phase === "connected"
       ? connectionRouteId(prepared.value.target)
@@ -113,6 +150,7 @@ ${{ address }}`,
               <SortableRouteRow
                 key={connectionRouteId(route.target)}
                 route={route}
+                pinnedPosture={pinnedPosture}
                 position={index + 1}
                 inUse={connectionRouteId(route.target) === activeRouteId}
                 refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
@@ -135,6 +173,7 @@ ${{ address }}`,
 
 function SortableRouteRow({
   route,
+  pinnedPosture,
   position,
   inUse,
   refused,
@@ -142,6 +181,7 @@ function SortableRouteRow({
   onRemove,
 }: {
   readonly route: ConnectionRoute;
+  readonly pinnedPosture: DesktopPinnedTlsPosture | null;
   readonly position: number;
   readonly inUse: boolean;
   readonly refused: boolean;
@@ -153,6 +193,8 @@ function SortableRouteRow({
   const id = connectionRouteId(route.target);
   const label = connectionRouteLabelText(route, messages);
   const address = connectionRouteAddress(route);
+  const posture = connectionRouteTransportPosture(route, pinnedPosture);
+  const postureLabel = peerLinkTransportLabel(posture ?? undefined, messages);
   const {
     attributes,
     listeners,
@@ -173,8 +215,16 @@ function SortableRouteRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
           {label}
+          {postureLabel !== null &&
+          (posture?.mode === "pinned" ||
+            posture?.mode === "pinned-unknown" ||
+            posture?.mode === "plaintext") ? (
+            <Badge variant={posture.mode === "plaintext" ? "warning" : "outline"} size="sm">
+              {postureLabel}
+            </Badge>
+          ) : null}
           {inUse ? (
             <span className="rounded-sm bg-success/12 px-1 text-2xs font-normal text-success-foreground">
               <T>In use</T>

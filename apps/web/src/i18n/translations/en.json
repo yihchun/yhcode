@@ -9612,15 +9612,6 @@
   "a5d211c810f56b07": "Decline",
   "481373fbd4042755": "Only a session that manages access here can answer this.",
   "474774458cbb272c": "Address",
-  "89a68ae66d9266dc": "This app has no address for a machine that another machine can reach. Enter its https or Tailscale address.",
-  "890d9af4a3637219": [
-    "This app has no address for ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " that another machine can reach. Enter its https or Tailscale address."
-  ],
   "7ebb23e6bf9b19e8": "Pairing code",
   "e8235ebb43ad7228": "Create a link on a machine: Settings → Sharing & access → Authorized clients → Create link, then paste its code here.",
   "328711cef53afae8": [
@@ -22226,5 +22217,44 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "6d74eb6c2c8956ee": "Pinned TLS (PQC)",
+  "27c51f7ecd5a3d33": "Pinned TLS (PQ key exchange, P-256)",
+  "977394631a2dcf86": "Pinned TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Pinned TLS (classical)",
+  "2e7904864cb7d053": "Pinned TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "Unencrypted HTTP",
+  "2a35521e83ff88a1": "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+  "3b2261999af320ad": "Could not prepare the pinned TLS pairing session.",
+  "bb04312b046498eb": ["Connection profile ", ["connectionId"], " is not a pinned TLS connection."],
+  "9843b2b2467fc41f": "This pinned direct connection requires the desktop app's TLS forward.",
+  "7ad2ff585fd75947": "This server does not support encrypted direct connections on this port. Upgrade the server or connect over HTTPS.",
+  "9ab9a6e90d79e822": "No pinned TLS certificate is stored for this environment. Re-add it to pair again.",
+  "4f13a4f09b271a94": "That address authenticated as a different machine. Add it as its own environment.",
+  "df21a53cab027d2d": "This pairing code is more than 15 minutes past its first use. Get a new code.",
+  "639fb5ad4639c210": "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
+  "fa938e0d8edaa068": "The server attempted to downgrade its TLS identity algorithm. Refusing connection.",
+  "710b06a835f1d254": "The server's TLS certificate did not match the pinned certificate. Pair again if the server was recovered.",
+  "4094f00c601a8c12": "The server did not negotiate post-quantum key exchange required for this pinned environment.",
+  "60eaa942035a3ab7": "Key pinning was refused because TLS did not terminate directly on the target server.",
+  "b4bd3626db473a1d": ["Pairing was rejected: ", ["message"]],
+  "c297114964218efd": "Too many key-pin attempts. Wait a moment and try again.",
+  "1398818a601a7a29": "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your T3 Code data folder and pair your environments again.",
+  "1ca82683dc18421d": "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your T3 Code data folder and pair again.",
+  "aaf7a6c34cd0edf1": ["Could not reach the environment over pinned TLS: ", ["message"]],
+  "93f2ecc3c0b4a063": "Pinned direct TLS is only available in the desktop app.",
+  "46ce164d70524a99": "This peer uses an older pairing code and cannot encrypt direct HTTP connections. Link over unencrypted HTTP anyway? Your pairing code and link token will be sent in clear.",
+  "d6feeb0c3b9fabec": "This app has no address for a machine that another machine can reach. Enter its address (http:// or https://).",
+  "8e566b84976f6697": [
+    "This app has no address for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " that another machine can reach. Enter its address (http:// or https://)."
+  ],
+  "59cfa78a93ae2e07": "This server uses an older pairing code and cannot encrypt direct HTTP connections. Connect over unencrypted HTTP anyway? Your pairing code and session token will be sent in clear.",
+  "6c2a35b57ff0593a": "This server uses an older pairing code and cannot encrypt direct HTTP connections. Connect over unencrypted HTTP anyway? Your pairing code and access token will be sent in clear."
 }

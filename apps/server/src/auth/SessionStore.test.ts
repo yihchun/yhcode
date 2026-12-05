@@ -680,4 +680,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }
     }).pipe(Effect.provide(layerSessionStore())),
   );
+
+  it.effect(
+    "rebuilds active token from claims for live DPoP sessions after short-lived access-token expiry, until session expiry or revocation",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const issued = yield* sessions.issue({
+          subject: "dpop-client",
+          method: "dpop-access-token",
+          ttl: Duration.minutes(5),
+          renewalWindow: Duration.days(30),
+          proofKeyThumbprint: "dpop-jkt-thumbprint",
+        });
+        const claimsSegment = issued.token.split(".")[0]!;
+
+        // Advance past short-lived token TTL (5m) while the 30d DPoP renewal window is still active.
+        yield* TestClock.adjust(Duration.minutes(10));
+        const verifyExpired = yield* Effect.flip(sessions.verify(issued.token));
+        expect(verifyExpired._tag).toBe("SessionTokenExpiredError");
+        const rebuilt = yield* sessions.rebuildActiveSessionTokenFromClaims(claimsSegment);
+        expect(Option.getOrNull(rebuilt)).toBe(issued.token);
+
+        // Once the DPoP session is revoked, claims rebuild MUST return None.
+        yield* sessions.revoke(issued.sessionId);
+        const afterRevoke = yield* sessions.rebuildActiveSessionTokenFromClaims(claimsSegment);
+        expect(Option.isNone(afterRevoke)).toBe(true);
+      }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
 });

@@ -137,7 +137,24 @@ export function DesktopWebLinkCoordinator() {
     }
     const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
     if (!confirmed) return;
-    const result = await connectPairingEnvironment({ pairingUrl });
+    let result = await connectPairingEnvironment({ pairingUrl });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      if (
+        typeof failure === "object" &&
+        failure !== null &&
+        "failureCause" in failure &&
+        failure.failureCause === "plaintext_opt_in_required"
+      ) {
+        const allowPlaintext =
+          (await requestConfirmDialog(
+            gt`This server uses an older pairing code and cannot encrypt direct HTTP connections. Connect over unencrypted HTTP anyway? Your pairing code and session token will be sent in clear.`,
+            { variant: "destructive" },
+          )) ?? false;
+        if (!allowPlaintext) return;
+        result = await connectPairingEnvironment({ pairingUrl, allowPlaintext: true });
+      }
+    }
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
       return;

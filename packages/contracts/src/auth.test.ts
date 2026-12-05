@@ -9,6 +9,10 @@ import {
   AuthStandardClientScopes,
   authScopeResponse,
   AuthSessionState,
+  classifyPairingCodePolicy,
+  formatPairingCode,
+  normalizePairingCode,
+  parseMcpApprovalCode,
   sessionGrantsScope,
 } from "./auth.ts";
 
@@ -128,5 +132,83 @@ describe("authorization grants", () => {
     },
   ] as const)("sessionGrantsScope accepts $label", ({ session, scope, expected }) => {
     expect(sessionGrantsScope(session, scope)).toBe(expected);
+  });
+});
+
+describe("pairing code parsing and transport policy", () => {
+  const code12 = "Q8RZ3NWD5KTC";
+  const code20 = "ABCDEFGHJKLMNPQRSTUV";
+  const code28 = "ABCDEFGHJKLMNPQRSTUVWXYZ2345";
+
+  it("normalizes 12-, 20-, and 28-character codes with optional dashes and case", () => {
+    expect(normalizePairingCode("q8rz-3nwd-5ktc")).toEqual({
+      normalized: code12,
+      token: code12,
+      tokenLength: 12,
+    });
+    expect(normalizePairingCode("abcd-efgh-jklm-npqr-stuv")).toEqual({
+      normalized: code20,
+      token: code20,
+      tokenLength: 20,
+    });
+    expect(normalizePairingCode("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345")).toEqual({
+      normalized: code28,
+      token: code28,
+      tokenLength: 28,
+    });
+    expect(normalizePairingCode("ABCD-EFGH-JKLM-NPQR")).toBeUndefined();
+    expect(normalizePairingCode("0000-1111-OOOO-IIII-2345")).toBeUndefined();
+    // Random 20/28-char unprefixed codes whose first group spells READ or FULL must still parse.
+    expect(normalizePairingCode("FULL-ABCD-EFGH-JKLM-NPQR")).toEqual({
+      normalized: "FULLABCDEFGHJKLMNPQR",
+      token: "FULLABCDEFGHJKLMNPQR",
+      tokenLength: 20,
+    });
+    expect(normalizePairingCode("READ-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ")).toEqual({
+      normalized: "READABCDEFGHJKLMNPQRSTUVWXYZ",
+      token: "READABCDEFGHJKLMNPQRSTUVWXYZ",
+      tokenLength: 28,
+    });
+    expect(classifyPairingCodePolicy("FULL-ABCD-EFGH-JKLM-NPQR")).toBe("require-pin");
+    expect(classifyPairingCodePolicy("READ-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ")).toBe("require-pin");
+  });
+
+  it("preserves MCP approval prefixes while stripping token dashes across 12/20/28 lengths", () => {
+    expect(parseMcpApprovalCode(`auto-${code12.toLowerCase()}`)).toEqual({
+      access: "auto",
+      code: `AUTO-${code12}`,
+    });
+    expect(parseMcpApprovalCode("full-abcd-efgh-jklm-npqr-stuv")).toEqual({
+      access: "full-access",
+      code: `FULL-${code20}`,
+    });
+    expect(parseMcpApprovalCode("READ-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345")).toEqual({
+      access: "read-only",
+      code: `READ-${code28}`,
+    });
+    expect(normalizePairingCode("edits-abcd-efgh-jklm-npqr-stuv")).toEqual({
+      normalized: `EDITS-${code20}`,
+      token: code20,
+      tokenLength: 20,
+      access: "auto-accept-edits",
+    });
+  });
+
+  it("formats codes into 4-character dash groups while preserving MCP prefixes", () => {
+    expect(formatPairingCode(code20)).toBe("ABCD-EFGH-JKLM-NPQR-STUV");
+    expect(formatPairingCode(`FULL-${code20}`)).toBe("FULL-ABCD-EFGH-JKLM-NPQR-STUV");
+    expect(formatPairingCode(code28)).toBe("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345");
+    expect(formatPairingCode("reusable-dev-token-that-is-32-chars-long")).toBe(
+      "reusable-dev-token-that-is-32-chars-long",
+    );
+  });
+
+  it("classifies transport policy strictly from the random token length", () => {
+    expect(classifyPairingCodePolicy(code12)).toBe("legacy-plaintext");
+    expect(classifyPairingCodePolicy(`AUTO-${code12}`)).toBe("legacy-plaintext");
+    expect(classifyPairingCodePolicy("abcd-efgh-jklm-npqr-stuv")).toBe("require-pin");
+    expect(classifyPairingCodePolicy(`FULL-${code20}`)).toBe("require-pin");
+    expect(classifyPairingCodePolicy(code28)).toBe("require-pin");
+    expect(classifyPairingCodePolicy("a".repeat(32))).toBe("other");
   });
 });

@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import {
   BearerConnectionTarget,
+  PinnedTlsConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -40,7 +41,27 @@ export class SshConnectionProfile extends Schema.TaggedClass<SshConnectionProfil
   },
 ) {}
 
-export const ConnectionProfile = Schema.Union([BearerConnectionProfile, SshConnectionProfile]);
+/**
+ * Direct `http://` route backed by pinned TLS 1.3 (main-process loopback forward on desktop).
+ * Saved under its own `_tag` so older builds refuse it instead of falling back to plain HTTP.
+ */
+export class PinnedTlsConnectionProfile extends Schema.TaggedClass<PinnedTlsConnectionProfile>()(
+  "PinnedTlsConnectionProfile",
+  {
+    ...ConnectionProfileBase,
+    httpBaseUrl: Schema.String,
+    wsBaseUrl: Schema.String,
+    learned: Schema.optionalKey(Schema.Literal(true)),
+    authorization: Schema.optionalKey(Schema.Literal("t3-connect")),
+    network: Schema.optionalKey(Schema.Literal("tailscale")),
+  },
+) {}
+
+export const ConnectionProfile = Schema.Union([
+  BearerConnectionProfile,
+  SshConnectionProfile,
+  PinnedTlsConnectionProfile,
+]);
 export type ConnectionProfile = typeof ConnectionProfile.Type;
 
 export interface ConnectionRoute {
@@ -112,10 +133,20 @@ export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionR
   },
 ) {}
 
+export class PinnedTlsConnectionRegistration extends Schema.TaggedClass<PinnedTlsConnectionRegistration>()(
+  "PinnedTlsConnectionRegistration",
+  {
+    target: PinnedTlsConnectionTarget,
+    profile: PinnedTlsConnectionProfile,
+    credential: ConnectionCredential,
+  },
+) {}
+
 export const ConnectionRegistration = Schema.Union([
   RelayConnectionRegistration,
   BearerConnectionRegistration,
   SshConnectionRegistration,
+  PinnedTlsConnectionRegistration,
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
 
@@ -144,6 +175,7 @@ export function connectionRegistrationCatalogEntry(
       };
     case "BearerConnectionRegistration":
     case "SshConnectionRegistration":
+    case "PinnedTlsConnectionRegistration":
       return {
         target: registration.target,
         profile: Option.some(registration.profile),

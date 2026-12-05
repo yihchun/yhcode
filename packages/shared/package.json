@@ -730,6 +730,18 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./keyPin": {
+      "types": "./src/keyPin.ts",
+      "import": "./src/keyPin.ts"
+    },
+    "./selfSignedCert": {
+      "types": "./src/selfSignedCert.ts",
+      "import": "./src/selfSignedCert.ts"
+    },
+    "./pinnedTlsClient": {
+      "types": "./src/pinnedTlsClient.ts",
+      "import": "./src/pinnedTlsClient.ts"
     }
   },
   "scripts": {

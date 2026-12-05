@@ -1,0 +1,447 @@
+// @effect-diagnostics nodeBuiltinImport:off - `node:crypto` hashes pairing codes for deadline keys.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  AuthSessionId,
+  EnvironmentId,
+  TlsIdentityAlgorithm,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import type { StoredTlsPin } from "@t3tools/shared/keyPin";
+import { PinnedTlsError } from "@t3tools/shared/pinnedTlsClient";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+
+/** Clients stop using a pairing code 15 minutes after first sending a key-pin request with it. */
+const PAIRING_CODE_DEADLINE_MS = 15 * 60 * 1000;
+
+const StoredPinSchema = Schema.Struct({
+  certDerBase64: TrimmedNonEmptyString,
+  alg: TlsIdentityAlgorithm,
+  pin: TrimmedNonEmptyString,
+  pqKem: Schema.Boolean,
+});
+
+const StoredDesktopTlsPinEntrySchema = Schema.Struct({
+  pin: StoredPinSchema,
+  sessionId: Schema.optionalKey(AuthSessionId),
+  pinKey: Schema.optionalKey(TrimmedNonEmptyString),
+});
+
+export interface StoredDesktopTlsPinEntry {
+  readonly pin: StoredTlsPin;
+  readonly sessionId?: AuthSessionId;
+  readonly pinKey?: string;
+}
+
+const PinnedTlsStorePayloadSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  pins: Schema.Record(Schema.String, StoredDesktopTlsPinEntrySchema),
+  codeDeadlines: Schema.Record(Schema.String, Schema.Number),
+});
+
+type PinnedTlsStorePayload = typeof PinnedTlsStorePayloadSchema.Type;
+
+const EncryptedPinnedTlsStoreDocument = Schema.Struct({
+  version: Schema.Literal(1),
+  encryptedPayload: Schema.String,
+});
+
+const decodeEncryptedDocument = Schema.decodeEffect(
+  fromLenientJson(EncryptedPinnedTlsStoreDocument),
+);
+const encodeEncryptedDocument = Schema.encodeEffect(
+  fromLenientJson(EncryptedPinnedTlsStoreDocument),
+);
+const decodeStorePayload = Schema.decodeEffect(Schema.fromJsonString(PinnedTlsStorePayloadSchema));
+const encodeStorePayload = Schema.encodeEffect(Schema.fromJsonString(PinnedTlsStorePayloadSchema));
+
+const EMPTY_PAYLOAD: PinnedTlsStorePayload = {
+  version: 1,
+  pins: {},
+  codeDeadlines: {},
+};
+
+export class DesktopPinnedTlsStoreError extends Schema.TaggedError<DesktopPinnedTlsStoreError>()(
+  "DesktopPinnedTlsStoreError",
+  {
+    reason: Schema.Literals(["storage_unavailable", "load_failed", "persist_failed"]),
+    message: Schema.String,
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {}
+
+export function hashPairingCodeForDeadline(normalizedCode: string): string {
+  return NodeCrypto.createHash("sha256").update(normalizedCode, "utf8").digest("hex");
+}
+
+export class DesktopPinnedTlsStore extends Context.Service<
+  DesktopPinnedTlsStore,
+  {
+    readonly getPin: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<Option.Option<StoredDesktopTlsPinEntry>, DesktopPinnedTlsStoreError>;
+    readonly savePin: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly entry: StoredDesktopTlsPinEntry;
+      /** Atomic guard: apply only if the currently stored pin matches this hash. */
+      readonly expectedCurrentPin?: string;
+      /** Atomic guard: apply only if the currently stored `pinKey` still matches. */
+      readonly expectedPinKey?: string;
+      /** Atomic guard: apply only if the currently stored `sessionId` still matches. */
+      readonly expectedSessionId?: AuthSessionId;
+      /** Set `false` only when explicitly rolling back a cancelled pairing claim. */
+      readonly preservePqKemRatchet?: boolean;
+    }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
+    readonly retirePinKeyAndReplacePin: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly pin: StoredTlsPin;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly markPqKemRatcheted: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly expectedPin: string;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly deletePin: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly checkAndStartCodeDeadline: (
+      codeHash: string,
+    ) => Effect.Effect<void, PinnedTlsError | DesktopPinnedTlsStoreError>;
+    readonly assertWithinCodeDeadline: (
+      codeHash: string,
+    ) => Effect.Effect<void, PinnedTlsError | DesktopPinnedTlsStoreError>;
+  }
+>()("@t3tools/desktop/tls/DesktopPinnedTlsStore") {}
+
+const make = Effect.gen(function* () {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
+  const random = yield* SecureRandom.SecureRandom;
+  const storePath = path.join(environment.stateDir, "pinned-tls-pins.json");
+  const lock = yield* Semaphore.make(1);
+
+  let loaded = false;
+  let state: PinnedTlsStorePayload = EMPTY_PAYLOAD;
+
+  const requireEncryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
+    Effect.mapError(
+      (cause) =>
+        new DesktopPinnedTlsStoreError({
+          reason: "storage_unavailable",
+          message: "Could not check OS secure storage availability for pinned TLS keys.",
+          cause,
+        }),
+    ),
+    Effect.flatMap((available) =>
+      available
+        ? Effect.void
+        : Effect.fail(
+            new DesktopPinnedTlsStoreError({
+              reason: "storage_unavailable",
+              message:
+                "OS secure storage is unavailable; cannot read or persist pinned TLS credentials.",
+            }),
+          ),
+    ),
+  );
+
+  const loadUnlocked: Effect.Effect<PinnedTlsStorePayload, DesktopPinnedTlsStoreError> = Effect.gen(
+    function* () {
+      if (loaded) return state;
+      const raw = yield* fileSystem.readFileString(storePath).pipe(
+        Effect.catch((error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.succeed<string | null>(null)
+            : Effect.fail(
+                new DesktopPinnedTlsStoreError({
+                  reason: "storage_unavailable",
+                  message: "Could not read the desktop pinned TLS store.",
+                  cause: error,
+                }),
+              ),
+        ),
+      );
+      if (raw === null) {
+        state = EMPTY_PAYLOAD;
+        loaded = true;
+        return state;
+      }
+      if (raw.trim() === "") {
+        return yield* new DesktopPinnedTlsStoreError({
+          reason: "load_failed",
+          message: "The desktop pinned TLS store file is empty or truncated.",
+        });
+      }
+      // Do not mark loaded or fall back to empty when secure storage is transiently unavailable or
+      // decryption/decoding fails, or a later save would overwrite every stored environment on disk.
+      const encryptedBytes = yield* Effect.gen(function* () {
+        const envelope = yield* decodeEncryptedDocument(raw);
+        return yield* Effect.fromResult(Base64.decode(envelope.encryptedPayload));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopPinnedTlsStoreError({
+              reason: "load_failed",
+              message: "Could not decode the desktop pinned TLS store envelope.",
+              cause,
+            }),
+        ),
+      );
+      yield* requireEncryptionAvailable;
+      const plaintext = yield* safeStorage.decryptString(encryptedBytes).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopPinnedTlsStoreError({
+              reason: "storage_unavailable",
+              message: "OS secure storage could not decrypt the desktop pinned TLS store.",
+              cause,
+            }),
+        ),
+      );
+      const decoded = yield* decodeStorePayload(plaintext).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopPinnedTlsStoreError({
+              reason: "load_failed",
+              message: "Could not decode the desktop pinned TLS store payload.",
+              cause,
+            }),
+        ),
+      );
+      state = decoded;
+      loaded = true;
+      return state;
+    },
+  );
+
+  const persistUnlocked = Effect.fn("desktop.pinnedTlsStore.persist")(function* (
+    next: PinnedTlsStorePayload,
+  ): Effect.fn.Return<void, DesktopPinnedTlsStoreError> {
+    // Never write pinKey secrets to disk unencrypted when OS safeStorage is unavailable.
+    yield* requireEncryptionAvailable;
+    yield* Effect.gen(function* () {
+      const encodedPayload = yield* encodeStorePayload(next);
+      const encryptedBytes = yield* safeStorage.encryptString(encodedPayload);
+      const encodedDoc = yield* encodeEncryptedDocument({
+        version: 1,
+        encryptedPayload: Base64.encode(encryptedBytes),
+      });
+      const directory = path.dirname(storePath);
+      const suffix = (yield* random.uuidV4()).replace(/-/g, "");
+      const tempPath = `${storePath}.${process.pid}.${suffix}.tmp`;
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      yield* Effect.gen(function* () {
+        yield* fileSystem.writeFileString(tempPath, `${encodedDoc}\n`);
+        yield* fileSystem.rename(tempPath, storePath);
+      }).pipe(Effect.ensuring(fileSystem.remove(tempPath, { force: true }).pipe(Effect.ignore)));
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DesktopPinnedTlsStoreError({
+            reason: "persist_failed",
+            message: "Could not persist the desktop pinned TLS store.",
+            cause,
+          }),
+      ),
+    );
+    state = next;
+    loaded = true;
+  });
+
+  const pruneDeadlines = (deadlines: Record<string, number>, nowMs: number) => {
+    const kept: Record<string, number> = {};
+    for (const [hash, startedAt] of Object.entries(deadlines)) {
+      if (nowMs - startedAt <= PAIRING_CODE_DEADLINE_MS * 2) {
+        kept[hash] = startedAt;
+      }
+    }
+    return kept;
+  };
+
+  const getPin: DesktopPinnedTlsStore["Service"]["getPin"] = (environmentId) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        return Option.fromUndefinedOr(current.pins[environmentId]);
+      }),
+    );
+
+  const savePin: DesktopPinnedTlsStore["Service"]["savePin"] = (input) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        if (
+          input.expectedCurrentPin !== undefined &&
+          existing?.pin.pin !== input.expectedCurrentPin
+        ) {
+          return false;
+        }
+        if (input.expectedPinKey !== undefined && existing?.pinKey !== input.expectedPinKey) {
+          return false;
+        }
+        if (
+          input.expectedSessionId !== undefined &&
+          existing?.sessionId !== input.expectedSessionId
+        ) {
+          return false;
+        }
+        if (
+          input.expectedCurrentPin !== undefined &&
+          existing?.pin.pqKem === true &&
+          !input.entry.pin.pqKem
+        ) {
+          // A concurrent PQ KEM ratchet engaged mid re-pin; never downgrade back to classical.
+          return false;
+        }
+        const entry: StoredDesktopTlsPinEntry =
+          input.preservePqKemRatchet !== false && existing?.pin.pqKem === true
+            ? {
+                ...input.entry,
+                pin: { ...input.entry.pin, pqKem: true },
+              }
+            : input.entry;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: { ...current.pins, [input.environmentId]: entry },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+        return true;
+      }),
+    );
+
+  const retirePinKeyAndReplacePin: DesktopPinnedTlsStore["Service"]["retirePinKeyAndReplacePin"] = (
+    input,
+  ) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        const nextPin: StoredTlsPin =
+          existing?.pin.pqKem === true ? { ...input.pin, pqKem: true } : input.pin;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: { ...current.pins, [input.environmentId]: { pin: nextPin } },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
+
+  const markPqKemRatcheted: DesktopPinnedTlsStore["Service"]["markPqKemRatcheted"] = (input) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        if (
+          existing === undefined ||
+          existing.pin.pin !== input.expectedPin ||
+          existing.pin.pqKem
+        ) {
+          return;
+        }
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: {
+            ...current.pins,
+            [input.environmentId]: {
+              ...existing,
+              pin: { ...existing.pin, pqKem: true },
+            },
+          },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
+
+  const deletePin: DesktopPinnedTlsStore["Service"]["deletePin"] = (environmentId) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        if (!(environmentId in current.pins)) return;
+        const nextPins = { ...current.pins };
+        delete nextPins[environmentId];
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: nextPins,
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
+
+  const checkAndStartCodeDeadline: DesktopPinnedTlsStore["Service"]["checkAndStartCodeDeadline"] = (
+    codeHash,
+  ) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const existing = current.codeDeadlines[codeHash];
+        if (existing !== undefined) {
+          if (nowMs - existing > PAIRING_CODE_DEADLINE_MS) {
+            return yield* new PinnedTlsError({
+              reason: "code_deadline_expired",
+              message:
+                "This pairing code is more than 15 minutes past its first use. Get a new code.",
+            });
+          }
+          return;
+        }
+        yield* persistUnlocked({
+          ...current,
+          codeDeadlines: {
+            ...pruneDeadlines(current.codeDeadlines, nowMs),
+            [codeHash]: nowMs,
+          },
+        });
+      }),
+    );
+
+  const assertWithinCodeDeadline: DesktopPinnedTlsStore["Service"]["assertWithinCodeDeadline"] = (
+    codeHash,
+  ) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const existing = current.codeDeadlines[codeHash];
+        if (existing !== undefined && nowMs - existing > PAIRING_CODE_DEADLINE_MS) {
+          return yield* new PinnedTlsError({
+            reason: "code_deadline_expired",
+            message:
+              "This pairing code is more than 15 minutes past its first use. Get a new code.",
+          });
+        }
+      }),
+    );
+
+  return DesktopPinnedTlsStore.of({
+    getPin,
+    savePin,
+    retirePinKeyAndReplacePin,
+    markPqKemRatcheted,
+    deletePin,
+    checkAndStartCodeDeadline,
+    assertWithinCodeDeadline,
+  });
+});
+
+export const layer = Layer.effect(DesktopPinnedTlsStore, make);

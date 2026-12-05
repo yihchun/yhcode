@@ -6,7 +6,7 @@ import {
   ExecutionEnvironmentDescriptor,
   ServerSelfUpdateMethod,
 } from "./environment.ts";
-import { AuthClientPresentationMetadata, ServerAuthDescriptor } from "./auth.ts";
+import { AuthClientPresentationMetadata, ServerAuthDescriptor, ServerTlsPinInfo } from "./auth.ts";
 import {
   ForwardCompatibleArray,
   IsoDateTime,
@@ -754,6 +754,8 @@ export const ServerConfig = Schema.Struct({
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   /** Hints only; verify each address answers as this environment. */
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
+  /** Active direct-TLS certificate pins by identity algorithm, used to pin learned routes. */
+  pins: Schema.optionalKey(ForwardCompatibleArray(ServerTlsPinInfo)),
   observability: ServerObservability,
   settings: ServerSettings,
   /** Present when an administrator's policy file manages this environment. */

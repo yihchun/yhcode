@@ -233,6 +233,12 @@ const environmentLinkCommand = Command.make("link", {
     ),
     Flag.withDefault("approval-required" as const),
   ),
+  allowPlaintext: Flag.Boolean("allow-plaintext").pipe(
+    Flag.withDescription(
+      "Allow linking an older peer (12-character code) over unencrypted plain HTTP.",
+    ),
+    Flag.withDefault(false),
+  ),
 }).pipe(
   Command.withDescription(
     "Link another T3 Code environment, so agents here can work there. It shows up there under Authorized clients in Settings → Sharing & access, where it can be revoked.",
@@ -240,6 +246,12 @@ const environmentLinkCommand = Command.make("link", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       if (Option.isSome(flags.from)) {
+        if (flags.allowPlaintext) {
+          return yield* new EnvironmentLinkUsageError({
+            detail:
+              "--allow-plaintext cannot be combined with --from; unattended batch linking requires encrypted links.",
+          });
+        }
         if (
           Option.isSome(flags.url) ||
           Option.isSome(flags.pairingCode) ||
@@ -266,6 +278,7 @@ const environmentLinkCommand = Command.make("link", {
             alternateUrls: flags.alternateUrl,
             pairingCode,
             access: flags.access,
+            ...(flags.allowPlaintext ? { allowPlaintext: true } : {}),
           });
           yield* Console.log(
             `Linked ${linked.label} (${linked.environmentId}) with ${linked.access} access, until ${DateTime.formatIso(linked.expiresAt)}.\n`,

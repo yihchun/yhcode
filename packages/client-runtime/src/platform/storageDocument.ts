@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ForwardCompatibleArray } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -31,6 +31,72 @@ export const ConnectionCatalogDocument = Schema.Struct({
   ),
 });
 export type ConnectionCatalogDocument = typeof ConnectionCatalogDocument.Type;
+
+/**
+ * Fault-tolerant decoder for persisted catalogs: an undecodable future target or profile record
+ * drops only that route/environment instead of discarding unrelated environments.
+ */
+export const ConnectionCatalogDocumentLenient = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  targets: ForwardCompatibleArray(PersistedConnectionTarget),
+  profiles: ForwardCompatibleArray(ConnectionProfile),
+  credentials: ForwardCompatibleArray(StoredConnectionCredential),
+  remoteDpopTokens: ForwardCompatibleArray(TokenStore.RemoteDpopAccessToken),
+  githubRoutingPermissions: Schema.optionalKey(
+    ForwardCompatibleArray(StoredPullRequestRoutingPermission),
+  ),
+  disabledEnvironmentIds: ForwardCompatibleArray(EnvironmentId).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
+});
+
+const decodeStrictCatalogJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ConnectionCatalogDocument),
+);
+const decodeLenientCatalogJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ConnectionCatalogDocumentLenient),
+);
+
+/**
+ * Decodes a persisted catalog JSON string. If strict decoding fails only because of individual
+ * undecodable entries (e.g. a future record kind after a downgrade), drops only those entries
+ * and any targets whose required profile could not decode.
+ */
+export function decodeConnectionCatalogDocumentRecoverable(
+  raw: string,
+): Effect.Effect<
+  { readonly document: ConnectionCatalogDocument; readonly droppedUnknownEntries: boolean },
+  Schema.SchemaError
+> {
+  return decodeStrictCatalogJson(raw).pipe(
+    Effect.map((document) => ({ document, droppedUnknownEntries: false })),
+    Effect.catch(() =>
+      decodeLenientCatalogJson(raw).pipe(
+        Effect.map((decoded) => {
+          const profileIds = new Set(decoded.profiles.map((profile) => profile.connectionId));
+          const targets = decoded.targets.filter((target) => {
+            const id = connectionIdOf(target);
+            return id === null || profileIds.has(id);
+          });
+          const keptIds = new Set(targets.flatMap((target) => connectionIdOf(target) ?? []));
+          const keptEnvs = new Set(targets.map((target) => target.environmentId));
+          return {
+            document: {
+              ...decoded,
+              targets,
+              profiles: decoded.profiles.filter((profile) => keptIds.has(profile.connectionId)),
+              credentials: decoded.credentials.filter((cred) => keptIds.has(cred.connectionId)),
+              disabledEnvironmentIds: decoded.disabledEnvironmentIds.filter((id) =>
+                keptEnvs.has(id),
+              ),
+            } satisfies ConnectionCatalogDocument,
+            droppedUnknownEntries: true,
+          };
+        }),
+      ),
+    ),
+  );
+}
 
 export const EMPTY_CONNECTION_CATALOG_DOCUMENT: ConnectionCatalogDocument = Object.freeze({
   schemaVersion: 1,
@@ -65,6 +131,7 @@ function connectionIdOf(target: ConnectionTarget): string | null {
       return null;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "PinnedTlsConnectionTarget":
       return target.connectionId;
   }
 }
@@ -136,6 +203,7 @@ export function registerConnectionInCatalog(
       return next;
     case "BearerConnectionRegistration":
     case "SshConnectionRegistration":
+    case "PinnedTlsConnectionRegistration":
       return {
         ...next,
         profiles: replaceCatalogValue(

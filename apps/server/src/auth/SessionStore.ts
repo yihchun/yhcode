@@ -10,6 +10,7 @@ import {
   RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
+import { deriveSessionPinKey, encodePinKey } from "@t3tools/shared/keyPin";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -485,10 +486,20 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    /** Derives the 256-bit base64url pin key for a session just issued on a direct TLS socket. */
+    readonly derivePinKeyForIssuedSession: (sessionId: AuthSessionId) => Effect.Effect<string>;
+    /** Derives the raw 32-byte pin key for a live, non-revoked session (never reusable dev). */
+    readonly deriveActiveSessionPinKey: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<Option.Option<Uint8Array>, SessionCredentialInternalError>;
+    /** Rebuilds the full signed session token from its claims segment if the session is live. */
+    readonly rebuildActiveSessionTokenFromClaims: (
+      tokenClaims: string,
+    ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
   }
 >()("t3/auth/SessionStore") {}
 
-const SIGNING_SECRET_NAME = "server-signing-key";
+export const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
@@ -561,9 +572,8 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
-  const signer = yield* PayloadSigner.fromSecret(
-    yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
-  );
+  const signingSecret = yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32);
+  const signer = yield* PayloadSigner.fromSecret(signingSecret);
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
@@ -1338,6 +1348,88 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const derivePinKeyForIssuedSession: SessionStore["Service"]["derivePinKeyForIssuedSession"] = (
+    sessionId,
+  ) => Effect.sync(() => encodePinKey(deriveSessionPinKey(signingSecret, sessionId)));
+
+  const deriveActiveSessionPinKey: SessionStore["Service"]["deriveActiveSessionPinKey"] = Effect.fn(
+    "SessionStore.deriveActiveSessionPinKey",
+  )(function* (sessionId) {
+    if (sessionId.startsWith(REUSABLE_DEV_SESSION_PREFIX)) {
+      return Option.none<Uint8Array>();
+    }
+    const row = yield* authSessions
+      .getById({ sessionId })
+      .pipe(
+        Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+      );
+    if (Option.isNone(row) || row.value.revokedAt !== null) {
+      return Option.none<Uint8Array>();
+    }
+    const now = yield* DateTime.now;
+    if (row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
+      return Option.none<Uint8Array>();
+    }
+    return Option.some(deriveSessionPinKey(signingSecret, sessionId));
+  });
+
+  const rebuildActiveSessionTokenFromClaims: SessionStore["Service"]["rebuildActiveSessionTokenFromClaims"] =
+    Effect.fn("SessionStore.rebuildActiveSessionTokenFromClaims")(function* (tokenClaims) {
+      if (tokenClaims.length === 0 || tokenClaims.includes(".")) {
+        return Option.none<string>();
+      }
+      const decodedPayload = yield* Effect.try({
+        try: () => base64UrlDecodeUtf8(tokenClaims),
+        catch: () => "invalid-base64url" as const,
+      }).pipe(Effect.option);
+      if (Option.isNone(decodedPayload)) return Option.none<string>();
+      const claims = yield* decodeSessionClaims(decodedPayload.value).pipe(
+        Effect.asSome,
+        Effect.catch(() => Effect.succeedNone),
+      );
+      if (Option.isNone(claims)) return Option.none<string>();
+      const parsed = claims.value;
+      if (parsed.sid.startsWith(REUSABLE_DEV_SESSION_PREFIX)) {
+        return Option.none<string>();
+      }
+      const now = yield* DateTime.now;
+      // Peer-link and DPoP sessions have short-lived or sliding tokens backed by the row deadline.
+      const rowHoldsDeadline = parsed.plk === 1 || parsed.jkt !== undefined;
+      if (!rowHoldsDeadline && parsed.exp <= now.epochMilliseconds) {
+        return Option.none<string>();
+      }
+      const row = yield* authSessions
+        .getById({ sessionId: parsed.sid })
+        .pipe(
+          Effect.mapError(
+            (cause) => new SessionCredentialVerificationError({ sessionId: parsed.sid, cause }),
+          ),
+        );
+      if (
+        Option.isNone(row) ||
+        row.value.revokedAt !== null ||
+        row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds ||
+        row.value.subject !== parsed.sub ||
+        row.value.method !== parsed.method
+      ) {
+        return Option.none<string>();
+      }
+      if (parsed.jkt !== undefined) {
+        const storedThumbprint = yield* authSessions
+          .getProofKeyThumbprint({ sessionId: parsed.sid })
+          .pipe(
+            Effect.mapError(
+              (cause) => new SessionCredentialVerificationError({ sessionId: parsed.sid, cause }),
+            ),
+          );
+        if (Option.getOrUndefined(storedThumbprint) !== parsed.jkt) {
+          return Option.none<string>();
+        }
+      }
+      const signature = yield* signer.sign(tokenClaims);
+      return Option.some(`${tokenClaims}.${signature}`);
+    });
+
   return SessionStore.of({
     cookieName,
     legacyCookieName,
@@ -1358,6 +1450,9 @@ const make = Effect.gen(function* () {
     revokeByProofKey,
     markConnected,
     markDisconnected,
+    derivePinKeyForIssuedSession,
+    deriveActiveSessionPinKey,
+    rebuildActiveSessionTokenFromClaims,
   });
 });
 

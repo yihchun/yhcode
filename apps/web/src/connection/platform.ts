@@ -32,6 +32,7 @@ import {
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
   type EnvironmentId,
+  parseDesktopPinnedTlsIpcError,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -199,6 +200,139 @@ function sshPreparationError(cause: unknown) {
     reason: "remote-unavailable",
     detail: m(msg`Could not prepare the SSH environment: ${{ message }}`),
   });
+}
+
+function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
+  const { reason, message } = parseDesktopPinnedTlsIpcError(cause);
+  switch (reason) {
+    case "plaintext_opt_in_required":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        failureCause: "plaintext_opt_in_required",
+        detail: m(
+          msg(
+            "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+          ),
+        ),
+      });
+    case "invalid_url":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        detail: m(msg("The environment URL is invalid.")),
+      });
+    case "old_server":
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        failureCause: "pinned_tls_old_server",
+        detail: m(
+          msg(
+            "This server does not support encrypted direct connections on this port. Upgrade the server or connect over HTTPS.",
+          ),
+        ),
+      });
+    case "pin_missing":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("No pinned TLS certificate is stored for this environment. Re-add it to pair again."),
+        ),
+      });
+    case "environment_mismatch":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("That address authenticated as a different machine. Add it as its own environment."),
+        ),
+      });
+    case "code_deadline_expired":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("This pairing code is more than 15 minutes past its first use. Get a new code."),
+        ),
+      });
+    case "mac_mismatch":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
+          ),
+        ),
+      });
+    case "algorithm_downgrade":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg("The server attempted to downgrade its TLS identity algorithm. Refusing connection."),
+        ),
+      });
+    case "certificate_rejected":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server's TLS certificate did not match the pinned certificate. Pair again if the server was recovered.",
+          ),
+        ),
+      });
+    case "pq_kem_required":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The server did not negotiate post-quantum key exchange required for this pinned environment.",
+          ),
+        ),
+      });
+    case "not_direct_tls":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "Key pinning was refused because TLS did not terminate directly on the target server.",
+          ),
+        ),
+      });
+    case "credential_rejected":
+    case "claim_invalid":
+    case "redeem_failed":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(msg`Pairing was rejected: ${{ message }}`),
+      });
+    case "rate_limited":
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(msg("Too many key-pin attempts. Wait a moment and try again.")),
+      });
+    case "store_corrupt":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail: m(
+          msg(
+            "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your T3 Code data folder and pair your environments again.",
+          ),
+        ),
+      });
+    case "storage_unavailable":
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(
+          msg(
+            "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your T3 Code data folder and pair again.",
+          ),
+        ),
+      });
+    case "connect_failed":
+    case "forward_failed":
+    case "bootstrap_failed":
+    case undefined:
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: m(msg`Could not reach the environment over pinned TLS: ${{ message }}`),
+      });
+  }
 }
 
 // IPC keeps running after its waiter is interrupted. A retry can adopt only
@@ -495,12 +629,89 @@ const layerCapabilities = Layer.effectContext(
       }),
     });
 
+    const pinnedTlsBridge = window.desktopBridge?.pinnedTls;
+    const pinnedTls: ClientCapabilities.PinnedTlsEnvironmentGatewayService =
+      pinnedTlsBridge === undefined
+        ? {
+            isAvailable: false,
+            bootstrapPairing: () =>
+              Effect.fail(
+                new ConnectionBlockedError({
+                  reason: "unsupported",
+                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                }),
+              ),
+            redeemPairing: () =>
+              Effect.fail(
+                new ConnectionBlockedError({
+                  reason: "unsupported",
+                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                }),
+              ),
+            releaseForwardClaim: () => Effect.void,
+            ensureForward: () =>
+              Effect.fail(
+                new ConnectionBlockedError({
+                  reason: "unsupported",
+                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                }),
+              ),
+            disconnect: () => Effect.void,
+            forgetEnvironment: () => Effect.void,
+            syncReportedPins: () => Effect.succeed(null),
+            getPosture: () => Effect.succeed(null),
+          }
+        : {
+            isAvailable: true,
+            bootstrapPairing: (input) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.bootstrapPairing(input),
+                catch: pinnedTlsGatewayError,
+              }),
+            redeemPairing: (input) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.redeemPairing(input),
+                catch: pinnedTlsGatewayError,
+              }),
+            releaseForwardClaim: (claim) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.releaseForwardClaim(claim),
+                catch: pinnedTlsGatewayError,
+              }).pipe(Effect.ignore({ log: "Warn" })),
+            ensureForward: (input) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.ensureForward(input),
+                catch: pinnedTlsGatewayError,
+              }),
+            disconnect: (input) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.disconnect(input),
+                catch: pinnedTlsGatewayError,
+              }),
+            forgetEnvironment: (environmentId) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.forgetEnvironment(environmentId),
+                catch: pinnedTlsGatewayError,
+              }).pipe(Effect.ignore({ log: "Warn" })),
+            syncReportedPins: (input) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.syncReportedPins(input),
+                catch: pinnedTlsGatewayError,
+              }).pipe(Effect.orElseSucceed(() => null)),
+            getPosture: (environmentId) =>
+              Effect.tryPromise({
+                try: () => pinnedTlsBridge.getPosture(environmentId),
+                catch: pinnedTlsGatewayError,
+              }),
+          };
+
     return Context.make(ClientCapabilities.CloudSession, cloudSession).pipe(
       Context.add(ClientCapabilities.AnalyticsDevice, analyticsDevice),
       Context.add(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth),
       Context.add(ClientCapabilities.RelayDeviceIdentity, identity),
       Context.add(ClientCapabilities.ClientPresentation, presentation),
       Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
+      Context.add(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTls),
     );
   }),
 );

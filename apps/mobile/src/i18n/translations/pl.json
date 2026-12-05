@@ -3543,7 +3543,7 @@
   "837cdfe6ad84966f": "Sprawdź ten adres",
   "10264c12d025db14": "Ta aplikacja nie może potwierdzić, że to jedna z Twoich maszyn. Kod parowania, który wkleisz, zostanie tam wysłany.",
   "3aea27773d2ebc38": "Inny adres…",
-  "299defa04a3b0fa0": "Połącz maszynę, której ta aplikacja nie zna, podając jej adres https lub Tailscale.",
+  "299defa04a3b0fa0": "Link a machine this app does not know, by its https or Tailscale address.",
   "4c2148a633c800a8": [
     "This app has no address for ",
     ["label"],
@@ -4721,6 +4721,14 @@
   "20f581223726cde5": "Nie udało się połączyć: drugie środowisko odmówiło",
   "d68415f421614d0b": ["Nie udało się połączyć: ", ["failure"]],
   "008aed57fa05dfe6": "Żądanie zakończone",
+  "6d74eb6c2c8956ee": "Przypięty TLS (PQC)",
+  "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
+  "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Przypięty TLS (klasyczny)",
+  "2e7904864cb7d053": "Przypięty TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokalny",
+  "67287dc43398c14f": "Nieszyfrowane HTTP",
   "27fa584b3d179633": "Nie udało się odpowiedzieć na żądanie. Spróbuj ponownie.",
   "19f516bedbfd712b": ["Nie udało się odczytać tego wątku przez ", ["via"]],
   "7f700cec3baf64a3": [
@@ -7802,6 +7810,8 @@
     ["host"],
     ", innej maszyny. Dodaj go jako osobne środowisko."
   ],
+  "2a35521e83ff88a1": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Potwierdź, aby kontynuować przez nieszyfrowane HTTP, lub zaktualizuj serwer.",
+  "3b2261999af320ad": "Nie udało się przygotować sesji parowania z przypiętym TLS.",
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
@@ -7833,6 +7843,12 @@
   "dbd54874f8c4c135": "Kolejność tras musi wymieniać każdą zapisaną trasę raz.",
   "29c315e16c5b92cc": "Środowisk T3 Connect nie można tutaj zmienić nazwy.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
+  "bb04312b046498eb": [
+    "Profil połączenia ",
+    ["connectionId"],
+    " nie jest połączeniem z przypiętym TLS."
+  ],
+  "9843b2b2467fc41f": "To bezpośrednie połączenie z przypiętym certyfikatem wymaga tunelu TLS aplikacji desktopowej.",
   "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Zdalny link",
@@ -11118,6 +11134,7 @@
   "aa738d5fa6a52e05": "To połączenie nie może zmieniać załączników.",
   "887ada5ce3e05577": "Usuń załączniki z kompozytora przed edytowaniem tej wiadomości.",
   "47405be6479f2642": "Wątek",
+  "3326a14ee3ac5341": "Dodaj do czatu",
   "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
   "a8d56811af708de0": "Skopiuj ścieżkę względną",
   "e3c66e03f487e479": "Skopiuj URL",
@@ -11677,6 +11694,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "Nie udało się zapisać wiadomości w kolejce",
+  "023ea5007bca3f66": "Przed zapisaniem poczekaj na zakończenie zmian w wersji roboczej.",
   "452f59906fb9d03b": "Dodaj wiadomość",
   "42e35a6d1296e101": "Za dużo załączników",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
@@ -11687,8 +11706,6 @@
     ["btw"],
     ", aby ją zapisać."
   ],
-  "ee73f305272c8fa9": "Nie udało się zapisać wiadomości w kolejce",
-  "023ea5007bca3f66": "Przed zapisaniem poczekaj na zakończenie zmian w wersji roboczej.",
   "bec1ad1f8e0c8823": "Twoja edycja jest nadal w kompozytorze.",
   "6523120a122f473a": "Za dużo kontekstu",
   "13e193600720c760": "Czat boczny nie został rozpoczęty",
@@ -12019,7 +12036,6 @@
   ],
   "2677b2dcc81ecb76": "Pokaż źródło",
   "c308e920ea5b5be3": "Pokaż podgląd",
-  "3326a14ee3ac5341": "Dodaj do czatu",
   "875b2caa1031dd9a": "Zapisz plik",
   "6df2107ecf71b549": "Za duży do podglądu",
   "c2907381c6545c71": "Nie udało się odczytać tego pliku",
@@ -13126,17 +13142,21 @@
   "8ecb601325fea12b": ["Otwórz ", ["title"]],
   "d9209e3f3cade31a": ["Odśwież ", ["title"]],
   "12f0890f800baa7a": "Strona niedostępna",
+  "ca7384d32593651a": "Połączyć przez nieszyfrowane HTTP?",
+  "0976199d79c4e798": "Ten host używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Kod parowania i token powiązania zostaną przesłane otwartym tekstem.",
+  "f98a749e5ed26c6f": "Połącz bez szyfrowania",
+  "630d961c685107dc": "Połącz maszynę, której ta aplikacja nie zna, podając jej adres (http:// lub https://).",
   "481373fbd4042755": "Tylko sesja zarządzająca dostępem tutaj może na to odpowiedzieć.",
   "a5df4321e1820773": "Agenci w tym środowisku mogą wtedy uruchamiać wątki tam, wysyłać do nich wiadomości i czekać na wynik. Ta aplikacja pojawi się w sekcji Autoryzowani klienci w Udostępnianiu i dostępie tej maszyny, gdzie można odwołać ten dostęp.",
   "9cab5bd6475291cf": "Sprawdź ten adres",
   "03ce9bea5f88ddbd": "Ta aplikacja nie może potwierdzić, że to jedna z Twoich maszyn. Kod parowania, który wkleisz, zostanie tam wysłany.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "Ta aplikacja nie ma adresu dla ",
     {
       "i": 1,
       "v": "v"
     },
-    " takiego, aby inne maszyny mogły się z nią połączyć. Podaj jej adres https lub Tailscale."
+    " osiągalnego z innego komputera. Podaj jej adres (http:// lub https://)."
   ],
   "b45e9badadee2740": [
     "To środowisko jest już połączone z ",

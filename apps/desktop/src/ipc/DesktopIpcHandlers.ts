@@ -23,6 +23,16 @@ import {
   setTailscaleServeEnabled,
 } from "./methods/serverExposure.ts";
 import {
+  bootstrapPinnedTlsPairing,
+  disconnectPinnedTls,
+  ensurePinnedTlsForward,
+  forgetPinnedTlsEnvironment,
+  getPinnedTlsPosture,
+  redeemPinnedTlsPairing,
+  releasePinnedTlsForwardClaim,
+  syncPinnedTlsReportedPins,
+} from "./methods/pinnedTlsEnvironment.ts";
+import {
   bootstrapSshBearerSession,
   disconnectSshEnvironment,
   discoverSshHosts,
@@ -147,6 +157,15 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(bootstrapSshBearerSession);
   yield* ipc.handle(fetchSshSessionState);
   yield* ipc.handle(resolveSshPasswordPrompt);
+
+  yield* ipc.handle(bootstrapPinnedTlsPairing);
+  yield* ipc.handle(redeemPinnedTlsPairing);
+  yield* ipc.handle(releasePinnedTlsForwardClaim);
+  yield* ipc.handle(ensurePinnedTlsForward);
+  yield* ipc.handle(disconnectPinnedTls);
+  yield* ipc.handle(forgetPinnedTlsEnvironment);
+  yield* ipc.handle(syncPinnedTlsReportedPins);
+  yield* ipc.handle(getPinnedTlsPosture);
 
   yield* ipc.handle(getServerExposureState);
   yield* ipc.handle(setServerExposureMode);

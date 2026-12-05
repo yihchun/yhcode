@@ -19,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 
+import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
 import { Input } from "../ui/input";
@@ -253,10 +254,30 @@ export function AddEnvironmentDialog({
     }
 
     const expected = routeTarget ?? prefill;
-    const result = await connectPairing({
+    const pairingPayload = {
       ...remotePairingInput,
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
-    });
+    };
+    let result = await connectPairing(pairingPayload);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      if (
+        typeof failure === "object" &&
+        failure !== null &&
+        "failureCause" in failure &&
+        failure.failureCause === "plaintext_opt_in_required"
+      ) {
+        const confirmed = await (requestConfirmDialog(
+          gt`This server uses an older pairing code and cannot encrypt direct HTTP connections. Connect over unencrypted HTTP anyway? Your pairing code and access token will be sent in clear.`,
+          { variant: "destructive" },
+        ) ?? Promise.resolve(false));
+        if (!confirmed) {
+          setIsAddingSavedBackend(false);
+          return;
+        }
+        result = await connectPairing({ ...pairingPayload, allowPlaintext: true });
+      }
+    }
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -426,7 +447,7 @@ export function AddEnvironmentDialog({
 
   const renderRemoteFields = () => (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_17rem]">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
             <T>Host</T>

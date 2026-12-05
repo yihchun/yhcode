@@ -3416,7 +3416,7 @@
   "837cdfe6ad84966f": "Diese Adresse prüfen",
   "10264c12d025db14": "Diese App kann nicht bestätigen, dass es einer deiner Rechner ist. Der eingefügte Kopplungscode wird dorthin gesendet.",
   "3aea27773d2ebc38": "Andere Adresse…",
-  "299defa04a3b0fa0": "Verknüpfe einen Rechner, den diese App nicht kennt, über seine https- oder Tailscale-Adresse.",
+  "299defa04a3b0fa0": "Link a machine this app does not know, by its https or Tailscale address.",
   "4c2148a633c800a8": [
     "Diese App hat keine Adresse für ",
     ["label"],
@@ -4579,6 +4579,14 @@
   "20f581223726cde5": "Verknüpfen fehlgeschlagen: Die andere Umgebung hat abgelehnt",
   "d68415f421614d0b": ["Verknüpfen fehlgeschlagen: ", ["failure"]],
   "008aed57fa05dfe6": "Anfrage beendet",
+  "6d74eb6c2c8956ee": "Angepinntes TLS (PQC)",
+  "27c51f7ecd5a3d33": "Angepinntes TLS (PQ-Schlüsselaustausch, P-256)",
+  "977394631a2dcf86": "Angepinntes TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Angepinntes TLS (klassisch)",
+  "2e7904864cb7d053": "Gepinntes TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokal",
+  "67287dc43398c14f": "Unverschlüsseltes HTTP",
   "27fa584b3d179633": "Die Anfrage konnte nicht beantwortet werden. Versuche es erneut.",
   "19f516bedbfd712b": ["Dieser Thread konnte nicht über ", ["via"], " gelesen werden"],
   "7f700cec3baf64a3": [
@@ -7102,6 +7110,8 @@
     ["host"],
     ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."
   ],
+  "2a35521e83ff88a1": "Dieser Server verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Bestätige, um über unverschlüsseltes HTTP fortzufahren, oder aktualisiere den Server.",
+  "3b2261999af320ad": "Die angepinnte TLS-Kopplungssitzung konnte nicht vorbereitet werden.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
@@ -7136,6 +7146,12 @@
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "29c315e16c5b92cc": "T3 Connect-Umgebungen können hier nicht umbenannt werden.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
+  "bb04312b046498eb": [
+    "Das Verbindungsprofil ",
+    ["connectionId"],
+    " ist keine angepinnte TLS-Verbindung."
+  ],
+  "9843b2b2467fc41f": "Diese angepinnte Direktverbindung erfordert die TLS-Weiterleitung der Desktop-App.",
   "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
@@ -10397,6 +10413,7 @@
   "aa738d5fa6a52e05": "Diese Verbindung kann keine Anhänge ändern.",
   "887ada5ce3e05577": "Entferne Anhänge aus dem Eingabefeld, bevor du diese Nachricht bearbeitest.",
   "47405be6479f2642": "Thread",
+  "3326a14ee3ac5341": "Zum Chat hinzufügen",
   "3751256d2cd6d469": "Vollständigen Pfad kopieren",
   "a8d56811af708de0": "Relativen Pfad kopieren",
   "e3c66e03f487e479": "URL kopieren",
@@ -10760,6 +10777,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "Die eingereihte Nachricht konnte nicht gespeichert werden",
+  "023ea5007bca3f66": "Warte, bis die Änderungen am Entwurf abgeschlossen sind, bevor du speicherst.",
   "452f59906fb9d03b": "Nachricht hinzufügen",
   "42e35a6d1296e101": "Zu viele Anhänge",
   "84c79b5ed7054100": "Nachricht in der Warteschlange nicht aktualisiert",
@@ -10770,8 +10789,6 @@
     ["btw"],
     ", um sie zu speichern."
   ],
-  "ee73f305272c8fa9": "Die eingereihte Nachricht konnte nicht gespeichert werden",
-  "023ea5007bca3f66": "Warte, bis die Änderungen am Entwurf abgeschlossen sind, bevor du speicherst.",
   "bec1ad1f8e0c8823": "Deine Bearbeitung ist noch im Eingabefeld.",
   "6523120a122f473a": "Zu viel Kontext",
   "13e193600720c760": "Nebenchat nicht gestartet",
@@ -11100,7 +11117,6 @@
   ],
   "2677b2dcc81ecb76": "Quelltext anzeigen",
   "c308e920ea5b5be3": "Vorschau anzeigen",
-  "3326a14ee3ac5341": "Zum Chat hinzufügen",
   "875b2caa1031dd9a": "Datei speichern",
   "6df2107ecf71b549": "Zu groß für eine Vorschau",
   "c2907381c6545c71": "Diese Datei konnte nicht gelesen werden",
@@ -12168,17 +12184,21 @@
   "8ecb601325fea12b": [["title"], " öffnen"],
   "d9209e3f3cade31a": [["title"], " neu laden"],
   "12f0890f800baa7a": "Seite nicht verfügbar",
+  "ca7384d32593651a": "Über unverschlüsseltes HTTP verknüpfen?",
+  "0976199d79c4e798": "Dieser Peer verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Dein Kopplungscode und dein Link-Token werden im Klartext gesendet.",
+  "f98a749e5ed26c6f": "Unverschlüsselt verknüpfen",
+  "630d961c685107dc": "Verknüpfe einen Rechner, den diese App nicht kennt, über seine Adresse (http:// oder https://).",
   "481373fbd4042755": "Nur eine Sitzung, die hier den Zugriff verwaltet, kann darauf antworten.",
   "a5df4321e1820773": "Agenten hier können dort dann Threads starten, ihnen Nachrichten senden und auf sie warten. Sie erscheint unter „Autorisierte Clients“ in „Freigabe & Zugriff“ dieses Rechners und kann dort widerrufen werden.",
   "9cab5bd6475291cf": "Diese Adresse prüfen",
   "03ce9bea5f88ddbd": "Diese App kann nicht bestätigen, dass es einer deiner Rechner ist. Der eingefügte Kopplungscode wird dorthin gesendet.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "Diese App hat keine Adresse für ",
     {
       "i": 1,
       "v": "v"
     },
-    ", die ein anderer Rechner erreichen kann. Gib die https- oder Tailscale-Adresse ein."
+    ", die ein anderer Rechner erreichen kann. Gib die Adresse (http:// oder https://) ein."
   ],
   "b45e9badadee2740": [
     "Diese Umgebung ist bereits mit ",

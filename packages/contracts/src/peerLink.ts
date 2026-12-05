@@ -1,7 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
+import { AuthEnvironmentScope, AuthMcpClientAccess, TlsIdentityAlgorithm } from "./auth.ts";
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+
+export const PeerLinkTransportPosture = Schema.Union([
+  Schema.Struct({
+    mode: Schema.Literal("pinned"),
+    alg: TlsIdentityAlgorithm,
+    pqKem: Schema.Boolean,
+  }),
+  Schema.Struct({ mode: Schema.Literal("https") }),
+  Schema.Struct({ mode: Schema.Literal("loopback") }),
+  Schema.Struct({ mode: Schema.Literal("plaintext") }),
+]);
+export type PeerLinkTransportPosture = typeof PeerLinkTransportPosture.Type;
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -19,6 +31,8 @@ export const PeerLink = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   lastReachedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastError: Schema.NullOr(Schema.String),
+  /** Direct-transport encryption posture for display in Settings. Older servers omit it. */
+  transport: Schema.optionalKey(PeerLinkTransportPosture),
 });
 export type PeerLink = typeof PeerLink.Type;
 
@@ -57,6 +71,8 @@ export const PeerLinkCreateInput = Schema.Struct({
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** What the user calls that environment, to name it when it cannot be reached. */
   expectedLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Explicit user opt-in for linking an older peer (12-char code) over plain HTTP. */
+  allowPlaintext: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
@@ -76,6 +92,7 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
     "unreachable",
     "not_a_t3_environment",
     "incompatible",
+    "plaintext_opt_in_required",
     "self",
     "pairing_rejected",
     "expired",
@@ -249,6 +266,8 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
       access: AuthMcpClientAccess,
       pairingCode: TrimmedNonEmptyString,
+      /** Explicit user opt-in for linking an older peer (12-char code) over plain HTTP. */
+      allowPlaintext: Schema.optionalKey(Schema.Boolean),
     }),
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),
@@ -262,6 +281,8 @@ const PEER_LINK_REQUEST_FAILURE_MESSAGES = {
   not_found: "This link request no longer exists.",
   already_answered: "This link request was already answered.",
   record_failed: "Could not update the link request.",
+  plaintext_opt_in_required:
+    "That peer uses an older pairing code and requires explicit confirmation to link over plain HTTP.",
 } as const;
 
 export const PeerLinkRequestFailureReason = Schema.Literals(

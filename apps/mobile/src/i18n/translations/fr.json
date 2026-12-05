@@ -3459,7 +3459,7 @@
   "837cdfe6ad84966f": "Vérifier cette adresse",
   "10264c12d025db14": "Cette app ne peut pas confirmer qu’il s’agit de l’une de vos machines. Le code d’appairage que vous collez y est envoyé.",
   "3aea27773d2ebc38": "Autre adresse…",
-  "299defa04a3b0fa0": "Associez une machine que cette app ne connaît pas, par son adresse https ou Tailscale.",
+  "299defa04a3b0fa0": "Link a machine this app does not know, by its https or Tailscale address.",
   "4c2148a633c800a8": [
     "Cette app n’a pas d’adresse pour ",
     ["label"],
@@ -4624,6 +4624,14 @@
   "20f581223726cde5": "Association impossible : l’autre environnement a refusé",
   "d68415f421614d0b": ["Association impossible : ", ["failure"]],
   "008aed57fa05dfe6": "Demande terminée",
+  "6d74eb6c2c8956ee": "TLS épinglé (PQC)",
+  "27c51f7ecd5a3d33": "TLS épinglé (échange de clés PQ, P-256)",
+  "977394631a2dcf86": "TLS épinglé (ML-DSA-65)",
+  "74c98abe36b28608": "TLS épinglé (classique)",
+  "2e7904864cb7d053": "TLS épinglé",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "HTTP non chiffré",
   "27fa584b3d179633": "Impossible de répondre à la demande. Réessayez.",
   "19f516bedbfd712b": ["Impossible de lire ce fil via ", ["via"]],
   "7f700cec3baf64a3": [
@@ -7141,6 +7149,8 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
+  "2a35521e83ff88a1": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Confirmez pour continuer en HTTP non chiffré ou mettez le serveur à jour.",
+  "3b2261999af320ad": "Impossible de préparer la session d’appairage TLS épinglée.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -7176,6 +7186,12 @@
     ["connectionId"],
     " n’est pas une connexion bearer."
   ],
+  "bb04312b046498eb": [
+    "Le profil de connexion ",
+    ["connectionId"],
+    " n’est pas une connexion TLS épinglée."
+  ],
+  "9843b2b2467fc41f": "Cette connexion directe épinglée nécessite le relais TLS de l’application de bureau.",
   "da5aa1c1c5cb3638": [
     "Le profil de connexion ",
     ["connectionId"],
@@ -10422,6 +10438,7 @@
   "aa738d5fa6a52e05": "Cette connexion ne peut pas modifier les pièces jointes.",
   "887ada5ce3e05577": "Retirez les pièces jointes de la zone de saisie avant de modifier ce message.",
   "47405be6479f2642": "Fil",
+  "3326a14ee3ac5341": "Ajouter à la discussion",
   "3751256d2cd6d469": "Copier le chemin complet",
   "a8d56811af708de0": "Copier le chemin relatif",
   "e3c66e03f487e479": "Copier l’URL",
@@ -10785,6 +10802,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "Impossible d’enregistrer le message en file d’attente",
+  "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer.",
   "452f59906fb9d03b": "Ajoutez un message",
   "42e35a6d1296e101": "Trop de pièces jointes",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
@@ -10795,8 +10814,6 @@
     ["btw"],
     " pour l’enregistrer."
   ],
-  "ee73f305272c8fa9": "Impossible d’enregistrer le message en file d’attente",
-  "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer.",
   "bec1ad1f8e0c8823": "Votre modification est toujours dans la zone de saisie.",
   "6523120a122f473a": "Trop de contexte",
   "13e193600720c760": "Discussion annexe non démarrée",
@@ -11125,7 +11142,6 @@
   ],
   "2677b2dcc81ecb76": "Afficher la source",
   "c308e920ea5b5be3": "Afficher l’aperçu",
-  "3326a14ee3ac5341": "Ajouter à la discussion",
   "875b2caa1031dd9a": "Enregistrer le fichier",
   "6df2107ecf71b549": "Trop volumineux pour l’aperçu",
   "c2907381c6545c71": "Impossible de lire ce fichier",
@@ -12194,17 +12210,21 @@
   "8ecb601325fea12b": ["Ouvrir ", ["title"]],
   "d9209e3f3cade31a": ["Recharger ", ["title"]],
   "12f0890f800baa7a": "Page indisponible",
+  "ca7384d32593651a": "Associer en HTTP non chiffré ?",
+  "0976199d79c4e798": "Ce pair utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Votre code d’appairage et votre jeton de liaison seront envoyés en clair.",
+  "f98a749e5ed26c6f": "Associer sans chiffrement",
+  "630d961c685107dc": "Associez une machine que cette app ne connaît pas, par son adresse (http:// ou https://).",
   "481373fbd4042755": "Seule une session qui gère les accès ici peut répondre.",
   "a5df4321e1820773": "Les agents d’ici pourront alors lancer des fils là-bas, leur envoyer des messages et les attendre. L’association apparaît sous Clients autorisés dans Partage et accès de cette machine, où elle peut être révoquée.",
   "9cab5bd6475291cf": "Vérifier cette adresse",
   "03ce9bea5f88ddbd": "Cette app ne peut pas confirmer qu’il s’agit de l’une de vos machines. Le code d’appairage que vous collez y est envoyé.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "Cette app n’a pour ",
     {
       "i": 1,
       "v": "v"
     },
-    " aucune adresse joignable par une autre machine. Saisissez son adresse https ou Tailscale."
+    " aucune adresse joignable par une autre machine. Saisissez son adresse (http:// ou https://)."
   ],
   "b45e9badadee2740": [
     "Cet environnement est déjà associé à ",

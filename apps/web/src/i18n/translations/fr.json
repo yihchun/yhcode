@@ -9837,15 +9837,6 @@
   "a5d211c810f56b07": "Refuser",
   "481373fbd4042755": "Seule une session qui gère les accès ici peut répondre.",
   "474774458cbb272c": "Adresse",
-  "89a68ae66d9266dc": "Cette app n’a pas d’adresse de machine joignable par une autre machine. Saisissez son adresse https ou Tailscale.",
-  "890d9af4a3637219": [
-    "Cette app n’a pour ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " aucune adresse joignable par une autre machine. Saisissez son adresse https ou Tailscale."
-  ],
   "7ebb23e6bf9b19e8": "Code d’appairage",
   "e8235ebb43ad7228": "Créez un lien sur une machine : Paramètres → Partage et accès → Clients autorisés → Créer un lien, puis collez son code ici.",
   "328711cef53afae8": [
@@ -22629,5 +22620,48 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "6d74eb6c2c8956ee": "TLS épinglé (PQC)",
+  "27c51f7ecd5a3d33": "TLS épinglé (échange de clés PQ, P-256)",
+  "977394631a2dcf86": "TLS épinglé (ML-DSA-65)",
+  "74c98abe36b28608": "TLS épinglé (classique)",
+  "2e7904864cb7d053": "TLS épinglé",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "HTTP non chiffré",
+  "2a35521e83ff88a1": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Confirmez pour continuer en HTTP non chiffré ou mettez le serveur à jour.",
+  "3b2261999af320ad": "Impossible de préparer la session d’appairage TLS épinglée.",
+  "bb04312b046498eb": [
+    "Le profil de connexion ",
+    ["connectionId"],
+    " n’est pas une connexion TLS épinglée."
+  ],
+  "9843b2b2467fc41f": "Cette connexion directe épinglée nécessite le relais TLS de l’application de bureau.",
+  "7ad2ff585fd75947": "Ce serveur ne prend pas en charge les connexions directes chiffrées sur ce port. Mettez à jour le serveur ou connectez-vous en HTTPS.",
+  "9ab9a6e90d79e822": "Aucun certificat TLS épinglé n'est enregistré pour cet environnement. Ajoutez-le de nouveau pour l'appairer.",
+  "4f13a4f09b271a94": "Cette adresse s'est authentifiée comme une autre machine. Ajoutez-la en tant qu'environnement distinct.",
+  "df21a53cab027d2d": "Ce code d'appairage a été utilisé pour la première fois il y a plus de 15 minutes. Générez un nouveau code.",
+  "639fb5ad4639c210": "Le serveur n'a pas pu prouver qu'il détient son certificat TLS. Révoquez le code d'appairage et obtenez-en un nouveau.",
+  "fa938e0d8edaa068": "Le serveur a tenté de rétrograder son algorithme d'identité TLS. Connexion refusée.",
+  "710b06a835f1d254": "Le certificat TLS du serveur ne correspond pas au certificat épinglé. Réappairez si le serveur a été restauré.",
+  "4094f00c601a8c12": "Le serveur n'a pas négocié l'échange de clés post-quantique requis pour cet environnement épinglé.",
+  "60eaa942035a3ab7": "L'épinglage de clé a été refusé car TLS ne s'est pas terminé directement sur le serveur cible.",
+  "b4bd3626db473a1d": ["Appairage refusé : ", ["message"]],
+  "c297114964218efd": "Trop de tentatives d'épinglage de clé. Patientez un instant puis réessayez.",
+  "1398818a601a7a29": "Le fichier des clés TLS épinglées enregistrées est corrompu. Supprimez pinned-tls-pins.json de votre dossier de données T3 Code et appairez vos environnements à nouveau.",
+  "1ca82683dc18421d": "Le stockage sécurisé du système est temporairement indisponible pour les identifiants TLS épinglés. Si le trousseau du système a été réinitialisé, supprimez pinned-tls-pins.json de votre dossier de données T3 Code et appairez à nouveau.",
+  "aaf7a6c34cd0edf1": ["Impossible de joindre l'environnement via TLS épinglé : ", ["message"]],
+  "93f2ecc3c0b4a063": "Le TLS direct épinglé n’est disponible que dans l’application de bureau.",
+  "46ce164d70524a99": "Ce pair utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. L’associer en HTTP non chiffré quand même ? Votre code d’appairage et votre jeton de liaison seront envoyés en clair.",
+  "d6feeb0c3b9fabec": "Cette app n’a pas d’adresse de machine joignable par une autre machine. Saisissez son adresse (http:// ou https://).",
+  "8e566b84976f6697": [
+    "Cette app n’a pour ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aucune adresse joignable par une autre machine. Saisissez son adresse (http:// ou https://)."
+  ],
+  "59cfa78a93ae2e07": "Ce serveur utilise un ancien code d'appairage et ne peut pas chiffrer les connexions HTTP directes. Se connecter quand même en HTTP non chiffré ? Votre code d'appairage et votre jeton de session seront envoyés en clair.",
+  "6c2a35b57ff0593a": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Se connecter en HTTP non chiffré quand même ? Votre code d’appairage et votre jeton d’accès seront envoyés en clair."
 }

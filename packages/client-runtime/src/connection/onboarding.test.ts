@@ -882,4 +882,125 @@ describe("connection onboarding", () => {
       });
     }),
   );
+
+  it.effect(
+    "pairs 20-char http:// LAN codes through PinnedTlsEnvironmentGateway and requires allowPlaintext for 12-char legacy codes",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+        const releasedClaims: Array<string> = [];
+        let bootstrapCalls = 0;
+        let redeemCalls = 0;
+        const envId = EnvironmentId.make("environment-pinned");
+
+        const gatewayLayer = Layer.succeed(ClientCapabilities.PinnedTlsEnvironmentGateway, {
+          isAvailable: true,
+          bootstrapPairing: (input) =>
+            Effect.sync(() => {
+              bootstrapCalls += 1;
+              expect(input.remoteHttpBaseUrl).toBe("http://192.168.1.20:3773/");
+              return {
+                environmentId: envId,
+                label: "Pinned Box",
+                descriptor: {
+                  environmentId: envId,
+                  label: "Pinned Box",
+                  platform: { os: "linux", arch: "x64" },
+                  serverVersion: "0.1.13",
+                  orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+                  capabilities: { repositoryIdentity: true },
+                },
+                localHttpBaseUrl: "http://127.0.0.1:41234/",
+                localWsBaseUrl: "ws://127.0.0.1:41234/",
+                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:test" },
+                forwardClaim: "claim-1",
+              };
+            }),
+          redeemPairing: (input) =>
+            Effect.sync(() => {
+              redeemCalls += 1;
+              expect(input.forwardClaim).toBe("claim-1");
+              return {
+                access_token: "pinned-access-token",
+                token_type: "Bearer",
+                expires_in: 3600,
+                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:test" },
+              };
+            }),
+          releaseForwardClaim: (claim) =>
+            Effect.sync(() => {
+              releasedClaims.push(claim);
+            }),
+          ensureForward: () => Effect.die("unused"),
+          disconnect: () => Effect.void,
+          forgetEnvironment: () => Effect.void,
+          syncReportedPins: () => Effect.succeed(null),
+          getPosture: () => Effect.succeed(null),
+        });
+
+        const runtimeLayer = Layer.merge(layerPairingOnboarding(undefined, calls), gatewayLayer);
+
+        // 1. 20-char code uses main-process pinned pairing; renderer makes zero direct HTTP calls.
+        const pinnedReg = yield* preparePairingRegistration({
+          host: "http://192.168.1.20:3773",
+          pairingCode: "abcd-efgh-jklm-npqr-stuv",
+        }).pipe(Effect.provide(runtimeLayer));
+        expect(bootstrapCalls).toBe(1);
+        expect(redeemCalls).toBe(1);
+        expect(calls).toHaveLength(0);
+        expect(pinnedReg).toMatchObject({
+          _tag: "PinnedTlsConnectionRegistration",
+          target: {
+            _tag: "PinnedTlsConnectionTarget",
+            environmentId: envId,
+            label: "Pinned Box",
+          },
+          profile: {
+            _tag: "PinnedTlsConnectionProfile",
+            environmentId: envId,
+            httpBaseUrl: "http://192.168.1.20:3773/",
+            wsBaseUrl: "ws://192.168.1.20:3773/",
+          },
+          credential: { token: "pinned-access-token" },
+        });
+        expect(releasedClaims).toEqual([]);
+
+        // 2. 12-char legacy code on non-loopback http:// fails with plaintext_opt_in_required unless opted in.
+        const legacyRefused = yield* preparePairingRegistration({
+          host: "http://192.168.1.20:3773",
+          pairingCode: "Q8RZ-3NWD-5KTC",
+        }).pipe(Effect.provide(runtimeLayer), Effect.flip);
+        expect(legacyRefused._tag).toBe("ConnectionBlockedError");
+        if (legacyRefused._tag === "ConnectionBlockedError") {
+          expect(legacyRefused.failureCause).toBe("plaintext_opt_in_required");
+        }
+        expect(calls).toHaveLength(0);
+
+        // 3. Explicit allowPlaintext: true permits the 12-char legacy code over plain HTTP.
+        const legacyAllowed = yield* preparePairingRegistration({
+          host: "http://192.168.1.20:3773",
+          pairingCode: "Q8RZ-3NWD-5KTC",
+          allowPlaintext: true,
+        }).pipe(Effect.provide(runtimeLayer));
+        expect(legacyAllowed._tag).toBe("BearerConnectionRegistration");
+        expect(calls.length).toBeGreaterThan(0);
+
+        // 4. Editing a saved PinnedTlsConnectionTarget preserves its pinned TLS registration type.
+        const updatedPinned = yield* prepareBearerConnectionUpdate({
+          input: {
+            environmentId: envId,
+            label: "Renamed Pinned Box",
+            httpBaseUrl: "http://192.168.1.20:3773/",
+          },
+          entry: Option.some({
+            target: pinnedReg.target,
+            profile: Option.some(pinnedReg.profile),
+            enabled: true,
+          }),
+          credential: Option.some(pinnedReg.credential),
+        });
+        expect(updatedPinned._tag).toBe("PinnedTlsConnectionRegistration");
+        expect(updatedPinned.target.label).toBe("Renamed Pinned Box");
+      }),
+  );
 });

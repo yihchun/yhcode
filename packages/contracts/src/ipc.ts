@@ -3,14 +3,20 @@ import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
-import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { AuthSessionId, EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
   BrowserImportResult,
   BrowserImportSource,
   BrowserImportSourceId,
 } from "./browserImport.ts";
-import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
+import {
+  AuthAccessTokenResult,
+  AuthClientPresentationMetadata,
+  AuthSessionState,
+  ServerTlsPinInfo,
+  TlsIdentityAlgorithm,
+} from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
@@ -497,6 +503,155 @@ export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
   password: Schema.NullOr(Schema.String),
 });
+
+export const DesktopPinnedTlsErrorReasonSchema = Schema.Literals([
+  "invalid_url",
+  "plaintext_opt_in_required",
+  "connect_failed",
+  "rate_limited",
+  "old_server",
+  "not_direct_tls",
+  "credential_rejected",
+  "mac_mismatch",
+  "algorithm_downgrade",
+  "certificate_rejected",
+  "pq_kem_required",
+  "bootstrap_failed",
+  "code_deadline_expired",
+  "environment_mismatch",
+  "claim_invalid",
+  "redeem_failed",
+  "pin_missing",
+  "forward_failed",
+  "storage_unavailable",
+  "store_corrupt",
+]);
+export type DesktopPinnedTlsErrorReason = typeof DesktopPinnedTlsErrorReasonSchema.Type;
+
+const DESKTOP_PINNED_TLS_IPC_ERROR_PATTERN = /\[t3-pinned-tls:([a-z_]+)\]\s*(.*)$/s;
+const isDesktopPinnedTlsErrorReason = Schema.is(DesktopPinnedTlsErrorReasonSchema);
+
+export function formatDesktopPinnedTlsIpcError(
+  reason: DesktopPinnedTlsErrorReason,
+  message: string,
+): string {
+  return `[t3-pinned-tls:${reason}] ${message}`;
+}
+
+export function parseDesktopPinnedTlsIpcError(cause: unknown): {
+  readonly reason: DesktopPinnedTlsErrorReason | undefined;
+  readonly message: string;
+} {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const match = DESKTOP_PINNED_TLS_IPC_ERROR_PATTERN.exec(raw);
+  if (match !== null && isDesktopPinnedTlsErrorReason(match[1])) {
+    return {
+      reason: match[1],
+      message: match[2]?.trim() || raw,
+    };
+  }
+  return { reason: undefined, message: raw };
+}
+
+export const DesktopPinnedTlsPostureSchema = Schema.Struct({
+  mode: Schema.Literal("pinned"),
+  alg: TlsIdentityAlgorithm,
+  pqKem: Schema.Boolean,
+  pin: TrimmedNonEmptyString,
+});
+export type DesktopPinnedTlsPosture = typeof DesktopPinnedTlsPostureSchema.Type;
+
+export const DesktopPinnedTlsBootstrapPairingInputSchema = Schema.Struct({
+  remoteHttpBaseUrl: TrimmedNonEmptyString,
+  pairingCode: TrimmedNonEmptyString,
+  expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
+  claimForward: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopPinnedTlsBootstrapPairingInput =
+  typeof DesktopPinnedTlsBootstrapPairingInputSchema.Type;
+
+export const DesktopPinnedTlsBootstrapPairingResultSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  descriptor: ExecutionEnvironmentDescriptor,
+  localHttpBaseUrl: TrimmedNonEmptyString,
+  localWsBaseUrl: TrimmedNonEmptyString,
+  posture: DesktopPinnedTlsPostureSchema,
+  forwardClaim: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type DesktopPinnedTlsBootstrapPairingResult =
+  typeof DesktopPinnedTlsBootstrapPairingResultSchema.Type;
+
+export const DesktopPinnedTlsRedeemPairingInputSchema = Schema.Struct({
+  forwardClaim: TrimmedNonEmptyString,
+  pairingCode: TrimmedNonEmptyString,
+  clientMetadata: Schema.optionalKey(AuthClientPresentationMetadata),
+  dpopProof: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type DesktopPinnedTlsRedeemPairingInput =
+  typeof DesktopPinnedTlsRedeemPairingInputSchema.Type;
+
+/** Never carries `pinKey` — main keeps `pinKey` inside OS secure storage. */
+export const DesktopPinnedTlsRedeemPairingResultSchema = Schema.Struct({
+  access_token: TrimmedNonEmptyString,
+  token_type: Schema.Literals(["Bearer", "DPoP"]),
+  expires_in: Schema.Number,
+  session_id: Schema.optionalKey(AuthSessionId),
+  posture: DesktopPinnedTlsPostureSchema,
+});
+export type DesktopPinnedTlsRedeemPairingResult =
+  typeof DesktopPinnedTlsRedeemPairingResultSchema.Type;
+
+export const DesktopPinnedTlsEnsureForwardInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  remoteHttpBaseUrl: TrimmedNonEmptyString,
+  /** Provided only when upgrading an older unpinned direct `http://` pairing via token claims. */
+  bearerToken: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type DesktopPinnedTlsEnsureForwardInput =
+  typeof DesktopPinnedTlsEnsureForwardInputSchema.Type;
+
+export const DesktopPinnedTlsEnsureForwardResultSchema = Schema.Struct({
+  localHttpBaseUrl: TrimmedNonEmptyString,
+  localWsBaseUrl: TrimmedNonEmptyString,
+  posture: DesktopPinnedTlsPostureSchema,
+});
+export type DesktopPinnedTlsEnsureForwardResult =
+  typeof DesktopPinnedTlsEnsureForwardResultSchema.Type;
+
+export const DesktopPinnedTlsDisconnectInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  remoteHttpBaseUrl: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type DesktopPinnedTlsDisconnectInput = typeof DesktopPinnedTlsDisconnectInputSchema.Type;
+
+export const DesktopPinnedTlsSyncReportedPinsInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  remoteHttpBaseUrls: Schema.Array(TrimmedNonEmptyString),
+  reportedPins: Schema.Array(ServerTlsPinInfo),
+  viaTrustedHttps: Schema.Boolean,
+});
+export type DesktopPinnedTlsSyncReportedPinsInput =
+  typeof DesktopPinnedTlsSyncReportedPinsInputSchema.Type;
+
+export interface DesktopPinnedTlsBridge {
+  bootstrapPairing: (
+    input: DesktopPinnedTlsBootstrapPairingInput,
+  ) => Promise<DesktopPinnedTlsBootstrapPairingResult>;
+  redeemPairing: (
+    input: DesktopPinnedTlsRedeemPairingInput,
+  ) => Promise<DesktopPinnedTlsRedeemPairingResult>;
+  releaseForwardClaim: (claim: string) => Promise<void>;
+  ensureForward: (
+    input: DesktopPinnedTlsEnsureForwardInput,
+  ) => Promise<DesktopPinnedTlsEnsureForwardResult>;
+  disconnect: (input: DesktopPinnedTlsDisconnectInput) => Promise<void>;
+  forgetEnvironment: (environmentId: EnvironmentId) => Promise<void>;
+  syncReportedPins: (
+    input: DesktopPinnedTlsSyncReportedPinsInput,
+  ) => Promise<DesktopPinnedTlsPosture | null>;
+  getPosture: (environmentId: EnvironmentId) => Promise<DesktopPinnedTlsPosture | null>;
+}
 
 export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
   environmentId: EnvironmentId,
@@ -1262,6 +1417,8 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
   preview: DesktopPreviewBridge;
+  /** Main-process pinned post-quantum TLS loopback forward & pairing; absent in older builds. */
+  pinnedTls?: DesktopPinnedTlsBridge;
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;

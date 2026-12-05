@@ -41,11 +41,24 @@ export class SshConnectionTarget extends Schema.TaggedClass<SshConnectionTarget>
   },
 ) {}
 
+/**
+ * Distinct record kind for pinned direct-TLS routes so downgraded clients do not decode them as
+ * plain `BearerConnectionTarget` and transmit credentials in clear.
+ */
+export class PinnedTlsConnectionTarget extends Schema.TaggedClass<PinnedTlsConnectionTarget>()(
+  "PinnedTlsConnectionTarget",
+  {
+    ...ConnectionTargetBase,
+    connectionId: Schema.String,
+  },
+) {}
+
 export const ConnectionTarget = Schema.Union([
   PrimaryConnectionTarget,
   BearerConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
+  PinnedTlsConnectionTarget,
 ]);
 export type ConnectionTarget = typeof ConnectionTarget.Type;
 
@@ -53,6 +66,7 @@ export const PersistedConnectionTarget = Schema.Union([
   BearerConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
+  PinnedTlsConnectionTarget,
 ]);
 export type PersistedConnectionTarget = typeof PersistedConnectionTarget.Type;
 
@@ -91,6 +105,8 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "plaintext_opt_in_required",
+  "pinned_tls_old_server",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

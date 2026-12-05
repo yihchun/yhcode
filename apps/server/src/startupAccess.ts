@@ -101,7 +101,7 @@ export const closeNonPrivateNetworkConnections = Effect.fnUntraced(function* (
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   let nextLogAt: bigint | undefined;
   let closedSinceLastLog = 0;
-  server.on("connection", (socket) => {
+  server.prependListener("connection", (socket) => {
     if (acceptsPrivateNetworkConnection(socket)) return;
     // Read before destroy: Node forgets localAddress once the handle closes.
     const addresses = { localAddress: socket.localAddress, remoteAddress: socket.remoteAddress };

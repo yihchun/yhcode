@@ -57,12 +57,30 @@ it.effect("links a file of environments, reports each line, and fails when one d
       const thirdCode = yield* codeFor(three);
 
       const file = NodePath.join(baseDir, "fleet.txt");
+      const wrongCode = "22222222222222222222";
       yield* fs.writeFileString(
         file,
-        `# fleet\n${one.url} ${firstCode}\n\n${two.url} not-a-code\n${three.url} ${thirdCode}\n`,
+        `# fleet\n${one.url} ${firstCode}\n\n${two.url} ${wrongCode}\n${three.url} ${thirdCode}\n`,
       );
       const link = (from: string) =>
         runCli(["environment", "link", "--from", from, "--access", "auto", "--base-dir", baseDir]);
+
+      const plaintextConflict = yield* runCli([
+        "environment",
+        "link",
+        "--from",
+        file,
+        "--allow-plaintext",
+        "--access",
+        "auto",
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.flip);
+      expect(plaintextConflict).toMatchObject({
+        _tag: "EnvironmentLinkUsageError",
+        detail:
+          "--allow-plaintext cannot be combined with --from; unattended batch linking requires encrypted links.",
+      });
 
       const conflict = yield* runCli([
         "environment",
@@ -90,7 +108,7 @@ it.effect("links a file of environments, reports each line, and fails when one d
       expect(report).toContain("2 of 3 linked.");
       // A pairing code is never printed, whether it worked or not.
       expect(report).not.toContain(firstCode);
-      expect(report).not.toContain("not-a-code");
+      expect(report).not.toContain(wrongCode);
       expect((yield* one.linkedSessions).length).toBe(1);
       expect(yield* two.linkedSessions).toEqual([]);
       expect((yield* three.linkedSessions).length).toBe(1);
@@ -135,7 +153,7 @@ it.effect("links a file of environments, reports each line, and fails when one d
       yield* link(secrets).pipe(Effect.flip);
       const redacted = (yield* reports).at(-1) ?? "";
       expect(redacted).toContain(`${new URL(one.url).origin}: already linked as VM 1`);
-      expect(redacted).toContain("http://192.168.1.20:3773: unreachable: ");
+      expect(redacted).toContain("http://192.168.1.20:3773: failed: ");
       expect(redacted).toContain("line 3: unreachable: ");
       expect(redacted).not.toMatch(/alice|hunter2|s3cret/);
     }),

@@ -4518,6 +4518,14 @@
   "20f581223726cde5": "Could not link: the other environment refused",
   "d68415f421614d0b": ["Could not link: ", ["failure"]],
   "008aed57fa05dfe6": "Request ended",
+  "6d74eb6c2c8956ee": "Pinned TLS (PQC)",
+  "27c51f7ecd5a3d33": "Pinned TLS (PQ key exchange, P-256)",
+  "977394631a2dcf86": "Pinned TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Pinned TLS (classical)",
+  "2e7904864cb7d053": "Pinned TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "Unencrypted HTTP",
   "27fa584b3d179633": "Could not answer the request. Try again.",
   "19f516bedbfd712b": ["Could not read this thread through ", ["via"]],
   "7f700cec3baf64a3": [["via"], " may need an update before it can read linked threads."],
@@ -7005,6 +7013,8 @@
     ["host"],
     ", a different machine. Add it as its own environment instead."
   ],
+  "2a35521e83ff88a1": "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+  "3b2261999af320ad": "Could not prepare the pinned TLS pairing session.",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
@@ -7032,6 +7042,8 @@
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "29c315e16c5b92cc": "T3 Connect environments cannot be renamed here.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
+  "bb04312b046498eb": ["Connection profile ", ["connectionId"], " is not a pinned TLS connection."],
+  "9843b2b2467fc41f": "This pinned direct connection requires the desktop app's TLS forward.",
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote link",
@@ -10180,6 +10192,7 @@
   "aa738d5fa6a52e05": "This connection cannot change attachments.",
   "887ada5ce3e05577": "Remove attachments from the composer before editing this message.",
   "47405be6479f2642": "Thread",
+  "3326a14ee3ac5341": "Add to chat",
   "3751256d2cd6d469": "Copy full path",
   "a8d56811af708de0": "Copy relative path",
   "e3c66e03f487e479": "Copy URL",
@@ -10543,6 +10556,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "Could not save the queued message",
+  "023ea5007bca3f66": "Wait for draft changes to finish before saving.",
   "452f59906fb9d03b": "Add a message",
   "42e35a6d1296e101": "Too many attachments",
   "84c79b5ed7054100": "Queued message not updated",
@@ -10553,8 +10568,6 @@
     ["btw"],
     " to save it."
   ],
-  "ee73f305272c8fa9": "Could not save the queued message",
-  "023ea5007bca3f66": "Wait for draft changes to finish before saving.",
   "bec1ad1f8e0c8823": "Your edit is still in the composer.",
   "6523120a122f473a": "Too much context",
   "13e193600720c760": "Side chat not started",
@@ -10879,7 +10892,6 @@
   ],
   "2677b2dcc81ecb76": "Show source",
   "c308e920ea5b5be3": "Show preview",
-  "3326a14ee3ac5341": "Add to chat",
   "875b2caa1031dd9a": "Save file",
   "6df2107ecf71b549": "Too big to preview",
   "c2907381c6545c71": "Couldn't read this file",
@@ -11948,17 +11960,21 @@
   "8ecb601325fea12b": ["Open ", ["title"]],
   "d9209e3f3cade31a": ["Reload ", ["title"]],
   "12f0890f800baa7a": "Page unavailable",
+  "ca7384d32593651a": "Link over unencrypted HTTP?",
+  "0976199d79c4e798": "This peer uses an older pairing code and cannot encrypt direct HTTP connections. Your pairing code and link token will be sent in clear.",
+  "f98a749e5ed26c6f": "Link unencrypted",
+  "630d961c685107dc": "Link a machine this app does not know, by its address (http:// or https://).",
   "481373fbd4042755": "Only a session that manages access here can answer this.",
   "a5df4321e1820773": "Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.",
   "9cab5bd6475291cf": "Check this address",
   "03ce9bea5f88ddbd": "This app cannot confirm it is one of your machines. The pairing code you paste is sent there.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "This app has no address for ",
     {
       "i": 1,
       "v": "v"
     },
-    " that another machine can reach. Enter its https or Tailscale address."
+    " that another machine can reach. Enter its address (http:// or https://)."
   ],
   "b45e9badadee2740": [
     "This environment is already linked to ",

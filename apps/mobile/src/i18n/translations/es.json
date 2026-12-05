@@ -3442,7 +3442,7 @@
   "837cdfe6ad84966f": "Comprobar esta dirección",
   "10264c12d025db14": "Esta app no puede confirmar que sea una de tus máquinas. El código de emparejamiento que pegues se envía allí.",
   "3aea27773d2ebc38": "Otra dirección…",
-  "299defa04a3b0fa0": "Vincula una máquina que esta app no conoce mediante su dirección https o de Tailscale.",
+  "299defa04a3b0fa0": "Link a machine this app does not know, by its https or Tailscale address.",
   "4c2148a633c800a8": [
     "Esta app no tiene una dirección para ",
     ["label"],
@@ -4597,6 +4597,14 @@
   "20f581223726cde5": "No se pudo vincular: el otro entorno lo rechazó",
   "d68415f421614d0b": ["No se pudo vincular: ", ["failure"]],
   "008aed57fa05dfe6": "Solicitud finalizada",
+  "6d74eb6c2c8956ee": "TLS fijado (PQC)",
+  "27c51f7ecd5a3d33": "TLS fijado (intercambio de claves PQ, P-256)",
+  "977394631a2dcf86": "TLS fijado (ML-DSA-65)",
+  "74c98abe36b28608": "TLS fijado (clásico)",
+  "2e7904864cb7d053": "TLS fijado",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "HTTP sin cifrar",
   "27fa584b3d179633": "No se pudo responder a la solicitud. Inténtalo de nuevo.",
   "19f516bedbfd712b": ["No se pudo leer este hilo a través de ", ["via"]],
   "7f700cec3baf64a3": [
@@ -7110,6 +7118,8 @@
     ["host"],
     ", otra máquina. Añádela como un entorno propio."
   ],
+  "2a35521e83ff88a1": "Este servidor usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Confirma para continuar por HTTP sin cifrar o actualiza el servidor.",
+  "3b2261999af320ad": "No se pudo preparar la sesión de vinculación con TLS fijado.",
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
@@ -7141,6 +7151,12 @@
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "29c315e16c5b92cc": "No se puede cambiar el nombre de los entornos de T3 Connect aquí.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
+  "bb04312b046498eb": [
+    "El perfil de conexión ",
+    ["connectionId"],
+    " no es una conexión TLS fijada."
+  ],
+  "9843b2b2467fc41f": "Esta conexión directa fijada requiere el reenvío TLS de la app de escritorio.",
   "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Enlace remoto",
@@ -10369,6 +10385,7 @@
   "aa738d5fa6a52e05": "Esta conexión no puede cambiar los adjuntos.",
   "887ada5ce3e05577": "Quita los adjuntos del cuadro de mensaje antes de editar este mensaje.",
   "47405be6479f2642": "Hilo",
+  "3326a14ee3ac5341": "Añadir al chat",
   "3751256d2cd6d469": "Copiar ruta completa",
   "a8d56811af708de0": "Copiar ruta relativa",
   "e3c66e03f487e479": "Copiar URL",
@@ -10734,6 +10751,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "No se pudo guardar el mensaje en cola",
+  "023ea5007bca3f66": "Espera a que terminen los cambios del borrador antes de guardar.",
   "452f59906fb9d03b": "Añade un mensaje",
   "42e35a6d1296e101": "Demasiados adjuntos",
   "84c79b5ed7054100": "Mensaje en cola no actualizado",
@@ -10744,8 +10763,6 @@
     ["btw"],
     " para guardarlo."
   ],
-  "ee73f305272c8fa9": "No se pudo guardar el mensaje en cola",
-  "023ea5007bca3f66": "Espera a que terminen los cambios del borrador antes de guardar.",
   "bec1ad1f8e0c8823": "Tu edición sigue en el cuadro de mensaje.",
   "6523120a122f473a": "Demasiado contexto",
   "13e193600720c760": "Chat lateral no iniciado",
@@ -11075,7 +11092,6 @@
   ],
   "2677b2dcc81ecb76": "Mostrar el código fuente",
   "c308e920ea5b5be3": "Mostrar vista previa",
-  "3326a14ee3ac5341": "Añadir al chat",
   "875b2caa1031dd9a": "Guardar archivo",
   "6df2107ecf71b549": "Demasiado grande para la vista previa",
   "c2907381c6545c71": "No se pudo leer este archivo",
@@ -12148,17 +12164,21 @@
   "8ecb601325fea12b": ["Abrir ", ["title"]],
   "d9209e3f3cade31a": ["Recargar ", ["title"]],
   "12f0890f800baa7a": "Página no disponible",
+  "ca7384d32593651a": "¿Vincular por HTTP sin cifrar?",
+  "0976199d79c4e798": "Este equipo usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Tu código de vinculación y el token de enlace se enviarán sin cifrar.",
+  "f98a749e5ed26c6f": "Vincular sin cifrar",
+  "630d961c685107dc": "Vincula una máquina que esta app no conoce mediante su dirección (http:// o https://).",
   "481373fbd4042755": "Solo una sesión que gestione el acceso aquí puede responder a esto.",
   "a5df4321e1820773": "Así los agentes de aquí podrán iniciar hilos allí, enviarles mensajes y esperarlos. Aparece en Clientes autorizados, en Compartir y acceso de esa máquina, donde se puede revocar.",
   "9cab5bd6475291cf": "Comprobar esta dirección",
   "03ce9bea5f88ddbd": "Esta app no puede confirmar que sea una de tus máquinas. El código de emparejamiento que pegues se envía allí.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "Esta app no tiene ninguna dirección de ",
     {
       "i": 1,
       "v": "v"
     },
-    " a la que pueda acceder otra máquina. Introduce su dirección https o de Tailscale."
+    " a la que pueda acceder otra máquina. Introduce su dirección (http:// o https://)."
   ],
   "b45e9badadee2740": [
     "Este entorno ya está vinculado a ",

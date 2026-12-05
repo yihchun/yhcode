@@ -1,5 +1,14 @@
 import {
   type AuthClientPresentationMetadata,
+  type DesktopPinnedTlsBootstrapPairingInput,
+  type DesktopPinnedTlsBootstrapPairingResult,
+  type DesktopPinnedTlsDisconnectInput,
+  type DesktopPinnedTlsEnsureForwardInput,
+  type DesktopPinnedTlsEnsureForwardResult,
+  type DesktopPinnedTlsPosture,
+  type DesktopPinnedTlsRedeemPairingInput,
+  type DesktopPinnedTlsRedeemPairingResult,
+  type DesktopPinnedTlsSyncReportedPinsInput,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
   EnvironmentId,
@@ -8,7 +17,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
-import type { ConnectionAttemptError } from "../connection/model.ts";
+import { ConnectionBlockedError, type ConnectionAttemptError } from "../connection/model.ts";
 
 export interface PreparedSshEnvironment {
   readonly bootstrap: DesktopSshEnvironmentBootstrap;
@@ -95,3 +104,53 @@ export class SshEnvironmentGateway extends Context.Service<
     ) => Effect.Effect<void, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/platform/capabilities/SshEnvironmentGateway") {}
+
+const pinnedTlsUnsupported = new ConnectionBlockedError({
+  reason: "unsupported",
+  detail: "Pinned direct TLS is not available on this platform.",
+});
+
+export interface PinnedTlsEnvironmentGatewayService {
+  readonly isAvailable: boolean;
+  readonly bootstrapPairing: (
+    input: DesktopPinnedTlsBootstrapPairingInput,
+  ) => Effect.Effect<DesktopPinnedTlsBootstrapPairingResult, ConnectionAttemptError>;
+  readonly redeemPairing: (
+    input: DesktopPinnedTlsRedeemPairingInput,
+  ) => Effect.Effect<DesktopPinnedTlsRedeemPairingResult, ConnectionAttemptError>;
+  readonly releaseForwardClaim: (claim: string) => Effect.Effect<void>;
+  readonly ensureForward: (
+    input: DesktopPinnedTlsEnsureForwardInput,
+  ) => Effect.Effect<DesktopPinnedTlsEnsureForwardResult, ConnectionAttemptError>;
+  readonly disconnect: (
+    input: DesktopPinnedTlsDisconnectInput,
+  ) => Effect.Effect<void, ConnectionAttemptError>;
+  readonly forgetEnvironment: (environmentId: EnvironmentId) => Effect.Effect<void>;
+  readonly syncReportedPins: (
+    input: DesktopPinnedTlsSyncReportedPinsInput,
+  ) => Effect.Effect<DesktopPinnedTlsPosture | null>;
+  readonly getPosture: (
+    environmentId: EnvironmentId,
+  ) => Effect.Effect<DesktopPinnedTlsPosture | null, ConnectionAttemptError>;
+}
+
+/**
+ * Optional host-backed pinned TLS loopback forward & main-process pairing gateway (Desktop).
+ * Defaults to unavailable in browsers and tests that do not supply a desktop bridge.
+ */
+export class PinnedTlsEnvironmentGateway extends Context.Reference<PinnedTlsEnvironmentGatewayService>(
+  "@t3tools/client-runtime/platform/capabilities/PinnedTlsEnvironmentGateway",
+  {
+    defaultValue: () => ({
+      isAvailable: false,
+      bootstrapPairing: () => Effect.fail(pinnedTlsUnsupported),
+      redeemPairing: () => Effect.fail(pinnedTlsUnsupported),
+      releaseForwardClaim: () => Effect.void,
+      ensureForward: () => Effect.fail(pinnedTlsUnsupported),
+      disconnect: () => Effect.void,
+      forgetEnvironment: () => Effect.void,
+      syncReportedPins: () => Effect.succeed(null),
+      getPosture: () => Effect.succeed(null),
+    }),
+  },
+) {}

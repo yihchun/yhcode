@@ -3412,7 +3412,7 @@
   "837cdfe6ad84966f": "Kontrollera den här adressen",
   "10264c12d025db14": "Appen kan inte bekräfta att det är en av dina datorer. Parkopplingskoden du klistrar in skickas dit.",
   "3aea27773d2ebc38": "En annan adress…",
-  "299defa04a3b0fa0": "Länka en dator som appen inte känner till, via dess https- eller Tailscale-adress.",
+  "299defa04a3b0fa0": "Link a machine this app does not know, by its https or Tailscale address.",
   "4c2148a633c800a8": [
     "Appen har ingen adress för ",
     ["label"],
@@ -4563,6 +4563,14 @@
   "20f581223726cde5": "Kunde inte länka: den andra miljön nekade",
   "d68415f421614d0b": ["Kunde inte länka: ", ["failure"]],
   "008aed57fa05dfe6": "Begäran avslutades",
+  "6d74eb6c2c8956ee": "Fäst TLS (PQC)",
+  "27c51f7ecd5a3d33": "Fäst TLS (PQ-nyckelutbyte, P-256)",
+  "977394631a2dcf86": "Fäst TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Fäst TLS (klassisk)",
+  "2e7904864cb7d053": "Fäst TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokal",
+  "67287dc43398c14f": "Okrypterad HTTP",
   "27fa584b3d179633": "Kunde inte svara på begäran. Försök igen.",
   "19f516bedbfd712b": ["Det gick inte att läsa den här tråden via ", ["via"]],
   "7f700cec3baf64a3": [["via"], " kan behöva uppdateras innan den kan läsa länkade trådar."],
@@ -7079,6 +7087,8 @@
     ["host"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
+  "2a35521e83ff88a1": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Bekräfta för att fortsätta över okrypterad HTTP eller uppgradera servern.",
+  "3b2261999af320ad": "Det gick inte att förbereda parkopplingssessionen för fäst TLS.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
@@ -7110,6 +7120,12 @@
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "29c315e16c5b92cc": "T3 Connect-miljöer kan inte byta namn här.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
+  "bb04312b046498eb": [
+    "Anslutningsprofilen ",
+    ["connectionId"],
+    " är inte en fäst TLS-anslutning."
+  ],
+  "9843b2b2467fc41f": "Den här fästa direktanslutningen kräver skrivbordsappens TLS-vidarebefordran.",
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",
@@ -10290,6 +10306,7 @@
   "aa738d5fa6a52e05": "Den här anslutningen kan inte ändra bilagor.",
   "887ada5ce3e05577": "Ta bort bilagor från inmatningsfältet innan du redigerar meddelandet.",
   "47405be6479f2642": "Tråd",
+  "3326a14ee3ac5341": "Lägg till i chatten",
   "3751256d2cd6d469": "Kopiera fullständig sökväg",
   "a8d56811af708de0": "Kopiera relativ sökväg",
   "e3c66e03f487e479": "Kopiera URL",
@@ -10653,6 +10670,8 @@
       }
     ]
   ],
+  "ee73f305272c8fa9": "Kunde inte spara det köade meddelandet",
+  "023ea5007bca3f66": "Vänta tills ändringarna i utkastet är klara innan du sparar.",
   "452f59906fb9d03b": "Lägg till ett meddelande",
   "42e35a6d1296e101": "För många bilagor",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
@@ -10663,8 +10682,6 @@
     ["btw"],
     " för att spara det."
   ],
-  "ee73f305272c8fa9": "Kunde inte spara det köade meddelandet",
-  "023ea5007bca3f66": "Vänta tills ändringarna i utkastet är klara innan du sparar.",
   "bec1ad1f8e0c8823": "Din redigering finns kvar i inmatningsfältet.",
   "6523120a122f473a": "För mycket kontext",
   "13e193600720c760": "Sidochatten startades inte",
@@ -10990,7 +11007,6 @@
   ],
   "2677b2dcc81ecb76": "Visa källa",
   "c308e920ea5b5be3": "Visa förhandsvisning",
-  "3326a14ee3ac5341": "Lägg till i chatten",
   "875b2caa1031dd9a": "Spara fil",
   "6df2107ecf71b549": "För stor för förhandsvisning",
   "c2907381c6545c71": "Kunde inte läsa filen",
@@ -12044,17 +12060,21 @@
   "8ecb601325fea12b": ["Öppna ", ["title"]],
   "d9209e3f3cade31a": ["Läs in ", ["title"], " igen"],
   "12f0890f800baa7a": "Sidan är inte tillgänglig",
+  "ca7384d32593651a": "Länka över okrypterad HTTP?",
+  "0976199d79c4e798": "Den här noden använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Din parkopplingskod och länkningstoken skickas i klartext.",
+  "f98a749e5ed26c6f": "Länka okrypterat",
+  "630d961c685107dc": "Länka en dator som appen inte känner till, via dess adress (http:// eller https://).",
   "481373fbd4042755": "Bara en session som hanterar åtkomst här kan svara på det här.",
   "a5df4321e1820773": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar där. Den visas under Auktoriserade klienter i datorns Delning och åtkomst, där den kan återkallas.",
   "9cab5bd6475291cf": "Kontrollera den här adressen",
   "03ce9bea5f88ddbd": "Appen kan inte bekräfta att det är en av dina datorer. Parkopplingskoden du klistrar in skickas dit.",
-  "890d9af4a3637219": [
+  "8e566b84976f6697": [
     "Den här appen har ingen adress till ",
     {
       "i": 1,
       "v": "v"
     },
-    " som en annan dator kan nå. Ange dess https- eller Tailscale-adress."
+    " som en annan dator kan nå. Ange dess adress (http:// eller https://)."
   ],
   "b45e9badadee2740": [
     "Den här miljön är redan länkad till ",

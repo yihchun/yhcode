@@ -9767,15 +9767,6 @@
   "a5d211c810f56b07": "Rechazar",
   "481373fbd4042755": "Solo una sesión que gestione el acceso aquí puede responder a esto.",
   "474774458cbb272c": "Dirección",
-  "89a68ae66d9266dc": "Esta app no tiene una dirección de esta máquina a la que pueda llegar otra máquina. Introduce su dirección https o de Tailscale.",
-  "890d9af4a3637219": [
-    "Esta app no tiene ninguna dirección de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " a la que pueda acceder otra máquina. Introduce su dirección https o de Tailscale."
-  ],
   "7ebb23e6bf9b19e8": "Código de emparejamiento",
   "e8235ebb43ad7228": "Crea un enlace en una máquina: Ajustes → Compartir y acceso → Clientes autorizados → Crear enlace, y pega aquí su código.",
   "328711cef53afae8": [
@@ -22518,5 +22509,48 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "6d74eb6c2c8956ee": "TLS fijado (PQC)",
+  "27c51f7ecd5a3d33": "TLS fijado (intercambio de claves PQ, P-256)",
+  "977394631a2dcf86": "TLS fijado (ML-DSA-65)",
+  "74c98abe36b28608": "TLS fijado (clásico)",
+  "2e7904864cb7d053": "TLS fijado",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "HTTP sin cifrar",
+  "2a35521e83ff88a1": "Este servidor usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Confirma para continuar por HTTP sin cifrar o actualiza el servidor.",
+  "3b2261999af320ad": "No se pudo preparar la sesión de vinculación con TLS fijado.",
+  "bb04312b046498eb": [
+    "El perfil de conexión ",
+    ["connectionId"],
+    " no es una conexión TLS fijada."
+  ],
+  "9843b2b2467fc41f": "Esta conexión directa fijada requiere el reenvío TLS de la app de escritorio.",
+  "7ad2ff585fd75947": "Este servidor no admite conexiones directas cifradas en este puerto. Actualiza el servidor o conéctate mediante HTTPS.",
+  "9ab9a6e90d79e822": "No hay ningún certificado TLS fijado guardado para este entorno. Vuelve a añadirlo para emparejar de nuevo.",
+  "4f13a4f09b271a94": "Esa dirección se autenticó como otra máquina. Añádela como su propio entorno.",
+  "df21a53cab027d2d": "Han pasado más de 15 minutos desde el primer uso de este código de emparejamiento. Obtén un código nuevo.",
+  "639fb5ad4639c210": "El servidor no pudo demostrar la propiedad de su certificado TLS. Revoca el código de emparejamiento y obtén uno nuevo.",
+  "fa938e0d8edaa068": "El servidor intentó degradar su algoritmo de identidad TLS. Conexión rechazada.",
+  "710b06a835f1d254": "El certificado TLS del servidor no coincide con el certificado fijado. Vuelve a emparejar si se recuperó el servidor.",
+  "4094f00c601a8c12": "El servidor no negoció el intercambio de claves poscuántico requerido para este entorno fijado.",
+  "60eaa942035a3ab7": "Se rechazó la fijación de clave porque TLS no terminó directamente en el servidor de destino.",
+  "b4bd3626db473a1d": ["Emparejamiento rechazado: ", ["message"]],
+  "c297114964218efd": "Demasiados intentos de fijación de clave. Espera un momento e inténtalo de nuevo.",
+  "1398818a601a7a29": "El archivo de claves TLS fijadas guardadas está dañado. Elimina pinned-tls-pins.json de la carpeta de datos de T3 Code y vuelve a emparejar tus entornos.",
+  "1ca82683dc18421d": "El almacenamiento seguro del sistema no está disponible temporalmente para las credenciales TLS fijadas. Si se restableció el llavero del sistema, elimina pinned-tls-pins.json de la carpeta de datos de T3 Code y vuelve a emparejar.",
+  "aaf7a6c34cd0edf1": ["No se pudo conectar con el entorno mediante TLS fijado: ", ["message"]],
+  "93f2ecc3c0b4a063": "TLS directo fijado solo está disponible en la app de escritorio.",
+  "46ce164d70524a99": "Este equipo usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. ¿Vincular por HTTP sin cifrar de todos modos? Tu código de vinculación y el token de enlace se enviarán sin cifrar.",
+  "d6feeb0c3b9fabec": "Esta app no tiene una dirección de esta máquina a la que pueda llegar otra máquina. Introduce su dirección (http:// o https://).",
+  "8e566b84976f6697": [
+    "Esta app no tiene ninguna dirección de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a la que pueda acceder otra máquina. Introduce su dirección (http:// o https://)."
+  ],
+  "59cfa78a93ae2e07": "Este servidor usa un código de emparejamiento antiguo y no puede cifrar conexiones HTTP directas. ¿Conectar por HTTP sin cifrar de todos modos? Tu código de emparejamiento y token de sesión se enviarán en texto plano.",
+  "6c2a35b57ff0593a": "Este servidor usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. ¿Conectar por HTTP sin cifrar de todos modos? Tu código de vinculación y el token de acceso se enviarán sin cifrar."
 }

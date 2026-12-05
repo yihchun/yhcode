@@ -10734,15 +10734,6 @@
   "a5d211c810f56b07": "Odrzuć",
   "481373fbd4042755": "Odpowiedzieć może tylko sesja zarządzająca dostępem tutaj.",
   "474774458cbb272c": "Adres",
-  "89a68ae66d9266dc": "Ta aplikacja nie ma adresu, pod którym inny komputer może się z nią połączyć. Podaj jej adres https lub Tailscale.",
-  "890d9af4a3637219": [
-    "Ta aplikacja nie ma adresu dla ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " osiągalnego z innego komputera. Podaj jej adres https lub Tailscale."
-  ],
   "7ebb23e6bf9b19e8": "Kod parowania",
   "e8235ebb43ad7228": "Utwórz link parowania na komputerze: Ustawienia → Udostępnianie i dostęp → Autoryzowani klienci → Utwórz link parowania, a potem wklej tutaj jego kod.",
   "328711cef53afae8": [
@@ -24139,5 +24130,48 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "6d74eb6c2c8956ee": "Przypięty TLS (PQC)",
+  "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
+  "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Przypięty TLS (klasyczny)",
+  "2e7904864cb7d053": "Przypięty TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokalny",
+  "67287dc43398c14f": "Nieszyfrowane HTTP",
+  "2a35521e83ff88a1": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Potwierdź, aby kontynuować przez nieszyfrowane HTTP, lub zaktualizuj serwer.",
+  "3b2261999af320ad": "Nie udało się przygotować sesji parowania z przypiętym TLS.",
+  "bb04312b046498eb": [
+    "Profil połączenia ",
+    ["connectionId"],
+    " nie jest połączeniem z przypiętym TLS."
+  ],
+  "9843b2b2467fc41f": "To bezpośrednie połączenie z przypiętym certyfikatem wymaga tunelu TLS aplikacji desktopowej.",
+  "7ad2ff585fd75947": "Ten serwer nie obsługuje szyfrowanych połączeń bezpośrednich na tym porcie. Zaktualizuj serwer lub połącz się przez HTTPS.",
+  "9ab9a6e90d79e822": "Brak zapisanego przypiętego certyfikatu TLS dla tego środowiska. Dodaj je ponownie, aby sparować.",
+  "4f13a4f09b271a94": "Ten adres uwierzytelnił się jako inna maszyna. Dodaj ją jako osobne środowisko.",
+  "df21a53cab027d2d": "Minęło ponad 15 minut od pierwszego użycia tego kodu parowania. Wygeneruj nowy kod.",
+  "639fb5ad4639c210": "Serwer nie potwierdził posiadania swojego certyfikatu TLS. Unieważnij kod parowania i wygeneruj nowy.",
+  "fa938e0d8edaa068": "Serwer próbował obniżyć algorytm tożsamości TLS. Połączenie odrzucone.",
+  "710b06a835f1d254": "Certyfikat TLS serwera nie pasuje do przypiętego certyfikatu. Sparuj ponownie, jeśli serwer został odzyskany.",
+  "4094f00c601a8c12": "Serwer nie wynegocjował wymiany kluczy postkwantowej wymaganej dla tego przypiętego środowiska.",
+  "60eaa942035a3ab7": "Odrzucono przypięcie klucza, ponieważ TLS nie kończył się bezpośrednio na serwerze docelowym.",
+  "b4bd3626db473a1d": ["Parowanie zostało odrzucone: ", ["message"]],
+  "c297114964218efd": "Zbyt wiele prób przypięcia klucza. Poczekaj chwilę i spróbuj ponownie.",
+  "1398818a601a7a29": "Zapisany plik kluczy przypiętego TLS jest uszkodzony. Usuń plik pinned-tls-pins.json z folderu danych T3 Code i ponownie sparuj środowiska.",
+  "1ca82683dc18421d": "Bezpieczny magazyn systemu operacyjnego jest chwilowo niedostępny dla poświadczeń przypiętego TLS. Jeśli pęk kluczy systemu został zresetowany, usuń plik pinned-tls-pins.json z folderu danych T3 Code i sparuj ponownie.",
+  "aaf7a6c34cd0edf1": ["Nie udało się połączyć ze środowiskiem przez przypięty TLS: ", ["message"]],
+  "93f2ecc3c0b4a063": "Bezpośredni przypięty TLS jest dostępny tylko w aplikacji desktopowej.",
+  "46ce164d70524a99": "Ten host używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Połączyć mimo to przez nieszyfrowane HTTP? Kod parowania i token powiązania zostaną przesłane otwartym tekstem.",
+  "d6feeb0c3b9fabec": "Ta aplikacja nie ma adresu, pod którym inny komputer może się z nią połączyć. Podaj jej adres (http:// lub https://).",
+  "8e566b84976f6697": [
+    "Ta aplikacja nie ma adresu dla ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " osiągalnego z innego komputera. Podaj jej adres (http:// lub https://)."
+  ],
+  "59cfa78a93ae2e07": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Połączyć mimo to przez nieszyfrowane HTTP? Kod parowania i token sesji zostaną przesłane otwartym tekstem.",
+  "6c2a35b57ff0593a": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Połączyć mimo to przez nieszyfrowane HTTP? Kod parowania i token dostępu zostaną przesłane otwartym tekstem."
 }

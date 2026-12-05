@@ -157,3 +157,12 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const PINNED_TLS_BOOTSTRAP_PAIRING_CHANNEL = "desktop:pinned-tls-bootstrap-pairing";
+export const PINNED_TLS_REDEEM_PAIRING_CHANNEL = "desktop:pinned-tls-redeem-pairing";
+export const PINNED_TLS_RELEASE_FORWARD_CLAIM_CHANNEL = "desktop:pinned-tls-release-forward-claim";
+export const PINNED_TLS_ENSURE_FORWARD_CHANNEL = "desktop:pinned-tls-ensure-forward";
+export const PINNED_TLS_DISCONNECT_CHANNEL = "desktop:pinned-tls-disconnect";
+export const PINNED_TLS_FORGET_ENVIRONMENT_CHANNEL = "desktop:pinned-tls-forget-environment";
+export const PINNED_TLS_SYNC_REPORTED_PINS_CHANNEL = "desktop:pinned-tls-sync-reported-pins";
+export const PINNED_TLS_GET_POSTURE_CHANNEL = "desktop:pinned-tls-get-posture";

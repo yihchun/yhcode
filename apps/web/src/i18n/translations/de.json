@@ -9861,15 +9861,6 @@
   "a5d211c810f56b07": "Ablehnen",
   "481373fbd4042755": "Nur eine Sitzung, die hier den Zugriff verwaltet, kann darauf antworten.",
   "474774458cbb272c": "Adresse",
-  "89a68ae66d9266dc": "Diese App hat keine Adresse für einen Rechner, die ein anderer Rechner erreichen kann. Gib seine HTTPS- oder Tailscale-Adresse ein.",
-  "890d9af4a3637219": [
-    "Diese App hat keine Adresse für ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", die ein anderer Rechner erreichen kann. Gib die https- oder Tailscale-Adresse ein."
-  ],
   "7ebb23e6bf9b19e8": "Kopplungscode",
   "e8235ebb43ad7228": "Erstelle auf einem Rechner einen Link: Einstellungen → Freigabe & Zugriff → Autorisierte Clients → Link erstellen, und füge dann seinen Code hier ein.",
   "328711cef53afae8": [
@@ -22585,5 +22576,51 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "6d74eb6c2c8956ee": "Angepinntes TLS (PQC)",
+  "27c51f7ecd5a3d33": "Angepinntes TLS (PQ-Schlüsselaustausch, P-256)",
+  "977394631a2dcf86": "Angepinntes TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Angepinntes TLS (klassisch)",
+  "2e7904864cb7d053": "Gepinntes TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokal",
+  "67287dc43398c14f": "Unverschlüsseltes HTTP",
+  "2a35521e83ff88a1": "Dieser Server verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Bestätige, um über unverschlüsseltes HTTP fortzufahren, oder aktualisiere den Server.",
+  "3b2261999af320ad": "Die angepinnte TLS-Kopplungssitzung konnte nicht vorbereitet werden.",
+  "bb04312b046498eb": [
+    "Das Verbindungsprofil ",
+    ["connectionId"],
+    " ist keine angepinnte TLS-Verbindung."
+  ],
+  "9843b2b2467fc41f": "Diese angepinnte Direktverbindung erfordert die TLS-Weiterleitung der Desktop-App.",
+  "7ad2ff585fd75947": "Dieser Server unterstützt keine verschlüsselten Direktverbindungen auf diesem Port. Aktualisiere den Server oder verbinde über HTTPS.",
+  "9ab9a6e90d79e822": "Für diese Umgebung ist kein gepinntes TLS-Zertifikat gespeichert. Füge sie erneut hinzu, um sie neu zu koppeln.",
+  "4f13a4f09b271a94": "Diese Adresse hat sich als ein anderer Rechner authentifiziert. Füge ihn als eigene Umgebung hinzu.",
+  "df21a53cab027d2d": "Dieser Kopplungscode wurde vor mehr als 15 Minuten erstmals verwendet. Erstelle einen neuen Code.",
+  "639fb5ad4639c210": "Der Server konnte den Besitz seines TLS-Zertifikats nicht nachweisen. Widerrufe den Kopplungscode und erstelle einen neuen.",
+  "fa938e0d8edaa068": "Der Server hat versucht, seinen TLS-Identitätsalgorithmus herabzustufen. Verbindung abgelehnt.",
+  "710b06a835f1d254": "Das TLS-Zertifikat des Servers stimmt nicht mit dem gepinnten Zertifikat überein. Kopple erneut, wenn der Server wiederhergestellt wurde.",
+  "4094f00c601a8c12": "Der Server hat den für diese gepinnte Umgebung erforderlichen Post-Quanten-Schlüsselaustausch nicht ausgehandelt.",
+  "60eaa942035a3ab7": "Key-Pinning wurde abgelehnt, da TLS nicht direkt auf dem Zielserver terminiert wurde.",
+  "b4bd3626db473a1d": ["Kopplung wurde abgelehnt: ", ["message"]],
+  "c297114964218efd": "Zu viele Key-Pin-Versuche. Warte einen Moment und versuche es erneut.",
+  "1398818a601a7a29": "Die gespeicherte Datei für gepinnte TLS-Schlüssel ist beschädigt. Lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple deine Umgebungen erneut.",
+  "1ca82683dc18421d": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar. Falls dein System-Schlüsselbund zurückgesetzt wurde, lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple erneut.",
+  "aaf7a6c34cd0edf1": [
+    "Die Umgebung konnte über gepinntes TLS nicht erreicht werden: ",
+    ["message"]
+  ],
+  "93f2ecc3c0b4a063": "Angepinntes direktes TLS ist nur in der Desktop-App verfügbar.",
+  "46ce164d70524a99": "Dieser Peer verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Trotzdem über unverschlüsseltes HTTP verknüpfen? Dein Kopplungscode und dein Link-Token werden im Klartext gesendet.",
+  "d6feeb0c3b9fabec": "Diese App hat keine Adresse für einen Rechner, die ein anderer Rechner erreichen kann. Gib seine Adresse (http:// oder https://) ein.",
+  "8e566b84976f6697": [
+    "Diese App hat keine Adresse für ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", die ein anderer Rechner erreichen kann. Gib die Adresse (http:// oder https://) ein."
+  ],
+  "59cfa78a93ae2e07": "Dieser Server verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Trotzdem über unverschlüsseltes HTTP verbinden? Dein Kopplungscode und dein Sitzungstoken werden im Klartext gesendet.",
+  "6c2a35b57ff0593a": "Dieser Server verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Trotzdem über unverschlüsseltes HTTP verbinden? Dein Kopplungscode und dein Zugriffstoken werden im Klartext gesendet."
 }

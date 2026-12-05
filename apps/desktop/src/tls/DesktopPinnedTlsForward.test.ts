@@ -1,0 +1,1636 @@
+// @effect-diagnostics nodeBuiltinImport:off - Adversarial desktop forward tests bind real Node TLS 1.3 and TCP sockets.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
+import * as NodeTls from "node:tls";
+import { assert, describe, expect, it } from "@effect/vitest";
+import {
+  AUTH_KEY_PIN_PATH,
+  AuthSessionId,
+  EnvironmentId,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts";
+import {
+  computeCertPin,
+  computeKeyPinCodeId,
+  computeKeyPinMac,
+  constantTimeEqualBase64Url,
+  decodeKeyPinNonce,
+  deriveKeyPinKey,
+  deriveSessionPinKey,
+  encodePinKey,
+} from "@t3tools/shared/keyPin";
+import {
+  CLASSICAL_ECDH_CURVE,
+  OPENSSL_HYBRID_PQ_ECDH_CURVE,
+  PREFERRED_TLS13_CIPHERS,
+} from "@t3tools/shared/pinnedTlsClient";
+import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as DesktopConfig from "../app/DesktopConfig.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as DesktopPinnedTlsForward from "./DesktopPinnedTlsForward.ts";
+import * as DesktopPinnedTlsStore from "./DesktopPinnedTlsStore.ts";
+
+const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+
+function makeSignedToken(sessionId: AuthSessionId): string {
+  const claims = Buffer.from(
+    JSON.stringify({
+      sid: sessionId,
+      sub: "one-time-token",
+      method: "dpop-access-token",
+      exp: 4_102_444_800_000,
+    }),
+    "utf8",
+  ).toString("base64url");
+  return `${claims}.fake-signature-for-test`;
+}
+
+function makeFakeDpopProof(htu: string): string {
+  const header = Buffer.from(JSON.stringify({ typ: "dpop+jwt", alg: "ES256" })).toString(
+    "base64url",
+  );
+  const payload = Buffer.from(JSON.stringify({ htm: "POST", htu, jti: "test-jti" })).toString(
+    "base64url",
+  );
+  return `${header}.${payload}.sig`;
+}
+
+function layerSafeStorageFor(available: boolean, decryptFails = false) {
+  return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+    isEncryptionAvailable: Effect.succeed(available),
+    encryptString: (value) => Effect.succeed(textEncoder.encode(`enc:${value}`)),
+    decryptString: (value) => {
+      if (decryptFails) {
+        return Effect.fail(
+          new ElectronSafeStorage.ElectronSafeStorageDecryptError({
+            cause: new Error("keychain access denied"),
+          }),
+        );
+      }
+      const decoded = textDecoder.decode(value);
+      if (!decoded.startsWith("enc:")) {
+        return Effect.fail(
+          new ElectronSafeStorage.ElectronSafeStorageDecryptError({
+            cause: new Error("invalid ciphertext"),
+          }),
+        );
+      }
+      return Effect.succeed(decoded.slice(4));
+    },
+    selectedStorageBackend: Effect.succeedNone,
+  } satisfies ElectronSafeStorage.ElectronSafeStorage["Service"]);
+}
+
+function makeDesktopLayers(
+  baseDir: string,
+  options?: DesktopPinnedTlsForward.DesktopPinnedTlsForwardOptions & {
+    readonly encryptionAvailable?: boolean;
+    readonly decryptFails?: boolean;
+  },
+) {
+  const layerEnvironment = DesktopEnvironment.layer({
+    dirname: "/repo/apps/desktop/src",
+    homeDirectory: baseDir,
+    platform: "darwin",
+    processArch: "arm64",
+    appVersion: "1.2.3",
+    appPath: "/repo",
+    isPackaged: true,
+    resourcesPath: "/missing/resources",
+    runningUnderArm64Translation: false,
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: baseDir })),
+    ),
+  );
+  const baseDeps = Layer.mergeAll(
+    layerEnvironment,
+    layerSafeStorageFor(options?.encryptionAvailable ?? true, options?.decryptFails ?? false),
+    NodeServices.layer,
+    NodeCrypto.layer,
+    FetchHttpClient.layer,
+  );
+  const storeLayer = DesktopPinnedTlsStore.layer.pipe(Layer.provideMerge(baseDeps));
+  const forwardLayer = Layer.effect(
+    DesktopPinnedTlsForward.DesktopPinnedTlsForward,
+    DesktopPinnedTlsForward.make(options ?? {}),
+  ).pipe(Layer.provideMerge(storeLayer));
+  return forwardLayer;
+}
+
+interface MockRemoteBoxOptions {
+  readonly environmentId: EnvironmentId;
+  readonly label?: string;
+  readonly identities: ReadonlyArray<ReturnType<typeof generateSelfSignedTlsIdentity>>;
+  readonly pairingCode?: string;
+  readonly sessionId?: AuthSessionId;
+  readonly signingSecret?: Uint8Array;
+}
+
+async function startMockRemoteBox(options: MockRemoteBoxOptions) {
+  const signingSecret = options.signingSecret ?? Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  const sessionId = options.sessionId ?? AuthSessionId.make("sess-desktop-pin-1");
+  const expectedPinKeyBytes = deriveSessionPinKey(signingSecret, sessionId);
+  const expectedPinKey = encodePinKey(expectedPinKeyBytes);
+
+  let currentIdentities = options.identities;
+  let receivedTotalBytes = 0;
+  let receivedNonKeyPinRequests = 0;
+  const observedDpopRequests: Array<{
+    readonly host: string | undefined;
+    readonly htu: string | undefined;
+    readonly rebuiltUrl: string;
+  }> = [];
+  const serverHandshakes: Array<{ readonly resumed: boolean }> = [];
+
+  const httpServer = NodeHttp.createServer((req, res) => {
+    if (req.url !== AUTH_KEY_PIN_PATH) {
+      receivedNonKeyPinRequests += 1;
+    }
+    if (req.method === "GET" && req.url === "/.well-known/t3/environment") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          environmentId: options.environmentId,
+          label: options.label ?? "Remote Box",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.1.13",
+          orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+          capabilities: { repositoryIdentity: true },
+        }),
+      );
+      return;
+    }
+
+    if (req.method === "POST" && req.url === AUTH_KEY_PIN_PATH) {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          readonly nonce?: string;
+          readonly codeId?: string;
+          readonly sessionId?: string;
+        };
+        const nonceBytes =
+          typeof body.nonce === "string" ? decodeKeyPinNonce(body.nonce) : undefined;
+        if (nonceBytes === undefined) {
+          res.writeHead(400);
+          res.end();
+          return;
+        }
+        let key: Uint8Array | undefined;
+        if (typeof body.codeId === "string" && options.pairingCode !== undefined) {
+          const expectedId = computeKeyPinCodeId(options.pairingCode, nonceBytes);
+          if (constantTimeEqualBase64Url(expectedId, body.codeId)) {
+            key = deriveKeyPinKey(options.pairingCode, nonceBytes);
+          }
+        } else if (body.sessionId === sessionId) {
+          key = deriveKeyPinKey(expectedPinKeyBytes, nonceBytes);
+        }
+        if (key === undefined) {
+          res.writeHead(401);
+          res.end();
+          return;
+        }
+        const tlsSocket = req.socket as NodeTls.TLSSocket;
+        const srvCert = tlsSocket.getCertificate();
+        const certRaw =
+          srvCert && "raw" in srvCert && Buffer.isBuffer(srvCert.raw)
+            ? Uint8Array.from(srvCert.raw)
+            : currentIdentities[0]!.certDer;
+        const pin = computeCertPin(certRaw);
+        const algorithms = currentIdentities.map((id) => id.alg);
+        const mac = computeKeyPinMac({
+          key,
+          environmentId: options.environmentId,
+          pin,
+          algorithms,
+        })!;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            environmentId: options.environmentId,
+            algorithms,
+            mac,
+          }),
+        );
+      });
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/oauth/token") {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const dpopHeader = typeof req.headers.dpop === "string" ? req.headers.dpop : undefined;
+        let htu: string | undefined;
+        if (dpopHeader !== undefined) {
+          const parts = dpopHeader.split(".");
+          if (parts.length === 3) {
+            const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as {
+              readonly htu?: string;
+            };
+            htu = payload.htu;
+          }
+        }
+        const rebuiltUrl = `http://${req.headers.host}${req.url}`;
+        observedDpopRequests.push({ host: req.headers.host, htu, rebuiltUrl });
+        if (dpopHeader !== undefined && htu !== rebuiltUrl) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "dpop_htu_mismatch", htu, rebuiltUrl }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            access_token: makeSignedToken(sessionId),
+            issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+            token_type: dpopHeader !== undefined ? "DPoP" : "Bearer",
+            expires_in: 3600,
+            scope: "orchestration:read orchestration:operate",
+            pinKey: expectedPinKey,
+          }),
+        );
+      });
+      return;
+    }
+
+    if (req.method === "GET" && req.url === "/ping") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, host: req.headers.host }));
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+
+  httpServer.on("upgrade", (req, socket) => {
+    if (req.url === "/ws") {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+      );
+      socket.on("data", (chunk: Buffer) => {
+        socket.write(chunk);
+      });
+      return;
+    }
+    socket.destroy();
+  });
+
+  const tlsServer = NodeTls.createServer(
+    {
+      minVersion: "TLSv1.3",
+      maxVersion: "TLSv1.3",
+      ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+      ciphers: PREFERRED_TLS13_CIPHERS,
+      cert: currentIdentities.map((id) => id.certPem),
+      key: currentIdentities.map((id) => id.privateKeyPem),
+    },
+    (tlsSocket) => {
+      serverHandshakes.push({ resumed: tlsSocket.isSessionReused() });
+      tlsSocket.on("data", (chunk: Buffer) => {
+        receivedTotalBytes += chunk.byteLength;
+      });
+      httpServer.emit("connection", tlsSocket);
+    },
+  );
+
+  await new Promise<void>((resolve) => tlsServer.listen(0, "127.0.0.1", resolve));
+  const address = tlsServer.address() as NodeNet.AddressInfo;
+
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+    sessionId,
+    expectedPinKey,
+    observedDpopRequests,
+    serverHandshakes,
+    getReceivedTotalBytes: () => receivedTotalBytes,
+    getReceivedNonKeyPinRequests: () => receivedNonKeyPinRequests,
+    replaceIdentities: (next: ReadonlyArray<ReturnType<typeof generateSelfSignedTlsIdentity>>) => {
+      currentIdentities = next;
+      // Same tlsServer instance retains session ticket keys, proving client ticket clearing on rotation.
+      tlsServer.setSecureContext({
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+        ciphers: PREFERRED_TLS13_CIPHERS,
+        cert: next.map((id) => id.certPem),
+        key: next.map((id) => id.privateKeyPem),
+      });
+    },
+    close: async () => {
+      await new Promise<void>((resolve) => tlsServer.close(() => resolve()));
+      httpServer.close();
+    },
+  };
+}
+
+function rawHttpGet(
+  localHttpBaseUrl: string,
+  path: string,
+): Promise<{ status: number; body: string }> {
+  const url = new URL(path, localHttpBaseUrl);
+  return new Promise((resolve, reject) => {
+    const req = NodeHttp.get(url, { agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+      );
+    });
+    req.on("error", reject);
+  });
+}
+
+function rawWebSocketEcho(localHttpBaseUrl: string, payload: string): Promise<string> {
+  const url = new URL(localHttpBaseUrl);
+  return new Promise((resolve, reject) => {
+    const sock = NodeNet.connect({ host: url.hostname, port: Number(url.port) }, () => {
+      sock.write(
+        `GET /ws HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`,
+      );
+    });
+    let upgraded = false;
+    let headerBuf = "";
+    let echoed = "";
+    sock.on("data", (chunk: Buffer) => {
+      if (!upgraded) {
+        headerBuf += chunk.toString("utf8");
+        const idx = headerBuf.indexOf("\r\n\r\n");
+        if (idx !== -1) {
+          if (!headerBuf.startsWith("HTTP/1.1 101")) {
+            sock.destroy();
+            reject(new Error(`Expected 101 Switching Protocols, got: ${headerBuf.slice(0, 64)}`));
+            return;
+          }
+          upgraded = true;
+          const remainder = headerBuf.slice(idx + 4);
+          if (remainder.length > 0) echoed += remainder;
+          sock.write(payload);
+        }
+        return;
+      }
+      echoed += chunk.toString("utf8");
+      if (echoed.length >= payload.length) {
+        sock.destroy();
+        resolve(echoed);
+      }
+    });
+    sock.on("error", reject);
+  });
+}
+
+describe("DesktopPinnedTlsForward", () => {
+  it.live(
+    "pairs in main with DPoP htu parity, keeps pinKey out of IPC, and forwards HTTP + WebSocket over PQ TLS 1.3",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-pinned-tls-" });
+          const envId = EnvironmentId.make("env-desktop-pair");
+          const code = "ABCDEFGHJKLMNPQRSTUV";
+          const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const p256 = generateSelfSignedTlsIdentity("p256");
+
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [mldsa, p256],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          const handshakes: Array<{
+            readonly environmentId: EnvironmentId;
+            readonly resumed: boolean;
+            readonly kemGroup: string;
+            readonly pqKem: boolean;
+          }> = [];
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: "abcd-efgh-jklm-npqr-stuv",
+            });
+            expect(bootstrapped.environmentId).toBe(envId);
+            expect(bootstrapped.label).toBe("Remote Box");
+            expect(bootstrapped.posture).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa.certDer),
+            });
+            expect(bootstrapped.localHttpBaseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+            const expectedTokenUrl = new URL("/oauth/token", bootstrapped.localHttpBaseUrl).href;
+
+            // Renderer signs DPoP proof for the local loopback URL; main forwards it with matching Host.
+            const forwardClaim = bootstrapped.forwardClaim!;
+            const dpopProof = makeFakeDpopProof(expectedTokenUrl);
+            const redeemed = yield* forward.redeemPairing({
+              forwardClaim,
+              pairingCode: code,
+              dpopProof,
+            });
+            expect(redeemed.token_type).toBe("DPoP");
+            expect(redeemed.session_id).toBe(box.sessionId);
+            expect(redeemed.posture).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa.certDer),
+            });
+            // pinKey must NEVER cross IPC to the renderer.
+            expect("pinKey" in redeemed).toBe(false);
+
+            // Verify server saw DPoP htu === reconstructed http://127.0.0.1:<localPort>/oauth/token.
+            expect(box.observedDpopRequests).toHaveLength(1);
+            expect(box.observedDpopRequests[0]?.htu).toBe(expectedTokenUrl);
+            expect(box.observedDpopRequests[0]?.rebuiltUrl).toBe(expectedTokenUrl);
+
+            // Verify pin + pinKey persisted in DesktopPinnedTlsStore (main safeStorage).
+            const stored = Option.getOrThrow(yield* store.getPin(envId));
+            expect(stored.pin.alg).toBe("ml-dsa-65");
+            expect(stored.pin.pqKem).toBe(true);
+            expect(stored.sessionId).toBe(box.sessionId);
+            expect(stored.pinKey).toBe(box.expectedPinKey);
+
+            yield* forward.finishForwardClaim(forwardClaim, true);
+
+            // ensureForward reuses the active loopback forward for HTTP and WebSocket upgrades.
+            const ensured = yield* forward.ensureForward({
+              environmentId: envId,
+              remoteHttpBaseUrl: box.origin,
+            });
+            expect(ensured.localHttpBaseUrl).toBe(bootstrapped.localHttpBaseUrl);
+
+            const httpRes = yield* Effect.promise(() =>
+              rawHttpGet(ensured.localHttpBaseUrl, "/ping"),
+            );
+            expect(httpRes.status).toBe(200);
+            expect(JSON.parse(httpRes.body)).toMatchObject({ ok: true });
+
+            const wsReply = yield* Effect.promise(() =>
+              rawWebSocketEcho(ensured.localHttpBaseUrl, "hello-pqc-ws"),
+            );
+            expect(wsReply).toBe("hello-pqc-ws");
+
+            expect(handshakes.some((h) => h.pqKem)).toBe(true);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                onHandshake: (info) => handshakes.push(info),
+              }),
+            ),
+          );
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "refuses a mismatched server certificate with zero application bytes and rolls back unretained claims",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-refuse-",
+          });
+          const envId = EnvironmentId.make("env-desktop-refuse");
+          const code = "CDEFGHJKLMNPQRSTUVWX";
+          const realId = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const rogueId = generateSelfSignedTlsIdentity("ml-dsa-65");
+
+          const realBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [realId],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const rogueBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [rogueId],
+                signingSecret: Uint8Array.from({ length: 32 }, (_, i) => 0xfe - i),
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // 1. Pair and then cancel (retain = false): pin and forward must roll back.
+            const canceled = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: realBox.origin,
+              pairingCode: code,
+            });
+            const canceledClaim = canceled.forwardClaim!;
+            yield* forward.redeemPairing({
+              forwardClaim: canceledClaim,
+              pairingCode: code,
+            });
+            assert.isTrue(Option.isSome(yield* store.getPin(envId)));
+            yield* forward.finishForwardClaim(canceledClaim, false);
+            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+            expect(yield* forward.getPosture(envId)).toBeNull();
+
+            // 2. Pair and retain, then point ensureForward at the rogue server (different signingSecret).
+            const paired = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: realBox.origin,
+              pairingCode: code,
+            });
+            const pairedClaim = paired.forwardClaim!;
+            yield* forward.redeemPairing({
+              forwardClaim: pairedClaim,
+              pairingCode: code,
+            });
+            yield* forward.finishForwardClaim(pairedClaim, true);
+
+            const rogueForward = yield* forward.ensureForward({
+              environmentId: envId,
+              remoteHttpBaseUrl: rogueBox.origin,
+            });
+            const failed = yield* Effect.tryPromise({
+              try: () => rawHttpGet(rogueForward.localHttpBaseUrl, "/ping"),
+              catch: (error) => String(error),
+            }).pipe(Effect.flip);
+            expect(failed).toBeDefined();
+            // No application request (/ping) ever reached the rogue server, and the pin stayed on realId.
+            expect(rogueBox.getReceivedNonKeyPinRequests()).toBe(0);
+            expect(Option.getOrThrow(yield* store.getPin(envId)).pin.pin).toBe(
+              computeCertPin(realId.certDer),
+            );
+
+            // 3. Without a pinKey (e.g. after trusted HTTPS retirement), zero bytes at all reach the rogue server.
+            yield* store.retirePinKeyAndReplacePin({
+              environmentId: envId,
+              pin: Option.getOrThrow(yield* store.getPin(envId)).pin,
+            });
+            const bytesBeforeNoPinKey = rogueBox.getReceivedTotalBytes();
+            const failedNoPinKey = yield* Effect.tryPromise({
+              try: () => rawHttpGet(rogueForward.localHttpBaseUrl, "/ping"),
+              catch: (error) => String(error),
+            }).pipe(Effect.flip);
+            expect(failedNoPinKey).toBeDefined();
+            expect(rogueBox.getReceivedTotalBytes()).toBe(bytesBeforeNoPinKey);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "silently re-pins on rotation without resuming old tickets, upgrades p256->ml-dsa-65, refuses downgrade, and retires pinKey on trusted HTTPS",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-pinned-rot-" });
+          const envId = EnvironmentId.make("env-desktop-rotate");
+          const code = "DEFGHJKLMNPQRSTUVWXY";
+          const mldsa1 = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const p256_1 = generateSelfSignedTlsIdentity("p256");
+          const p256_2 = generateSelfSignedTlsIdentity("p256");
+          const mldsa2 = generateSelfSignedTlsIdentity("ml-dsa-65");
+
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [mldsa1, p256_1],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          // Phase 1: P-256-only client pairs and warms a connection (acquiring a TLS 1.3 session ticket).
+          const p256Handshakes: Array<{ readonly resumed: boolean }> = [];
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: code,
+            });
+            expect(bootstrapped.posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: true,
+              pin: computeCertPin(p256_1.certDer),
+            });
+            const rotateClaim = bootstrapped.forwardClaim!;
+            yield* forward.redeemPairing({
+              forwardClaim: rotateClaim,
+              pairingCode: code,
+            });
+            yield* forward.finishForwardClaim(rotateClaim, true);
+
+            // Warm connection so a TLS 1.3 session ticket is cached on the old context.
+            const firstPing = yield* Effect.promise(() =>
+              rawHttpGet(bootstrapped.localHttpBaseUrl, "/ping"),
+            );
+            expect(firstPing.status).toBe(200);
+
+            // Rotate server P-256 identity on the SAME tls.Server (tickets remain server-valid).
+            box.replaceIdentities([mldsa1, p256_2]);
+            const handshakesBeforeRotation = p256Handshakes.length;
+
+            // Next request hits PINNED_CERT_REJECTED, silently re-pins via pinKey, and succeeds
+            // on a fresh non-resumed handshake.
+            const afterRotate = yield* Effect.promise(() =>
+              rawHttpGet(bootstrapped.localHttpBaseUrl, "/ping"),
+            );
+            expect(afterRotate.status).toBe(200);
+
+            const postRotationHandshakes = p256Handshakes.slice(handshakesBeforeRotation);
+            expect(postRotationHandshakes.length).toBeGreaterThanOrEqual(1);
+            expect(postRotationHandshakes[0]?.resumed).toBe(false);
+
+            const storedRotated = Option.getOrThrow(yield* store.getPin(envId));
+            expect(storedRotated.pin.pin).toBe(computeCertPin(p256_2.certDer));
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                onHandshake: (info) => p256Handshakes.push({ resumed: info.resumed }),
+              }),
+            ),
+          );
+
+          // Phase 2: Upgraded client (supports ml-dsa-65 + p256) loads the SAME store on restart.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Silent upgrade p256 -> ml-dsa-65 via syncReportedPins (non-trusted channel).
+            const upgradedPosture = yield* forward.syncReportedPins({
+              environmentId: envId,
+              reportedPins: [
+                { alg: "ml-dsa-65", pin: computeCertPin(mldsa1.certDer) },
+                { alg: "p256", pin: computeCertPin(p256_2.certDer) },
+              ],
+              remoteHttpBaseUrls: [box.origin],
+              viaTrustedHttps: false,
+            });
+            expect(upgradedPosture).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa1.certDer),
+            });
+
+            // Refuses ml-dsa-65 -> p256 downgrade even if reported pins list only p256.
+            const downgradeAttempt = yield* forward.syncReportedPins({
+              environmentId: envId,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+              remoteHttpBaseUrls: [box.origin],
+              viaTrustedHttps: false,
+            });
+            expect(downgradeAttempt).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa1.certDer),
+            });
+
+            // Trusted HTTPS pin replacement rotates to mldsa2 AND retires pinKey.
+            box.replaceIdentities([mldsa2, p256_2]);
+            const replacedPosture = yield* forward.syncReportedPins({
+              environmentId: envId,
+              reportedPins: [{ alg: "ml-dsa-65", pin: computeCertPin(mldsa2.certDer) }],
+              remoteHttpBaseUrls: [box.origin],
+              viaTrustedHttps: true,
+            });
+            expect(replacedPosture).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa2.certDer),
+            });
+
+            const afterTrusted = Option.getOrThrow(yield* store.getPin(envId));
+            expect(afterTrusted.pin.pin).toBe(computeCertPin(mldsa2.certDer));
+            expect(afterTrusted.pinKey).toBeUndefined();
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: [
+                  "ml-dsa-65",
+                  "p256",
+                ] satisfies ReadonlyArray<TlsIdentityAlgorithm>,
+              }),
+            ),
+          );
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "enforces durable 15-minute pairing-code deadlines across restarts, skips writes without safeStorage, and clears on forgetEnvironment",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-pinned-dl-" });
+          const envId = EnvironmentId.make("env-desktop-dl");
+          const code = "EFGHJKLMNPQRSTUVWXYZ";
+          const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [mldsa],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const wrongBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: EnvironmentId.make("env-other"),
+                identities: [generateSelfSignedTlsIdentity("ml-dsa-65")],
+                pairingCode: "ZZZZZZZZZZZZZZZZZZZZ",
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          // Instance 1: refused port starts no clock; wrongBox sends key-pin and starts 15m deadline.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Closed port: fails connect_failed before key-pin is sent -> does not start deadline.
+            const closedErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: "http://127.0.0.1:2",
+                pairingCode: code,
+              })
+              .pipe(Effect.flip);
+            expect(closedErr.reason).toBe("connect_failed");
+
+            // Now hit wrongBox: sends key-pin, gets 401, starts durable 15-minute deadline.
+            const wrongErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: wrongBox.origin,
+                pairingCode: code,
+              })
+              .pipe(Effect.flip);
+            expect(wrongErr.reason).toBe("credential_rejected");
+
+            // Confirm the code deadline is still valid right now.
+            yield* store.assertWithinCodeDeadline(
+              DesktopPinnedTlsStore.hashPairingCodeForDeadline(code),
+            );
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // Advance TestClock past 15 minutes and construct fresh store/forward on the SAME baseDir.
+          yield* TestClock.adjust(Duration.minutes(16));
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const expiredErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: box.origin,
+                pairingCode: code,
+              })
+              .pipe(Effect.flip);
+            expect(expiredErr.reason).toBe("code_deadline_expired");
+
+            // Confirm forgetEnvironment deletes pins and posture.
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envId,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: computeCertPin(mldsa.certDer),
+                  pqKem: true,
+                },
+                pinKey: "secret-pin-key",
+              },
+            });
+            expect(yield* forward.getPosture(envId)).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa.certDer),
+            });
+            yield* forward.forgetEnvironment(envId);
+            expect(yield* forward.getPosture(envId)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // Without OS safeStorage encryption, DesktopPinnedTlsStore fails loudly and never writes unencrypted pinKey to disk.
+          const unencryptedDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-noenc-",
+          });
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const saveErr = yield* store
+              .savePin({
+                environmentId: envId,
+                entry: {
+                  pin: {
+                    certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
+                    alg: "ml-dsa-65",
+                    pin: computeCertPin(mldsa.certDer),
+                    pqKem: true,
+                  },
+                  pinKey: "must-not-write-unencrypted",
+                },
+              })
+              .pipe(Effect.flip);
+            expect(saveErr.reason).toBe("storage_unavailable");
+          }).pipe(
+            Effect.provide(makeDesktopLayers(unencryptedDir, { encryptionAvailable: false })),
+          );
+          const unencryptedStorePath = path.join(
+            unencryptedDir,
+            "userdata",
+            "pinned-tls-pins.json",
+          );
+          expect(yield* fs.exists(unencryptedStorePath)).toBe(false);
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "preserves stored pins across transient safeStorage/decrypt failures, blocks CAS PQ/pinKey regressions, and rejects cancelled in-flight redemptions",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-pinned-store-" });
+          const envA = EnvironmentId.make("env-preserve-a");
+          const envB = EnvironmentId.make("env-preserve-b");
+          const certA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const pinA = {
+            certDerBase64: Buffer.from(certA.certDer).toString("base64"),
+            alg: "ml-dsa-65" as const,
+            pin: computeCertPin(certA.certDer),
+            pqKem: false,
+          };
+          const pinB = {
+            certDerBase64: Buffer.from(certB.certDer).toString("base64"),
+            alg: "ml-dsa-65" as const,
+            pin: computeCertPin(certB.certDer),
+            pqKem: true,
+          };
+
+          // 1. Seed envA on disk, then simulate transient safeStorage unavailability on a fresh store instance.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: { pin: pinA, sessionId: AuthSessionId.make("sess-a"), pinKey: "key-a" },
+              }),
+            ).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // Fresh store with safeStorage transiently locked: load and save MUST fail, never wiping envA.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const loadErr = yield* store.getPin(envA).pipe(Effect.flip);
+            expect(loadErr.reason).toBe("storage_unavailable");
+            const saveErr = yield* store
+              .savePin({ environmentId: envB, entry: { pin: pinB } })
+              .pipe(Effect.flip);
+            expect(saveErr.reason).toBe("storage_unavailable");
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { encryptionAvailable: false })));
+
+          // Keychain unlocked again: envA is completely intact AND CAS guards prevent pqKem / pinKey regressions.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const loadedA = Option.getOrThrow(yield* store.getPin(envA));
+            expect(loadedA.pin.pin).toBe(pinA.pin);
+            expect(loadedA.pinKey).toBe("key-a");
+
+            // Ratchet pqKem false -> true; a stale re-pin with pqKem: false MUST be rejected by CAS.
+            yield* store.markPqKemRatcheted({ environmentId: envA, expectedPin: pinA.pin });
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: {
+                  pin: { ...pinA, pqKem: false },
+                  sessionId: AuthSessionId.make("sess-a"),
+                  pinKey: "key-a",
+                },
+                expectedCurrentPin: pinA.pin,
+                expectedPinKey: "key-a",
+                expectedSessionId: AuthSessionId.make("sess-a"),
+              }),
+            ).toBe(false);
+            expect(Option.getOrThrow(yield* store.getPin(envA)).pin.pqKem).toBe(true);
+
+            // Retire pinKey for the SAME fingerprint; stale re-pin MUST NOT resurrect retired pinKey!
+            yield* store.retirePinKeyAndReplacePin({ environmentId: envA, pin: pinA });
+            const afterRetire = Option.getOrThrow(yield* store.getPin(envA));
+            expect(afterRetire.pinKey).toBeUndefined();
+            expect(afterRetire.pin.pqKem).toBe(true);
+            expect(
+              yield* store.savePin({
+                environmentId: envA,
+                entry: {
+                  pin: { ...pinA, pqKem: true },
+                  sessionId: AuthSessionId.make("sess-a"),
+                  pinKey: "key-a",
+                },
+                expectedCurrentPin: pinA.pin,
+                expectedPinKey: "key-a",
+              }),
+            ).toBe(false);
+            expect(Option.getOrThrow(yield* store.getPin(envA)).pinKey).toBeUndefined();
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 2. Cancelling finishForwardClaim(claim, false) while redeemPairing is cancelled fails claim_invalid cleanly.
+          const code = "QRSTUVWX23456789ABCD";
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB,
+                identities: [certB],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: code,
+              claimForward: true,
+            });
+            yield* forward.finishForwardClaim(bootstrapped.forwardClaim!, false);
+            const redeemErr = yield* forward
+              .redeemPairing({
+                forwardClaim: bootstrapped.forwardClaim!,
+                pairingCode: code,
+              })
+              .pipe(Effect.flip);
+            expect(redeemErr.reason).toBe("claim_invalid");
+            assert.isTrue(Option.isNone(yield* store.getPin(envB)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "classifies blank/corrupt stores separately from keychain decrypt denials without auto-quarantining",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-corrupt-",
+          });
+          const userdataDir = path.join(baseDir, "userdata");
+          const storePath = path.join(userdataDir, "pinned-tls-pins.json");
+          const envId = EnvironmentId.make("env-corrupt-store");
+          const code = "CDEFGHJK23456789MNPR";
+          const cert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                identities: [cert],
+                pairingCode: code,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          // 1. Seed a valid encrypted store first, then simulate transient OS keychain decrypt denial.
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envId,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(cert.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: computeCertPin(cert.certDer),
+                  pqKem: true,
+                },
+              },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            // Keychain decrypt denial while isEncryptionAvailable=true is storage_unavailable, NOT store_corrupt.
+            const postureErr = yield* forward.getPosture(envId).pipe(Effect.flip);
+            expect(postureErr.reason).toBe("storage_unavailable");
+            expect(yield* fs.exists(storePath)).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { decryptFails: true })));
+
+          // 2. Existing zero-byte (truncated) file fails closed as store_corrupt, never empty healthy state.
+          yield* fs.writeFileString(storePath, "");
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            expect((yield* forward.getPosture(envId).pipe(Effect.flip)).reason).toBe(
+              "store_corrupt",
+            );
+            expect((yield* store.getPin(envId).pipe(Effect.flip)).reason).toBe("load_failed");
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 3. Corrupt JSON file: reads, forgetEnvironment, and pre-auth bootstrapPairing MUST NOT auto-quarantine.
+          yield* fs.writeFileString(storePath, "{corrupt json\n");
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            expect((yield* forward.getPosture(envId).pipe(Effect.flip)).reason).toBe(
+              "store_corrupt",
+            );
+            expect(
+              (yield* forward
+                .ensureForward({ environmentId: envId, remoteHttpBaseUrl: box.origin })
+                .pipe(Effect.flip)).reason,
+            ).toBe("store_corrupt");
+
+            // Single-env forgetEnvironment and pre-auth bootstrapPairing must preserve the corrupt file on disk.
+            yield* forward.forgetEnvironment(envId);
+            expect(yield* fs.exists(storePath)).toBe(true);
+            expect(
+              (yield* forward
+                .bootstrapPairing({
+                  remoteHttpBaseUrl: box.origin,
+                  pairingCode: code,
+                  claimForward: false,
+                })
+                .pipe(Effect.flip)).reason,
+            ).toBe("store_corrupt");
+            expect(yield* fs.exists(storePath)).toBe(true);
+
+            // 4. Removing the corrupt store file manually restores a clean store and lets pairing succeed.
+            yield* fs.remove(storePath);
+            expect(yield* forward.getPosture(envId)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envId)));
+
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: code,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim!,
+              pairingCode: code,
+            });
+            const saved = Option.getOrThrow(yield* store.getPin(envId));
+            expect(saved.pin.pin).toBe(computeCertPin(cert.certDer));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.effect(
+    "guards interleaved claim rollback, forgetEnvironment during in-flight syncReportedPins, and multi-origin p256 -> ml-dsa-65 upgrades",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-races-",
+          });
+
+          // 1. Interleaved claims A & B on same environment: releasing claim A MUST NOT erase claim B.
+          const envInterleaved = EnvironmentId.make("env-interleaved-claims");
+          const codeInterleaved = "EFGHJKLM23456789QRST";
+          const certA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const box = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envInterleaved,
+                identities: [certA],
+                pairingCode: codeInterleaved,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            const claimA = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: codeInterleaved,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA.forwardClaim!,
+              pairingCode: codeInterleaved,
+            });
+
+            // Rotate cert and pair claim B, retaining claim B.
+            box.replaceIdentities([certB]);
+            const claimB = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: box.origin,
+              pairingCode: codeInterleaved,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB.forwardClaim!,
+              pairingCode: codeInterleaved,
+            });
+            yield* forward.finishForwardClaim(claimB.forwardClaim!, true);
+
+            // Releasing stale claim A afterwards MUST leave claim B's pin and context intact.
+            yield* forward.finishForwardClaim(claimA.forwardClaim!, false);
+            const expectedPinB = computeCertPin(certB.certDer);
+            expect((yield* forward.getPosture(envInterleaved))?.pin).toBe(expectedPinB);
+            expect(Option.getOrThrow(yield* store.getPin(envInterleaved)).pin.pin).toBe(
+              expectedPinB,
+            );
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 2. forgetEnvironment while syncReportedPins({ viaTrustedHttps: true }) is probing MUST NOT resurrect pin.
+          const envRace = EnvironmentId.make("env-sync-forget-race");
+          const certRace = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const pinRace = computeCertPin(certRace.certDer);
+          let markConnArrived!: () => void;
+          const connArrived = new Promise<void>((resolve) => {
+            markConnArrived = resolve;
+          });
+          let releaseHandshake!: () => void;
+          const handshakeGate = new Promise<void>((resolve) => {
+            releaseHandshake = resolve;
+          });
+          const gatedTlsContext = NodeTls.createSecureContext({
+            minVersion: "TLSv1.3",
+            maxVersion: "TLSv1.3",
+            ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+            ciphers: PREFERRED_TLS13_CIPHERS,
+            cert: certRace.certPem,
+            key: certRace.privateKeyPem,
+          });
+          const gatedServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const srv = NodeNet.createServer((rawSocket) => {
+                rawSocket.pause();
+                markConnArrived();
+                void handshakeGate.then(() => {
+                  if (rawSocket.destroyed) return;
+                  const tlsSocket = new NodeTls.TLSSocket(rawSocket, {
+                    isServer: true,
+                    secureContext: gatedTlsContext,
+                  });
+                  tlsSocket.on("error", () => {});
+                  rawSocket.resume();
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const syncFiber = yield* Effect.forkChild(
+              forward.syncReportedPins({
+                environmentId: envRace,
+                remoteHttpBaseUrls: [gatedServer.origin],
+                reportedPins: [{ alg: "ml-dsa-65", pin: pinRace }],
+                viaTrustedHttps: true,
+              }),
+            );
+            yield* Effect.promise(() => connArrived);
+            yield* forward.forgetEnvironment(envRace);
+            releaseHandshake();
+            const syncResult = yield* Fiber.join(syncFiber);
+            expect(syncResult).toBeNull();
+            expect(yield* forward.getPosture(envRace)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envRace)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 3. Multi-origin syncReportedPins p256 -> ml-dsa-65 upgrade with an unreachable first URL
+          // succeeds via the reachable second URL.
+          const envMulti = EnvironmentId.make("env-multi-origin-upgrade");
+          const codeMulti = "FGHJKLMN23456789STUV";
+          const mldsa = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const p256 = generateSelfSignedTlsIdentity("p256");
+          const dualBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envMulti,
+                identities: [mldsa, p256],
+                pairingCode: codeMulti,
+                sessionId: AuthSessionId.make("sess-multi-upgrade"),
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+          const closedPort = yield* Effect.promise(async () => {
+            const srv = NodeNet.createServer();
+            await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+            const port = (srv.address() as NodeNet.AddressInfo).port;
+            await new Promise<void>((resolve) => srv.close(() => resolve()));
+            return port;
+          });
+          const unreachableOrigin = `http://127.0.0.1:${closedPort}`;
+
+          // Pair as P-256-only first to persist P-256 pin + pinKey.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: dualBox.origin,
+              pairingCode: codeMulti,
+              claimForward: false,
+            });
+            expect(bootstrapped.posture.alg).toBe("p256");
+            yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim!,
+              pairingCode: codeMulti,
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })));
+
+          // Upgrade runtime to ML-DSA-65 + P-256 and pass [unreachableOrigin, dualBox.origin].
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const upgraded = yield* forward.syncReportedPins({
+              environmentId: envMulti,
+              remoteHttpBaseUrls: [unreachableOrigin, dualBox.origin],
+              reportedPins: [
+                { alg: "ml-dsa-65", pin: computeCertPin(mldsa.certDer) },
+                { alg: "p256", pin: computeCertPin(p256.certDer) },
+              ],
+              viaTrustedHttps: false,
+            });
+            expect(upgraded?.alg).toBe("ml-dsa-65");
+            expect(upgraded?.pin).toBe(computeCertPin(mldsa.certDer));
+            expect(Option.getOrThrow(yield* store.getPin(envMulti)).pin.alg).toBe("ml-dsa-65");
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, { supportedAlgorithms: ["ml-dsa-65", "p256"] }),
+            ),
+          );
+
+          // 4. Two consecutive failed catalog saves restore the last RETAINED pin (never an abandoned claim),
+          // and forgetEnvironment invalidates outstanding unredeemed pendingClaims.
+          const envDoubleFail = EnvironmentId.make("env-double-fail-claims");
+          const codeDouble = "GHJKLMNP23456789TUVW";
+          const certInitial = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certClaimA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certClaimB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const doubleBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envDoubleFail,
+                identities: [certInitial],
+                pairingCode: codeDouble,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Establish retained baseline P0.
+            const initialPin = computeCertPin(certInitial.certDer);
+            const initClaim = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: initClaim.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+            expect((yield* forward.getPosture(envDoubleFail))?.pin).toBe(initialPin);
+
+            // Claim A redeems (unretained), then Claim B redeems (unretained), then BOTH fail catalog save.
+            doubleBox.replaceIdentities([certClaimA]);
+            const claimA = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+            doubleBox.replaceIdentities([certClaimB]);
+            const claimB = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB.forwardClaim!,
+              pairingCode: codeDouble,
+            });
+
+            yield* forward.finishForwardClaim(claimA.forwardClaim!, false);
+            yield* forward.finishForwardClaim(claimB.forwardClaim!, false);
+            // MUST restore retained baseline P0, never abandoned Claim A.
+            expect((yield* forward.getPosture(envDoubleFail))?.pin).toBe(initialPin);
+            expect(Option.getOrThrow(yield* store.getPin(envDoubleFail)).pin.pin).toBe(initialPin);
+
+            // forgetEnvironment invalidates an outstanding unredeemed claim so redeemPairing fails claim_invalid.
+            const dangling = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: doubleBox.origin,
+              pairingCode: codeDouble,
+              claimForward: true,
+            });
+            yield* forward.forgetEnvironment(envDoubleFail);
+            const danglingErr = yield* forward
+              .redeemPairing({
+                forwardClaim: dangling.forwardClaim!,
+                pairingCode: codeDouble,
+              })
+              .pipe(Effect.flip);
+            expect(danglingErr.reason).toBe("claim_invalid");
+            expect(yield* forward.getPosture(envDoubleFail)).toBeNull();
+            assert.isTrue(Option.isNone(yield* store.getPin(envDoubleFail)));
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 5. In-flight legacy ensureForward probe against a plain-HTTP server that fails old_server
+          // MUST adopt a pin installed concurrently while the probe was pending (never return old_server).
+          const envConcurrentPin = EnvironmentId.make("env-concurrent-ensure-pin");
+          const concurrentCert = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const concurrentPin = computeCertPin(concurrentCert.certDer);
+          let markPlainProbeArrived!: () => void;
+          const plainProbeArrived = new Promise<void>((resolve) => {
+            markPlainProbeArrived = resolve;
+          });
+          let releasePlainProbe!: () => void;
+          const plainProbeGate = new Promise<void>((resolve) => {
+            releasePlainProbe = resolve;
+          });
+          const gatedPlainServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const sockets = new Set<NodeNet.Socket>();
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("error", () => {});
+                socket.resume();
+                socket.once("close", () => sockets.delete(socket));
+                markPlainProbeArrived();
+                void plainProbeGate.then(() => {
+                  if (socket.destroyed) return;
+                  // Reply with plain HTTP bytes so the TLS client classifies the socket as old_server.
+                  socket.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => {
+                  for (const s of sockets) s.destroy();
+                  return new Promise<void>((resolve) => srv.close(() => resolve()));
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensureFiber = yield* Effect.forkChild(
+              forward.ensureForward({
+                environmentId: envConcurrentPin,
+                remoteHttpBaseUrl: gatedPlainServer.origin,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-legacy-race")),
+              }),
+            );
+            yield* Effect.promise(() => plainProbeArrived);
+            // Concurrent pairing installs a pin while legacy ensureForward is still probing.
+            yield* store.savePin({
+              environmentId: envConcurrentPin,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(concurrentCert.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: concurrentPin,
+                  pqKem: true,
+                },
+              },
+            });
+            releasePlainProbe();
+            const ensured = yield* Fiber.join(ensureFiber);
+            expect(ensured.posture.pin).toBe(concurrentPin);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 6. Mixed-order concurrent claims:
+          // (a) B fails then A retains -> A is restored cleanly on disk and in memory.
+          // (b) A retains over an already-ratcheted pqKem:true pin (negotiating classical KEM),
+          //     then B fails -> A is restored with pqKem:true preserved (never cleared to false).
+          const envMixed = EnvironmentId.make("env-mixed-claims");
+          const codeMixed = "HJKLMNPQ23456789UVWX";
+          const certM0 = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certMA = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const certMB = generateSelfSignedTlsIdentity("ml-dsa-65");
+          const mixedBox = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envMixed,
+                identities: [certM0],
+                pairingCode: codeMixed,
+              }),
+            ),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          // Use CLASSICAL_ECDH_CURVE on bootstrap so claims negotiate pqKem:false against an existing pqKem:true store pin.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+            // Seed retained pqKem:true pin M0.
+            yield* store.savePin({
+              environmentId: envMixed,
+              entry: {
+                pin: {
+                  certDerBase64: Buffer.from(certM0.certDer).toString("base64"),
+                  alg: "ml-dsa-65",
+                  pin: computeCertPin(certM0.certDer),
+                  pqKem: true,
+                },
+              },
+            });
+
+            // (a) Claim A redeems, Claim B redeems, B rolls back FIRST, then A retains -> A wins with pqKem:true.
+            mixedBox.replaceIdentities([certMA]);
+            const claimA1 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            const redeemedA1 = yield* forward.redeemPairing({
+              forwardClaim: claimA1.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+            expect(redeemedA1.posture.pqKem).toBe(true);
+
+            mixedBox.replaceIdentities([certMB]);
+            const claimB1 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB1.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            yield* forward.finishForwardClaim(claimB1.forwardClaim!, false);
+            yield* forward.finishForwardClaim(claimA1.forwardClaim!, true);
+            const pinMA = computeCertPin(certMA.certDer);
+            expect(yield* forward.getPosture(envMixed)).toMatchObject({
+              pin: pinMA,
+              pqKem: true,
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envMixed)).pin).toMatchObject({
+              pin: pinMA,
+              pqKem: true,
+            });
+
+            // (b) Claim A2 redeems, Claim B2 redeems, A2 retains while B2 is pending, then B2 rolls back -> A2 wins with pqKem:true.
+            mixedBox.replaceIdentities([certM0]);
+            const claimA2 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimA2.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            mixedBox.replaceIdentities([certMB]);
+            const claimB2 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: mixedBox.origin,
+              pairingCode: codeMixed,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: claimB2.forwardClaim!,
+              pairingCode: codeMixed,
+            });
+
+            yield* forward.finishForwardClaim(claimA2.forwardClaim!, true);
+            yield* forward.finishForwardClaim(claimB2.forwardClaim!, false);
+            const pinM0 = computeCertPin(certM0.certDer);
+            expect(yield* forward.getPosture(envMixed)).toMatchObject({
+              pin: pinM0,
+              pqKem: true,
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envMixed)).pin).toMatchObject({
+              pin: pinM0,
+              pqKem: true,
+            });
+          }).pipe(
+            Effect.provide(makeDesktopLayers(baseDir, { ecdhCurveOverride: CLASSICAL_ECDH_CURVE })),
+          );
+
+          // 7. In-flight legacy ensureForward probe fails old_server after concurrent forgetEnvironment
+          // bumps epoch -> MUST fail closed with pin_missing (never return old_server).
+          const envEpochRace = EnvironmentId.make("env-ensure-epoch-race");
+          let markEpochProbeArrived!: () => void;
+          const epochProbeArrived = new Promise<void>((resolve) => {
+            markEpochProbeArrived = resolve;
+          });
+          let releaseEpochProbe!: () => void;
+          const epochProbeGate = new Promise<void>((resolve) => {
+            releaseEpochProbe = resolve;
+          });
+          const gatedEpochPlainServer = yield* Effect.acquireRelease(
+            Effect.promise(async () => {
+              const sockets = new Set<NodeNet.Socket>();
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("error", () => {});
+                socket.resume();
+                socket.once("close", () => sockets.delete(socket));
+                markEpochProbeArrived();
+                void epochProbeGate.then(() => {
+                  if (socket.destroyed) return;
+                  socket.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                });
+              });
+              await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+              const port = (srv.address() as NodeNet.AddressInfo).port;
+              return {
+                origin: `http://127.0.0.1:${port}`,
+                close: () => {
+                  for (const s of sockets) s.destroy();
+                  return new Promise<void>((resolve) => srv.close(() => resolve()));
+                },
+              };
+            }),
+            (srv) => Effect.promise(() => srv.close()),
+          );
+
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const fiber = yield* Effect.forkChild(
+              forward.ensureForward({
+                environmentId: envEpochRace,
+                remoteHttpBaseUrl: gatedEpochPlainServer.origin,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-epoch-race")),
+              }),
+            );
+            yield* Effect.promise(() => epochProbeArrived);
+            yield* forward.forgetEnvironment(envEpochRace);
+            releaseEpochProbe();
+            const err = yield* Fiber.join(fiber).pipe(Effect.flip);
+            expect(err.reason).toBe("pin_missing");
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+});

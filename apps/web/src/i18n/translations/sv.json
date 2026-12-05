@@ -9723,15 +9723,6 @@
   "a5d211c810f56b07": "Avböj",
   "481373fbd4042755": "Bara en session som hanterar åtkomst här kan svara på det här.",
   "474774458cbb272c": "Adress",
-  "89a68ae66d9266dc": "Den här appen har ingen adress som en annan dator kan nå. Ange dess https- eller Tailscale-adress.",
-  "890d9af4a3637219": [
-    "Den här appen har ingen adress till ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som en annan dator kan nå. Ange dess https- eller Tailscale-adress."
-  ],
   "7ebb23e6bf9b19e8": "Parkopplingskod",
   "e8235ebb43ad7228": "Skapa en länk på en dator: Inställningar → Delning och åtkomst → Auktoriserade klienter → Skapa länk, och klistra sedan in koden här.",
   "328711cef53afae8": [
@@ -22371,5 +22362,48 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "6d74eb6c2c8956ee": "Fäst TLS (PQC)",
+  "27c51f7ecd5a3d33": "Fäst TLS (PQ-nyckelutbyte, P-256)",
+  "977394631a2dcf86": "Fäst TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Fäst TLS (klassisk)",
+  "2e7904864cb7d053": "Fäst TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokal",
+  "67287dc43398c14f": "Okrypterad HTTP",
+  "2a35521e83ff88a1": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Bekräfta för att fortsätta över okrypterad HTTP eller uppgradera servern.",
+  "3b2261999af320ad": "Det gick inte att förbereda parkopplingssessionen för fäst TLS.",
+  "bb04312b046498eb": [
+    "Anslutningsprofilen ",
+    ["connectionId"],
+    " är inte en fäst TLS-anslutning."
+  ],
+  "9843b2b2467fc41f": "Den här fästa direktanslutningen kräver skrivbordsappens TLS-vidarebefordran.",
+  "7ad2ff585fd75947": "Den här servern stöder inte krypterade direktanslutningar på den här porten. Uppgradera servern eller anslut via HTTPS.",
+  "9ab9a6e90d79e822": "Inget fäst TLS-certifikat finns lagrat för den här miljön. Lägg till den igen för att para om.",
+  "4f13a4f09b271a94": "Den adressen autentiserade som en annan dator. Lägg till den som en egen miljö.",
+  "df21a53cab027d2d": "Det har gått mer än 15 minuter sedan den här parkopplingskoden användes första gången. Hämta en ny kod.",
+  "639fb5ad4639c210": "Servern kunde inte bevisa att den äger sitt TLS-certifikat. Återkalla parkopplingskoden och hämta en ny.",
+  "fa938e0d8edaa068": "Servern försökte nedgradera sin TLS-identitetsalgoritm. Anslutningen nekas.",
+  "710b06a835f1d254": "Serverns TLS-certifikat matchade inte det fästa certifikatet. Para igen om servern har återställts.",
+  "4094f00c601a8c12": "Servern förhandlade inte fram postkvantnyckelutbyte som krävs för denna fästa miljö.",
+  "60eaa942035a3ab7": "Nyckelfästning nekades eftersom TLS inte avslutades direkt på målservern.",
+  "b4bd3626db473a1d": ["Parkopplingen avvisades: ", ["message"]],
+  "c297114964218efd": "För många försök till nyckelfästning. Vänta en stund och försök igen.",
+  "1398818a601a7a29": "Den sparade filen med fästa TLS-nycklar är skadad. Ta bort pinned-tls-pins.json från din T3 Code-datamapp och parkoppla dina miljöer igen.",
+  "1ca82683dc18421d": "Operativsystemets säkra lagring är tillfälligt otillgänglig för fästa TLS-uppgifter. Om operativsystemets nyckelring återställdes, ta bort pinned-tls-pins.json från din T3 Code-datamapp och parkoppla igen.",
+  "aaf7a6c34cd0edf1": ["Kunde inte nå miljön via fäst TLS: ", ["message"]],
+  "93f2ecc3c0b4a063": "Fäst direkt-TLS är endast tillgängligt i skrivbordsappen.",
+  "46ce164d70524a99": "Den här noden använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Länka över okrypterad HTTP ändå? Din parkopplingskod och länkningstoken skickas i klartext.",
+  "d6feeb0c3b9fabec": "Den här appen har ingen adress som en annan dator kan nå. Ange dess adress (http:// eller https://).",
+  "8e566b84976f6697": [
+    "Den här appen har ingen adress till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som en annan dator kan nå. Ange dess adress (http:// eller https://)."
+  ],
+  "59cfa78a93ae2e07": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Anslut över okrypterad HTTP ändå? Din parkopplingskod och sessionstoken skickas i klartext.",
+  "6c2a35b57ff0593a": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Anslut över okrypterad HTTP ändå? Din parkopplingskod och åtkomsttoken skickas i klartext."
 }
