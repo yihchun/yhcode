@@ -282,7 +282,7 @@ import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
-import { makeCollaboratorRpcGate } from "./auth/CollaboratorRpcPolicy.ts";
+import { collaboratorAccessEnded, makeCollaboratorRpcGate } from "./auth/CollaboratorRpcPolicy.ts";
 import * as CollaboratorService from "./collaboration/CollaboratorService.ts";
 import {
   type IngressDecision,
@@ -4798,26 +4798,13 @@ export const layer = Layer.unwrap(
                   makeCollaboratorRpcGate(collaboratorId, access, collaborators),
               });
         // Revocation ends the session, and so the socket; turning sharing off ends it here.
-        const collaboratorAccessEnded =
+        const accessEnded =
           collaboratorId === undefined
             ? Effect.never
             : Option.match(collaborationServices, {
                 onNone: () => Effect.never,
-                onSome: ([, collaborators]) =>
-                  Effect.scoped(
-                    collaborators.subscribeChanges.pipe(
-                      Effect.flatMap((changes) =>
-                        changes.pipe(
-                          Stream.filter(
-                            (change) =>
-                              change.type !== "shares.updated" &&
-                              CollaboratorService.affectsCollaborator(collaboratorId)(change),
-                          ),
-                          Stream.runHead,
-                        ),
-                      ),
-                    ),
-                  ),
+                onSome: ([access, collaborators]) =>
+                  collaboratorAccessEnded(collaboratorId, access, collaborators),
               });
         const clientAnalyticsProps = readClientAnalyticsProps(request);
         yield* analytics.recordOwners(readClientOwners(request), "client");
@@ -4938,9 +4925,7 @@ export const layer = Layer.unwrap(
                     failEnvironmentInternal("internal_error", error),
                 }),
               ),
-            ).pipe(
-              Effect.raceFirst(collaboratorAccessEnded.pipe(Effect.as(HttpServerResponse.empty()))),
-            ),
+            ).pipe(Effect.raceFirst(accessEnded.pipe(Effect.as(HttpServerResponse.empty())))),
           () => sessions.markDisconnected(session.sessionId),
         );
       }).pipe(

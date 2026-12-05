@@ -26,6 +26,7 @@ import {
 } from "../collaboration/ThreadAccessService.ts";
 import {
   COLLABORATOR_RPC_POLICY,
+  collaboratorAccessEnded,
   type CollaboratorRpcRule,
   makeCollaboratorRpcGate,
   threadNotVisibleMessage,
@@ -44,10 +45,13 @@ const makeHarness = Effect.gen(function* () {
   const workspace = yield* Ref.make(sharedRoot);
   const changes = yield* PubSub.unbounded<CollaboratorChange>();
   const subscribed = yield* Deferred.make<void>();
+  // Whether Bob is let in at all: sharing on, no sign-out pending, not revoked.
+  const active = yield* Ref.make(true);
   const threadLevel = (threadId: ThreadId) =>
     threadId === sharedThread ? Ref.get(level) : Effect.succeed("none" as const);
   const layer = Layer.mergeAll(
     Layer.mock(ThreadAccessService)({
+      isActive: () => Ref.get(active),
       resolve: (_actor, threadId) => threadLevel(threadId),
       allows: (_actor, threadId, minimum) =>
         threadLevel(threadId).pipe(
@@ -95,7 +99,7 @@ const makeHarness = Effect.gen(function* () {
       ),
     }),
   );
-  return { level, writable, workspace, changes, subscribed, layer };
+  return { level, writable, workspace, changes, subscribed, active, layer };
 });
 
 const gateFor = Effect.gen(function* () {
@@ -154,6 +158,56 @@ it.effect("refuses a read-only collaborator everything that changes the host", (
     ]) {
       expect(allowed).not.toContain(method);
     }
+  }),
+);
+
+it.effect("refuses even unscoped calls once the collaborator is no longer let in", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const unscoped = Object.entries(COLLABORATOR_RPC_POLICY)
+      .filter(([, rule]) => rule === "open" || rule === "scoped")
+      .map(([method]) => method);
+    expect(unscoped.length).toBeGreaterThan(0);
+    for (const method of unscoped) {
+      expect(Exit.isSuccess(yield* Effect.exit(gate(method, probePayload, Effect.void)))).toBe(
+        true,
+      );
+    }
+    // Sharing turned off, with its sign-out cascade failed: the session row is still live.
+    yield* Ref.set(harness.active, false);
+    for (const method of unscoped) {
+      expect(Exit.isFailure(yield* Effect.exit(gate(method, probePayload, Effect.void)))).toBe(
+        true,
+      );
+    }
+  }),
+);
+
+it.effect("closes a socket whose collaborator was signed out before it listened", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    const ended = yield* ThreadAccessService.pipe(
+      Effect.flatMap((access) =>
+        CollaboratorService.pipe(
+          Effect.map((collaborators) => collaboratorAccessEnded(bob, access, collaborators)),
+        ),
+      ),
+      Effect.provide(harness.layer),
+    );
+    // Still let in: the socket stays open until a change that ends Bob's access.
+    const open = yield* Effect.forkChild(ended, { startImmediately: true });
+    yield* Deferred.await(harness.subscribed);
+    yield* PubSub.publish(harness.changes, {
+      type: "shares.updated",
+      threadId: sharedThread,
+      collaboratorIds: [bob],
+    });
+    yield* PubSub.publish(harness.changes, { type: "sharing.disabled" });
+    yield* Fiber.join(open);
+    // `sharing.disabled` went out before this socket subscribed, and the cascade failed.
+    yield* Ref.set(harness.active, false);
+    yield* ended;
   }),
 );
 

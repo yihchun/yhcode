@@ -435,6 +435,32 @@ const refusal = (method: string, message: string) =>
 export const threadNotVisibleMessage = "That thread does not exist or is not shared with you.";
 
 /**
+ * Completes when a collaborator's socket must close: a revoke, a sign-out or sharing turned off.
+ * Revocation ends the session too, but a failed cascade can leave its row live, and a change
+ * published between authenticating and subscribing went unheard, so this checks once after.
+ */
+export const collaboratorAccessEnded = (
+  collaboratorId: CollaboratorId,
+  access: ThreadAccessService["Service"],
+  collaborators: CollaboratorService["Service"],
+): Effect.Effect<void> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const changes = yield* collaborators.subscribeChanges;
+      if (!(yield* access.isActive(collaboratorId).pipe(Effect.orElseSucceed(() => false)))) {
+        return;
+      }
+      yield* changes.pipe(
+        Stream.filter(
+          (change) =>
+            change.type !== "shares.updated" && affectsCollaborator(collaboratorId)(change),
+        ),
+        Stream.runHead,
+      );
+    }),
+  );
+
+/**
  * Checks each request against the policy for a collaborator's session. A thread- or
  * folder-scoped call, streams included, then ends as soon as an unshare or revocation takes that
  * access away.
@@ -537,7 +563,18 @@ export const makeCollaboratorRpcGate = (
     }
     // Each rule's extractors were checked against its own method's payload above.
     const rule = COLLABORATOR_RPC_POLICY[method as WsRpcMethod] as CollaboratorRpcRule<never>;
-    if (rule === "open" || rule === "scoped") return effect;
+    // These check no thread or folder, but still only while this collaborator is let in at all.
+    if (rule === "open" || rule === "scoped") {
+      return access.isActive(collaboratorId).pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((active) =>
+          active
+            ? Effect.void
+            : Effect.fail(refusal(method, "Your access to this environment has ended.")),
+        ),
+        Effect.andThen(effect),
+      );
+    }
     if (rule === "owner_only") return Effect.fail(ownerOnly(method));
     const failedCheck = () => Effect.fail(refusal(method, "Failed to check your access."));
     return Effect.scoped(
