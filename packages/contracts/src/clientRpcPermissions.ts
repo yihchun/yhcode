@@ -173,11 +173,6 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
-  if (Object.hasOwn(COLLABORATOR_RPC_REQUIRED_SCOPES, method)) {
-    return [
-      COLLABORATOR_RPC_REQUIRED_SCOPES[method as keyof typeof COLLABORATOR_RPC_REQUIRED_SCOPES],
-    ];
-  }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
     : [];

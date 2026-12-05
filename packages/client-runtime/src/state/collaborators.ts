@@ -1,10 +1,16 @@
-import { COLLABORATOR_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  AuthAccessReadScope,
+  COLLABORATOR_WS_METHODS,
+  type EnvironmentId,
+  sessionGrantsScope,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { CollaboratorViewer } from "../collaboration.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createCommandPermissions } from "./commandPermissions.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import type { EnvironmentCatalogState } from "./connections.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
@@ -53,14 +59,24 @@ export function createCollaboratorEnvironmentAtoms<R, E>(
     ).pipe(Atom.withLabel(`environment-data:collaborators:viewer:${environmentId}`)),
   );
 
+  // Lists are queries, outside the command boundary, so they are not client-guarded RPCs.
+  const sessions = createEnvironmentSessionAtoms(runtime);
+  const canList = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make((get) => {
+      if (environmentId === null) return false;
+      const session = AsyncResult.getOrElse(
+        get(sessions.sessionStateAtom(environmentId)),
+        () => null,
+      );
+      return session !== null && sessionGrantsScope(session, AuthAccessReadScope);
+    }),
+  );
+
   return {
     viewer,
     list,
     /** Owner sessions with `access:read`; false on collaborator sessions and narrower owners. */
-    canList: (environmentId: EnvironmentId | null) =>
-      createCommandPermissions(runtime, COLLABORATOR_WS_METHODS.collaboratorsList).permissionAtom(
-        environmentId,
-      ),
+    canList,
     threadShares,
     create: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:collaborators:create",

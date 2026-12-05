@@ -135,11 +135,16 @@ describe("collaborator auth helpers", () => {
 
 describe("collaborator RPCs", () => {
   it("declares a scope for every method, with access:write to hand out access", () => {
+    const queries: ReadonlyArray<string> = [
+      COLLABORATOR_WS_METHODS.collaboratorsList,
+      COLLABORATOR_WS_METHODS.threadSharesList,
+    ];
     for (const method of Object.values(COLLABORATOR_WS_METHODS)) {
       expect(CollaboratorWsRpcGroup.requests.has(method)).toBe(true);
-      expect(clientRpcRequiredScopes(method, undefined)).toEqual([
-        COLLABORATOR_RPC_REQUIRED_SCOPES[method],
-      ]);
+      // A client-guarded method is denied outside the command boundary, which queries never cross.
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual(
+        queries.includes(method) ? [] : [COLLABORATOR_RPC_REQUIRED_SCOPES[method]],
+      );
     }
     for (const method of [
       COLLABORATOR_WS_METHODS.collaboratorsCreate,
