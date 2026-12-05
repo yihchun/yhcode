@@ -612,6 +612,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly mcpApproval?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
       readonly collaboratorId?: CollaboratorId;
+      readonly collaboratorSignOutGeneration?: number;
     }) => Effect.Effect<
       IssuedPairingLink,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -712,8 +713,6 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     /** How many times "revoke all others" has run since this server started. */
     readonly otherSessionRevocationCount: Effect.Effect<number>;
-    /** How many times any collaborator was signed out since this server started. */
-    readonly collaboratorRevocationCount: Effect.Effect<number>;
     readonly issueMcpClientSession: (input: {
       readonly principal: SessionStore.SessionPrincipal;
       readonly label: string;
@@ -728,10 +727,10 @@ export class EnvironmentAuth extends Context.Service<
        */
       readonly approvedAtRevocationCount?: number;
       /**
-       * `collaboratorRevocationCount` read before the sign-in was approved. A collaborator's
-       * session is refused when any collaborator was signed out since.
+       * The collaborator's sign-out generation on the code that approved the sign-in. The
+       * session is refused when the collaborator was signed out since.
        */
-      readonly approvedAtCollaboratorRevocationCount?: number;
+      readonly approvedAtCollaboratorSignOutGeneration?: number | undefined;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -752,7 +751,11 @@ export class EnvironmentAuth extends Context.Service<
       access: AuthMcpClientAccess,
       peerLink?: boolean,
     ) => Effect.Effect<
-      { readonly access: AuthMcpClientAccess; readonly principal: SessionStore.SessionPrincipal },
+      {
+        readonly access: AuthMcpClientAccess;
+        readonly principal: SessionStore.SessionPrincipal;
+        readonly collaboratorSignOutGeneration?: number;
+      },
       ServerAuthMcpApprovalCodeError | ServerAuthInternalError
     >;
     /** Ends a collaborator's sessions and unspent pairing codes, firing session invalidation. */
@@ -762,6 +765,15 @@ export class EnvironmentAuth extends Context.Service<
       { readonly sessions: number; readonly pairingLinks: number },
       ServerAuthInternalError
     >;
+    /**
+     * Runs these collaborators' revoke cascades in one transaction. Until one succeeds, no
+     * collaborator signs in, keeps a session, or gets a new code, whatever the sharing setting.
+     */
+    readonly signOutCollaborators: (
+      collaboratorIds: ReadonlyArray<CollaboratorId>,
+    ) => Effect.Effect<number, ServerAuthInternalError>;
+    /** Whether the last sign-out failed and none has succeeded since. */
+    readonly collaboratorSignOutPending: Effect.Effect<boolean>;
   }
 >()("t3/auth/EnvironmentAuth") {}
 
@@ -922,14 +934,20 @@ export const make = Effect.gen(function* () {
   const devAuth = resolveReusableDevAuth(config);
   // The server always provides settings; a test without them runs with sharing on.
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const collaboratorSharingEnabled = Option.match(settingsService, {
-    onNone: () => Effect.succeed(true),
-    onSome: (service) =>
-      service.getSettings.pipe(
-        Effect.map((settings) => settings.collaboratorSharingEnabled),
-        Effect.orElseSucceed(() => false),
-      ),
-  });
+  // A sign-out that failed keeps collaborators out until one succeeds, even after sharing is on.
+  const signOutPending = yield* Ref.make(false);
+  const collaboratorSharingEnabled = Effect.flatMap(Ref.get(signOutPending), (pending) =>
+    pending
+      ? Effect.succeed(false)
+      : Option.match(settingsService, {
+          onNone: () => Effect.succeed(true),
+          onSome: (service) =>
+            service.getSettings.pipe(
+              Effect.map((settings) => settings.collaboratorSharingEnabled),
+              Effect.orElseSucceed(() => false),
+            ),
+        }),
+  );
   /** While sharing is off, no collaborator credential signs in or keeps a session. */
   const refuseWhileSharingOff = <A extends { readonly collaboratorId?: CollaboratorId }>(
     session: A,
@@ -974,28 +992,54 @@ export const make = Effect.gen(function* () {
   });
 
   const sql = yield* SqlClient.SqlClient;
+  /** Refuses a credential minted before the collaborator's latest sign-out. */
+  const requireSignOutGeneration = (collaboratorId: CollaboratorId, generation: number) =>
+    collaborators.signOutGeneration(collaboratorId).pipe(
+      Effect.mapError((cause) => new ServerAuthCollaboratorLookupError({ cause })),
+      Effect.flatMap((current) =>
+        Option.contains(current, generation)
+          ? Effect.void
+          : Effect.fail(
+              new ServerAuthInvalidCredentialError({
+                diagnostic: "The collaborator was signed out before the sign-in finished.",
+              }),
+            ),
+      ),
+    );
+
   /**
    * Checks a collaborator and issues their session in one write transaction. Revoking one and
-   * turning sharing off write their cascades in one too, so a cascade either revokes the new
-   * session or commits first and this check refuses it.
+   * turning sharing off advance its sign-out generation and write their cascades in one too, so a
+   * cascade either revokes the new session or commits first and this check refuses it.
    */
   const issueAsPrincipal = <A, E>(
     collaboratorId: CollaboratorId | undefined,
     issue: Effect.Effect<A, E>,
+    signOutGeneration?: number,
   ): Effect.Effect<
     readonly [Effect.Success<ReturnType<typeof collaboratorSummaryField>>, A],
-    E | Effect.Error<ReturnType<typeof collaboratorSummaryField>>
+    | E
+    | Effect.Error<ReturnType<typeof collaboratorSummaryField>>
+    | Effect.Error<ReturnType<typeof requireSignOutGeneration>>
   > => {
-    const checked = Effect.all([collaboratorSummaryField(collaboratorId), issue]);
-    return collaboratorId === undefined
-      ? checked
-      : sql
-          .withTransaction(checked)
-          .pipe(
-            Effect.catchIf(SqlError.isSqlError, (cause) =>
-              Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
-            ),
-          );
+    if (collaboratorId === undefined) {
+      return Effect.all([collaboratorSummaryField(collaboratorId), issue]);
+    }
+    const checked = Effect.all([
+      collaboratorSummaryField(collaboratorId),
+      signOutGeneration === undefined
+        ? Effect.void
+        : requireSignOutGeneration(collaboratorId, signOutGeneration),
+    ]).pipe(
+      Effect.flatMap(([collaborator]) => Effect.map(issue, (a) => [collaborator, a] as const)),
+    );
+    return sql
+      .withTransaction(checked)
+      .pipe(
+        Effect.catchIf(SqlError.isSqlError, (cause) =>
+          Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
+        ),
+      );
   };
 
   const authenticateToken = (
@@ -1141,9 +1185,6 @@ export const make = Effect.gen(function* () {
   // Counts "revoke all others" runs. An exchange or sign-in approval that began before a run
   // issues its session here, under the lock the run holds, so it cannot leave a session behind.
   const otherSessionRevocations = yield* Ref.make(0);
-  // Counts collaborator sign-outs. An MCP code approved for a collaborator before one is refused
-  // at exchange; counting all of them keeps the check free of a per-collaborator map.
-  const collaboratorRevocations = yield* Ref.make(0);
   const issueUnlessOthersRevokedSince = <A, E>(since: number, issue: Effect.Effect<A, E>) =>
     Ref.get(otherSessionRevocations).pipe(
       Effect.flatMap((count): Effect.Effect<A, E | ServerAuthInvalidCredentialError> =>
@@ -1217,6 +1258,7 @@ export const make = Effect.gen(function* () {
           .pipe(
             Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
           ),
+        grant.collaboratorSignOutGeneration,
       ),
     );
     return {
@@ -1233,7 +1275,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label" | "collaboratorId"
+    "scopes" | "subject" | "label" | "collaboratorId" | "collaboratorSignOutGeneration"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1400,6 +1442,7 @@ export const make = Effect.gen(function* () {
                       (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
                     ),
                   ),
+                grant.collaboratorSignOutGeneration,
               );
               // A proof-key exchange holds the lock from before it spends its credential.
               const [collaborator, issuedSession] = yield* input?.proofKeyThumbprint
@@ -1445,6 +1488,9 @@ export const make = Effect.gen(function* () {
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
         ...(input?.collaboratorId ? { collaboratorId: input.collaboratorId } : {}),
+        ...(input?.collaboratorSignOutGeneration !== undefined
+          ? { collaboratorSignOutGeneration: input.collaboratorSignOutGeneration }
+          : {}),
       });
       return {
         id: issued.id,
@@ -1649,6 +1695,10 @@ export const make = Effect.gen(function* () {
     if (input.access !== undefined && input.purpose !== "peer-link") {
       return yield* new ServerAuthCollaboratorPairingError({ reason: "unsupported" });
     }
+    // Read before the sharing check: a sign-out that lands after it still refuses this code.
+    const signOutGeneration = yield* collaborators
+      .signOutGeneration(input.collaboratorId)
+      .pipe(Effect.mapError((cause) => new ServerAuthCollaboratorLookupError({ cause })));
     if (!(yield* collaboratorSharingEnabled)) {
       return yield* new ServerAuthCollaboratorPairingError({ reason: "disabled" });
     }
@@ -1668,19 +1718,20 @@ export const make = Effect.gen(function* () {
     if (scopes.length === 0) {
       return yield* new ServerAuthCollaboratorPairingError({ reason: "no_scopes" });
     }
-    return scopes;
+    return { scopes, signOutGeneration: Option.getOrElse(signOutGeneration, () => 0) };
   });
 
   const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
     "EnvironmentAuth.issuePairingCredential",
   )(function* (input) {
     const collaboratorId = input?.collaboratorId;
-    const scopes =
+    const collaborator =
       collaboratorId !== undefined
         ? yield* collaboratorPairingScopesFor({ ...input, collaboratorId })
-        : input?.access
-          ? mcpClientScopes(input.access)
-          : (input?.scopes ?? AuthStandardClientScopes);
+        : undefined;
+    const scopes =
+      collaborator?.scopes ??
+      (input?.access ? mcpClientScopes(input.access) : (input?.scopes ?? AuthStandardClientScopes));
     const issued = yield* createPairingLink({
       scopes,
       subject:
@@ -1689,7 +1740,9 @@ export const make = Effect.gen(function* () {
           : PAIRING_LINK_SUBJECT,
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
-      ...(collaboratorId !== undefined ? { collaboratorId } : {}),
+      ...(collaboratorId !== undefined && collaborator !== undefined
+        ? { collaboratorId, collaboratorSignOutGeneration: collaborator.signOutGeneration }
+        : {}),
       ...(input?.ttlMs !== undefined ? { ttl: Duration.millis(input.ttlMs) } : {}),
     });
     return {
@@ -2018,16 +2071,6 @@ export const make = Effect.gen(function* () {
     const collaboratorId =
       input.principal.kind === "collaborator" ? input.principal.collaboratorId : undefined;
     const issue = Effect.gen(function* () {
-      // A collaborator signed out between approval and exchange gets nothing.
-      if (
-        collaboratorId !== undefined &&
-        input.approvedAtCollaboratorRevocationCount !== undefined &&
-        input.approvedAtCollaboratorRevocationCount !== (yield* Ref.get(collaboratorRevocations))
-      ) {
-        return yield* new ServerAuthInvalidCredentialError({
-          diagnostic: "The collaborator was signed out before the sign-in finished.",
-        });
-      }
       const [, issued] = yield* issueAsPrincipal(
         collaboratorId,
         sessions
@@ -2045,6 +2088,8 @@ export const make = Effect.gen(function* () {
             client: { ...input.client, label: input.label, deviceType: "bot" },
           })
           .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause }))),
+        // A collaborator signed out between approval and exchange gets nothing.
+        input.approvedAtCollaboratorSignOutGeneration,
       );
       const session = {
         sessionId: issued.sessionId,
@@ -2086,6 +2131,9 @@ export const make = Effect.gen(function* () {
           : Effect.succeed({
               access: mcpApprovalLevel(grant.subject) ?? access,
               principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
+              ...(grant.collaboratorSignOutGeneration !== undefined
+                ? { collaboratorSignOutGeneration: grant.collaboratorSignOutGeneration }
+                : {}),
             }),
       ),
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
@@ -2094,7 +2142,9 @@ export const make = Effect.gen(function* () {
   const revokeByCollaboratorId: EnvironmentAuth["Service"]["revokeByCollaboratorId"] = Effect.fn(
     "EnvironmentAuth.revokeByCollaboratorId",
   )(function* (collaboratorId) {
-    yield* Ref.update(collaboratorRevocations, (count) => count + 1);
+    yield* collaborators
+      .advanceSignOutGeneration(collaboratorId)
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
     const pairingLinks = yield* bootstrapCredentials
       .revokeByCollaborator(collaboratorId)
       .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
@@ -2102,6 +2152,24 @@ export const make = Effect.gen(function* () {
       .revokeByCollaborator(collaboratorId)
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
     return { sessions: revokedSessions, pairingLinks };
+  });
+
+  const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.fn(
+    "EnvironmentAuth.signOutCollaborators",
+  )(function* (collaboratorIds) {
+    yield* Ref.set(signOutPending, true);
+    const revoked = yield* sql
+      .withTransaction(Effect.forEach(collaboratorIds, revokeByCollaboratorId))
+      .pipe(
+        Effect.catchIf(SqlError.isSqlError, (cause) =>
+          Effect.fail(new ServerAuthSessionRevocationError({ cause })),
+        ),
+      );
+    yield* Ref.set(signOutPending, false);
+    return revoked.reduce(
+      (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
+      0,
+    );
   });
 
   yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
@@ -2142,7 +2210,8 @@ export const make = Effect.gen(function* () {
     authenticateMcpClient,
     revokeMcpClientToken,
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
-    collaboratorRevocationCount: Ref.get(collaboratorRevocations),
+    signOutCollaborators,
+    collaboratorSignOutPending: Ref.get(signOutPending),
     issueMcpClientSession,
     consumeMcpApprovalCode,
     revokeByCollaboratorId,

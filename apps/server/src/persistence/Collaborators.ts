@@ -122,6 +122,13 @@ export class CollaboratorRepository extends Context.Service<
       readonly id: CollaboratorId;
       readonly revokedAt: string;
     }) => Effect.Effect<Result<"ok" | "not_found">, CollaboratorRepositoryError>;
+    /** Advanced by every sign-out; credentials minted at an earlier one are refused. */
+    readonly signOutGeneration: (
+      id: CollaboratorId,
+    ) => Effect.Effect<Option.Option<number>, CollaboratorRepositoryError>;
+    readonly advanceSignOutGeneration: (
+      id: CollaboratorId,
+    ) => Effect.Effect<void, CollaboratorRepositoryError>;
     readonly directoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
     /** For directory changes outside this table, such as the owner's display name. */
     readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorRepositoryError>;
@@ -279,6 +286,23 @@ export const make = Effect.gen(function* () {
         return Option.map(yield* findRow(id), toCollaborator);
       },
       Effect.mapError(toRepositoryError("getCollaborator")),
+    ),
+    signOutGeneration: Effect.fn("CollaboratorRepository.signOutGeneration")(
+      function* (id) {
+        const rows = yield* sql<{ readonly generation: number }>`
+          SELECT sign_out_generation AS "generation" FROM collaborators WHERE id = ${id}
+        `;
+        return Option.map(Option.fromNullishOr(rows[0]), (row) => row.generation);
+      },
+      Effect.mapError(toRepositoryError("readCollaboratorSignOutGeneration")),
+    ),
+    advanceSignOutGeneration: Effect.fn("CollaboratorRepository.advanceSignOutGeneration")(
+      function* (id) {
+        yield* sql`
+          UPDATE collaborators SET sign_out_generation = sign_out_generation + 1 WHERE id = ${id}
+        `;
+      },
+      Effect.mapError(toRepositoryError("advanceCollaboratorSignOutGeneration")),
     ),
     create: Effect.fn("CollaboratorRepository.create")(
       function* (input) {

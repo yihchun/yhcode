@@ -36,30 +36,57 @@ const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" })),
 );
 
-/** Runs once, the next time a session is about to be written. */
-const beforeNextIssue: { run: Effect.Effect<void> } = { run: Effect.void };
+/** A hook that runs once, the next time its point is reached. */
+const makeHook = () => {
+  const hook = { run: Effect.void as Effect.Effect<void> };
+  const take = Effect.suspend(() => {
+    const run = hook.run;
+    hook.run = Effect.void;
+    return run;
+  });
+  return Object.assign(hook, { take });
+};
+const beforeNextIssue = makeHook();
+const failNextCollaboratorRevoke = { failing: false };
 const layerSessionStoreWithHook = Layer.effect(
   SessionStore.SessionStore,
   Effect.gen(function* () {
     const store = yield* SessionStore.SessionStore;
     return SessionStore.SessionStore.of({
       ...store,
-      issue: (input) =>
+      issue: (input) => beforeNextIssue.take.pipe(Effect.andThen(store.issue(input))),
+      revokeByCollaborator: (collaboratorId) =>
         Effect.suspend(() => {
-          const hook = beforeNextIssue.run;
-          beforeNextIssue.run = Effect.void;
-          return hook;
-        }).pipe(Effect.andThen(store.issue(input))),
+          if (!failNextCollaboratorRevoke.failing)
+            return store.revokeByCollaborator(collaboratorId);
+          failNextCollaboratorRevoke.failing = false;
+          return Effect.die("session storage is unavailable");
+        }),
     });
   }),
 ).pipe(Layer.provide(SessionStore.layer));
+const beforeNextLinkInsert = makeHook();
+const afterNextConsume = makeHook();
+const layerPairingGrantStoreWithHooks = Layer.effect(
+  PairingGrantStore.PairingGrantStore,
+  Effect.gen(function* () {
+    const store = yield* PairingGrantStore.PairingGrantStore;
+    return PairingGrantStore.PairingGrantStore.of({
+      ...store,
+      issueOneTimeToken: (input) =>
+        beforeNextLinkInsert.take.pipe(Effect.andThen(store.issueOneTimeToken(input))),
+      consume: (credential, input) =>
+        store.consume(credential, input).pipe(Effect.tap(() => afterNextConsume.take)),
+    });
+  }),
+).pipe(Layer.provide(PairingGrantStore.layer));
 
 const layerEnvironmentAuthWithSettings = Layer.effect(
   EnvironmentAuth.EnvironmentAuth,
   EnvironmentAuth.make,
 ).pipe(
   Layer.provideMerge(Collaborators.layer),
-  Layer.provideMerge(PairingGrantStore.layer),
+  Layer.provideMerge(layerPairingGrantStoreWithHooks),
   Layer.provideMerge(layerSessionStoreWithHook),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -89,6 +116,17 @@ const addBob = (runtimeModeCeiling?: "auto") =>
 const revokeBobRow = Effect.gen(function* () {
   const repository = yield* Collaborators.CollaboratorRepository;
   yield* repository.revoke({ id: bob, revokedAt: "2026-12-02T00:00:00.000Z" });
+});
+
+/** Turns sharing off, signs collaborators out the way CollaboratorService does, and back on. */
+const sharingOffAndOn = Effect.gen(function* () {
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  return Effect.gen(function* () {
+    yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+    yield* auth.signOutCollaborators([bob]);
+    yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+  }).pipe(Effect.orDie);
 });
 
 const bearer = (token: string) =>
@@ -189,10 +227,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(approved).toEqual({
           access: "full-access",
           principal: { kind: "collaborator", collaboratorId: bob },
+          collaboratorSignOutGeneration: 0,
         });
 
         const issued = yield* auth.issueMcpClientSession({
           principal: approved.principal,
+          approvedAtCollaboratorSignOutGeneration: approved.collaboratorSignOutGeneration,
           label: "T3 Code · Bob's laptop",
           access: approved.access,
           peerLink: true,
@@ -377,6 +417,127 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             (yield* auth.listSessions()).filter((session) => session.collaboratorId === bob),
           ).toEqual([]);
         }
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("refuses a code minted across a sharing off-and-on that raced it", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        // The sharing check passed; the sign-out finishes and sharing returns before the insert.
+        beforeNextLinkInsert.run = yield* sharingOffAndOn;
+        const stale = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        expect(
+          (yield* Effect.flip(
+            auth.createBrowserSession(
+              stale.credential,
+              requestMetadata,
+              undefined,
+              COLLABORATOR_ACCESS_CAPABILITY,
+            ),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+
+        const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const signedIn = yield* auth.createBrowserSession(
+          fresh.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect(signedIn.response.collaborator?.id).toBe(bob);
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("issues no session for a code spent before a sharing off-and-on", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        const signIns = [
+          (credential: string) =>
+            auth
+              .createBrowserSession(
+                credential,
+                requestMetadata,
+                undefined,
+                COLLABORATOR_ACCESS_CAPABILITY,
+              )
+              .pipe(Effect.asVoid),
+          (credential: string) =>
+            auth
+              .exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata, {
+                capabilities: COLLABORATOR_ACCESS_CAPABILITY,
+              })
+              .pipe(Effect.asVoid),
+        ];
+        for (const signIn of signIns) {
+          const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+          afterNextConsume.run = yield* sharingOffAndOn;
+          expect((yield* Effect.flip(signIn(link.credential)))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* auth.listSessions()).filter((session) => session.collaboratorId === bob),
+          ).toEqual([]);
+        }
+
+        // An agent approved before the sign-out gets no session either.
+        const code = yield* auth.issuePairingCredential({
+          collaboratorId: bob,
+          access: "auto",
+          purpose: "peer-link",
+        });
+        const approved = yield* auth.consumeMcpApprovalCode(code.credential, "auto", true);
+        yield* yield* sharingOffAndOn;
+        expect(
+          (yield* Effect.flip(
+            auth.issueMcpClientSession({
+              principal: approved.principal,
+              approvedAtCollaboratorSignOutGeneration: approved.collaboratorSignOutGeneration,
+              label: "Bob's agent",
+              access: approved.access,
+              peerLink: true,
+              client: { deviceType: "bot" },
+            }),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("keeps collaborators out after a failed sign-out until one succeeds", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+
+        failNextCollaboratorRevoke.failing = true;
+        yield* Effect.exit(auth.signOutCollaborators([bob]));
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+        // Sharing is on, yet nothing a collaborator holds or asks for gets in.
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+        const refused = yield* Effect.flip(auth.issuePairingCredential({ collaboratorId: bob }));
+        expect(refused).toMatchObject({ _tag: "ServerAuthCollaboratorPairingError" });
+
+        yield* auth.signOutCollaborators([bob]);
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+        yield* auth.issuePairingCredential({ collaboratorId: bob });
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 

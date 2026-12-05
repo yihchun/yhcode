@@ -45,6 +45,7 @@ layer("fork:CollaboratorsAndThreadShares", (it) => {
       assert.deepStrictEqual(yield* runForkMigrations(), [
         "fork:PeerLinkKeyPins",
         "fork:CollaboratorsAndThreadShares",
+        "fork:CollaboratorSignOutGenerations",
       ]);
 
       const objects = yield* schemaObjects;
@@ -61,6 +62,8 @@ layer("fork:CollaboratorsAndThreadShares", (it) => {
         assert.isTrue(objects.has(name), name);
       }
       assert.include(yield* columns("auth_pairing_links"), "collaborator_id");
+      assert.include(yield* columns("auth_pairing_links"), "collaborator_sign_out_generation");
+      assert.include(yield* columns("collaborators"), "sign_out_generation");
       assert.include(yield* columns("auth_sessions"), "collaborator_id");
       assert.include(yield* columns("peer_environment_links"), "peer_collaborator_id");
       assert.deepStrictEqual(

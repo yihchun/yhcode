@@ -224,6 +224,35 @@ const collaboratorPairingLinksRefusedByOlderServers = {
   }),
 };
 
+const SIGN_OUT_GENERATION_COLUMNS = [
+  ["collaborators", "sign_out_generation", "INTEGER NOT NULL DEFAULT 0"],
+  ["auth_pairing_links", "collaborator_sign_out_generation", "INTEGER"],
+] as const;
+
+const missingSignOutGenerationColumns = Effect.gen(function* () {
+  const missing: Array<(typeof SIGN_OUT_GENERATION_COLUMNS)[number]> = [];
+  for (const entry of SIGN_OUT_GENERATION_COLUMNS) {
+    const columns = yield* columnNames(entry[0]);
+    if (columns !== undefined && !columns.has(entry[1])) missing.push(entry);
+  }
+  return missing;
+});
+
+/**
+ * Each sign-out of a collaborator advances its generation; a code or sign-in from an earlier one
+ * is refused, even when it raced the cascade that revokes them.
+ */
+const collaboratorSignOutGenerations = {
+  name: "fork:CollaboratorSignOutGenerations",
+  pending: missingSignOutGenerationColumns.pipe(Effect.map((missing) => missing.length > 0)),
+  run: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const [table, column, type] of yield* missingSignOutGenerationColumns) {
+      yield* sql.unsafe(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+  }),
+};
+
 /**
  * Idempotent fork-only schema additions applied outside `effect_sql_migrations`
  * so upstream integer migration IDs never collide when merging `upstream/main`.
@@ -232,6 +261,7 @@ const FORK_MIGRATIONS = [
   peerLinkKeyPins,
   collaboratorsAndThreadShares,
   collaboratorPairingLinksRefusedByOlderServers,
+  collaboratorSignOutGenerations,
 ];
 
 export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(function* () {

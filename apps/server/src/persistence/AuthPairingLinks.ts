@@ -50,6 +50,8 @@ export const AuthPairingLinkRecord = Schema.Struct({
   requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
   /** The collaborator a redeemed session acts as; null for the owner. */
   collaboratorId: Schema.NullOr(CollaboratorId),
+  /** The collaborator's sign-out generation when the code was minted; read on redemption only. */
+  collaboratorSignOutGeneration: Schema.optionalKey(Schema.Number),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 
@@ -63,6 +65,7 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
   collaboratorId: Schema.optionalKey(CollaboratorId),
+  collaboratorSignOutGeneration: Schema.optionalKey(Schema.Number),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -152,6 +155,7 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   connectApproved: Schema.Unknown,
   requestedClient: Schema.Unknown,
   collaboratorId: Schema.Unknown,
+  collaboratorSignOutGeneration: Schema.optionalKey(Schema.Unknown),
 });
 
 const decodeAuthPairingLinkDbRow = Schema.decodeUnknownEffect(AuthPairingLinkRecord);
@@ -227,6 +231,7 @@ export const make = Effect.gen(function* () {
           proof_key_thumbprint,
           requires_connect_approval,
           collaborator_id,
+          collaborator_sign_out_generation,
           created_at,
           expires_at,
           consumed_at,
@@ -242,6 +247,7 @@ export const make = Effect.gen(function* () {
           ${input.proofKeyThumbprint ?? (input.collaboratorId === undefined ? null : COLLABORATOR_LINK_PROOF_KEY)},
           ${input.requiresConnectApproval ? 1 : 0},
           ${input.collaboratorId ?? null},
+          ${input.collaboratorId === undefined ? null : (input.collaboratorSignOutGeneration ?? 0)},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -310,6 +316,8 @@ export const make = Effect.gen(function* () {
                 SELECT 1 FROM collaborators
                 WHERE collaborators.id = auth_pairing_links.collaborator_id
                   AND collaborators.revoked_at IS NULL
+                  AND collaborators.sign_out_generation
+                    = COALESCE(auth_pairing_links.collaborator_sign_out_generation, 0)
               )
               -- A client pairing link never signs an agent in at the MCP approval page.
               AND (${allowedSubject ?? null} IS NULL OR subject LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`})
@@ -333,7 +341,8 @@ export const make = Effect.gen(function* () {
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
           requested_client_json AS "requestedClient",
-          collaborator_id AS "collaboratorId"
+          collaborator_id AS "collaboratorId",
+          COALESCE(collaborator_sign_out_generation, 0) AS "collaboratorSignOutGeneration"
       `,
   });
 

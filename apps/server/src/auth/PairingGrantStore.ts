@@ -48,6 +48,8 @@ export interface BootstrapGrant {
   readonly expiresAt: DateTime.DateTime;
   /** The collaborator the redeemed session acts as; absent for the owner. */
   readonly collaboratorId?: CollaboratorId;
+  /** With `collaboratorId`: the collaborator's sign-out generation when the code was minted. */
+  readonly collaboratorSignOutGeneration?: number;
 }
 
 export class UnknownBootstrapCredentialError extends Schema.TaggedError<UnknownBootstrapCredentialError>()(
@@ -290,6 +292,7 @@ export class PairingGrantStore extends Context.Service<
       /** Spendable only after someone trusts `proofKeyThumbprint` as a T3 Connect device. */
       readonly requiresConnectApproval?: boolean;
       readonly collaboratorId?: CollaboratorId;
+      readonly collaboratorSignOutGeneration?: number;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
     /** A device's open or denied request, reused so retries keep one request and one code. */
     readonly findPendingConnect: (
@@ -553,6 +556,9 @@ const make = Effect.gen(function* () {
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
         ...(input?.collaboratorId ? { collaboratorId: input.collaboratorId } : {}),
+        ...(input?.collaboratorSignOutGeneration !== undefined
+          ? { collaboratorSignOutGeneration: input.collaboratorSignOutGeneration }
+          : {}),
         createdAt: now,
         expiresAt: expiresAt,
       })
@@ -732,7 +738,10 @@ const make = Effect.gen(function* () {
             : {}),
           expiresAt: consumed.value.expiresAt,
           ...(consumed.value.collaboratorId !== null
-            ? { collaboratorId: consumed.value.collaboratorId }
+            ? {
+                collaboratorId: consumed.value.collaboratorId,
+                collaboratorSignOutGeneration: consumed.value.collaboratorSignOutGeneration ?? 0,
+              }
             : {}),
         } satisfies BootstrapGrant;
       }

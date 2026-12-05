@@ -218,23 +218,18 @@ const make = Effect.gen(function* () {
   );
   /**
    * Runs each active collaborator's revoke cascade, keeping the collaborators and their shares:
-   * turning sharing back on means pairing devices again, not adding people again.
+   * turning sharing back on means pairing devices again, not adding people again. Until it
+   * succeeds, EnvironmentAuth keeps every collaborator out.
    */
-  const signOutAll = Effect.gen(function* () {
-    const active = [...(yield* Ref.get(directory)).collaborators.values()].filter(
-      (collaborator) => collaborator.revokedAt === undefined,
-    );
-    if (active.length === 0) return 0;
-    const revoked = yield* sql.withTransaction(
-      Effect.forEach(active, (collaborator) =>
-        environmentAuth.revokeByCollaboratorId(collaborator.id),
+  const signOutAll = Ref.get(directory).pipe(
+    Effect.flatMap((current) =>
+      environmentAuth.signOutCollaborators(
+        [...current.collaborators.values()]
+          .filter((collaborator) => collaborator.revokedAt === undefined)
+          .map((collaborator) => collaborator.id),
       ),
-    );
-    return revoked.reduce(
-      (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
-      0,
-    );
-  });
+    ),
+  );
 
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
   let previousSettings = Option.getOrUndefined(initialSettings);
@@ -262,6 +257,31 @@ const make = Effect.gen(function* () {
       );
       yield* bumpDirectoryVersion.pipe(Effect.ignore);
       yield* PubSub.publish(changesPubSub, { type: "sharing.disabled" });
+    }
+    // A sign-out that failed is retried before sharing comes back; if it fails again, sharing
+    // goes back off, so a restart signs everyone out instead of reviving their credentials.
+    if (
+      !previous.collaboratorSharingEnabled &&
+      settings.collaboratorSharingEnabled &&
+      (yield* environmentAuth.collaboratorSignOutPending)
+    ) {
+      yield* signOutAll.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("Could not sign collaborators out; collaborator sharing stays off.", {
+            cause,
+          }).pipe(
+            Effect.andThen(
+              serverSettings
+                .updateSettings({ collaboratorSharingEnabled: false })
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logError("Could not turn collaborator sharing back off.", { cause }),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      );
     }
     if (
       previous.ownerDisplayName !== settings.ownerDisplayName ||

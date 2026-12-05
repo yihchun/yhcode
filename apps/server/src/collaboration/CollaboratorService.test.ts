@@ -15,6 +15,8 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as EnvironmentAuthPolicy from "../auth/EnvironmentAuthPolicy.ts";
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -52,6 +54,43 @@ const layerFor = (collaboratorSharingEnabled: boolean) =>
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
   );
+
+/** How many collaborator sign-outs fail before one succeeds. */
+const signOutFailures = { remaining: 0 };
+const layerFlakySignOut = CollaboratorService.layer.pipe(
+  Layer.provideMerge(
+    Layer.effect(EnvironmentAuth.EnvironmentAuth, EnvironmentAuth.make).pipe(
+      Layer.provideMerge(Collaborators.layer),
+      Layer.provideMerge(PairingGrantStore.layer),
+      Layer.provideMerge(
+        Layer.effect(
+          SessionStore.SessionStore,
+          Effect.gen(function* () {
+            const store = yield* SessionStore.SessionStore;
+            return SessionStore.SessionStore.of({
+              ...store,
+              revokeByCollaborator: (collaboratorId) =>
+                Effect.suspend(() => {
+                  if (signOutFailures.remaining === 0) {
+                    return store.revokeByCollaborator(collaboratorId);
+                  }
+                  signOutFailures.remaining -= 1;
+                  return Effect.die("session storage is unavailable");
+                }),
+            });
+          }),
+        ).pipe(Layer.provide(SessionStore.layer)),
+      ),
+      Layer.provideMerge(EnvironmentAuthPolicy.layer),
+    ),
+  ),
+  Layer.provideMerge(settingsLayer(true)),
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
+);
 
 const metadata = { deviceType: "desktop" as const };
 const thread = ThreadId.make("thread:shared");
@@ -224,6 +263,55 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
         expect(fresh.credential).toBeTruthy();
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("keeps sharing off when a failed sign-out fails again as it comes back on", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "write_full" });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        const bearer = {
+          cookies: {},
+          headers: { authorization: `Bearer ${session.sessionToken}` },
+        };
+        const disabled = (count: number) =>
+          service.changes.pipe(
+            Stream.filter((change) => change.type === "sharing.disabled"),
+            Stream.take(count),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+
+        // Turning sharing off fails to sign Bob out, so he stays out even once it is back on.
+        signOutFailures.remaining = 2;
+        const firstOff = yield* disabled(1);
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+        yield* Fiber.join(firstOff);
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+
+        // The retry as sharing comes back fails too, so sharing goes back off; that sign-out
+        // succeeds and publishes the second `sharing.disabled`.
+        const revertedOff = yield* disabled(1);
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* Fiber.join(revertedOff);
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(false);
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        expect((yield* Effect.flip(auth.authenticateHttpRequest(bearer as never)))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        expect(fresh.collaboratorId).toBe(bob.id);
+      }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
     );
 
     it.effect("tracks direct shares from committed thread collaboration", () =>

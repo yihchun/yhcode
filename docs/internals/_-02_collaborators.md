@@ -24,8 +24,8 @@ builds on.
   principal beside their subject, not in it: a direct collaborator link keeps `one-time-token`
   (so DPoP renewal and managed policy still apply) and a Peer Link code keeps
   `mcp-approval:peer-link:<access>`, without `settings:write`. The MCP token exchange checks the
-  collaborator is still live and that no collaborator was signed out since approval, and
-  `authenticateMcpClient` applies their current runtime-mode ceiling on every call.
+  collaborator is still live and was not signed out since approval, and `authenticateMcpClient`
+  applies their current runtime-mode ceiling on every call.
 - **Refuse a collaborator's code before spending it.** Redemption fails without consuming the code
   when the client lacks `collaborator-access-v1` (it would show a collaborator the owner's
   controls), when the collaborator is revoked, or when a direct link is redeemed at the MCP
@@ -38,6 +38,13 @@ builds on.
   revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
   shares, so turning it back on revives no credential: devices pair again. A server that starts
   with sharing off runs the same cascade, in case the setting changed while it was down.
+- **A sign-out is a generation, not only a cascade.** The sharing switch lives in settings, outside
+  SQLite, so a check of it cannot be atomic with a write. Each sign-out advances the collaborator's
+  `sign_out_generation` in its cascade's transaction; a code records the generation read before the
+  sharing check, and redemption and session issuance compare it inside their transactions. A code
+  or sign-in that raced a sharing off-and-on is refused. Until a failed sign-out succeeds, no
+  collaborator gets in whatever the setting says; one that fails again as sharing comes back on
+  turns sharing back off, so a restart signs everyone out.
 - **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
   for a collaborator who was revoked or signed out by turning sharing off, is answered with
   `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their

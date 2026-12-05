@@ -202,7 +202,8 @@ interface PendingCode {
   /** Who the session acts as; a collaborator's Peer Link code makes it that collaborator. */
   readonly principal: SessionStore.SessionPrincipal;
   readonly approvedAtRevocationCount: number;
-  readonly approvedAtCollaboratorRevocationCount: number;
+  /** With a collaborator principal: its sign-out generation on the code that approved it. */
+  readonly approvedAtCollaboratorSignOutGeneration?: number;
   readonly expiresAtMs: number;
 }
 
@@ -453,7 +454,7 @@ const make = Effect.gen(function* () {
     access: AuthMcpClientAccess,
     principal: SessionStore.SessionPrincipal,
     approvedAtRevocationCount: number,
-    approvedAtCollaboratorRevocationCount: number,
+    approvedAtCollaboratorSignOutGeneration: number | undefined,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -469,7 +470,9 @@ const make = Effect.gen(function* () {
         access,
         principal,
         approvedAtRevocationCount,
-        approvedAtCollaboratorRevocationCount,
+        ...(approvedAtCollaboratorSignOutGeneration !== undefined
+          ? { approvedAtCollaboratorSignOutGeneration }
+          : {}),
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
       return next;
@@ -482,10 +485,9 @@ const make = Effect.gen(function* () {
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
-    const approvedAtCollaboratorRevocationCount =
-      yield* environmentAuth.collaboratorRevocationCount;
     let access = decision.access;
     let principal = SessionStore.OWNER_PRINCIPAL;
+    let approvedAtCollaboratorSignOutGeneration: number | undefined;
     if (decision._tag === "pairing-code") {
       // An approval code is for one app's sign-in, never for linking another environment.
       if (input.authorization.client.peerLink && parseMcpApprovalCode(decision.code)) {
@@ -510,6 +512,7 @@ const make = Effect.gen(function* () {
         );
       access = approved.access;
       principal = approved.principal;
+      approvedAtCollaboratorSignOutGeneration = approved.collaboratorSignOutGeneration;
     } else {
       const session = yield* approvingSession(input.request, input.authorization);
       if (
@@ -527,7 +530,7 @@ const make = Effect.gen(function* () {
       access,
       principal,
       approvedAtRevocationCount,
-      approvedAtCollaboratorRevocationCount,
+      approvedAtCollaboratorSignOutGeneration,
     );
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
@@ -596,7 +599,12 @@ const make = Effect.gen(function* () {
           client: deriveAuthClientMetadata({ request }),
           ...(isDirectTlsRequest(request) ? { directTls: true } : {}),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
-          approvedAtCollaboratorRevocationCount: pending.approvedAtCollaboratorRevocationCount,
+          ...(pending.approvedAtCollaboratorSignOutGeneration !== undefined
+            ? {
+                approvedAtCollaboratorSignOutGeneration:
+                  pending.approvedAtCollaboratorSignOutGeneration,
+              }
+            : {}),
         })
         .pipe(
           Effect.catch((cause) =>
