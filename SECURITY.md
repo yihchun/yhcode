@@ -60,6 +60,15 @@ at one of four levels. Only `read` is a security boundary:
   questions but not approve its tools), and records who sent each prompt. None of that holds against a malicious collaborator. Isolation
   from one needs a separate OS user, container or VM.
 
+The MCP fence on a shared or collaborator-made thread's agent is cosmetic. It
+keeps T3's own tools for pull requests, issues, other threads, projects and
+linked environments out of the agent's reach, so a teammate doesn't wander into
+them by accident. It is not a boundary: the agent keeps the device tools, and its
+shell runs as the host's OS user with the host's credentials (`gh`, `curl`, the
+filesystem). A way around the fence is not a finding. A collaborator's own MCP
+client, connected over a Peer Link, is different: it acts as the collaborator, so
+its tool list is enforced like the rest of their access.
+
 Unsharing, revoking and turning collaborator sharing off end the collaborator's
 open streams, sockets, downloads and MCP calls at once. Signed asset URLs minted
 for a collaborator are checked again on every use, unlike the owner's.
