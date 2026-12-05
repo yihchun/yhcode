@@ -812,6 +812,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onOpenToolDiff={ctx.onOpenToolDiff}
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
+              conversationThreadId={ctx.threadRef?.threadId}
             />
           ) : (
             <>
@@ -824,6 +825,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   environmentId={ctx.activeThreadEnvironmentId}
                   onImageExpand={expandImage}
                   source={ctx.turnItemSource}
+                  conversationThreadId={ctx.threadRef?.threadId}
                   showsViewedImage={Boolean(viewedImage)}
                 />
               ) : null}

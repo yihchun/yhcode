@@ -12448,6 +12448,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           const shownFiles = yield* projectionStore.getThreadShownAttachmentIds(targetThreadId);
           assert.include(shownFiles, fileOf(201));
           assert.notInclude(shownFiles, fileOf(100));
+          // Likewise an item's detail, asked of the fork.
+          const itemOf = (ordinal: number) =>
+            projectionStore.getTurnItem({
+              threadId: targetThreadId,
+              itemId: TurnItemId.make(`turn-item:${sourceThreadId}:${ordinal}`),
+            });
+          assert.equal((yield* itemOf(200))?.threadId, sourceThreadId);
+          assert.isNull(yield* itemOf(100));
           const bounded = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
             rowLimit: target.visibleTurnItems.length + 1,
           });

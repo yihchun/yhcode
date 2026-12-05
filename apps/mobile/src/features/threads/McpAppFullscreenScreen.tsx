@@ -123,7 +123,7 @@ function McpAppFullscreen({
     orchestrationEnvironment.turnItem({
       environmentId,
       input: {
-        threadId,
+        threadId: conversationThreadId,
         itemId,
         ...(params.revision === undefined ? {} : { revision: params.revision }),
       },

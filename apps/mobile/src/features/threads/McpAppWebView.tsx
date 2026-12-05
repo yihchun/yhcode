@@ -182,7 +182,11 @@ export function ThreadMcpApp(props: {
 
   const detailAtom = orchestrationEnvironment.turnItem({
     environmentId: props.environmentId,
-    input: { threadId: props.threadId, itemId: props.itemId, revision: props.revision },
+    input: {
+      threadId: props.conversationThreadId,
+      itemId: props.itemId,
+      revision: props.revision,
+    },
   });
   const toolInfo = useEnvironmentQuery(
     mcpAppEnvironment.toolInfoQuery({

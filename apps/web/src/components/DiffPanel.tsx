@@ -409,10 +409,20 @@ export default function DiffPanel({
     diffSelection.kind === "unstaged" ||
     diffSelection.kind === "commit";
   const toolCallItems = useQuietThreadVisibleTurnItems(toolCallSelection ? routeThreadRef : null);
+  // A fork shows its source's calls; a collaborator may hold only the fork, so a call this
+  // thread shows is asked of it.
+  const toolCallShownHere =
+    toolCallSelection !== null &&
+    toolCallItems.some(
+      (row) =>
+        row.sourceThreadId === toolCallSelection.threadId &&
+        row.sourceItemId === toolCallSelection.itemId,
+    );
   const toolCallDetail = useTurnItemDetail(
     toolCallSelection && routeThreadRef
       ? {
           ...resolveToolCallDiffTarget(toolCallSelection, toolCallItems),
+          ...(toolCallShownHere ? { threadId: routeThreadRef.threadId } : {}),
           environmentId: routeThreadRef.environmentId,
         }
       : null,

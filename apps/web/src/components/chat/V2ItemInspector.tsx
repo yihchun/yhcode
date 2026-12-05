@@ -5,6 +5,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
   ScopedThreadRef,
+  ThreadId,
 } from "@t3tools/contracts";
 import {
   fileSearchFailureText,
@@ -49,6 +50,8 @@ interface V2ItemInspectorProps {
   readonly onOpenToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
+  /** The thread showing the item; a collaborator may hold only it, not a fork's source. */
+  readonly conversationThreadId?: ThreadId | undefined;
 }
 
 function jsonWithWrapPoints(text: string): ReactNode {
@@ -129,6 +132,7 @@ function useFetchedTurnItem(
   projectedItem: OrchestrationV2ProjectedTurnItem,
   environmentId: EnvironmentId,
   source: TurnItemSource | undefined,
+  conversationThreadId: ThreadId | undefined,
   skip = false,
 ) {
   const gt = useGT();
@@ -138,7 +142,10 @@ function useFetchedTurnItem(
     fetches
       ? {
           environmentId,
-          threadId: projectedItem.sourceThreadId,
+          // Guest and linked views resolve details through their own source, by source thread.
+          threadId:
+            (source === undefined ? conversationThreadId : undefined) ??
+            projectedItem.sourceThreadId,
           itemId: projectedItem.sourceItemId,
           revision: turnItemDetailRevision(wireItem),
         }
@@ -214,9 +221,15 @@ export function FetchedToolOutput(props: {
   readonly environmentId: EnvironmentId;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
+  readonly conversationThreadId?: ThreadId | undefined;
   readonly showsViewedImage?: boolean;
 }) {
-  const { output } = useFetchedTurnItem(props.projectedItem, props.environmentId, props.source);
+  const { output } = useFetchedTurnItem(
+    props.projectedItem,
+    props.environmentId,
+    props.source,
+    props.conversationThreadId,
+  );
   return (
     <div className={cn("mt-1.5 space-y-1.5", monoClassName)}>
       <ToolOutputImages {...output} onImageExpand={props.onImageExpand} />
@@ -325,6 +338,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     props.projectedItem,
     props.environmentId,
     props.source,
+    props.conversationThreadId,
     streamsOutput,
   );
   const item = fetched.item;

@@ -16,6 +16,7 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   ProjectId,
+  ThreadId,
   ThreadPullRequestLink,
   VcsListRefsInput,
   VcsListRefsResult,
@@ -524,6 +525,8 @@ export function useTurnItemDetail(
   target: {
     readonly environmentId: EnvironmentId;
     readonly row: OrchestrationV2ProjectedTurnItem;
+    /** The thread showing the row; a collaborator may hold only it, not a fork's source. */
+    readonly shownThreadId: ThreadId | null;
   } | null,
 ) {
   return useEnvironmentQuery(
@@ -532,7 +535,7 @@ export function useTurnItemDetail(
       : orchestrationEnvironment.turnItem({
           environmentId: target.environmentId,
           input: {
-            threadId: target.row.sourceThreadId,
+            threadId: target.shownThreadId ?? target.row.sourceThreadId,
             itemId: target.row.sourceItemId,
             revision: turnItemDetailRevision(target.row.item),
           },

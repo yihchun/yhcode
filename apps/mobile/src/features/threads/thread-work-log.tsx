@@ -11,6 +11,7 @@ import {
 } from "./work-log-layout";
 import { QuestionAnswerHistory } from "./QuestionAnswerHistory";
 import { McpSignInSheet, type McpSignInTarget } from "./McpSignInSheet";
+import { ShownThreadContext } from "./shownThread";
 import { ThreadCommandOutput, useCommandOutputStreaming } from "./thread-command-output";
 import {
   getQuestionAnswerPreview,
@@ -26,6 +27,7 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { useIsFocused } from "@react-navigation/native";
 import {
+  use,
   useEffect,
   useId,
   useLayoutEffect,
@@ -955,6 +957,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const gt = useGT();
   const messages = useMessages();
   const openLinkedThread = useOpenLinkedThread();
+  const shownThreadId = use(ShownThreadContext);
   const readTarget = threadReadTarget(row.projectedItem.item, props.environmentId);
   const readRef = readTarget?.ref ?? null;
   const remoteRead = readRef !== null && readRef.environmentId !== props.environmentId;
@@ -999,7 +1002,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     row.projectedItem.item.type === "command_execution";
   const fetchedDetail = useTurnItemDetail(
     expanded && row.fetchesDetail && !streamsOutput
-      ? { environmentId: props.environmentId, row: row.projectedItem }
+      ? { environmentId: props.environmentId, row: row.projectedItem, shownThreadId }
       : null,
   );
   const failureItem = row.projectedItem.item;

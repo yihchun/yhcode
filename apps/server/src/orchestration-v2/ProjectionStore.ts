@@ -7216,17 +7216,47 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
 
+    /** An item the thread shows from a run-fork ancestor, under the history reader's rules. */
+    const inheritedTurnItemRow = Effect.fnUntraced(function* (
+      threadId: ThreadId,
+      itemId: TurnItemId,
+    ) {
+      const hides = historyHides("inherited");
+      for (const source of yield* inheritedHistorySources(threadId)) {
+        const [row] = yield* sql<{ payload_json: string }>`
+          SELECT item.payload_json
+          FROM orchestration_v2_projection_turn_items AS item
+          WHERE item.turn_item_id = ${itemId}
+            AND item.thread_id = ${source.threadId}
+            AND ${source.shows("item.run_id")}
+            AND NOT ${hides.run("item.run_id")}
+            AND NOT ${hides.undeliveredInput("item.run_id", "json_extract(item.payload_json, '$.messageId')")}
+        `;
+        if (row !== undefined) return { threadId: source.threadId, payload: row.payload_json };
+      }
+      return undefined;
+    });
+
     const getTurnItem: ProjectionStoreV2Shape["getTurnItem"] = ({ threadId, itemId }) =>
       sql<{ payload_json: string }>`SELECT payload_json
         FROM orchestration_v2_projection_turn_items
         WHERE turn_item_id = ${itemId} AND thread_id = ${threadId}`.pipe(
         Effect.flatMap((rows) =>
           rows[0] === undefined
-            ? Effect.succeed(null)
-            : decodeTurnItemPayload(rows[0].payload_json),
+            ? inheritedTurnItemRow(threadId, itemId)
+            : Effect.succeed({ threadId, payload: rows[0].payload_json }),
         ),
-        Effect.flatMap((item) => {
-          if (item?.type !== "notification" || item.detail?.trim() || item.runId === null) {
+        Effect.flatMap((row) =>
+          row === undefined
+            ? Effect.succeed(null)
+            : decodeTurnItemPayload(row.payload).pipe(
+                Effect.map((item) => ({ item, threadId: row.threadId })),
+              ),
+        ),
+        Effect.flatMap((found) => {
+          if (found === null) return Effect.succeed(null);
+          const { item, threadId: itemThreadId } = found;
+          if (item.type !== "notification" || item.detail?.trim() || item.runId === null) {
             return Effect.succeed(item);
           }
           const prefix = truncatedCommandNotificationPrefix(item);
@@ -7235,7 +7265,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           return sql<{ command: string }>`
             SELECT DISTINCT trim(json_extract(payload_json, '$.input'), ${JAVASCRIPT_TRIM_WHITESPACE}) AS command
             FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${threadId} AND run_id = ${item.runId}
+            WHERE thread_id = ${itemThreadId} AND run_id = ${item.runId}
               AND ordinal < ${item.ordinal} AND type = 'command_execution'
               AND provider_thread_id IS ${item.providerThreadId}
               AND substr(ltrim(json_extract(payload_json, '$.input'), ${JAVASCRIPT_TRIM_WHITESPACE}), 1, length(${prefix})) = ${prefix}
@@ -7310,16 +7340,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               WHERE hidden_run.run_id = ${sql.literal(runIdColumn)}
                 AND hidden_run.status = 'rolled_back'
             )`,
-      undeliveredInput: sql`EXISTS (
+      /** Columns of the row asked about: its run, and the message it carries if any. */
+      undeliveredInput: (runIdColumn: string, messageIdColumn: string) => sql`EXISTS (
         SELECT 1
         FROM orchestration_v2_projection_turn_items AS held
           INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
         JOIN orchestration_v2_projection_runs AS held_run ON held_run.run_id = held.run_id
-        WHERE held.run_id = message.run_id
+        WHERE held.run_id = ${sql.literal(runIdColumn)}
           AND held.type = 'user_message'
           AND json_valid(held.payload_json)
           AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
-          AND json_extract(held.payload_json, '$.messageId') = message.message_id
+          AND json_extract(held.payload_json, '$.messageId') = ${sql.literal(messageIdColumn)}
           AND json_extract(held_run.payload_json, '$.startedAt') IS NULL
           AND (
             held_run.status = 'cancelled'
@@ -7343,7 +7374,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const shown = (runIdColumn: string, isMessage = false) =>
         hides === undefined
           ? sql``
-          : sql`AND NOT ${hides.run(runIdColumn)}${isMessage ? sql` AND NOT ${hides.undeliveredInput}` : sql``}`;
+          : sql`AND NOT ${hides.run(runIdColumn)}${isMessage ? sql` AND NOT ${hides.undeliveredInput("message.run_id", "message.message_id")}` : sql``}`;
       const [messages, renders, answerFiles] = yield* Effect.all([
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
@@ -7466,6 +7497,59 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     );
 
     /**
+     * Each run-fork ancestor whose rows the thread shows, nearest first, whether or not it is
+     * deleted, with the reader's cutoff for them: an inherited run at or before the fork's run.
+     */
+    const inheritedHistorySources = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const sources: Array<{
+        readonly threadId: ThreadId;
+        readonly shows: (runIdColumn: string) => ReturnType<typeof runOrdinalBetween>;
+      }> = [];
+      const visited = new Set<ThreadId>([threadId]);
+      let fork = threadId;
+      for (;;) {
+        const [link] = yield* sql<{
+          source_thread_id: ThreadId;
+          through: number | null;
+          v1_import: number;
+        }>`
+          SELECT json_extract(fork.payload_json, '$.forkedFrom.threadId') AS source_thread_id,
+            fork_run.ordinal AS through,
+            COALESCE(json_extract(source.payload_json, '$.historyOrigin') = 'v1_import', 0)
+              AS v1_import
+          FROM orchestration_v2_projection_threads AS fork
+          JOIN orchestration_v2_projection_threads AS source
+            ON source.thread_id = json_extract(fork.payload_json, '$.forkedFrom.threadId')
+          LEFT JOIN orchestration_v2_projection_runs AS fork_run
+            ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
+            AND fork_run.thread_id = source.thread_id
+          WHERE fork.thread_id = ${fork}
+            AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
+            AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
+        `;
+        if (link === undefined || link.through === null || visited.has(link.source_thread_id)) {
+          break;
+        }
+        const through = link.through;
+        const v1Import = link.v1_import === 1 ? 1 : 0;
+        const runIds = encodeIdList(yield* getForkSourceRunIds(fork));
+        sources.push({
+          threadId: link.source_thread_id,
+          shows: (runIdColumn) => sql`(
+            ${sql.literal(runIdColumn)} IS NULL AND ${v1Import} = 1
+            OR (
+              ${sql.literal(runIdColumn)} IN (SELECT value FROM json_each(${runIds}))
+              AND ${runOrdinalBetween(runIdColumn, -1, through)}
+            )
+          )`,
+        });
+        visited.add(link.source_thread_id);
+        fork = link.source_thread_id;
+      }
+      return sources;
+    });
+
+    /**
      * Every file the thread displays: its own rows, a guest's waiting files, and each run-fork
      * ancestor's rows through the run the fork inherited, whether or not that ancestor is deleted.
      */
@@ -7488,50 +7572,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(message.value, '$.status') = 'pending'
           `;
           for (const row of guestFiles) ids.add(row.id);
-          const visited = new Set<ThreadId>([threadId]);
-          let fork = threadId;
-          for (;;) {
-            const [link] = yield* sql<{
-              source_thread_id: ThreadId;
-              through: number | null;
-              v1_import: number;
-            }>`
-              SELECT json_extract(fork.payload_json, '$.forkedFrom.threadId') AS source_thread_id,
-                fork_run.ordinal AS through,
-                COALESCE(json_extract(source.payload_json, '$.historyOrigin') = 'v1_import', 0)
-                  AS v1_import
-              FROM orchestration_v2_projection_threads AS fork
-              JOIN orchestration_v2_projection_threads AS source
-                ON source.thread_id = json_extract(fork.payload_json, '$.forkedFrom.threadId')
-              LEFT JOIN orchestration_v2_projection_runs AS fork_run
-                ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
-                AND fork_run.thread_id = source.thread_id
-              WHERE fork.thread_id = ${fork}
-                AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
-                AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
-            `;
-            if (link === undefined || link.through === null || visited.has(link.source_thread_id)) {
-              break;
-            }
-            const source = link.source_thread_id;
-            const through = link.through;
-            const v1Import = link.v1_import === 1 ? 1 : 0;
-            const runIds = encodeIdList(yield* getForkSourceRunIds(fork));
-            // The same cutoff the reader applies: an inherited run, at or before the fork's run.
-            const inherited = yield* attachmentIdsWhere(
-              source,
-              (runIdColumn) => sql`(
-                ${sql.literal(runIdColumn)} IS NULL AND ${v1Import} = 1
-                OR (
-                  ${sql.literal(runIdColumn)} IN (SELECT value FROM json_each(${runIds}))
-                  AND ${runOrdinalBetween(runIdColumn, -1, through)}
-                )
-              )`,
-              "inherited",
-            );
+          for (const source of yield* inheritedHistorySources(threadId)) {
+            const inherited = yield* attachmentIdsWhere(source.threadId, source.shows, "inherited");
             for (const id of inherited) ids.add(id);
-            visited.add(source);
-            fork = source;
           }
           return [...ids];
         },

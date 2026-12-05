@@ -142,7 +142,7 @@ export function McpAppFrame(props: {
 
   const detail = useTurnItemDetail({
     environmentId: props.environmentId,
-    threadId: props.threadId,
+    threadId: props.conversationThreadId,
     itemId: props.itemId,
     revision: props.revision,
   });

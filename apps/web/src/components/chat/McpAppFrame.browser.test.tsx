@@ -49,6 +49,7 @@ ${sizeChanged(777)}`;
 const REQUESTING_URL = `data:text/html,${encodeURIComponent(`<script>${HOST_REQUESTS}</script><iframe srcdoc="x"></iframe>`)}`;
 
 const asset = vi.hoisted(() => ({ html: "", threadIds: [] as Array<string | undefined> }));
+const details = vi.hoisted(() => ({ threadIds: [] as Array<string | undefined> }));
 const commands = vi.hoisted(() => ({ labels: [] as Array<string> }));
 const setup = (html: string) => {
   asset.html = html;
@@ -74,6 +75,14 @@ vi.mock(import("~/assets/longLivedAssetUrls"), () => ({
       expiresAt: Date.now() + 60 * 60_000,
     };
   },
+}));
+
+vi.mock(import("~/state/queries"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useTurnItemDetail: ((target: { readonly threadId: string } | null) => {
+    details.threadIds.push(target?.threadId);
+    return { data: undefined };
+  }) as never,
 }));
 
 import { McpAppFrame } from "./McpAppFrame";
@@ -223,6 +232,7 @@ describe("McpAppFrame", () => {
   it("signs an inherited app for the fork that shows it", async () => {
     setup(APP_HTML);
     asset.threadIds = [];
+    details.threadIds = [];
     await using screen = await render(
       <McpAppFrame
         environmentId={EnvironmentId.make("environment")}
@@ -240,7 +250,9 @@ describe("McpAppFrame", () => {
       />,
     );
     await expect.element(screen.getByTitle("Demo app")).toBeInTheDocument();
-    // A collaborator holding only the fork is signed the file for the fork, not its source.
+    // A collaborator holding only the fork is signed the file for the fork, not its source,
+    // and reads the app's call through the fork too.
     expect(new Set(asset.threadIds)).toEqual(new Set(["fork"]));
+    expect(new Set(details.threadIds)).toEqual(new Set(["fork"]));
   });
 });
