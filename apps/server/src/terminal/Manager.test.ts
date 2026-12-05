@@ -253,12 +253,16 @@ const historyLogPath = (logsDir: string, threadId = "thread-1") =>
 
 /** Records that the history at `historyPath` was written where `openInput` opens by default. */
 const recordHistoryFolder = (historyPath: string) =>
-  Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) =>
-    fs.writeFileString(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.realPath(process.cwd());
+    const info = yield* fs.stat(cwd);
+    const identity = `${info.dev}:${Option.getOrElse(info.ino, () => "")}/`;
+    yield* fs.writeFileString(
       historyPath.replace(/\.log$/, ".cwd"),
-      JSON.stringify({ cwd: process.cwd(), worktreePath: null }),
-    ),
-  );
+      JSON.stringify({ cwd, worktreePath: null, identity }),
+    );
+  });
 const histories = (names: ReadonlyArray<string>) => names.filter((name) => name.endsWith(".log"));
 
 interface CreateManagerOptions {
@@ -747,8 +751,8 @@ it.layer(
       yield* manager.open(openInput({ cwd: process.cwd() }));
       yield* manager.open(openInput({ cwd: process.cwd(), terminalId: "second" }));
       const seen: Array<ReadonlyArray<string>> = [];
-      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string }>) => {
-        seen.push(terminals.map((terminal) => terminal.cwd));
+      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) => {
+        seen.push(terminals.map((terminal) => terminal?.cwd ?? ""));
         return Effect.fail("refused" as const);
       };
       expect(
@@ -865,6 +869,65 @@ it.layer(
     }),
   );
 
+  it.effect("keeps a terminal where its folder's link pointed when it started", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const outside = path.join(baseDir, "outside");
+      const shared = path.join(baseDir, "shared");
+      const link = path.join(baseDir, "link");
+      yield* fs.makeDirectory(outside);
+      yield* fs.makeDirectory(shared);
+      yield* fs.symlink(outside, link);
+      const sharedReal = yield* fs.realPath(shared);
+      // As a collaborator's check does: the folder after symlinks, inside the shared one.
+      const insideShared = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        Effect.forEach(terminals, (terminal) =>
+          terminal === null ? Effect.succeed("") : fs.realPath(terminal.cwd),
+        ).pipe(
+          Effect.orDie,
+          Effect.flatMap((folders) =>
+            folders.every((folder) => folder === sharedReal)
+              ? Effect.void
+              : Effect.fail("refused" as const),
+          ),
+        );
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: link }));
+      ptyAdapter.processes[0]!.emitData("outside\n");
+
+      yield* fs.remove(link);
+      yield* fs.symlink(shared, link);
+      expect(
+        yield* manager
+          .write({ ...target, data: "ls\r" }, undefined, insideShared)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+      expect(ptyAdapter.processes[0]!.writes).toEqual([]);
+
+      yield* manager.close({ threadId: "thread-1" });
+      expect((yield* manager.open(openInput({ cwd: link }))).history).toBe("");
+      yield* manager.write({ ...target, data: "ls\r" }, undefined, insideShared);
+    }),
+  );
+
+  it.effect("neither replays nor locates a terminal whose checkout cannot be resolved", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const input = openInput({ worktreePath: `${baseDir}/missing` });
+      yield* manager.open(input);
+      const seen: Array<unknown> = [];
+      yield* manager.clear({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID }, (terminals) =>
+        Effect.sync(() => seen.push(...terminals)),
+      );
+      expect(seen).toEqual([null]);
+      ptyAdapter.processes[0]!.emitData("unplaced\n");
+      yield* manager.close({ threadId: "thread-1" });
+      expect((yield* manager.open(input)).history).toBe("");
+    }),
+  );
+
   it.effect("writes, resizes and clears only once its authorization accepts the session", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, getEvents } = yield* createManager();
@@ -872,8 +935,8 @@ it.layer(
       const pty = ptyAdapter.processes[0]!;
       const resizesBefore = pty.resizeCalls.length;
       const seen: Array<ReadonlyArray<string>> = [];
-      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string }>) => {
-        seen.push(terminals.map((terminal) => terminal.cwd));
+      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) => {
+        seen.push(terminals.map((terminal) => terminal?.cwd ?? ""));
         return Effect.fail("refused" as const);
       };
       const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };

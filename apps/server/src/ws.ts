@@ -1773,7 +1773,7 @@ export const layerWsRpc = (
                 terminals: ReadonlyArray<{
                   readonly cwd: string;
                   readonly worktreePath: string | null;
-                }>,
+                } | null>,
               ) =>
                 withCollaboration(
                   ThreadAccessService.ThreadAccessService.pipe(

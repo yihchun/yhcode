@@ -495,20 +495,22 @@ export type TerminalChangeSubscription = (
   terminalId: string | undefined,
 ) => Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
 
-/** Whether every one of these terminals still runs in the thread's workspace. */
+/** Whether every one of these terminals still runs in the thread's workspace; none never does. */
 export const terminalsInThreadWorkspace = (
   access: ThreadAccessService["Service"],
   threadId: ThreadId,
-  terminals: ReadonlyArray<StoredTerminalLocation>,
+  terminals: ReadonlyArray<StoredTerminalLocation | null>,
 ) =>
   Effect.forEach(terminals, (terminal) =>
-    Effect.zipWith(
-      access.threadWorkspaceContains(threadId, terminal.cwd),
-      terminal.worktreePath === null
-        ? Effect.succeed(true)
-        : access.isThreadWorkspace(threadId, terminal.worktreePath),
-      (inside, checkout) => inside && checkout,
-    ),
+    terminal === null
+      ? Effect.succeed(false)
+      : Effect.zipWith(
+          access.threadWorkspaceContains(threadId, terminal.cwd),
+          terminal.worktreePath === null
+            ? Effect.succeed(true)
+            : access.isThreadWorkspace(threadId, terminal.worktreePath),
+          (inside, checkout) => inside && checkout,
+        ),
   ).pipe(Effect.map((checks) => checks.every(Boolean)));
 
 export const terminalOutsideWorkspace = (method: string) =>
