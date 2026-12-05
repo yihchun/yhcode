@@ -40,6 +40,8 @@ const makeHarness = Effect.gen(function* () {
   const level = yield* Ref.make<EffectiveThreadAccess>("read");
   // Whether Bob may write in the shared folder; off for the read-only checks.
   const writable = yield* Ref.make(false);
+  // The shared thread's workspace, which the owner may move.
+  const workspace = yield* Ref.make(sharedRoot);
   const changes = yield* PubSub.unbounded<CollaboratorChange>();
   const subscribed = yield* Deferred.make<void>();
   const threadLevel = (threadId: ThreadId) =>
@@ -56,11 +58,14 @@ const makeHarness = Effect.gen(function* () {
                 ["read", "read_fork", "write_content", "write_full", "owner"].indexOf(minimum),
           ),
         ),
-      isThreadWorkspace: (_threadId, cwd) => Effect.succeed(cwd === sharedRoot),
+      isThreadWorkspace: (_threadId, cwd) =>
+        Ref.get(workspace).pipe(Effect.map((root) => cwd === root)),
       threadWorkspaceContains: (_threadId, path) =>
-        Effect.succeed(
-          (path === sharedRoot || path.startsWith(`${sharedRoot}/`)) &&
-            !path.startsWith(`${sharedRoot}/escape`),
+        Ref.get(workspace).pipe(
+          Effect.map(
+            (root) =>
+              (path === root || path.startsWith(`${root}/`)) && !path.startsWith(`${root}/escape`),
+          ),
         ),
       // `escape` stands for a link in the shared folder that resolves out of it.
       visibleRootFor: (_collaboratorId, path) =>
@@ -90,7 +95,7 @@ const makeHarness = Effect.gen(function* () {
       ),
     }),
   );
-  return { level, writable, changes, subscribed, layer };
+  return { level, writable, workspace, changes, subscribed, layer };
 });
 
 const gateFor = Effect.gen(function* () {
@@ -305,5 +310,43 @@ it.effect("starts a collaborator's terminal only inside its thread's workspace",
     expect(yield* open({ cwd: "/etc", worktreePath: sharedRoot })).toBe(false);
     expect(yield* open({ cwd: `${sharedRoot}/escape`, worktreePath: sharedRoot })).toBe(false);
     expect(yield* open({ cwd: "/etc" })).toBe(false);
+  }),
+);
+
+it.effect("ends an attached terminal when its thread's workspace moves", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.level, "write_content");
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const fiber = yield* Effect.forkChild(
+      gate(
+        "terminal.attach",
+        {
+          threadId: sharedThread,
+          terminalId: "t",
+          cwd: `${sharedRoot}/src`,
+          worktreePath: sharedRoot,
+        },
+        Effect.never,
+      ),
+    );
+    yield* Deferred.await(harness.subscribed);
+    // Admitted, and still open through a change that leaves its workspace alone.
+    yield* PubSub.publish(harness.changes, { type: "directory.updated", directoryVersion: 2 });
+    yield* PubSub.publish(harness.changes, {
+      type: "shares.updated",
+      threadId: sharedThread,
+      collaboratorIds: [bob],
+    });
+    yield* Effect.yieldNow;
+    expect(fiber.pollUnsafe()).toBeUndefined();
+    // The share is unchanged; only the project's root moved, which announces `shares.updated`.
+    yield* Ref.set(harness.workspace, "/work/moved");
+    yield* PubSub.publish(harness.changes, {
+      type: "shares.updated",
+      threadId: sharedThread,
+      collaboratorIds: [bob],
+    });
+    expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
   }),
 );

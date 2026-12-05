@@ -467,14 +467,20 @@ export const makeCollaboratorRpcGate = (
         return yield* refusal(method, "Your access to this thread does not allow that.");
       }
       const cwd = rule.cwd?.(input);
-      if (cwd != null && !(yield* access.isThreadWorkspace(threadId, cwd))) {
-        return yield* refusal(method, "That folder is not this thread's workspace.");
-      }
+      const isWorkspace =
+        cwd == null ? Effect.succeed(true) : access.isThreadWorkspace(threadId, cwd);
       const within = rule.within?.(input);
-      if (within !== undefined && !(yield* access.threadWorkspaceContains(threadId, within))) {
+      const isWithin =
+        within === undefined
+          ? Effect.succeed(true)
+          : access.threadWorkspaceContains(threadId, within);
+      if (!(yield* isWorkspace) || !(yield* isWithin)) {
         return yield* refusal(method, "That folder is not this thread's workspace.");
       }
-      return access.allows(actor, threadId, rule.thread);
+      // Moving the thread's workspace takes its folders away as surely as an unshare.
+      return Effect.all([access.allows(actor, threadId, rule.thread), isWorkspace, isWithin]).pipe(
+        Effect.map((checks) => checks.every(Boolean)),
+      );
     }
     const cwd = rule.cwd(input);
     if (rule.path === "read") {
@@ -520,10 +526,8 @@ export const makeCollaboratorRpcGate = (
     if (!(yield* belongs)) {
       return yield* refusal(method, "That folder is not this thread's workspace.");
     }
-    return Effect.zipWith(
-      writable,
-      access.allows(actor, forThreadId, "write_content"),
-      (a, b) => a && b,
+    return Effect.all([writable, access.allows(actor, forThreadId, "write_content"), belongs]).pipe(
+      Effect.map((checks) => checks.every(Boolean)),
     );
   });
 
