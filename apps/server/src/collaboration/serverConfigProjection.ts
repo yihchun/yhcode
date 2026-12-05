@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - A pure projection; a digest needs no service.
+import * as NodeCrypto from "node:crypto";
+
 import {
   DEFAULT_SERVER_SETTINGS,
   type ProviderInstanceConfigMap,
@@ -24,7 +27,16 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
   ...(provider.accentColor === undefined ? {} : { accentColor: provider.accentColor }),
   ...(provider.iconUrl === undefined ? {} : { iconUrl: provider.iconUrl }),
   ...(provider.badgeLabel === undefined ? {} : { badgeLabel: provider.badgeLabel }),
-  ...(provider.continuation === undefined ? {} : { continuation: provider.continuation }),
+  // The key names the provider's home folder; clients only compare keys, so a digest serves.
+  ...(provider.continuation === undefined
+    ? {}
+    : {
+        continuation: {
+          groupKey: NodeCrypto.createHash("sha256")
+            .update(provider.continuation.groupKey)
+            .digest("hex"),
+        },
+      }),
   ...(provider.showInteractionModeToggle === undefined
     ? {}
     : { showInteractionModeToggle: provider.showInteractionModeToggle }),

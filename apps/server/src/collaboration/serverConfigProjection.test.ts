@@ -35,6 +35,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
           workspaceId: "workspace-owner",
         },
         runtimePaths: { homePath: "/Users/owner/.codex", shadowHomePath: null },
+        continuation: { groupKey: "codex:home:/Users/owner/.codex" },
         models: [],
         slashCommands: [{ name: "review" }],
         skills: [{ name: "deploy", path: "/Users/owner/.codex/skills/deploy", enabled: true }],
@@ -82,6 +83,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
       models: [],
       slashCommands: [{ name: "review" }],
       skills: [{ name: "deploy", path: "deploy", enabled: true }],
+      continuation: { groupKey: expect.stringMatching(/^[0-9a-f]{64}$/) },
     },
   ]);
   expect(projected.settings.ownerDisplayName).toBe("Alice");
@@ -102,4 +104,30 @@ it("keeps the host's enabled instances on, so a shared thread's composer keeps i
     resolveProjectProviderInstanceEnabled(settings, null, ProviderInstanceId.make(instanceId));
   expect(enabled("devReplay")).toBe(true);
   expect(enabled("codex")).toBe(false);
+});
+
+it("keeps providers that share a home in one continuation group without naming the home", () => {
+  const provider = (instanceId: string, groupKey: string) => ({
+    instanceId,
+    driver: "claudeAgent",
+    enabled: true,
+    auth: {},
+    skills: [],
+    continuation: { groupKey },
+  });
+  const config = {
+    providers: [
+      provider("claude", "claude:home:/Users/owner/.claude"),
+      provider("claude-work", "claude:home:/Users/owner/.claude"),
+      provider("claude-other", "claude:home:/Users/owner/.claude-other"),
+    ],
+    observability: {},
+    settings: DEFAULT_SERVER_SETTINGS,
+  } as unknown as ServerConfig;
+  const [first, second, other] = projectServerConfigForCollaborator(config).providers.map(
+    (entry) => entry.continuation?.groupKey,
+  );
+  expect(first).toBe(second);
+  expect(first).not.toBe(other);
+  expect(first).not.toContain("/Users/owner");
 });
