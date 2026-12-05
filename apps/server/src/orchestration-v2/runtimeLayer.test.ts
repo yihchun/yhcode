@@ -1202,6 +1202,82 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
     }),
   );
 
+  it.effect("a fork shows what it inherits through its fork run, live parent or deleted", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const path = yield* Path.Path;
+      const projectId = ProjectId.make("shown-fork-project");
+      const sourceThreadId = ThreadId.make("shown-fork-source");
+      yield* projects.create({
+        commandId: CommandId.make("shown-fork-project"),
+        projectId,
+        title: "Shown family",
+        workspaceRoot: "/work/shown-fork",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("shown-fork-create"),
+        threadId: sourceThreadId,
+        projectId,
+        title: "Shown source",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const idOf = (page: { readonly pagePath: string }) => path.basename(page.pagePath, ".html");
+      const inherited = yield* writeHtmlRenderRun({
+        threadId: sourceThreadId,
+        key: "shown-inherited",
+        ordinal: 1,
+      });
+      const later = yield* writeHtmlRenderRun({
+        threadId: sourceThreadId,
+        key: "shown-later",
+        ordinal: 2,
+      });
+      const fork = (targetThreadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make(`shown-fork:${targetThreadId}`),
+          sourceThreadId,
+          targetThreadId,
+          sourcePoint: { type: "run", runId: inherited.runId },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      const [first, second] = [
+        ThreadId.make("shown-fork-first"),
+        ThreadId.make("shown-fork-second"),
+      ];
+      const shown = (threadId: ThreadId) =>
+        projections.getThreadShownAttachmentIds(threadId).pipe(Effect.map((ids) => new Set(ids)));
+      yield* fork(first);
+      const fromLiveParent = yield* shown(first);
+      assert.isTrue(fromLiveParent.has(idOf(inherited)));
+      assert.isFalse(fromLiveParent.has(idOf(later)));
+
+      // Each of two live forks still shows the page after their parent is deleted.
+      yield* fork(second);
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("shown-fork-delete-source"),
+        threadId: sourceThreadId,
+      });
+      for (const threadId of [first, second]) {
+        const ids = yield* shown(threadId);
+        assert.isTrue(ids.has(idOf(inherited)), threadId);
+        assert.isFalse(ids.has(idOf(later)), threadId);
+      }
+      assert.isTrue((yield* shown(sourceThreadId)).has(idOf(later)));
+    }),
+  );
+
   it.effect("deleted sources keep the html_render pages any live fork shows", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;

@@ -445,19 +445,14 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Every file the thread shows: its own, ones a live fork also shows, and ones kept for it from a
-   * deleted fork source. Matched exactly, since an id's thread segment is shared by colliding ids.
+   * Every file the thread shows, inherited ones included. Matched exactly, since an id's thread
+   * segment is shared by colliding ids.
    */
-  const shownAttachmentIds = Effect.fnUntraced(
-    function* (threadId: ThreadId) {
-      const [own, released] = yield* Effect.all([
-        projections.getThreadAttachmentIds(threadId, { includeShownByLiveFork: true }),
-        projections.getThreadAttachmentIds(threadId),
-      ]);
-      return new Set([...own, ...released]);
-    },
-    Effect.mapError((cause) => new ThreadAccessError({ cause })),
-  );
+  const shownAttachmentIds = (threadId: ThreadId) =>
+    projections.getThreadShownAttachmentIds(threadId).pipe(
+      Effect.map((ids): ReadonlySet<string> => new Set(ids)),
+      Effect.mapError((cause) => new ThreadAccessError({ cause })),
+    );
 
   /**
    * What a collaborator's prompt may carry: files this thread already shows or that this command

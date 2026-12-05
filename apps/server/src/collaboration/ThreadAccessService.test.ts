@@ -247,7 +247,7 @@ const layerAccess = (
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         findThread: (id) => Effect.succeed(byId.get(id) ?? null),
-        getThreadAttachmentIds: (id) => Effect.succeed(shownFiles.get(id) ?? []),
+        getThreadShownAttachmentIds: (id) => Effect.succeed(shownFiles.get(id) ?? []),
         listLiveNestedThreads: () =>
           Effect.succeed(
             threads.flatMap((entry) =>

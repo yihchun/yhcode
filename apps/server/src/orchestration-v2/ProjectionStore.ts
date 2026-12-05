@@ -590,6 +590,10 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     options?: { readonly includeShownByLiveFork?: boolean },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  /** Files the thread displays, inherited ones included; what a reader of it may open. */
+  readonly getThreadShownAttachmentIds: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   readonly getThreadHistoryPage: (
     threadId: ThreadId,
     cursor: string,
@@ -7289,10 +7293,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ), -1) BETWEEN ${from} AND ${through}
     `;
 
-    const runAttachmentIds = Effect.fn("ProjectionStore.runAttachmentIds")(function* (
+    const runAttachmentIds = (threadId: ThreadId, from: number, through: number) =>
+      attachmentIdsWhere(threadId, (runIdColumn) => runOrdinalBetween(runIdColumn, from, through));
+
+    const attachmentIdsWhere = Effect.fn("ProjectionStore.attachmentIdsWhere")(function* (
       threadId: ThreadId,
-      from: number,
-      through: number,
+      runFilter: (runIdColumn: string) => ReturnType<typeof runOrdinalBetween>,
     ) {
       const [messages, renders, answerFiles] = yield* Effect.all([
         sql<{ id: string }>`
@@ -7300,7 +7306,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       FROM orchestration_v2_projection_messages AS message,
         json_each(message.payload_json, '$.attachments') AS attachment
       WHERE message.thread_id = ${threadId}
-        AND ${runOrdinalBetween("message.run_id", from, through)}
+        AND ${runFilter("message.run_id")}
     `,
         sql<{ payload_json: string }>`
       SELECT item.payload_json
@@ -7310,7 +7316,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND (item.payload_json LIKE '%htmlRender%'
           OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
           OR item.payload_json LIKE '%preview_recording_stop%')
-        AND ${runOrdinalBetween("item.run_id", from, through)}
+        AND ${runFilter("item.run_id")}
     `,
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
@@ -7319,7 +7325,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         json_each(question.value) AS attachment
       WHERE item.thread_id = ${threadId}
         AND item.type = 'user_input_request'
-        AND ${runOrdinalBetween("item.run_id", from, through)}
+        AND ${runFilter("item.run_id")}
     `,
       ]);
       return [
@@ -7411,6 +7417,75 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       (effect, threadId) =>
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
+
+    /**
+     * Every file the thread displays: its own rows, a guest's waiting files, and each run-fork
+     * ancestor's rows through the run the fork inherited, whether or not that ancestor is deleted.
+     */
+    const getThreadShownAttachmentIds: ProjectionStoreV2Shape["getThreadShownAttachmentIds"] =
+      Effect.fn("ProjectionStore.getThreadShownAttachmentIds")(
+        function* (threadId) {
+          const ids = new Set(yield* runAttachmentIds(threadId, -1, Number.MAX_SAFE_INTEGER));
+          const guestFiles = yield* sql<{ id: string }>`
+            SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+            FROM orchestration_v2_projection_threads AS thread,
+              json_each(thread.payload_json, '$.guestShare.messages') AS message,
+              json_each(message.value, '$.attachments') AS attachment
+            WHERE thread.thread_id = ${threadId}
+              AND json_extract(message.value, '$.status') = 'pending'
+          `;
+          for (const row of guestFiles) ids.add(row.id);
+          const visited = new Set<ThreadId>([threadId]);
+          let fork = threadId;
+          for (;;) {
+            const [link] = yield* sql<{
+              source_thread_id: ThreadId;
+              through: number | null;
+              v1_import: number;
+            }>`
+              SELECT json_extract(fork.payload_json, '$.forkedFrom.threadId') AS source_thread_id,
+                fork_run.ordinal AS through,
+                COALESCE(json_extract(source.payload_json, '$.historyOrigin') = 'v1_import', 0)
+                  AS v1_import
+              FROM orchestration_v2_projection_threads AS fork
+              JOIN orchestration_v2_projection_threads AS source
+                ON source.thread_id = json_extract(fork.payload_json, '$.forkedFrom.threadId')
+              LEFT JOIN orchestration_v2_projection_runs AS fork_run
+                ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
+                AND fork_run.thread_id = source.thread_id
+              WHERE fork.thread_id = ${fork}
+                AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
+                AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
+            `;
+            if (link === undefined || link.through === null || visited.has(link.source_thread_id)) {
+              break;
+            }
+            const source = link.source_thread_id;
+            const through = link.through;
+            const v1Import = link.v1_import === 1 ? 1 : 0;
+            const runIds = encodeIdList(yield* getForkSourceRunIds(fork));
+            // The same cutoff the reader applies: an inherited run, at or before the fork's run.
+            const inherited = yield* attachmentIdsWhere(
+              source,
+              (runIdColumn) => sql`(
+                ${sql.literal(runIdColumn)} IS NULL AND ${v1Import} = 1
+                OR (
+                  ${sql.literal(runIdColumn)} IN (SELECT value FROM json_each(${runIds}))
+                  AND ${runOrdinalBetween(runIdColumn, -1, through)}
+                )
+              )`,
+            );
+            for (const id of inherited) ids.add(id);
+            visited.add(source);
+            fork = source;
+          }
+          return [...ids];
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+          ),
+      );
 
     const getMessagesById = Effect.fn("ProjectionStore.getMessagesById")(
       function* (threadId: ThreadId, messageIds: ReadonlyArray<MessageId>) {
@@ -10742,6 +10817,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
+      getThreadShownAttachmentIds: readOnReader(getThreadShownAttachmentIds),
     } satisfies ProjectionStoreV2Shape;
   }),
 );
