@@ -1148,7 +1148,10 @@ export const make = Effect.gen(function* () {
   const reconcileCheckedOutRef = Effect.fn("VcsStatusBroadcaster.reconcileCheckedOutRef")(
     function* (cwd: string) {
       if (!detailedSubscribers.has(cwd)) return;
-      if ((yield* getCachedStatus(cwd))?.remote) {
+      // Only a subscriber that asked for remote status may send a forge lookup on the host's
+      // credentials; a passive one, such as a collaborator's, keeps the cached remote.
+      const remoteDemand = (yield* SynchronizedRef.get(pollersRef)).has(cwd);
+      if (remoteDemand && (yield* getCachedStatus(cwd))?.remote) {
         yield* refreshRemoteStatus(cwd, { refreshUpstream: false });
       } else {
         yield* refreshLocalStatusCore(cwd);

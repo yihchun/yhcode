@@ -2111,6 +2111,53 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("a terminal checkout under only passive subscribers sends no PR lookup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const gitDir = yield* fs.makeTempDirectoryScoped({ prefix: "vcs-head-watch-" });
+      const headPath = path.join(gitDir, "HEAD");
+      yield* fs.writeFileString(headPath, "ref: refs/heads/main\n");
+      const state = {
+        currentLocalStatus: { ...baseLocalStatus, isDefaultRef: true, refName: "main" },
+        currentRemoteStatus: remoteStatusWithPr as VcsStatusRemoteResult | null,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+        headPath,
+      };
+
+      yield* Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        // A cached remote, as an owner's earlier read leaves behind.
+        yield* broadcaster.getStatus({ cwd: "/repo" });
+        const remoteCalls = state.remoteStatusCalls;
+        const subscribed = yield* Deferred.make<void>();
+        const checkedOut = yield* Deferred.make<void>();
+        yield* Stream.runForEach(
+          broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }),
+          (event) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(subscribed, undefined);
+              if (event._tag === "localUpdated" && event.local.refName === "repro") {
+                yield* Deferred.succeed(checkedOut, undefined);
+              }
+            }),
+        ).pipe(Effect.forkScoped);
+        yield* Deferred.await(subscribed);
+
+        state.currentLocalStatus = { ...baseLocalStatus, isDefaultRef: false, refName: "repro" };
+        const lockPath = path.join(gitDir, "HEAD.lock");
+        yield* fs.writeFileString(lockPath, "ref: refs/heads/repro\n");
+        yield* fs.rename(lockPath, headPath);
+        yield* Deferred.await(checkedOut);
+
+        assert.equal(state.remoteStatusCalls, remoteCalls);
+      }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("a terminal checkout updates branch-only subscribers without full status", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
