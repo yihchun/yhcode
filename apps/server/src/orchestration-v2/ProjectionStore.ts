@@ -7296,10 +7296,54 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const runAttachmentIds = (threadId: ThreadId, from: number, through: number) =>
       attachmentIdsWhere(threadId, (runIdColumn) => runOrdinalBetween(runIdColumn, from, through));
 
+    /**
+     * The history reader's hiding (`createOrchestrationV2TurnItemVisibility`): queued input that
+     * never reached the provider, and a thread's own rolled-back runs. A fork keeps source runs
+     * rolled back after it was made, and a thread's live queue still shows its queued input.
+     */
+    const historyHides = (shownAs: "local" | "inherited") => ({
+      run: (runIdColumn: string) =>
+        shownAs === "inherited"
+          ? sql`0`
+          : sql`EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS hidden_run
+              WHERE hidden_run.run_id = ${sql.literal(runIdColumn)}
+                AND hidden_run.status = 'rolled_back'
+            )`,
+      undeliveredInput: sql`EXISTS (
+        SELECT 1
+        FROM orchestration_v2_projection_turn_items AS held
+          INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+        JOIN orchestration_v2_projection_runs AS held_run ON held_run.run_id = held.run_id
+        WHERE held.run_id = message.run_id
+          AND held.type = 'user_message'
+          AND json_valid(held.payload_json)
+          AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
+          AND json_extract(held.payload_json, '$.messageId') = message.message_id
+          AND json_extract(held_run.payload_json, '$.startedAt') IS NULL
+          AND (
+            held_run.status = 'cancelled'
+            OR ${shownAs === "inherited" ? 1 : 0} = 1 AND (
+              held_run.status = 'queued'
+              OR held_run.status = 'rolled_back' AND EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
+                WHERE attempt.run_id = held_run.run_id AND attempt.status = 'cancelled'
+              )
+            )
+          )
+      )`,
+    });
+
     const attachmentIdsWhere = Effect.fn("ProjectionStore.attachmentIdsWhere")(function* (
       threadId: ThreadId,
       runFilter: (runIdColumn: string) => ReturnType<typeof runOrdinalBetween>,
+      shownAs?: "local" | "inherited",
     ) {
+      const hides = shownAs === undefined ? undefined : historyHides(shownAs);
+      const shown = (runIdColumn: string, isMessage = false) =>
+        hides === undefined
+          ? sql``
+          : sql`AND NOT ${hides.run(runIdColumn)}${isMessage ? sql` AND NOT ${hides.undeliveredInput}` : sql``}`;
       const [messages, renders, answerFiles] = yield* Effect.all([
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
@@ -7307,6 +7351,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         json_each(message.payload_json, '$.attachments') AS attachment
       WHERE message.thread_id = ${threadId}
         AND ${runFilter("message.run_id")}
+        ${shown("message.run_id", true)}
     `,
         sql<{ payload_json: string }>`
       SELECT item.payload_json
@@ -7317,6 +7362,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
           OR item.payload_json LIKE '%preview_recording_stop%')
         AND ${runFilter("item.run_id")}
+        ${shown("item.run_id")}
     `,
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
@@ -7326,6 +7372,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       WHERE item.thread_id = ${threadId}
         AND item.type = 'user_input_request'
         AND ${runFilter("item.run_id")}
+        ${shown("item.run_id")}
     `,
       ]);
       return [
@@ -7425,7 +7472,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const getThreadShownAttachmentIds: ProjectionStoreV2Shape["getThreadShownAttachmentIds"] =
       Effect.fn("ProjectionStore.getThreadShownAttachmentIds")(
         function* (threadId) {
-          const ids = new Set(yield* runAttachmentIds(threadId, -1, Number.MAX_SAFE_INTEGER));
+          const ids = new Set(
+            yield* attachmentIdsWhere(
+              threadId,
+              (runIdColumn) => runOrdinalBetween(runIdColumn, -1, Number.MAX_SAFE_INTEGER),
+              "local",
+            ),
+          );
           const guestFiles = yield* sql<{ id: string }>`
             SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
             FROM orchestration_v2_projection_threads AS thread,
@@ -7474,6 +7527,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND ${runOrdinalBetween(runIdColumn, -1, through)}
                 )
               )`,
+              "inherited",
             );
             for (const id of inherited) ids.add(id);
             visited.add(source);

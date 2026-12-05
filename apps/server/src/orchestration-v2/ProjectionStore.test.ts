@@ -12384,6 +12384,41 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           text: "delivered steer",
           inputIntent: "queued_turn",
         });
+        const fileOf = (ordinal: number) => `held-queue-${heldStatus}-${ordinal}`;
+        for (const [runId, ordinal] of [
+          [heldRunId, 100],
+          [answeredRunId, 201],
+        ] as const) {
+          yield* projectionStore.apply({
+            id: EventId.make(`event:${sourceThreadId}:message:${ordinal}`),
+            type: "message.updated",
+            threadId: sourceThreadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make(`message:${sourceThreadId}:${ordinal}`),
+              threadId: sourceThreadId,
+              runId,
+              nodeId: null,
+              role: "user",
+              text: String(ordinal),
+              attachments: [
+                {
+                  type: "image",
+                  id: fileOf(ordinal),
+                  name: "shown.png",
+                  mimeType: "image/png",
+                  sizeBytes: 5,
+                },
+              ],
+              streaming: false,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        }
         yield* createThread(targetThreadId);
         // Enough local turns for a turn-limited window to count inherited rows in SQL.
         for (let index = 0; index < THREAD_HISTORY_PAGE_POLICY.maxUserTurns; index += 1) {
@@ -12409,6 +12444,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             limit: target.visibleTurnItems.length + 1,
           });
           assert.deepEqual(page.items, target.visibleTurnItems);
+          // A collaborator holding only the fork may open what it shows, not the held input.
+          const shownFiles = yield* projectionStore.getThreadShownAttachmentIds(targetThreadId);
+          assert.include(shownFiles, fileOf(201));
+          assert.notInclude(shownFiles, fileOf(100));
           const bounded = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
             rowLimit: target.visibleTurnItems.length + 1,
           });
@@ -12436,9 +12475,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
 
         yield* assertForkHidesHeldInput();
+        // The source's own queue still shows its waiting input; cancelled input shows nowhere.
+        const sourceFiles = () => projectionStore.getThreadShownAttachmentIds(sourceThreadId);
+        assert.equal((yield* sourceFiles()).includes(fileOf(100)), heldStatus === "queued");
         // Forks keep rolled-back source history, but still not undelivered input.
         yield* applyRun(answeredRunId, 2, "rolled_back");
         yield* assertForkHidesHeldInput();
+        assert.notInclude(yield* sourceFiles(), fileOf(201));
         // Rollback also takes cancelled runs, and overwrites the status that hid their input.
         if (heldStatus === "cancelled") {
           yield* applyRun(heldRunId, 1, "rolled_back");
