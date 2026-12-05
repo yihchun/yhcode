@@ -2312,6 +2312,7 @@
   "a74cb03733de05dd": "T3 Connect 返回了错误",
   "9cb566bb725d2984": [["host"], " 的隧道仍在设置中"],
   "57dea97fc7fb406f": [["host"], " 尚未开启 T3 Connect"],
+  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
   "ec84381209552a7a": [["host"], " 的隧道离线"],
   "ff7dd3aab2eb7853": ["隧道正常，但 ", ["host"], " 上的 T3 Code 没有响应"],
   "d5e292bd317ce0f5": [["host"], " 上的 T3 Code 返回了异常响应"],
@@ -2356,6 +2357,11 @@
   "5aa542d96a0586e4": "请稍等片刻。T3 Code 会自动重试。",
   "da20a85d67fc4a71": "请等几分钟。T3 Code 会自动重试。",
   "e3f82d69d5f4af68": "如果仍然失败，请复制诊断信息并反馈。",
+  "c132d996a2747dda": [
+    "The owner of ",
+    ["host"],
+    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+  ],
   "22c061bbf746d551": ["请确认 ", ["host"], " 未休眠，且 T3 Code 正在运行。"],
   "39eb7a38b5f05efa": [
     ["host"],
@@ -2396,6 +2402,7 @@
   "6a7eefcdebd51956": "环境凭据无效。",
   "f5ab5f07f6647836": ["连接配置 ", ["connectionId"], " 不可用。"],
   "1b71a62f4551088c": ["连接凭据 ", ["connectionId"], " 不可用。"],
+  "0c6351625399f2eb": "Your access to this environment ended.",
   "14c3786a3f156c23": [
     "此地址现在运行的是另一个 T3 Code 安装（",
     ["actual"],
@@ -2432,6 +2439,7 @@
   "783fe8721ae775b4": ["连接失败。原因：", ["error"]],
   "9dbe8b76006179c9": "连接失败",
   "d6cc08524015978e": "等待批准",
+  "9547d15a5f00f09d": "Access ended",
   "1519e7e4a83d00bb": "连接失败，正在重新连接…",
   "279a88b41264b2ee": "此客户端无法使用 pull request 路由偏好设置。",
   "6321741d2a855181": "此环境没有已保存的连接端点。",
@@ -10628,9 +10636,11 @@
   "bc57fdef2cf44507": [["environment"], " 服务器"],
   "b83f5703f97a76a1": "服务器",
   "d64269d2c1506700": "隐藏这个服务器的会话。可在“环境”设置中重新开启。",
+  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
   "b06850d51cab5711": [["environment"], " 正在等待批准此设备"],
   "a6528cf818473317": [["environment"], " 正在重新连接"],
   "03f60bfa49fac05f": [["environment"], " 已离线"],
+  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
   "231ebd12f91c2ba1": "立即重试",
   "79be67c8885af022": "重新连接",
   "48ce6c77a1a4c1a7": ["无法更新 ", ["environment"], " 服务器"],

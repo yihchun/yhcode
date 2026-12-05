@@ -58,4 +58,6 @@ active connections stay manageable without extending the credential's lifetime.
   [cache view](../../packages/client-runtime/src/connection/actor.ts) partitioned by that
   principal; the owner's view is the bare store. Read `EnvironmentCacheStore` inside that scope:
   a reader outside it sees only the owner's rows. Pairing as another principal replaces the old
-  routes rather than adding a route beside them.
+  routes rather than adding a route beside them. When the host ends a collaborator's access, the
+  connection blocks with `failureCause: "access_ended"` and the shell state drops its rows and
+  clears that principal's cache, so a revoked collaborator does not keep browsing stale threads.

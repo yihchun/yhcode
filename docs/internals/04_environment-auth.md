@@ -153,6 +153,11 @@ model.
   revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
   shares, so turning it back on revives no credential: devices pair again. A server that starts
   with sharing off runs the same cascade, in case the setting changed while it was down.
+- **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
+  for a collaborator who was revoked or signed out by turning sharing off, is answered with
+  `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their
+  client says their access ended instead of "offline". Any other refused credential, including a
+  forged one, gets the generic `invalid_credential`.
 - **The linking side never reuses a collaborator's link.** A link that acts as a peer's
   collaborator records `peer_collaborator_id` and is replaced by each new code, which may act as
   someone else. Peer-link client pairing refuses any collaborator caller.

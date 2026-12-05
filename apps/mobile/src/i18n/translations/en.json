@@ -6893,6 +6893,7 @@
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
   "57dea97fc7fb406f": ["T3 Connect is not turned on for ", ["host"]],
+  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
   "ec84381209552a7a": [["host"], "'s tunnel is offline"],
   "ff7dd3aab2eb7853": ["Tunnel works, but T3 Code on ", ["host"], " did not answer"],
   "d5e292bd317ce0f5": ["T3 Code on ", ["host"], " sent an unexpected answer"],
@@ -6943,6 +6944,11 @@
   "5aa542d96a0586e4": "Wait a minute. T3 Code retries on its own.",
   "da20a85d67fc4a71": "Wait a few minutes. T3 Code retries on its own.",
   "e3f82d69d5f4af68": "If it keeps failing, copy the diagnostics and report it.",
+  "c132d996a2747dda": [
+    "The owner of ",
+    ["host"],
+    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+  ],
   "22c061bbf746d551": ["Make sure ", ["host"], " is awake and T3 Code is running on it."],
   "39eb7a38b5f05efa": [
     "A VPN or Tailscale exit node on ",
@@ -6987,6 +6993,7 @@
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "f5ab5f07f6647836": ["Connection profile ", ["connectionId"], " is unavailable."],
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
+  "0c6351625399f2eb": "Your access to this environment ended.",
   "14c3786a3f156c23": [
     "This address now runs a different T3 Code install (",
     ["actual"],
@@ -7039,6 +7046,7 @@
   "783fe8721ae775b4": ["Connection failed. Reason: ", ["error"]],
   "9dbe8b76006179c9": "Connection failed",
   "d6cc08524015978e": "Waiting for approval",
+  "9547d15a5f00f09d": "Access ended",
   "1519e7e4a83d00bb": "Failed to connect. Reconnecting...",
   "279a88b41264b2ee": "Pull request routing preferences are unavailable on this client.",
   "6321741d2a855181": "This environment does not have a saved connection endpoint.",
@@ -10813,6 +10821,7 @@
   "5aecefdf7630f733": "Tap to scan",
   "230a7de3117292db": "Or use the managed relay",
   "5883004554464d02": "Close environments",
+  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
   "83a931e05f64c696": ["Link several machines to ", ["environment"], "…"],
   "613383a88d730855": "Link several environments",
   "9a39c49efb0558f8": [

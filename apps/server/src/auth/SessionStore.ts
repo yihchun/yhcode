@@ -171,6 +171,8 @@ export class SessionTokenRevokedError extends Schema.TaggedError<SessionTokenRev
   {
     sessionId: AuthSessionId,
     revokedAt: Schema.DateTimeUtc,
+    /** The collaborator a verified token acted as, so the client can be told their access ended. */
+    collaboratorId: Schema.optionalKey(CollaboratorId),
   },
 ) {
   override get message(): string {
@@ -974,6 +976,7 @@ const make = Effect.gen(function* () {
         return yield* new SessionTokenRevokedError({
           sessionId: claims.sid,
           revokedAt: row.value.revokedAt,
+          ...(sameCollaborator(claims.cid, row.value) ? collaboratorField(row.value) : {}),
         });
       }
       if (!sameCollaborator(claims.cid, row.value)) {
@@ -1066,6 +1069,7 @@ const make = Effect.gen(function* () {
         return yield* new SessionTokenRevokedError({
           sessionId: claims.sid,
           revokedAt: row.value.revokedAt,
+          ...(sameCollaborator(claims.cid, row.value) ? collaboratorField(row.value) : {}),
         });
       }
       if (!sameCollaborator(claims.cid, row.value)) {

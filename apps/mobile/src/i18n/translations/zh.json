@@ -6383,6 +6383,7 @@
   "a74cb03733de05dd": "T3 Connect 返回了错误",
   "9cb566bb725d2984": [["host"], " 的隧道仍在设置中"],
   "57dea97fc7fb406f": [["host"], " 尚未开启 T3 Connect"],
+  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
   "ec84381209552a7a": [["host"], " 的隧道离线"],
   "ff7dd3aab2eb7853": ["隧道正常，但 ", ["host"], " 上的 T3 Code 没有响应"],
   "d5e292bd317ce0f5": [["host"], " 上的 T3 Code 返回了异常响应"],
@@ -6427,6 +6428,11 @@
   "5aa542d96a0586e4": "请稍等片刻。T3 Code 会自动重试。",
   "da20a85d67fc4a71": "请等几分钟。T3 Code 会自动重试。",
   "e3f82d69d5f4af68": "如果仍然失败，请复制诊断信息并反馈。",
+  "c132d996a2747dda": [
+    "The owner of ",
+    ["host"],
+    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+  ],
   "22c061bbf746d551": ["请确认 ", ["host"], " 未休眠，且 T3 Code 正在运行。"],
   "39eb7a38b5f05efa": [
     ["host"],
@@ -6466,6 +6472,7 @@
   "6a7eefcdebd51956": "环境凭据无效。",
   "f5ab5f07f6647836": ["连接配置 ", ["connectionId"], " 不可用。"],
   "1b71a62f4551088c": ["连接凭据 ", ["connectionId"], " 不可用。"],
+  "0c6351625399f2eb": "Your access to this environment ended.",
   "14c3786a3f156c23": [
     "此地址现在运行的是另一个 T3 Code 安装（",
     ["actual"],
@@ -6501,6 +6508,7 @@
   "783fe8721ae775b4": ["连接失败。原因：", ["error"]],
   "9dbe8b76006179c9": "连接失败",
   "d6cc08524015978e": "等待批准",
+  "9547d15a5f00f09d": "Access ended",
   "1519e7e4a83d00bb": "连接失败，正在重新连接…",
   "279a88b41264b2ee": "此客户端无法使用 pull request 路由偏好设置。",
   "6321741d2a855181": "此环境没有已保存的连接端点。",
@@ -10057,6 +10065,7 @@
   "5aecefdf7630f733": "轻点以扫描",
   "230a7de3117292db": "或使用托管中继",
   "5883004554464d02": "关闭环境",
+  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
   "83a931e05f64c696": ["将多台机器关联到 ", ["environment"], "…"],
   "613383a88d730855": "关联多个环境",
   "9a39c49efb0558f8": ["无法检查哪些机器已关联，因此暂时无法选择：", ["error"]],

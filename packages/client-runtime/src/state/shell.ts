@@ -29,6 +29,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import { isCollaboratorAccessEnded } from "../connection/errors.ts";
 import { connectionProjectionPhase, type PreparedConnection } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
@@ -1151,8 +1152,40 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       ),
     ),
   );
+  // A collaborator whose access ended must not keep seeing the host's threads, here or after a
+  // reload. Held under the persistence lock so a save already under way cannot write them back.
+  const dropRowsForEndedAccess = Effect.gen(function* () {
+    yield* setDisconnected;
+    yield* Ref.set(latestLive, Option.none());
+    yield* Ref.set(origin, undefined);
+    pendingLinkRows = new Set();
+    yield* persistenceLock
+      .withPermit(
+        Effect.suspend(() => {
+          lastPersisted = undefined;
+          return cache.clear(environmentId);
+        }),
+      )
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not clear a collaborator's cached shell.").pipe(
+            Effect.annotateLogs({ environmentId, ...safeErrorLogAttributes(error) }),
+          ),
+        ),
+      );
+    yield* SubscriptionRef.update(state, (current) => ({
+      ...EMPTY_SHELL_STATE,
+      generation: current.generation,
+    }));
+  });
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((connectionState) => {
+      if (
+        connectionState.phase === "blocked" &&
+        isCollaboratorAccessEnded(connectionState.lastFailure)
+      ) {
+        return dropRowsForEndedAccess;
+      }
       switch (connectionProjectionPhase(connectionState)) {
         case "synchronizing":
           return Effect.gen(function* () {

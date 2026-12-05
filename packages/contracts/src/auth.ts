@@ -726,6 +726,11 @@ export const AuthSessionState = Schema.Struct({
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
   /** Present only on a collaborator's session; owner sessions omit it. */
   collaborator: Schema.optionalKey(CollaboratorSessionSummary),
+  /**
+   * On an unauthenticated answer: the credential was this host's own, for a collaborator whose
+   * access ended (revoked, or sharing turned off). A credential this host never signed omits it.
+   */
+  collaboratorAccessEnded: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

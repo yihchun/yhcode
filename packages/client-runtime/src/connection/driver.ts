@@ -17,7 +17,7 @@ import type {
   PreparedConnection,
 } from "./model.ts";
 import { ConnectionBlockedError, ConnectionTransientError } from "./model.ts";
-import { isHostCredentialRefusal } from "./errors.ts";
+import { collaboratorAccessEndedError, isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
@@ -294,14 +294,16 @@ export const make = Effect.gen(function* () {
           Effect.option,
           Effect.flatMap((session) =>
             Effect.fail(
-              Option.exists(session, (state) => !state.authenticated)
-                ? new ConnectionBlockedError({
-                    reason: "authentication",
-                    ...translatableDetail(msg("The environment credential is invalid.")),
-                    hop: "server",
-                    via: "direct",
-                  })
-                : error,
+              Option.exists(session, (state) => state.collaboratorAccessEnded === true)
+                ? collaboratorAccessEndedError({ via: "direct" })
+                : Option.exists(session, (state) => !state.authenticated)
+                  ? new ConnectionBlockedError({
+                      reason: "authentication",
+                      ...translatableDetail(msg("The environment credential is invalid.")),
+                      hop: "server",
+                      via: "direct",
+                    })
+                  : error,
             ),
           ),
         );

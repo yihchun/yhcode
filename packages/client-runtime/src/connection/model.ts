@@ -113,6 +113,8 @@ export const ConnectionFailureCause = Schema.Literals([
   "approval_pending",
   "plaintext_opt_in_required",
   "pinned_tls_old_server",
+  /** The host ended this collaborator's access: they were revoked, or sharing was turned off. */
+  "access_ended",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

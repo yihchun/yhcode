@@ -442,6 +442,8 @@ export class ServerAuthInvalidCredentialError extends Schema.TaggedError<ServerA
   {
     diagnostic: Schema.optional(Schema.String),
     dpopFailureReason: Schema.optionalKey(DpopFailureReason),
+    /** Set only for a credential this host signed for a collaborator whose access ended. */
+    collaboratorAccessEnded: Schema.optionalKey(Schema.Literal(true)),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -458,8 +460,12 @@ export type ServerAuthCredentialError = typeof ServerAuthCredentialError.Type;
 export const isServerAuthCredentialError = Schema.is(ServerAuthCredentialError);
 export const serverAuthCredentialReason = (
   error: ServerAuthCredentialError,
-): "missing_credential" | "invalid_credential" =>
-  error._tag === "ServerAuthMissingCredentialError" ? "missing_credential" : "invalid_credential";
+): "missing_credential" | "invalid_credential" | "collaborator_access_ended" =>
+  error._tag === "ServerAuthMissingCredentialError"
+    ? "missing_credential"
+    : error._tag === "ServerAuthInvalidCredentialError" && error.collaboratorAccessEnded === true
+      ? "collaborator_access_ended"
+      : "invalid_credential";
 
 export const serverAuthDpopFailureReason = (
   error: ServerAuthCredentialError,
@@ -825,7 +831,13 @@ const rejectMcpClientAudience = <S extends { readonly subject: string }>(session
 
 const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) =>
   SessionStore.isSessionCredentialInvalidError(cause)
-    ? new ServerAuthInvalidCredentialError({ cause })
+    ? new ServerAuthInvalidCredentialError({
+        cause,
+        // A revoked row reached only with a valid signature, so it tells a stranger nothing.
+        ...(cause._tag === "SessionTokenRevokedError" && cause.collaboratorId !== undefined
+          ? { collaboratorAccessEnded: true as const }
+          : {}),
+      })
     : new ServerAuthSessionCredentialValidationError({ cause });
 
 const mapSessionVerificationErrors = <A, R>(
@@ -955,7 +967,10 @@ export const make = Effect.gen(function* () {
             enabled
               ? Effect.succeed(session)
               : Effect.fail(
-                  new ServerAuthInvalidCredentialError({ diagnostic: COLLABORATOR_SHARING_OFF }),
+                  new ServerAuthInvalidCredentialError({
+                    diagnostic: COLLABORATOR_SHARING_OFF,
+                    collaboratorAccessEnded: true,
+                  }),
                 ),
           ),
         );
@@ -977,6 +992,7 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(collaborator)) {
       return yield* new ServerAuthInvalidCredentialError({
         diagnostic: "The collaborator this session acts as was revoked.",
+        collaboratorAccessEnded: true,
       });
     }
     const { id, name, initials } = collaborator.value;
@@ -1106,10 +1122,13 @@ export const make = Effect.gen(function* () {
           ),
         ),
       ),
-      Effect.catchIf(isServerAuthCredentialError, () =>
+      Effect.catchIf(isServerAuthCredentialError, (error) =>
         Effect.succeed({
           authenticated: false,
           auth: descriptor,
+          ...(serverAuthCredentialReason(error) === "collaborator_access_ended"
+            ? { collaboratorAccessEnded: true as const }
+            : {}),
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
@@ -1918,6 +1937,7 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(collaborator)) {
       return yield* new ServerAuthInvalidCredentialError({
         diagnostic: "The collaborator this session acts as was revoked.",
+        collaboratorAccessEnded: true,
       });
     }
     const ceiling = collaborator.value.runtimeModeCeiling;

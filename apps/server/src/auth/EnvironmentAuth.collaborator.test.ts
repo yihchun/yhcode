@@ -282,6 +282,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth)),
     );
 
+    it.effect("tells only a revoked collaborator's own credential that its access ended", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const ownerLink = yield* auth.issuePairingCredential();
+        const collaborator = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        const owner = yield* auth.createBrowserSession(ownerLink.credential, requestMetadata);
+        yield* auth.revokeByCollaboratorId(bob);
+        const sessions = yield* SessionStore.SessionStore;
+        yield* auth.revokeSession((yield* sessions.verify(owner.sessionToken)).sessionId);
+
+        const ended = yield* auth.getSessionState(bearer(collaborator.sessionToken));
+        expect(ended).toMatchObject({ authenticated: false, collaboratorAccessEnded: true });
+        const refused = yield* Effect.flip(
+          auth.authenticateHttpRequest(bearer(collaborator.sessionToken)),
+        );
+        expect(EnvironmentAuth.serverAuthCredentialReason(refused as never)).toBe(
+          "collaborator_access_ended",
+        );
+        // An owner's revoked session and a token this host never signed learn nothing more.
+        for (const token of [owner.sessionToken, "e30.bm90LWEtc2lnbmF0dXJl"]) {
+          const state = yield* auth.getSessionState(bearer(token));
+          expect(state.authenticated).toBe(false);
+          expect(state.collaboratorAccessEnded).toBeUndefined();
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
     it.effect("refuses a revoked collaborator's links and sessions without a cascade", () =>
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;

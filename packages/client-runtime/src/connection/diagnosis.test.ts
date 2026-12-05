@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "./diagnosis.ts";
+import { presentConnectionState } from "./presentation.ts";
 import { mapManagedRelayError, mapRemoteEnvironmentError } from "./errors.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -196,5 +197,52 @@ describe("presentConnectionDiagnosis", () => {
       relayStatus: { status: "offline", endpointFailure: "tunnel_down", endpointStatus: 530 },
     });
     expect(diagnosis?.facts.map(([label]) => label)).not.toContain("HTTP status");
+  });
+});
+
+describe("a collaborator whose access ended", () => {
+  it("says their access ended instead of that the host is offline", () => {
+    const failure = mapRemoteEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "collaborator_access_ended",
+        traceId: "trace-ended",
+      }),
+    );
+    expect(failure).toMatchObject({
+      _tag: "ConnectionBlockedError",
+      failureCause: "access_ended",
+      hop: "server",
+    });
+    const state: SupervisorConnectionState = {
+      ...AVAILABLE_CONNECTION_STATE,
+      desired: true,
+      network: "online",
+      phase: "blocked",
+      lastFailure: failure,
+    };
+    expect(presentConnectionState(state)).toMatchObject({ phase: "error", accessEnded: true });
+    const diagnosis = presentConnectionDiagnosis({ hostLabel: "YHmac", state, via: "direct" });
+    expect(diagnosis?.headline).toBe("Your access to YHmac ended");
+    expect(diagnosis?.steps).toEqual([
+      "The owner of YHmac removed you or turned off sharing. Ask them for a new pairing link to get back in.",
+    ]);
+  });
+
+  it("keeps any other refused credential as a refused device", () => {
+    const failure = mapRemoteEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        traceId: "trace-refused",
+      }),
+    );
+    expect(failure).not.toHaveProperty("failureCause");
+    const state: SupervisorConnectionState = {
+      ...AVAILABLE_CONNECTION_STATE,
+      phase: "blocked",
+      lastFailure: failure,
+    };
+    expect(presentConnectionState(state)).not.toHaveProperty("accessEnded");
   });
 });

@@ -33,6 +33,26 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
+/** The host ended this collaborator's access, so retrying cannot help and its rows are stale. */
+export function collaboratorAccessEndedError(input: {
+  readonly traceId?: string;
+  readonly via: "relay" | "direct";
+}): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "authentication",
+    ...translatableDetail(msg("Your access to this environment ended.")),
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+    hop: "server",
+    via: input.via,
+    failureCause: "access_ended",
+  });
+}
+
+/** Whether the host refused this device because the collaborator's access ended. */
+export function isCollaboratorAccessEnded(error: ConnectionAttemptError | null): boolean {
+  return error?._tag === "ConnectionBlockedError" && error.failureCause === "access_ended";
+}
+
 /** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
   return (
@@ -231,13 +251,15 @@ export function mapRemoteEnvironmentError(
   const via = connectionMethod === "relay" ? "relay" : "direct";
   switch (error._tag) {
     case "EnvironmentAuthInvalidError":
-      return new ConnectionBlockedError({
-        reason: "authentication",
-        ...translatableDetail(msg("The environment credential is invalid.")),
-        traceId: error.traceId,
-        hop: "server",
-        via,
-      });
+      return error.reason === "collaborator_access_ended"
+        ? collaboratorAccessEndedError({ traceId: error.traceId, via })
+        : new ConnectionBlockedError({
+            reason: "authentication",
+            ...translatableDetail(msg("The environment credential is invalid.")),
+            traceId: error.traceId,
+            hop: "server",
+            via,
+          });
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":
       return new ConnectionBlockedError({

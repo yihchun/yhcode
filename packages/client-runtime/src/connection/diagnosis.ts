@@ -122,6 +122,8 @@ function headline(
       return resolve(msg`${{ host }}'s tunnel is still being set up`);
     case "tunnel_not_enabled":
       return resolve(msg`T3 Connect is not turned on for ${{ host }}`);
+    case "access_ended":
+      return resolve(msg`Your access to ${{ host }} ended`);
     case "released":
     case "tunnel_down":
       return resolve(msg`${{ host }}'s tunnel is offline`);
@@ -221,6 +223,12 @@ function steps(
       return [
         resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn T3 Connect on.`),
       ];
+    case "access_ended":
+      return [
+        resolve(
+          msg`The owner of ${{ host }} removed you or turned off sharing. Ask them for a new pairing link to get back in.`,
+        ),
+      ];
     case "released":
     case "tunnel_down":
       return [
@@ -294,6 +302,7 @@ function helpSection(
     case "approval_pending":
     case "not_linked":
     case "tunnel_not_enabled":
+    case "access_ended":
       return "sign-in-account-or-link-problems";
     case "relay_error":
       return "t3-connect-returned-an-error";

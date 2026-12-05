@@ -7,6 +7,7 @@ import type { M } from "gt-i18n";
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
+import { isCollaboratorAccessEnded } from "./errors.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
 
 export type EnvironmentConnectionPhase =
@@ -29,6 +30,8 @@ export interface EnvironmentConnectionPresentation {
    * says where to approve it and shows the code, and is not a failure.
    */
   readonly awaitingApproval?: true;
+  /** Set once the host ended this collaborator's access. `error` says so; nothing retries. */
+  readonly accessEnded?: true;
 }
 
 /**
@@ -90,6 +93,7 @@ export function presentConnectionState(
       return {
         phase: state.lastFailure?.reason === "unsupported" ? "unsupported" : "error",
         ...failureError(state.lastFailure),
+        ...(isCollaboratorAccessEnded(state.lastFailure) ? { accessEnded: true as const } : {}),
       };
   }
 }
@@ -141,6 +145,9 @@ export function connectionStatusTitle(
 ): string {
   if (connection.awaitingApproval) {
     return resolve(msg("Waiting for approval"));
+  }
+  if (connection.accessEnded) {
+    return resolve(msg("Access ended"));
   }
   if (connection.phase === "reconnecting" && connection.error) {
     return resolve(msg("Failed to connect. Reconnecting..."));

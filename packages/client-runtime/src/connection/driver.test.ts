@@ -133,6 +133,28 @@ describe("ConnectionDriver", () => {
       );
     };
 
+    it.effect("says a collaborator's access ended when the host says so", () =>
+      Effect.gen(function* () {
+        const { error } = yield* connectWith(
+          Response.json({
+            authenticated: false,
+            collaboratorAccessEnded: true,
+            auth: {
+              policy: "loopback-browser",
+              bootstrapMethods: ["one-time-token"],
+              sessionMethods: ["browser-session-cookie"],
+              sessionCookieName: "t3_session",
+            },
+          }),
+        );
+        expect(error).toMatchObject({
+          _tag: "ConnectionBlockedError",
+          reason: "authentication",
+          failureCause: "access_ended",
+        });
+      }),
+    );
+
     it.effect("stops retrying once the host says it no longer knows the session", () =>
       Effect.gen(function* () {
         const { error, sessionReads } = yield* connectWith(

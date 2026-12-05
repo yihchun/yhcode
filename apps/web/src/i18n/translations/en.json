@@ -2640,6 +2640,7 @@
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
   "57dea97fc7fb406f": ["T3 Connect is not turned on for ", ["host"]],
+  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
   "ec84381209552a7a": [["host"], "'s tunnel is offline"],
   "ff7dd3aab2eb7853": ["Tunnel works, but T3 Code on ", ["host"], " did not answer"],
   "d5e292bd317ce0f5": ["T3 Code on ", ["host"], " sent an unexpected answer"],
@@ -2690,6 +2691,11 @@
   "5aa542d96a0586e4": "Wait a minute. T3 Code retries on its own.",
   "da20a85d67fc4a71": "Wait a few minutes. T3 Code retries on its own.",
   "e3f82d69d5f4af68": "If it keeps failing, copy the diagnostics and report it.",
+  "c132d996a2747dda": [
+    "The owner of ",
+    ["host"],
+    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+  ],
   "22c061bbf746d551": ["Make sure ", ["host"], " is awake and T3 Code is running on it."],
   "39eb7a38b5f05efa": [
     "A VPN or Tailscale exit node on ",
@@ -2735,6 +2741,7 @@
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "f5ab5f07f6647836": ["Connection profile ", ["connectionId"], " is unavailable."],
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
+  "0c6351625399f2eb": "Your access to this environment ended.",
   "14c3786a3f156c23": [
     "This address now runs a different T3 Code install (",
     ["actual"],
@@ -2788,6 +2795,7 @@
   "783fe8721ae775b4": ["Connection failed. Reason: ", ["error"]],
   "9dbe8b76006179c9": "Connection failed",
   "d6cc08524015978e": "Waiting for approval",
+  "9547d15a5f00f09d": "Access ended",
   "1519e7e4a83d00bb": "Failed to connect. Reconnecting...",
   "279a88b41264b2ee": "Pull request routing preferences are unavailable on this client.",
   "6321741d2a855181": "This environment does not have a saved connection endpoint.",
@@ -11355,9 +11363,11 @@
   "bc57fdef2cf44507": [["environment"], " server"],
   "b83f5703f97a76a1": "server",
   "d64269d2c1506700": "Hide this server's threads. Switch it on again in Environments.",
+  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
   "b06850d51cab5711": [["environment"], " is waiting to approve this device"],
   "a6528cf818473317": [["environment"], " is reconnecting"],
   "03f60bfa49fac05f": [["environment"], " is offline"],
+  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
   "231ebd12f91c2ba1": "Retry now",
   "79be67c8885af022": "Reconnect",
   "48ce6c77a1a4c1a7": ["Could not update ", ["environment"], " server"],

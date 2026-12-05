@@ -17,9 +17,11 @@ function noticeTitle(
   phase: EnvironmentConnectionPhase,
   environmentLabel: string,
   awaitingApproval: boolean,
+  accessEnded: boolean,
   resolve: MessageResolver,
 ): string {
   const environment = environmentLabel;
+  if (accessEnded) return resolve(msg`Your access to ${{ environment }} ended`);
   if (awaitingApproval) return resolve(msg`Waiting for ${{ environment }} to approve this device`);
   switch (phase) {
     case "offline":
@@ -123,6 +125,7 @@ export function EnvironmentConnectionNotice(props: {
             props.connection.phase,
             props.environmentLabel,
             props.connection.awaitingApproval === true,
+            props.connection.accessEnded === true,
             m,
           )}
         </Text>
@@ -139,7 +142,9 @@ export function EnvironmentConnectionNotice(props: {
           ) : null}
         </Text>
 
-        {props.connection.phase !== "offline" && props.connection.phase !== "unsupported" ? (
+        {props.connection.phase !== "offline" &&
+        props.connection.phase !== "unsupported" &&
+        props.connection.accessEnded !== true ? (
           <View className="mt-1">
             <Button label={gt`Retry now`} tone="secondary" onPress={props.onRetry} />
           </View>

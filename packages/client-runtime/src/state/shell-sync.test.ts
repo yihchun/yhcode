@@ -22,8 +22,10 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
+import { collaboratorAccessEndedError } from "../connection/errors.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
+  ConnectionBlockedError,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
@@ -85,9 +87,13 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
   } as unknown as WsRpcProtocolClient;
+  const supervisorState = yield* SubscriptionRef.make<SupervisorConnectionState>(
+    AVAILABLE_CONNECTION_STATE,
+  );
+  const cleared = yield* Ref.make(0);
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
-    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    state: supervisorState,
     session: yield* SubscriptionRef.make(Option.some(session(client))),
     prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
     connect: Effect.void,
@@ -106,7 +112,7 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
     saveVcsRefs: () => Effect.void,
     removeVcsRefs: () => Effect.void,
     clearVcsRefs: () => Effect.void,
-    clear: () => Effect.void,
+    clear: () => Ref.update(cleared, (count) => count + 1),
   });
   const state = yield* makeEnvironmentShellState().pipe(
     Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
@@ -137,10 +143,47 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
       : { kind: "synchronized" },
     () => true,
   );
-  return { state, send };
+  return { state, send, supervisorState, cleared };
 });
 
 describe("environment shell synchronization", () => {
+  it.effect("drops a collaborator's rows and cache once the host ends their access", () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make(0);
+      const h = yield* makePersistenceHarness(() => Ref.update(saved, (count) => count + 1));
+      expect(Option.isSome((yield* SubscriptionRef.get(h.state)).snapshot)).toBe(true);
+      const blocked = (lastFailure: SupervisorConnectionState["lastFailure"]) =>
+        SubscriptionRef.set(h.supervisorState, {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          phase: "blocked",
+          lastFailure,
+        } satisfies SupervisorConnectionState);
+
+      // Any other refused credential keeps the rows, so pairing again shows them at once.
+      yield* blocked(
+        new ConnectionBlockedError({ reason: "authentication", detail: "refused", hop: "server" }),
+      );
+      yield* SubscriptionRef.changes(h.state).pipe(
+        Stream.filter((current) => current.status === "cached"),
+        Stream.runHead,
+      );
+      expect(yield* Ref.get(h.cleared)).toBe(0);
+
+      yield* blocked(collaboratorAccessEndedError({ via: "direct" }));
+      const emptied = yield* SubscriptionRef.changes(h.state).pipe(
+        Stream.filter((current) => Option.isNone(current.snapshot)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(emptied.status).toBe("empty");
+      expect(yield* Ref.get(h.cleared)).toBe(1);
+      const savesBefore = yield* Ref.get(saved);
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Ref.get(saved)).toBe(savesBefore);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each([
     { bufferSize: Infinity, expectedSequences: [51], existingRows: false },
     { bufferSize: Infinity, expectedSequences: [51], existingRows: true },

@@ -2403,6 +2403,7 @@
   "a74cb03733de05dd": "T3 Connect がエラーを返しました",
   "9cb566bb725d2984": [["host"], " のトンネルはまだ設定中です"],
   "57dea97fc7fb406f": [["host"], " で T3 Connect が有効になっていません"],
+  "f219784d5331d4e5": ["Your access to ", ["host"], " ended"],
   "ec84381209552a7a": [["host"], " のトンネルはオフラインです"],
   "ff7dd3aab2eb7853": [
     "トンネルは動作していますが、",
@@ -2459,6 +2460,11 @@
   "5aa542d96a0586e4": "1 分ほどお待ちください。T3 Code は自動的に再試行します。",
   "da20a85d67fc4a71": "数分お待ちください。T3 Code は自動的に再試行します。",
   "e3f82d69d5f4af68": "失敗が続く場合は、診断情報をコピーして報告してください。",
+  "c132d996a2747dda": [
+    "The owner of ",
+    ["host"],
+    " removed you or turned off sharing. Ask them for a new pairing link to get back in."
+  ],
   "22c061bbf746d551": [
     ["host"],
     " がスリープしておらず、T3 Code が実行中であることを確認してください。"
@@ -2506,6 +2512,7 @@
   "6a7eefcdebd51956": "環境の資格情報が無効です。",
   "f5ab5f07f6647836": ["接続プロファイル ", ["connectionId"], " は利用できません。"],
   "1b71a62f4551088c": ["接続の資格情報 ", ["connectionId"], " は利用できません。"],
+  "0c6351625399f2eb": "Your access to this environment ended.",
   "14c3786a3f156c23": [
     "このアドレスでは別の T3 Code が動作しています（",
     ["expected"],
@@ -2546,6 +2553,7 @@
   "783fe8721ae775b4": ["接続に失敗しました。理由: ", ["error"]],
   "9dbe8b76006179c9": "接続に失敗しました",
   "d6cc08524015978e": "承認を待っています",
+  "9547d15a5f00f09d": "Access ended",
   "1519e7e4a83d00bb": "接続に失敗しました。再接続しています...",
   "279a88b41264b2ee": "このクライアントではプルリクエストのルーティング設定を利用できません。",
   "6321741d2a855181": "この環境には保存された接続エンドポイントがありません。",
@@ -11026,9 +11034,11 @@
   "bc57fdef2cf44507": [["environment"], " サーバー"],
   "b83f5703f97a76a1": "サーバー",
   "d64269d2c1506700": "このサーバーのスレッドを非表示にします。[環境] で再びオンにできます。",
+  "0b85e906f5622cd5": ["Your access to ", ["environment"], " ended"],
   "b06850d51cab5711": [["environment"], " はこのデバイスの承認を待っています"],
   "a6528cf818473317": [["environment"], " に再接続しています"],
   "03f60bfa49fac05f": [["environment"], " はオフラインです"],
+  "9d34a23e813e610e": "The owner removed you or turned off sharing. Ask them for a new pairing link to get back in.",
   "231ebd12f91c2ba1": "今すぐ再試行",
   "79be67c8885af022": "再接続",
   "48ce6c77a1a4c1a7": [["environment"], " サーバーを更新できませんでした"],
