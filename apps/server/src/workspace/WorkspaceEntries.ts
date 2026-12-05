@@ -30,6 +30,7 @@ import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { isSameOrInsideReal, stillConfinedTo } from "./confinedPath.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
@@ -475,7 +476,15 @@ export const make = Effect.gen(function* () {
                 "Directory must not be a network share, inside .git, or outside a shared folder.",
               );
             }
+            const listed = confineTo === undefined ? undefined : await NodeFSP.lstat(directory);
             const children = await NodeFSP.readdir(directory, { withFileTypes: true });
+            if (
+              confineTo !== undefined &&
+              listed !== undefined &&
+              !(await stillConfinedTo(confineTo, target.absolutePath, listed))
+            ) {
+              throw new Error("Directory moved outside a shared folder while it was listed.");
+            }
             // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.
             let visitedFolders: Promise<ReadonlyArray<string>> | undefined;
             const loadVisitedFolders = () =>
@@ -683,7 +692,28 @@ export const make = Effect.gen(function* () {
           truncated: false,
         };
       }
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
+      // The index lists what is under the folder it was built for, so a confined caller's is
+      // keyed on where the folder really is, not on a path whose links may lead elsewhere.
+      const indexRoot =
+        confineTo === undefined
+          ? normalizedCwd
+          : yield* Effect.tryPromise({
+              try: async () => {
+                const realRoot = await NodeFSP.realpath(normalizedCwd);
+                if (!isSameOrInsideReal(confineTo, realRoot)) {
+                  throw new Error("That folder is not inside a shared folder.");
+                }
+                return realRoot;
+              },
+              catch: (cause) =>
+                new WorkspaceEntriesReadDirectoryError({
+                  cwd: normalizedCwd,
+                  partialPath: "",
+                  parentPath: normalizedCwd,
+                  cause,
+                }),
+            });
+      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(indexRoot, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
       return yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;

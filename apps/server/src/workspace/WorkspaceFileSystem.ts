@@ -26,6 +26,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import { stillConfinedTo } from "./confinedPath.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
 
@@ -468,6 +469,17 @@ export const make = Effect.gen(function* () {
               workspaceRoot: input.cwd,
               relativePath: input.relativePath,
               resolvedPath: realTargetPath,
+            });
+          }
+          if (
+            confineTo !== undefined &&
+            !(yield* Effect.promise(() =>
+              stillConfinedTo(confineTo, realTargetPath, stat, realpathWithFallback),
+            ))
+          ) {
+            return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
             });
           }
 

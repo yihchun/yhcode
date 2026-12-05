@@ -220,6 +220,66 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("keeps a confined listing inside the shared folder when its root is a link", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* makeTempDir();
+        yield* writeTextFile(sharedRoot, "sub/inside.txt");
+        yield* writeTextFile(outside, "secret.txt");
+        yield* fileSystem.symlink("sub", path.join(sharedRoot, "inner"));
+        yield* fileSystem.symlink(outside, path.join(sharedRoot, "out"));
+
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const inner = yield* workspaceEntries.list(
+          { cwd: path.join(sharedRoot, "inner") },
+          sharedRoot,
+        );
+        expect(inner.entries.map((entry) => entry.path)).toEqual(["inside.txt"]);
+        const out = yield* workspaceEntries
+          .list({ cwd: path.join(sharedRoot, "out") }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(out._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
+    it.effect("refuses a confined listing whose folder was swapped for a link while read", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+        );
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* makeTempDir();
+        yield* writeTextFile(sharedRoot, "sub/inside.txt");
+        yield* writeTextFile(outside, "secret.txt");
+        const sub = path.join(sharedRoot, "sub");
+        vi.mocked(NodeFSP.readdir).mockImplementation((async (
+          listed: string,
+          options: { withFileTypes: true },
+        ) => {
+          if (listed === sub) {
+            await native.rename(sub, `${sub}-moved`);
+            await native.symlink(outside, sub);
+          }
+          return native.readdir(listed, options);
+        }) as typeof NodeFSP.readdir);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => vi.mocked(NodeFSP.readdir).mockImplementation(native.readdir)),
+        );
+
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const swapped = yield* workspaceEntries
+          .list({ cwd: sharedRoot, directoryPath: "sub" }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(swapped._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
     it.effect("hides folder links that lead back to a folder on the listed path", () =>
       // "Expand all folders" loads every folder it expands, so a link that loops would
       // keep nesting the same entries without end.

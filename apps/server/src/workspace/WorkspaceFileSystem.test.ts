@@ -647,6 +647,55 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         }),
     );
 
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses a confined read whose parent folder was swapped for a link around the open",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const native = yield* Effect.promise(() =>
+            vi.importActual<typeof NodeFSP>("node:fs/promises"),
+          );
+          const cwd = yield* fileSystem.realPath(yield* makeTempDir);
+          const outside = yield* makeTempDir;
+          yield* writeTextFile(cwd, "docs/notes.md", "inside\n");
+          yield* writeTextFile(outside, "notes.md", "outside\n");
+          const docs = path.join(cwd, "docs");
+          const target = path.join(docs, "notes.md");
+          // O_NOFOLLOW guards only the last component, so the open follows the swapped parent.
+          const swapAround = (restore: boolean) =>
+            vi.mocked(NodeFSP.open).mockImplementation(async (opened, flags, mode) => {
+              if (opened !== target) return native.open(opened, flags, mode);
+              await native.rename(docs, `${docs}-moved`);
+              await native.symlink(outside, docs);
+              const handle = await native.open(opened, flags, mode);
+              if (restore) {
+                await native.unlink(docs);
+                await native.rename(`${docs}-moved`, docs);
+              }
+              return handle;
+            });
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => vi.mocked(NodeFSP.open).mockImplementation(native.open)),
+          );
+          const read = workspaceFileSystem
+            .readFile({ cwd, relativePath: "docs/notes.md" }, cwd)
+            .pipe(
+              Effect.flip,
+              Effect.map((error) => error._tag),
+            );
+
+          // Swapped back before the read: the path is inside again, but holds another file.
+          swapAround(true);
+          expect(yield* read).toBe("WorkspacePathOutsideRootError");
+
+          // Left in place: the path now leads outside the shared folder.
+          swapAround(false);
+          expect(yield* read).toBe("WorkspacePathOutsideRootError");
+        }),
+    );
+
     it.effect("drops a multibyte character split by the read limit", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
