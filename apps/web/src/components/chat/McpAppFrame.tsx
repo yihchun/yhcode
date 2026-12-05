@@ -123,7 +123,7 @@ export function McpAppFrame(props: {
     };
   };
 
-  const resource = attachmentAssetResource(props.threadId, {
+  const resource = attachmentAssetResource(props.conversationThreadId, {
     attachmentId: app.attachmentId,
     fileName: mcpAppFileName(app),
     mimeType: "text/html",

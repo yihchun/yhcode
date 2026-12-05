@@ -140,7 +140,7 @@ export function ThreadMcpApp(props: {
     systemColors: systemColorsActive,
     platform: Platform.OS,
   });
-  const resource = attachmentAssetResource(props.threadId, {
+  const resource = attachmentAssetResource(props.conversationThreadId, {
     attachmentId: app.attachmentId,
     fileName: mcpAppFileName(app),
     mimeType: "text/html",

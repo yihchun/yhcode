@@ -48,7 +48,7 @@ ask(3, "ui/update-model-context", { content: [{ type: "text", text: "note" }] })
 ${sizeChanged(777)}`;
 const REQUESTING_URL = `data:text/html,${encodeURIComponent(`<script>${HOST_REQUESTS}</script><iframe srcdoc="x"></iframe>`)}`;
 
-const asset = vi.hoisted(() => ({ html: "" }));
+const asset = vi.hoisted(() => ({ html: "", threadIds: [] as Array<string | undefined> }));
 const commands = vi.hoisted(() => ({ labels: [] as Array<string> }));
 const setup = (html: string) => {
   asset.html = html;
@@ -66,11 +66,14 @@ vi.mock(import("~/state/use-atom-command"), () => ({
 }));
 
 vi.mock(import("~/assets/longLivedAssetUrls"), () => ({
-  useLongLivedAssetUrl: () => ({
-    _tag: "Success",
-    url: `data:text/html,${encodeURIComponent(asset.html)}`,
-    expiresAt: Date.now() + 60 * 60_000,
-  }),
+  useLongLivedAssetUrl: (_environmentId, resource) => {
+    asset.threadIds.push(resource._tag === "attachment" ? resource.threadId : undefined);
+    return {
+      _tag: "Success",
+      url: `data:text/html,${encodeURIComponent(asset.html)}`,
+      expiresAt: Date.now() + 60 * 60_000,
+    };
+  },
 }));
 
 import { McpAppFrame } from "./McpAppFrame";
@@ -215,5 +218,29 @@ describe("McpAppFrame", () => {
         "environment-command:mcp-apps:update-model-context",
       ]),
     );
+  });
+
+  it("signs an inherited app for the fork that shows it", async () => {
+    setup(APP_HTML);
+    asset.threadIds = [];
+    await using screen = await render(
+      <McpAppFrame
+        environmentId={EnvironmentId.make("environment")}
+        threadId={ThreadId.make("source")}
+        conversationThreadId={ThreadId.make("fork")}
+        itemId={TurnItemId.make("item")}
+        revision="1"
+        app={{
+          attachmentId: "attachment",
+          server: "Demo",
+          tool: "show",
+          resourceUri: "ui://demo/app",
+        }}
+        onSendMessage={undefined}
+      />,
+    );
+    await expect.element(screen.getByTitle("Demo app")).toBeInTheDocument();
+    // A collaborator holding only the fork is signed the file for the fork, not its source.
+    expect(new Set(asset.threadIds)).toEqual(new Set(["fork"]));
   });
 });
