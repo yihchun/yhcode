@@ -821,12 +821,15 @@ it.effect("sees direct shares and their subagents, never a fork or another's thr
 it.effect("removes or switches a worktree only when every thread on it is the collaborator's", () =>
   Effect.gen(function* () {
     const access = yield* ThreadAccessService.ThreadAccessService;
-    expect(yield* access.worktreeRemoval(bob, ownTree)).toBe("remove");
+    const remove = (path: string, cwd = sharedRoot) => access.worktreeRemoval(bob, { cwd, path });
+    expect(yield* remove(ownTree)).toBe("remove");
     // The owner's private thread still uses it: kept, without saying whose it is.
-    expect(yield* access.worktreeRemoval(bob, sharedTree)).toBe("kept");
+    expect(yield* remove(sharedTree)).toBe("kept");
     // Shared at write_content only.
-    expect(yield* access.worktreeRemoval(bob, worktree)).toBe("denied");
-    expect(yield* access.worktreeRemoval(bob, NodePath.join(sandbox, "unknown"))).toBe("denied");
+    expect(yield* remove(worktree)).toBe("denied");
+    expect(yield* remove(NodePath.join(sandbox, "unknown"))).toBe("denied");
+    // Git would run in a folder that is not shared.
+    expect(yield* remove(ownTree, secretRoot)).toBe("denied");
 
     expect(yield* access.mayChangeCheckout(bob, ownTree)).toBe(true);
     expect(yield* access.mayChangeCheckout(bob, sharedTree)).toBe(false);

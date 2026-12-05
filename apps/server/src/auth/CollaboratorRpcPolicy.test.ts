@@ -56,7 +56,7 @@ const makeHarness = Effect.gen(function* () {
                 ["read", "read_fork", "write_content", "write_full", "owner"].indexOf(minimum),
           ),
         ),
-      isThreadWorkspace: () => Effect.succeed(true),
+      isThreadWorkspace: (_threadId, cwd) => Effect.succeed(cwd === sharedRoot),
       // `escape` stands for a link in the shared folder that resolves out of it.
       visibleRootFor: (_collaboratorId, path) =>
         Effect.succeed(
@@ -281,4 +281,24 @@ it.effect(
       expect(yield* prepare(sharedThread)).toBe(true);
       expect(yield* prepare(ThreadId.make("thread:private"))).toBe(false);
     }),
+);
+
+it.effect("starts a collaborator's terminal only inside its thread's workspace", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Ref.set(harness.level, "write_content");
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const open = (payload: { cwd: string; worktreePath?: string | null }) =>
+      gate(
+        "terminal.open",
+        { threadId: sharedThread, terminalId: "t", ...payload },
+        Effect.void,
+      ).pipe(Effect.exit, Effect.map(Exit.isSuccess));
+    expect(yield* open({ cwd: sharedRoot })).toBe(true);
+    expect(yield* open({ cwd: `${sharedRoot}/src`, worktreePath: sharedRoot })).toBe(true);
+    // The shell starts in `cwd`, so naming the thread's checkout as `worktreePath` is not enough.
+    expect(yield* open({ cwd: "/etc", worktreePath: sharedRoot })).toBe(false);
+    expect(yield* open({ cwd: `${sharedRoot}/escape`, worktreePath: sharedRoot })).toBe(false);
+    expect(yield* open({ cwd: "/etc" })).toBe(false);
+  }),
 );

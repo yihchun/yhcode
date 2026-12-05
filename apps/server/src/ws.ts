@@ -4054,9 +4054,7 @@ export const layerWsRpc = (
             ? removeWorktree(input)
             : withCollaboration(
                 ThreadAccessService.ThreadAccessService.pipe(
-                  Effect.flatMap((access) =>
-                    access.worktreeRemoval(viewerCollaboratorId, input.path),
-                  ),
+                  Effect.flatMap((access) => access.worktreeRemoval(viewerCollaboratorId, input)),
                 ),
               ).pipe(
                 Effect.orElseSucceed(() => "denied" as const),

@@ -52,6 +52,8 @@ export type CollaboratorRpcRule<P> =
       readonly threadOptional?: true;
       /** Must be exactly the thread's own workspace when given. */
       readonly cwd?: (payload: P) => string | null | undefined;
+      /** A folder the call runs in, which must resolve inside the thread's own workspace. */
+      readonly within?: (payload: P) => string | undefined;
     }
   | {
       /** `read` needs a visible root; `write` needs `cwd` to be a `write_content` thread's workspace. */
@@ -190,13 +192,16 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.gitResolvePullRequest]: "owner_only",
 
   [WS_METHODS.terminalObserve]: read(),
+  // The shell starts in `cwd`; `worktreePath` names the checkout it leases.
   [WS_METHODS.terminalOpen]: {
     ...writeContent(),
     cwd: (payload) => payload.worktreePath ?? payload.cwd,
+    within: (payload) => payload.cwd,
   },
   [WS_METHODS.terminalAttach]: {
     ...writeContent(),
     cwd: (payload) => payload.worktreePath ?? payload.cwd,
+    within: (payload) => payload.cwd,
   },
   [WS_METHODS.terminalWrite]: writeContent(),
   [WS_METHODS.terminalResize]: writeContent(),
@@ -473,6 +478,16 @@ export const makeCollaboratorRpcGate = (
       const cwd = rule.cwd?.(input);
       if (cwd != null && !(yield* access.isThreadWorkspace(threadId, cwd))) {
         return yield* refusal(method, "That folder is not this thread's workspace.");
+      }
+      const within = rule.within?.(input);
+      if (within !== undefined) {
+        const root = yield* access.visibleRootFor(collaboratorId, within);
+        if (
+          Option.isNone(root) ||
+          !(yield* access.isThreadWorkspace(threadId, root.value.rootPath))
+        ) {
+          return yield* refusal(method, "That folder is not this thread's workspace.");
+        }
       }
       return access.allows(actor, threadId, rule.thread);
     }

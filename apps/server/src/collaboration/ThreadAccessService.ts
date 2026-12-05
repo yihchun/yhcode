@@ -179,12 +179,12 @@ export class ThreadAccessService extends Context.Service<
       cwd: string,
     ) => Effect.Effect<Option.Option<ThreadId>, ThreadAccessError>;
     /**
-     * Whether a collaborator may remove the worktree at `path`: only one of their own `write_full`
+     * Whether a collaborator may remove the worktree at `path` from the shared folder `cwd`: only one of their own `write_full`
      * threads' worktrees, and `kept` while any other live thread, private ones included, uses it.
      */
     readonly worktreeRemoval: (
       collaboratorId: CollaboratorId,
-      path: string,
+      input: { readonly cwd: string; readonly path: string },
     ) => Effect.Effect<"remove" | "kept" | "denied", ThreadAccessError>;
     /** Whether `cwd` is exactly the thread's own workspace, after symlinks. */
     readonly isThreadWorkspace: (
@@ -527,6 +527,26 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const visibleRootFor = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    target: string,
+  ) {
+    const shared = yield* sharedThreads(collaboratorId);
+    if (shared.length === 0) return Option.none();
+    const resolved = yield* realPath(target);
+    const candidates = new Map<string, ProjectId>();
+    for (const { thread } of shared) {
+      if (thread.worktreePath !== null) candidates.set(thread.worktreePath, thread.projectId);
+      const root = yield* projectRoot(thread.projectId);
+      if (Option.isSome(root)) candidates.set(root.value, thread.projectId);
+    }
+    for (const [root, projectId] of candidates) {
+      const rootPath = yield* realPath(root);
+      if (isWithinRoot(path, resolved, rootPath)) return Option.some({ projectId, rootPath });
+    }
+    return Option.none();
+  });
+
   const authorizeCommand: ThreadAccessService["Service"]["authorizeCommand"] = Effect.fn(
     "ThreadAccessService.authorizeCommand",
   )(function* (actor, command, cascadeIds = []) {
@@ -697,24 +717,7 @@ const make = Effect.gen(function* () {
       },
     ),
     canLaunchInProject: Effect.fn("ThreadAccessService.canLaunchInProject")(canLaunchInProject),
-    visibleRootFor: Effect.fn("ThreadAccessService.visibleRootFor")(
-      function* (collaboratorId, target) {
-        const shared = yield* sharedThreads(collaboratorId);
-        if (shared.length === 0) return Option.none();
-        const resolved = yield* realPath(target);
-        const candidates = new Map<string, ProjectId>();
-        for (const { thread } of shared) {
-          if (thread.worktreePath !== null) candidates.set(thread.worktreePath, thread.projectId);
-          const root = yield* projectRoot(thread.projectId);
-          if (Option.isSome(root)) candidates.set(root.value, thread.projectId);
-        }
-        for (const [root, projectId] of candidates) {
-          const rootPath = yield* realPath(root);
-          if (isWithinRoot(path, resolved, rootPath)) return Option.some({ projectId, rootPath });
-        }
-        return Option.none();
-      },
-    ),
+    visibleRootFor: Effect.fn("ThreadAccessService.visibleRootFor")(visibleRootFor),
     writableThreadForCwd: Effect.fn("ThreadAccessService.writableThreadForCwd")(
       function* (collaboratorId, cwd) {
         const resolved = yield* realPath(cwd);
@@ -729,24 +732,27 @@ const make = Effect.gen(function* () {
         return Option.none();
       },
     ),
-    worktreeRemoval: Effect.fn("ThreadAccessService.worktreeRemoval")(
-      function* (collaboratorId, target) {
-        const resolved = yield* realPath(target);
-        const bound = yield* projections
-          .getThreadWorktreePaths({ includeArchived: true })
-          .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
-        let owned = false;
-        let others = 0;
-        for (const { threadId, worktreePath } of bound) {
-          if ((yield* realPath(worktreePath)) !== resolved) continue;
-          const access = yield* resolveForCollaborator(collaboratorId, threadId);
-          if (access !== "none" && threadAccessAtLeast(access, "write_full")) owned = true;
-          else others++;
-        }
-        if (!owned) return "denied";
-        return others > 0 ? "kept" : "remove";
-      },
-    ),
+    worktreeRemoval: Effect.fn("ThreadAccessService.worktreeRemoval")(function* (
+      collaboratorId,
+      { cwd, path: target },
+    ) {
+      // Git runs in `cwd`, so it must be a shared folder too.
+      if (Option.isNone(yield* visibleRootFor(collaboratorId, cwd))) return "denied";
+      const resolved = yield* realPath(target);
+      const bound = yield* projections
+        .getThreadWorktreePaths({ includeArchived: true })
+        .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+      let owned = false;
+      let others = 0;
+      for (const { threadId, worktreePath } of bound) {
+        if ((yield* realPath(worktreePath)) !== resolved) continue;
+        const access = yield* resolveForCollaborator(collaboratorId, threadId);
+        if (access !== "none" && threadAccessAtLeast(access, "write_full")) owned = true;
+        else others++;
+      }
+      if (!owned) return "denied";
+      return others > 0 ? "kept" : "remove";
+    }),
     isThreadWorkspace: Effect.fn("ThreadAccessService.isThreadWorkspace")(
       function* (threadId, cwd) {
         const thread = yield* findThread(threadId);
