@@ -4,6 +4,7 @@ import {
   COLLABORATOR_WS_METHODS,
   EnvironmentAuthorizationError,
   ORCHESTRATION_V2_WS_METHODS,
+  type TerminalAttachStreamEvent,
   type ThreadId,
   threadAccessAtLeast,
   WS_METHODS,
@@ -512,6 +513,21 @@ export const terminalsInThreadWorkspace = (
 
 export const terminalOutsideWorkspace = (method: string) =>
   refusal(method, "That folder is not this thread's workspace.");
+
+/**
+ * Checks every session a terminal stream starts forwarding, before forwarding it or anything
+ * after it: a terminal reopened in another folder reaches listeners before any metadata check.
+ */
+export const confineTerminalStream = <E, R, E2, R2>(
+  stream: Stream.Stream<TerminalAttachStreamEvent, E, R>,
+  confine: (terminals: ReadonlyArray<StoredTerminalLocation>) => Effect.Effect<void, E2, R2>,
+): Stream.Stream<TerminalAttachStreamEvent, E | E2, R | R2> =>
+  stream.pipe(
+    Stream.mapArrayEffect((events) => {
+      const sessions = events.flatMap((event) => ("snapshot" in event ? [event.snapshot] : []));
+      return sessions.length === 0 ? Effect.succeed(events) : Effect.as(confine(sessions), events);
+    }),
+  );
 
 /**
  * Checks each request against the policy for a collaborator's session. A thread- or

@@ -115,6 +115,7 @@ import {
   ServerSettingsError,
   type ServerSettings as ServerSettingsValue,
   type ServerProvider,
+  type TerminalAttachStreamEvent,
   serverProviderDeltas,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
@@ -288,6 +289,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
 import {
   collaboratorAccessEnded,
+  confineTerminalStream,
   makeCollaboratorRpcGate,
   type StoredTerminalLookup,
   type TerminalChangeSubscription,
@@ -1762,6 +1764,37 @@ export const layerWsRpc = (
           onNone: () => Effect.die(new Error("Collaborator access needs collaboration services.")),
           onSome: (context) => Effect.provide(effect, context),
         });
+      /** A collaborator's check that terminals run in the thread's workspace; none for the owner. */
+      const collaboratorTerminalCheck =
+        viewerCollaboratorId === undefined
+          ? undefined
+          : (method: string, threadId: string) =>
+              (
+                terminals: ReadonlyArray<{
+                  readonly cwd: string;
+                  readonly worktreePath: string | null;
+                }>,
+              ) =>
+                withCollaboration(
+                  ThreadAccessService.ThreadAccessService.pipe(
+                    Effect.flatMap((access) =>
+                      terminalsInThreadWorkspace(access, ThreadId.make(threadId), terminals),
+                    ),
+                  ),
+                ).pipe(
+                  Effect.orElseSucceed(() => false),
+                  Effect.flatMap((inside) =>
+                    inside ? Effect.void : Effect.fail(terminalOutsideWorkspace(method)),
+                  ),
+                );
+      const confineTerminalOutput = <E, R>(
+        method: string,
+        threadId: string,
+        stream: Stream.Stream<TerminalAttachStreamEvent, E, R>,
+      ) =>
+        collaboratorTerminalCheck === undefined
+          ? stream
+          : confineTerminalStream(stream, collaboratorTerminalCheck(method, threadId));
       /** The threads a collaborator session sees; undefined for the owner, who sees all. */
       const visibleThreadsForViewer = Effect.suspend(() =>
         viewerCollaboratorId === undefined
@@ -4371,9 +4404,15 @@ export const layerWsRpc = (
           Stream.unwrap(
             prepareTerminalLaunch(input).pipe(
               Effect.map((launch) =>
-                terminalManager
-                  .attachOutputStream(launch.input, terminalViewerId(metadata))
-                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                confineTerminalOutput(
+                  WS_METHODS.terminalAttach,
+                  input.threadId,
+                  terminalManager
+                    .attachOutputStream(launch.input, terminalViewerId(metadata))
+                    .pipe(
+                      Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                    ),
+                ),
               ),
             ),
           ),
@@ -4382,32 +4421,22 @@ export const layerWsRpc = (
         [WS_METHODS.terminalResize]: (input, metadata) =>
           terminalManager.resize(input, terminalViewerId(metadata)),
         [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
+        // The policy checked the stored terminals; this binds that check to what closes.
         [WS_METHODS.terminalClose]: (input) =>
-          viewerCollaboratorId === undefined
-            ? terminalManager.close(input)
-            : // The policy checked the stored terminals; this binds that check to what closes.
-              terminalManager.close(input, (terminals) =>
-                withCollaboration(
-                  ThreadAccessService.ThreadAccessService.pipe(
-                    Effect.flatMap((access) =>
-                      terminalsInThreadWorkspace(access, ThreadId.make(input.threadId), terminals),
-                    ),
-                  ),
-                ).pipe(
-                  Effect.orElseSucceed(() => false),
-                  Effect.flatMap((inside) =>
-                    inside
-                      ? Effect.void
-                      : Effect.fail(terminalOutsideWorkspace(WS_METHODS.terminalClose)),
-                  ),
-                ),
-              ),
+          terminalManager.close(
+            input,
+            collaboratorTerminalCheck?.(WS_METHODS.terminalClose, input.threadId),
+          ),
         [WS_METHODS.terminalObserve]: (input) =>
-          terminalOutputStream(
-            (listener, registerCleanup) =>
-              terminalManager.observeStream(input, listener, registerCleanup),
-            (listener, registerCleanup) =>
-              terminalManager.resyncStream(input, listener, registerCleanup),
+          confineTerminalOutput(
+            WS_METHODS.terminalObserve,
+            input.threadId,
+            terminalOutputStream(
+              (listener, registerCleanup) =>
+                terminalManager.observeStream(input, listener, registerCleanup),
+              (listener, registerCleanup) =>
+                terminalManager.resyncStream(input, listener, registerCleanup),
+            ),
           ),
         [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
           Stream.callback<TerminalMetadataStreamEvent>((queue) =>
