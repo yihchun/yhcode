@@ -190,6 +190,11 @@ export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
 >("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
 
+/** Refuses a call that reaches these sessions; omitted by callers who may reach any terminal. */
+export type TerminalAuthorization<E> = (
+  terminals: ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null }>,
+) => Effect.Effect<void, E>;
+
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
@@ -237,18 +242,24 @@ export class TerminalManager extends Context.Service<
     /**
      * Attached viewers share one reply owner per PTY until it detaches or falls behind. Marked replies
      * from other or detached viewer IDs are dropped; identity-free writes do not claim ownership.
+     * `authorize`, as on `close`, sees the session written to, which must still be current after.
      */
-    readonly write: (
+    readonly write: <E = never>(
       input: TerminalWriteInput,
       viewerId?: string,
-    ) => Effect.Effect<void, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<void, TerminalError | NoInfer<E>>;
 
-    readonly resize: (
+    readonly resize: <E = never>(
       input: TerminalResizeInput,
       viewerId?: string,
-    ) => Effect.Effect<void, TerminalError>;
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<void, TerminalError | NoInfer<E>>;
 
-    readonly clear: (input: TerminalClearInput) => Effect.Effect<void, TerminalError>;
+    readonly clear: <E = never>(
+      input: TerminalClearInput,
+      authorize?: TerminalAuthorization<E>,
+    ) => Effect.Effect<void, TerminalError | NoInfer<E>>;
 
     /**
      * Omit terminalId to close all sessions for the thread. `authorize` sees exactly the sessions
@@ -256,9 +267,7 @@ export class TerminalManager extends Context.Service<
      */
     readonly close: <E = never>(
       input: TerminalCloseInput,
-      authorize?: (
-        terminals: ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null }>,
-      ) => Effect.Effect<void, E>,
+      authorize?: TerminalAuthorization<E>,
     ) => Effect.Effect<void, TerminalError | E>;
 
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
@@ -4155,11 +4164,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input: TerminalWriteInput,
     viewerId: string | undefined,
     hold: { release?: (written: boolean) => void },
+    authorizedProcess: PtyAdapter.PtyProcess | null | undefined,
   ) {
     const terminalId = input.terminalId;
     const phase = input.bracketedPaste ?? input.plainWrite;
     const bracketed = input.bracketedPaste !== undefined;
     const found = yield* getSession(input.threadId, terminalId);
+    if (
+      authorizedProcess !== undefined &&
+      (Option.getOrUndefined(found)?.process ?? null) !== authorizedProcess
+    ) {
+      return yield* new TerminalProcessChangedError();
+    }
     if (Option.isNone(found)) {
       if (input.expectedPid !== undefined) return yield* new TerminalProcessChangedError();
       return yield* new TerminalSessionLookupError({ threadId: input.threadId, terminalId });
@@ -4335,15 +4351,33 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
-  const write: TerminalManager["Service"]["write"] = Effect.fn("terminal.write")(
-    function* (input, viewerId) {
-      const hold: { release?: (written: boolean) => void } = {};
-      // A held line lets later input through only once it is written or has failed.
-      return yield* writeInput(input, viewerId, hold).pipe(
-        Effect.onExit((exit) => Effect.sync(() => hold.release?.(Exit.isSuccess(exit)))),
-      );
-    },
-  );
+  const writeAuthorized = Effect.fn("terminal.write")(function* (
+    input: TerminalWriteInput,
+    viewerId: string | undefined,
+    authorizedProcess?: PtyAdapter.PtyProcess | null,
+  ) {
+    const hold: { release?: (written: boolean) => void } = {};
+    // A held line lets later input through only once it is written or has failed.
+    return yield* writeInput(input, viewerId, hold, authorizedProcess).pipe(
+      Effect.onExit((exit) => Effect.sync(() => hold.release?.(Exit.isSuccess(exit)))),
+    );
+  });
+
+  // Unlocked, so keystrokes never wait on another call. Reopening a terminal elsewhere changes
+  // its session in place but always replaces the PTY, so the write goes only to the PTY that
+  // `authorize` saw.
+  const write: TerminalManager["Service"]["write"] = (input, viewerId, authorize) =>
+    authorize === undefined
+      ? writeAuthorized(input, viewerId)
+      : Effect.flatMap(getSession(input.threadId, input.terminalId), (found) => {
+          const session = Option.getOrUndefined(found);
+          const terminals =
+            session === undefined ? [] : [{ cwd: session.cwd, worktreePath: session.worktreePath }];
+          const process = session?.process ?? null;
+          return authorize(terminals).pipe(
+            Effect.andThen(writeAuthorized(input, viewerId, process)),
+          );
+        });
 
   const resizeLocked = Effect.fn("terminal.resize")(function* (
     input: TerminalResizeInput,
@@ -4373,15 +4407,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* resizeSession(session.value, process, input.cols, input.rows);
   });
 
-  const resize: TerminalManager["Service"]["resize"] = (input, viewerId) =>
-    withThreadLock(input.threadId, resizeLocked(input, viewerId));
+  const resize: TerminalManager["Service"]["resize"] = (input, viewerId, authorize) =>
+    withThreadLock(
+      input.threadId,
+      authorize === undefined
+        ? resizeLocked(input, viewerId)
+        : getSession(input.threadId, input.terminalId).pipe(
+            Effect.flatMap((found) => authorize(Option.toArray(found))),
+            Effect.andThen(resizeLocked(input, viewerId)),
+          ),
+    );
 
-  const clear: TerminalManager["Service"]["clear"] = (input) =>
+  const clear: TerminalManager["Service"]["clear"] = (input, authorize) =>
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
         const terminalId = input.terminalId;
         const session = yield* requireSession(input.threadId, terminalId);
+        if (authorize !== undefined) yield* authorize([session]);
         let queuedExit: PendingProcessEvent | undefined;
         // Discard pre-clear output while keeping the parser in sync with the PTY.
         for (const event of session.pendingProcessEvents.slice(session.pendingProcessEventIndex)) {

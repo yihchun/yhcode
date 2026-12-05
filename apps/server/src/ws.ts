@@ -4416,12 +4416,24 @@ export const layerWsRpc = (
               ),
             ),
           ),
+        // The policy checked the stored terminals; these bind that check to the session reached.
         [WS_METHODS.terminalWrite]: (input, metadata) =>
-          terminalManager.write(input, terminalViewerId(metadata)),
+          terminalManager.write(
+            input,
+            terminalViewerId(metadata),
+            collaboratorTerminalCheck?.(WS_METHODS.terminalWrite, input.threadId),
+          ),
         [WS_METHODS.terminalResize]: (input, metadata) =>
-          terminalManager.resize(input, terminalViewerId(metadata)),
-        [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
-        // The policy checked the stored terminals; this binds that check to what closes.
+          terminalManager.resize(
+            input,
+            terminalViewerId(metadata),
+            collaboratorTerminalCheck?.(WS_METHODS.terminalResize, input.threadId),
+          ),
+        [WS_METHODS.terminalClear]: (input) =>
+          terminalManager.clear(
+            input,
+            collaboratorTerminalCheck?.(WS_METHODS.terminalClear, input.threadId),
+          ),
         [WS_METHODS.terminalClose]: (input) =>
           terminalManager.close(
             input,

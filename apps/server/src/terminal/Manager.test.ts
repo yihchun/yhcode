@@ -755,6 +755,55 @@ it.layer(
     }),
   );
 
+  it.effect("writes, resizes and clears only once its authorization accepts the session", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, getEvents } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const pty = ptyAdapter.processes[0]!;
+      const resizesBefore = pty.resizeCalls.length;
+      const seen: Array<ReadonlyArray<string>> = [];
+      const refuse = (terminals: ReadonlyArray<{ readonly cwd: string }>) => {
+        seen.push(terminals.map((terminal) => terminal.cwd));
+        return Effect.fail("refused" as const);
+      };
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+
+      expect(
+        yield* manager.write({ ...target, data: "ls\r" }, undefined, refuse).pipe(Effect.flip),
+      ).toBe("refused");
+      expect(
+        yield* manager
+          .resize({ ...target, cols: 120, rows: 40 }, undefined, refuse)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+      expect(yield* manager.clear(target, refuse).pipe(Effect.flip)).toBe("refused");
+      expect(seen).toEqual([[process.cwd()], [process.cwd()], [process.cwd()]]);
+      expect(pty.writes).toEqual([]);
+      expect(pty.resizeCalls).toHaveLength(resizesBefore);
+      expect((yield* getEvents).some((event) => event.type === "cleared")).toBe(false);
+
+      yield* manager.write({ ...target, data: "ls\r" }, undefined, () => Effect.void);
+      expect(pty.writes).toEqual(["ls\r"]);
+    }),
+  );
+
+  it.effect("refuses a write whose terminal was reopened elsewhere while it was authorized", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      const error = yield* manager
+        .write({ ...target, data: "secret\r" }, undefined, () =>
+          manager.open(openInput({ cwd: baseDir })).pipe(Effect.asVoid),
+        )
+        .pipe(Effect.flip);
+
+      expect(error._tag).toBe("TerminalProcessChangedError");
+      expect(ptyAdapter.processes).toHaveLength(2);
+      expect(ptyAdapter.processes.map((pty) => pty.writes)).toEqual([[], []]);
+    }),
+  );
+
   it.effect("keeps attach streams live when a terminal id is closed and reopened", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
