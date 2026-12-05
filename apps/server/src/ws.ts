@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ThreadShell,
   ThreadShareError,
   type VcsRemoveWorktreeInput,
+  VcsRepositoryDetectionError,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -232,6 +233,7 @@ import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { type AssetCollaboratorGrant, issueAssetUrl } from "./assets/AssetAccess.ts";
 import { collaboratorAssetGrant } from "./collaboration/CollaboratorAssets.ts";
+import { refsForCollaborator, repositoryReviewable } from "./collaboration/CollaboratorVcs.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -2630,6 +2632,33 @@ export const layerWsRpc = (
         return yield* issueAssetFor(input, grant.value);
       });
 
+      // A collaborator reviews only a repository that lies inside a folder shared with them.
+      const reviewRead = <A, E, R>(
+        operation: string,
+        cwd: string,
+        read: Effect.Effect<A, E, R>,
+      ): Effect.Effect<A, E | VcsRepositoryDetectionError, R> => {
+        const collaboratorId = viewerCollaboratorId;
+        if (collaboratorId === undefined) return read;
+        return Effect.gen(function* () {
+          const root = yield* Effect.option(gitWorkflow.repositoryRoot(cwd));
+          const reviewable = Option.isNone(root)
+            ? false
+            : root.value === null ||
+              (yield* withCollaboration(repositoryReviewable(collaboratorId, root.value)).pipe(
+                Effect.orElseSucceed(() => false),
+              ));
+          if (!reviewable) {
+            return yield* new VcsRepositoryDetectionError({
+              operation,
+              cwd,
+              detail: "This repository is larger than the folder shared with you.",
+            });
+          }
+          return yield* read;
+        });
+      };
+
       const removeWorktree = (input: VcsRemoveWorktreeInput) =>
         // A thread's worktree may be a task folder: its repositories' worktrees go with it.
         taskFolders
@@ -3945,14 +3974,21 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
         [WS_METHODS.vcsRefreshBranch]: (input) =>
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
-        [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
+        // A collaborator's status never fetches or auto-pulls: those reach the remote with the
+        // owner's credentials and move the owner's checkout. They see the remote state as cached.
+        [WS_METHODS.subscribeVcsStatus]: (input) =>
+          vcsStatusBroadcaster.streamStatus(
+            viewerCollaboratorId === undefined ? input : { ...input, includeRemote: false },
+          ),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)
             .pipe(Effect.map((cancelled) => ({ cancelled }))),
         [WS_METHODS.vcsRefreshStatus]: (input) =>
-          vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
+          vcsStatusBroadcaster.refreshStatus(input.cwd, {
+            localOnly: viewerCollaboratorId !== undefined || (input.localOnly ?? false),
+          }),
         [WS_METHODS.vcsPull]: (input) =>
           gitWorkflow.pullCurrentBranch(input.cwd).pipe(
             Effect.matchCauseEffect({
@@ -4032,7 +4068,19 @@ export const layerWsRpc = (
             Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
-        [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
+        [WS_METHODS.vcsListRefs]: (input) =>
+          viewerCollaboratorId === undefined
+            ? gitWorkflow.listRefs(input)
+            : gitWorkflow.listRefs(input).pipe(
+                Effect.flatMap((result) =>
+                  withCollaboration(refsForCollaborator(viewerCollaboratorId, result)).pipe(
+                    Effect.orElseSucceed(() => ({
+                      ...result,
+                      refs: result.refs.map((ref) => ({ ...ref, worktreePath: null })),
+                    })),
+                  ),
+                ),
+              ),
         [WS_METHODS.vcsCreateWorktree]: (input) =>
           // A project that tracks repositories gets a task folder, as its new worktree threads do.
           taskFolders.createForProjectFolder(input, { projectCommands }).pipe(
@@ -4098,9 +4146,16 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.vcsInit]: (input) =>
           vcsProvisioning.initRepository(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
-        [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
-        [WS_METHODS.reviewGetDiffPreview]: (input) => review.getDiffPreview(input),
-        [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
+        [WS_METHODS.reviewGetBranchCommits]: (input) =>
+          reviewRead("ReviewService.getBranchCommits", input.cwd, review.getBranchCommits(input)),
+        [WS_METHODS.reviewGetDiffPreview]: (input) =>
+          reviewRead("ReviewService.getDiffPreview", input.cwd, review.getDiffPreview(input)),
+        [WS_METHODS.reviewGetDiffFileContents]: (input) =>
+          reviewRead(
+            "ReviewService.getDiffFileContents",
+            input.cwd,
+            review.getDiffFileContents(input),
+          ),
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
             Effect.flatMap((launch) =>
