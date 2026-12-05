@@ -416,15 +416,17 @@ const layerBase: Layer.Layer<
                             yield* service.announceThreadMoved(threadId);
                           }
                         }
-                        // A subagent here may inherit a share from an ancestor elsewhere.
-                        const threads = yield* projectionStore.listActiveThreads(
+                        // A subagent here, archived ones included, may inherit a share from an
+                        // ancestor elsewhere.
+                        const subagents = yield* projectionStore.listLiveSubagentsInProject(
                           event.payload.projectId,
                         );
-                        for (const thread of threads) {
-                          if (thread.lineage.relationshipToParent !== "subagent") continue;
-                          const inheritedBy = yield* inheritedSharers(thread);
+                        for (const { threadId, parentThreadId } of subagents) {
+                          const inheritedBy = yield* inheritedSharers({
+                            lineage: { relationshipToParent: "subagent", parentThreadId },
+                          });
                           if (inheritedBy.length > 0) {
-                            yield* service.announceThreadMoved(thread.id, inheritedBy);
+                            yield* service.announceThreadMoved(threadId, inheritedBy);
                           }
                         }
                       }),
@@ -584,10 +586,16 @@ const layerBase: Layer.Layer<
      * of an ancestor it is a subagent of, within the inheritance limit.
      */
     const inheritedSharers = Effect.fnUntraced(function* (thread: {
-      readonly lineage: OrchestrationV2AppThread["lineage"];
+      readonly lineage: Pick<
+        OrchestrationV2AppThread["lineage"],
+        "relationshipToParent" | "parentThreadId"
+      >;
     }) {
       const sharers = new Set<CollaboratorId>();
-      let lineage = thread.lineage;
+      let lineage: Pick<
+        OrchestrationV2AppThread["lineage"],
+        "relationshipToParent" | "parentThreadId"
+      > = thread.lineage;
       for (let depth = 1; depth <= MAX_INHERITANCE_DEPTH; depth++) {
         if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) break;
         const parent = yield* projectionStore.findThread(lineage.parentThreadId);

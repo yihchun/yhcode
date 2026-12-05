@@ -329,6 +329,17 @@ it.effect("tells sharers a subagent inherits from when it or its project folder 
         lineage: child.lineage,
       });
       yield* write("thread.created", movedChild);
+      // An archived subagent still inherits its parent's share; a deleted one does not.
+      const archivedChild = appThread("archived-child", now, {
+        projectId: elsewhere,
+        lineage: child.lineage,
+        archivedAt: now,
+      });
+      yield* write("thread.created", archivedChild);
+      yield* write("thread.created", {
+        ...appThread("deleted-child", now, { projectId: elsewhere, lineage: child.lineage }),
+        deletedAt: now,
+      });
       yield* Ref.set(announced, []);
       const commandId = CommandId.make("command:project-root");
       yield* sink.commitProjectCommand({
@@ -349,7 +360,10 @@ it.effect("tells sharers a subagent inherits from when it or its project folder 
           payload: { projectId: elsewhere, workspaceRoot: "/work/moved", updatedAt: iso },
         },
       });
-      assert.deepEqual(yield* Ref.get(announced), [[movedChild.id, [bob]]]);
+      assert.deepEqual(yield* Ref.get(announced), [
+        [archivedChild.id, [bob]],
+        [movedChild.id, [bob]],
+      ]);
     }).pipe(
       Effect.provide(
         EventSink.layer.pipe(
