@@ -52,7 +52,8 @@ const AttachmentUploadCollaborator = Schema.Struct({
 export type AttachmentUploadCollaborator = typeof AttachmentUploadCollaborator.Type;
 
 const AttachmentUploadClaims = Schema.Struct({
-  version: Schema.Literal(1),
+  /** 2 only on a collaborator's URL, which a server without collaborators then refuses. */
+  version: Schema.Literals([1, 2]),
   kind: Schema.Literal("attachment-upload"),
   type: Schema.Literals(["image", "file"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("image" as const)),
@@ -73,7 +74,12 @@ const encodeAttachmentUploadClaims = Schema.encodeSync(attachmentUploadClaimsJso
 
 function decodeClaims(encodedPayload: string): AttachmentUploadClaims | null {
   try {
-    return Option.getOrNull(decodeAttachmentUploadClaims(base64UrlDecodeUtf8(encodedPayload)));
+    const claims = Option.getOrNull(
+      decodeAttachmentUploadClaims(base64UrlDecodeUtf8(encodedPayload)),
+    );
+    return claims !== null && (claims.version === 2) === (claims.collaborator !== undefined)
+      ? claims
+      : null;
   } catch {
     return null;
   }
@@ -111,7 +117,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
   const encodedPayload = base64UrlEncode(
     encodeAttachmentUploadClaims({
-      version: 1,
+      version: collaborator === undefined ? 1 : 2,
       kind: "attachment-upload",
       type: attachmentType,
       attachmentId,

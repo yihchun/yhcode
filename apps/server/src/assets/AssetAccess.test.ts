@@ -30,6 +30,7 @@ import { vi } from "vite-plus/test";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -1590,6 +1591,56 @@ describe("AssetAccess", () => {
         "AssetWorkspaceContextNotFoundError",
       );
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "signs a collaborator's URL as version 2, which servers without collaborators refuse",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const signer = yield* AssetSigner.AssetSigner;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-collaborator-version-" }),
+        );
+        yield* fs.writeFileString(path.join(root, "inside.png"), "media");
+        const collaborator = {
+          collaboratorId: CollaboratorId.make("collab:bob"),
+          sessionId: AuthSessionId.make("session:bob"),
+          target: { kind: "project_root" as const, rootPath: root },
+        };
+        const tokenOf = (relativeUrl: string) =>
+          relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length).split("/")[0]!;
+        const payloadOf = (token: string) =>
+          JSON.parse(base64UrlDecodeUtf8(token.split(".")[0]!)) as Record<string, unknown>;
+        const issue = (grant?: typeof collaborator) =>
+          issueAssetUrl({
+            resource: {
+              _tag: "media-file",
+              threadId: ThreadId.make("thread-1"),
+              path: "inside.png",
+            },
+            workspaceRoot: root,
+            ...(grant === undefined ? {} : { collaborator: grant }),
+          }).pipe(Effect.map((issued) => tokenOf(issued.relativeUrl)));
+
+        expect(payloadOf(yield* issue(collaborator))).toMatchObject({ version: 2, collaborator });
+        const ownerToken = yield* issue();
+        expect(yield* resolveAsset(ownerToken, "inside.png")).not.toBeNull();
+        const ownerPayload = payloadOf(ownerToken);
+        expect(ownerPayload.version).toBe(1);
+        expect(ownerPayload).not.toHaveProperty("collaborator");
+
+        // A signed token whose version disagrees with its grant is refused either way.
+        for (const payload of [
+          { ...ownerPayload, collaborator },
+          { ...ownerPayload, version: 2 },
+        ]) {
+          const encoded = base64UrlEncode(JSON.stringify(payload));
+          const token = `${encoded}.${yield* signer.sign(encoded)}`;
+          expect(yield* resolveAsset(token, "inside.png")).toBeNull();
+        }
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("rejects workspace files outside the authorized root", () =>

@@ -156,9 +156,15 @@ const COLLABORATOR_DENIED_CLAIMS: ReadonlySet<string> = new Set([
   SOURCE_CONTROL_MEDIA_ASSET,
 ]);
 
+/**
+ * 2 only on a collaborator's URL: servers without collaborators decode only 1 and would ignore
+ * `collaborator`, serving it as the owner's.
+ */
+const AssetClaimsVersion = Schema.Literals([1, 2]);
+
 const AssetClaimsSchema = Schema.Union([
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("workspace-file"),
     workspaceRoot: Schema.String,
     baseRelativePath: Schema.String,
@@ -168,7 +174,7 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("workspace-file-exact"),
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
@@ -176,7 +182,7 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("media-file-exact"),
     filePath: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
@@ -186,7 +192,7 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("attachment"),
     attachmentId: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
@@ -197,7 +203,7 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("project-favicon"),
     workspaceRoot: Schema.String,
     relativePath: Schema.NullOr(Schema.String),
@@ -205,28 +211,28 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("project-favicon-external"),
     filePath: Schema.String,
     expiresAt: Schema.Number,
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("native-app-icon"),
     app: NativeAppIconReference,
     expiresAt: Schema.Number,
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("environment-theme-background"),
     themeId: EnvironmentThemeId,
     expiresAt: Schema.Number,
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal("tool-output-image"),
     threadId: ThreadId,
     itemId: TurnItemId,
@@ -235,7 +241,7 @@ const AssetClaimsSchema = Schema.Union([
     ...collaboratorGrantField,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: AssetClaimsVersion,
     kind: Schema.Literal(SOURCE_CONTROL_MEDIA_ASSET),
     /** A host's `fetchUrl`, narrowed at mint time; the signature is what keeps it there. */
     url: Schema.String,
@@ -297,7 +303,10 @@ export type ResolvedAsset =
 
 function decodeClaims(encodedPayload: string): AssetClaims | null {
   try {
-    return Option.getOrNull(decodeAssetClaims(base64UrlDecodeUtf8(encodedPayload)));
+    const claims = Option.getOrNull(decodeAssetClaims(base64UrlDecodeUtf8(encodedPayload)));
+    return claims !== null && (claims.version === 2) === (claims.collaborator !== undefined)
+      ? claims
+      : null;
   } catch {
     return null;
   }
@@ -1063,7 +1072,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     ) {
       return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
     }
-    claims = { ...claims, collaborator: input.collaborator };
+    claims = { ...claims, version: 2, collaborator: input.collaborator };
   }
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;

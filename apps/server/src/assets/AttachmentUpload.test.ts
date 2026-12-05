@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ChatAttachmentId } from "@t3tools/contracts";
+import { AuthSessionId, ChatAttachmentId, CollaboratorId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { base64UrlEncode } from "../auth/utils.ts";
+import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
 import {
   claimPendingAttachments,
@@ -62,6 +62,44 @@ const encodeLegacyAttachmentUploadClaims = Schema.encodeEffect(
 );
 
 describe("AttachmentUpload", () => {
+  it.effect("signs a collaborator's upload URL so servers without collaborators refuse it", () =>
+    Effect.gen(function* () {
+      const signer = yield* AssetSigner.AssetSigner;
+      const collaborator = {
+        collaboratorId: CollaboratorId.make("collab:bob"),
+        sessionId: AuthSessionId.make("session:bob"),
+      };
+      const tokenOf = (relativeUrl: string) =>
+        relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length);
+      const payloadOf = (token: string) => base64UrlDecodeUtf8(token.split(".")[0]!);
+      const decodeAsOlderServer = Schema.decodeUnknownExit(
+        Schema.fromJsonString(LegacyAttachmentUploadClaims),
+      );
+
+      const collaboratorToken = tokenOf(
+        (yield* issueAttachmentUploadUrl(uploadInput, collaborator)).relativeUrl,
+      );
+      expect((yield* validateAttachmentUploadToken(collaboratorToken))?.collaborator).toEqual(
+        collaborator,
+      );
+      expect(decodeAsOlderServer(payloadOf(collaboratorToken))._tag).toBe("Failure");
+      const ownerToken = tokenOf((yield* issueAttachmentUploadUrl(uploadInput)).relativeUrl);
+      expect(decodeAsOlderServer(payloadOf(ownerToken))._tag).toBe("Success");
+
+      // A signed token whose version disagrees with its grant is refused either way.
+      const ownerPayload = JSON.parse(payloadOf(ownerToken)) as Record<string, unknown>;
+      for (const payload of [
+        { ...ownerPayload, collaborator },
+        { ...ownerPayload, version: 2 },
+      ]) {
+        const encoded = base64UrlEncode(JSON.stringify(payload));
+        expect(
+          yield* validateAttachmentUploadToken(`${encoded}.${yield* signer.sign(encoded)}`),
+        ).toBeNull();
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true])(
     "persists and replays immutable uploads (hard links unsupported: %s)",
     (unsupported) =>
