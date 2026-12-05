@@ -1,4 +1,5 @@
 import {
+  type ApplicationProjectEvent,
   CommandId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
@@ -386,6 +387,39 @@ const layerBase: Layer.Layer<
             },
             { discard: true },
           ),
+      });
+
+    /**
+     * A project's folder moved: sharers of its shared threads look again at their open folder and
+     * terminal checks, as for a moved thread.
+     */
+    const announceProjectRootMoved = (event: ApplicationProjectEvent) =>
+      Option.match(collaborators, {
+        onNone: () => Effect.void,
+        onSome: (service) =>
+          event.type !== "project.meta-updated" || event.payload.workspaceRoot === undefined
+            ? Effect.void
+            : service.sharedThreadIds.pipe(
+                Effect.flatMap((threadIds) =>
+                  Effect.forEach(
+                    threadIds,
+                    (threadId) =>
+                      projectionStore
+                        .findThread(threadId)
+                        .pipe(
+                          Effect.flatMap((thread) =>
+                            thread?.projectId === event.payload.projectId
+                              ? service.announceThreadMoved(threadId)
+                              : Effect.void,
+                          ),
+                        ),
+                    { discard: true },
+                  ),
+                ),
+                Effect.catchCause((cause) =>
+                  Effect.logError("Could not announce a moved project to its sharers.", { cause }),
+                ),
+              ),
       });
 
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
@@ -1117,7 +1151,11 @@ const layerBase: Layer.Layer<
             return { receipt, event };
           }),
           (result) =>
-            result.event === undefined ? Effect.void : eventStore.publishCommitted([result.event]),
+            result.event === undefined
+              ? Effect.void
+              : announceProjectRootMoved(result.event).pipe(
+                  Effect.andThen(eventStore.publishCommitted([result.event])),
+                ),
         );
         return { receipt: result.receipt, committed: result.event !== undefined };
       },

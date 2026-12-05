@@ -5,6 +5,7 @@ import {
   type CollaboratorAccessLevel,
   CollaboratorId,
   CommandId,
+  EventId,
   MessageId,
   type OrchestrationV2Command,
   ProjectId,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -30,6 +32,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -105,6 +108,16 @@ const layerCollaborators = Layer.mock(CollaboratorService.CollaboratorService)({
   applyThreadCollaboration: (threadId, collaboration) =>
     Ref.update(cache, (threads) => new Map(threads).set(threadId, collaboration)),
   announceThreadMoved: (threadId) => Ref.update(announcedMoves, (moves) => [...moves, threadId]),
+  sharedThreadIds: Ref.get(cache).pipe(
+    Effect.map(
+      (threads) =>
+        new Set(
+          [...threads]
+            .filter(([, collaboration]) => (collaboration?.shares.length ?? 0) > 0)
+            .map(([threadId]) => threadId),
+        ),
+    ),
+  ),
 });
 const layerAccess = ThreadAccessService.layer.pipe(
   Layer.provide(layerCollaborators),
@@ -286,6 +299,55 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
       assert.deepEqual(yield* Ref.get(announcedMoves), []);
       yield* update(shared, { worktreePath: "/work/elsewhere" });
       assert.deepEqual(yield* Ref.get(announcedMoves), [shared]);
+    }),
+  );
+
+  it.effect("tells sharers of a project's shared threads when its folder moves", () =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const shared = ThreadId.make("thread:project-moving");
+      const unshared = ThreadId.make("thread:project-moving-private");
+      const elsewhere = ThreadId.make("thread:project-staying");
+      const other = ProjectId.make("project:staying");
+      yield* createThread(shared, "full-access");
+      yield* createThread(unshared, "full-access");
+      yield* createThread(elsewhere, "full-access", other);
+      yield* share(shared, bob, "read");
+      yield* share(elsewhere, bob, "read");
+      yield* Ref.set(announcedMoves, []);
+      const updateProject = (label: string, fields: { title?: string; workspaceRoot?: string }) =>
+        Effect.gen(function* () {
+          const commandId = nextCommandId(label);
+          const now = yield* DateTime.now;
+          const occurredAt = DateTime.formatIso(now);
+          yield* eventSink.commitProjectCommand({
+            commandId,
+            projectId: project,
+            commandType: "project.meta.update",
+            acceptedAt: now,
+            event: {
+              eventId: EventId.make(`event:${commandId}`),
+              aggregateKind: "project",
+              aggregateId: project,
+              occurredAt,
+              commandId,
+              causationEventId: null,
+              correlationId: commandId,
+              metadata: {},
+              type: "project.meta-updated",
+              payload: { projectId: project, ...fields, updatedAt: occurredAt },
+            },
+          });
+        });
+
+      yield* updateProject("project-title", { title: "Renamed" });
+      assert.deepEqual(yield* Ref.get(announcedMoves), []);
+      yield* updateProject("project-root", { workspaceRoot: "/work/moved" });
+      // Every shared thread in the project, including earlier tests' threads; no other.
+      const announced = yield* Ref.get(announcedMoves);
+      assert.include(announced, shared);
+      assert.notInclude(announced, unshared);
+      assert.notInclude(announced, elsewhere);
     }),
   );
 
