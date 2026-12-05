@@ -118,6 +118,11 @@ export class CollaboratorService extends Context.Service<
       threadId: ThreadId,
       collaboration: ThreadCollaborationState | null,
     ) => Effect.Effect<void>;
+    /**
+     * A shared thread moved project or worktree: its sharers' open folder and terminal checks
+     * look again. EventSink calls this in its publish lane, like `applyThreadCollaboration`.
+     */
+    readonly announceThreadMoved: (threadId: ThreadId) => Effect.Effect<void>;
     /** For directory changes outside the collaborators table, such as the owner's name. */
     readonly bumpDirectoryVersion: Effect.Effect<number, CollaboratorError>;
     readonly changes: Stream.Stream<CollaboratorChange>;
@@ -401,6 +406,21 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     );
 
+  const announceThreadMoved: CollaboratorService["Service"]["announceThreadMoved"] = (threadId) =>
+    Ref.get(directory).pipe(
+      Effect.map((current) =>
+        [...current.sharesByCollaborator]
+          .filter(([, shares]) => shares.has(threadId))
+          .map(([collaboratorId]) => collaboratorId),
+      ),
+      Effect.flatMap((collaboratorIds) =>
+        collaboratorIds.length === 0
+          ? Effect.void
+          : PubSub.publish(changesPubSub, { type: "shares.updated", threadId, collaboratorIds }),
+      ),
+      Effect.asVoid,
+    );
+
   const bumpDirectoryVersion: CollaboratorService["Service"]["bumpDirectoryVersion"] =
     repository.bumpDirectoryVersion.pipe(
       Effect.catch(persistenceFailed),
@@ -453,6 +473,7 @@ const make = Effect.gen(function* () {
       }),
     ),
     applyThreadCollaboration,
+    announceThreadMoved,
     bumpDirectoryVersion,
     get changes() {
       return Stream.fromPubSub(changesPubSub);

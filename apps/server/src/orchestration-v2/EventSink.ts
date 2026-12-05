@@ -362,6 +362,12 @@ const layerBase: Layer.Layer<
         .getThread(threadId)
         .pipe(Effect.map((thread) => thread.lineage.relationshipToParent === "subagent")),
     );
+    /**
+     * Shared threads a transaction moved to another project or worktree, announced once it
+     * commits. One that rolls back is announced with its thread's next commit, which only
+     * makes its sharers' checks look again.
+     */
+    const movedSharedThreads = new Set<ThreadId>();
     // Subscribers filter by the share cache, so it moves before they hear of the commit.
     const syncShareCache = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
       Option.match(collaborators, {
@@ -371,9 +377,12 @@ const layerBase: Layer.Layer<
             events,
             ({ event }) => {
               const collaboration = committedCollaboration(event);
-              return collaboration === undefined
-                ? Effect.void
-                : service.applyThreadCollaboration(event.threadId, collaboration);
+              const applied =
+                collaboration === undefined
+                  ? Effect.void
+                  : service.applyThreadCollaboration(event.threadId, collaboration);
+              if (!movedSharedThreads.delete(event.threadId)) return applied;
+              return applied.pipe(Effect.andThen(service.announceThreadMoved(event.threadId)));
             },
             { discard: true },
           ),
@@ -547,13 +556,20 @@ const layerBase: Layer.Layer<
       if (!carriesThread(event)) return;
       const shares = event.payload.collaboration?.shares ?? [];
       if (shares.length === 0) return;
-      // A move changes which project the shared row shows under.
       const before = yield* projectionStore.findThread(event.threadId);
-      if (before !== null && before.projectId !== event.payload.projectId) {
+      if (before === null) return;
+      // A move changes which project the shared row shows under.
+      if (before.projectId !== event.payload.projectId) {
         yield* shareIndex.advanceVisibilityWatermarks({
           collaboratorIds: shares.map((share) => share.collaboratorId),
           sequence,
         });
+      }
+      if (
+        before.projectId !== event.payload.projectId ||
+        before.worktreePath !== event.payload.worktreePath
+      ) {
+        movedSharedThreads.add(event.threadId);
       }
     });
 

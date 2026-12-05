@@ -81,6 +81,7 @@ const collaborators = new Map<CollaboratorId, Collaborator>([
 
 // The share cache EventSink keeps in step, and the order it heard about threads in.
 const cache = Ref.makeUnsafe(new Map<ThreadId, ThreadCollaborationState | null>());
+const announcedMoves = Ref.makeUnsafe<ReadonlyArray<ThreadId>>([]);
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerProjections = ProjectionStore.layer.pipe(
@@ -103,6 +104,7 @@ const layerCollaborators = Layer.mock(CollaboratorService.CollaboratorService)({
     ),
   applyThreadCollaboration: (threadId, collaboration) =>
     Ref.update(cache, (threads) => new Map(threads).set(threadId, collaboration)),
+  announceThreadMoved: (threadId) => Ref.update(announcedMoves, (moves) => [...moves, threadId]),
 });
 const layerAccess = ThreadAccessService.layer.pipe(
   Layer.provide(layerCollaborators),
@@ -259,6 +261,31 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
       );
       assert.deepEqual((yield* threadOf(threadId)).collaboration?.shares, []);
       assert.isDefined((yield* threadOf(threadId)).collaboration?.mcpFence);
+    }),
+  );
+
+  it.effect("tells a shared thread's sharers when its worktree moves, and only then", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const shared = ThreadId.make("thread:moving");
+      const unshared = ThreadId.make("thread:moving-private");
+      yield* createThread(shared, "full-access");
+      yield* createThread(unshared, "full-access");
+      yield* share(shared, bob, "read");
+      yield* Ref.set(announcedMoves, []);
+      const update = (threadId: ThreadId, fields: { title?: string; worktreePath?: string }) =>
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: nextCommandId("metadata"),
+          threadId,
+          ...fields,
+        });
+
+      yield* update(shared, { title: "Renamed" });
+      yield* update(unshared, { worktreePath: "/work/elsewhere" });
+      assert.deepEqual(yield* Ref.get(announcedMoves), []);
+      yield* update(shared, { worktreePath: "/work/elsewhere" });
+      assert.deepEqual(yield* Ref.get(announcedMoves), [shared]);
     }),
   );
 
