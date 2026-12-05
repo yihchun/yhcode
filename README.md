@@ -4,29 +4,36 @@
 
 <h1 align="center">YHcode</h1>
 
-<p align="center">An unofficial personal fork of the open-source <a href="https://github.com/pingdotgg/t3code">T3 Code</a> control plane for coding agents.</p>
+<p align="center">An unofficial fork of the open-source <a href="https://github.com/pingdotgg/t3code">T3 Code</a> control plane for coding agents.</p>
 
 > [!IMPORTANT]
-> **Unofficial fork notice:** YHcode is an independent, unofficial fork maintained by [@yihchun](https://github.com/yihchun) based on the MIT-licensed source code of T3 Code. It is **not affiliated with, endorsed by, or supported by T3 Tools, Inc.** All T3 Code trademarks, wordmarks, logos, and icons remain the property of T3 Tools, Inc. See [TRADEMARK.md](./TRADEMARK.md) and [LICENSE](./LICENSE).
+> **Unofficial fork notice:** YHcode is an independent, unofficial fork maintained by [@yihchun](https://github.com/yihchun) based on the MIT-licensed source code of [T3 Code](https://github.com/pingdotgg/t3code). It is **not affiliated with, endorsed by, or supported by T3 Tools, Inc.** All T3 Code trademarks, wordmarks, logos, and icons remain the property of T3 Tools, Inc. See [TRADEMARK.md](./TRADEMARK.md) and [LICENSE](./LICENSE).
 
-## What differs from upstream
+## Why this fork exists
 
-- **Pinned PQC TLS peer links:** Direct remote environment connections support self-signed TLS certificates with SHA-256 SPKI certificate pinning (`pinnedSpkiSha256`) and hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`) over custom hosts and forwarded ports.
-- **Isolated local state:** Defaults to `~/.yhcode` (overridable via `T3CODE_HOME`), separate Electron `userData` (`yhcode-v2`), and its own background service name (`yhcode.service` / `com.yihchun.yhcode.service`) so it does not collide with an upstream T3 Code install.
-- **Telemetry disabled by default:** Upstream analytics endpoints and keys are removed and telemetry defaults to off unless explicitly configured.
-- **Fork release pipeline:** `.github/workflows/fork-release.yml` builds `linux-x64` / `darwin-arm64` self-contained CLI archives and unsigned `mac-arm64` `.dmg` / `.zip` bundles on `yihchun/yhcode` GitHub Releases.
+YHcode forks T3 Code to focus on two features that diverge from upstream:
+
+1. **Proper, verified encryption:** Direct remote connections use self-signed TLS certificates with SHA-256 SPKI certificate pinning (`pinnedSpkiSha256`) and hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`) over custom hosts and forwarded ports—without depending on a third-party relay or public CA.
+2. **Trusted-user sharing:** Direct multi-user sharing between trusted peers rather than hosted guest relays.
+
+## What was removed or changed
+
+- **T3 Connect is disabled:** Because this is not T3 Code, T3 Connect, Clerk cloud authentication, and hosted cloud relay tunnels are completely disabled across the server, CLI, web, desktop, and mobile apps.
+- **T3 analytics are removed:** Upstream analytics endpoints and keys are stripped and telemetry is off by default.
+- **Isolated CLI, state, and services:** Installs as the `yhcode` command (`~/.local/bin/yhcode`), defaults to `~/.yhcode` (overridable via `YHCODE_HOME`), uses separate Electron `userData` (`yhcode-v2`), creates worktree branches under `yhcode/`, and registers its own background service (`yhcode.service` / `com.yihchun.yhcode.service`) so it never collides with an upstream T3 Code install.
+- **Fork release pipeline:** `.github/workflows/fork-release.yml` builds `linux-x64` and `darwin-arm64` self-contained `yhcode` CLI archives and unsigned `mac-arm64` `.dmg` / `.zip` bundles on `yihchun/yhcode` GitHub Releases.
 
 ## Install
 
-### Linux / macOS CLI (`t3`)
+### Linux / macOS CLI (`yhcode`)
 
 Install the latest nightly release from `yihchun/yhcode` (no Node, npm, or compiler required on the target machine):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yihchun/yhcode/yihchun/scripts/install.sh | T3CODE_CHANNEL=nightly sh
+curl -fsSL https://raw.githubusercontent.com/yihchun/yhcode/yihchun/scripts/install.sh | YHCODE_CHANNEL=nightly sh
 ```
 
-For a stable release tag, omit `T3CODE_CHANNEL=nightly`. Once installed, run `t3 service install` to register `yhcode.service` (`~/.yhcode`), and upgrade in place later with `t3 update`.
+For a stable release tag, omit `YHCODE_CHANNEL=nightly`. Once installed, run `yhcode service install` to register `yhcode.service` (`~/.yhcode`), and upgrade in place later with `yhcode update`.
 
 ### macOS desktop (Apple Silicon)
 
@@ -47,7 +54,7 @@ gh workflow run fork-release.yml --repo yihchun/yhcode --ref yihchun -f channel=
 ## Branching model
 
 - `main`: clean mirror of `upstream/main` (`pingdotgg/t3code`)
-- `yihchun`: integration branch with fork features (`feat/pinned-pqc-tls`, YHcode branding, `~/.yhcode`, telemetry off, fork release workflow)
+- `yihchun`: integration branch with fork features (`feat/pinned-pqc-tls`, YHcode branding, `yhcode` CLI / `~/.yhcode`, T3 Connect & telemetry disabled, fork release workflow)
 
 ## License & Trademarks
 

@@ -67,7 +67,17 @@
         "graphql.config.ts",
       ],
       // The generated operations export every selection's class.
-      "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
+      // Disabled T3 Connect modules had their tests removed without altering upstream exports.
+      "ignoreIssues": {
+        "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
+        "src/cli/connect.ts": ["exports", "nsExports"],
+        "src/cloud/{CliState,CloudLink,ConnectReachability,environmentKeys,ManagedEndpointRuntime,RelayClientLedger,relayTracing}.ts": [
+          "exports",
+          "nsExports",
+        ],
+        "src/guest/http.ts": ["exports", "nsExports"],
+        "src/relay/AgentAwarenessRelay.ts": ["exports", "nsExports"],
+      },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the
@@ -109,7 +119,10 @@
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        "src/cloud/{managedAuth.tsx,relayClientInstallDialog.ts}": ["exports", "nsExports"],
+      },
     },
     "apps/docs": {
       // The blume CLI loads its config by file name.
@@ -165,10 +178,24 @@
     "infra/relay": {
       // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
       "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
+      // T3 Connect relay tests are removed in this fork.
+      "ignoreDependencies": ["@alchemy.run/test", "@effect/vitest"],
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/relay/*.ts": ["exports", "nsExports"] },
+    },
+    "packages/contracts": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/environmentHttp.ts": ["exports", "nsExports"] },
+    },
+    "packages/shared": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/{relayClient,relayTracing}.ts": ["exports", "nsExports"] },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

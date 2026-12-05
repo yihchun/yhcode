@@ -1,26 +1,27 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { resolveCloudPublicConfig } from "./publicConfig";
-
-vi.mock("expo-constants", () => ({
-  default: {
-    expoConfig: {
-      extra: {},
-    },
-  },
-}));
+import {
+  hasCloudPublicConfig,
+  hasTracingPublicConfig,
+  resolveCloudPublicConfig,
+} from "./publicConfig";
 
 describe("resolveCloudPublicConfig", () => {
-  it("rejects an insecure relay URL", () => {
-    expect(
-      resolveCloudPublicConfig({
-        clerk: { publishableKey: "pk_test_example", jwtTemplate: "t3-relay" },
-        relay: { url: "http://relay.example.test" },
-      }),
-    ).toEqual({
+  it("keeps T3 Connect and relay observability disabled in YHcode", () => {
+    const config = resolveCloudPublicConfig({
+      clerk: { publishableKey: "pk_test_example", jwtTemplate: "t3-relay" },
+      relay: { url: "https://relay.example.test" },
+      observability: {
+        tracesUrl: "https://traces.example.test/v1/traces",
+        tracesDataset: "dataset",
+        tracesToken: "token",
+      },
+    });
+
+    expect(config).toEqual({
       clerk: {
-        publishableKey: "pk_test_example",
-        jwtTemplate: "t3-relay",
+        publishableKey: null,
+        jwtTemplate: null,
       },
       relay: {
         url: null,
@@ -31,5 +32,7 @@ describe("resolveCloudPublicConfig", () => {
         tracesToken: null,
       },
     });
+    expect(hasCloudPublicConfig()).toBe(false);
+    expect(hasTracingPublicConfig(config)).toBe(false);
   });
 });

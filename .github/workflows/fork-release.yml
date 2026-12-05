@@ -399,7 +399,7 @@ jobs:
           cd release-assets
           rm -f builder-debug.yml
           shopt -s nullglob
-          archives=(t3-*.tar.gz t3-*.zip)
+          archives=(yhcode-*.tar.gz yhcode-*.zip)
           if [[ ${#archives[@]} -eq 0 ]]; then
             echo "No CLI archives were produced." >&2
             exit 1
