@@ -2737,6 +2737,19 @@
   "cc219dda86f357ab": "Unterbrochene Threads nach einem Update oder Neustart fortsetzen.",
   "ed2b58aa84b4ca1c": "Wach halten, während Agenten arbeiten",
   "6422aaf10e826a7a": "Verhindern, dass der Computer in den Ruhezustand wechselt, während Agenten arbeiten. Das Zuklappen eines Laptops versetzt ihn trotzdem in den Ruhezustand.",
+  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "f337795eb256a637": [
+    "Saved to ",
+    ["path"],
+    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+  ],
+  "45f0aac81952f571": "Could not export for T3 Code",
+  "d49b1bb0a8fbb2bf": "T3 Code migration",
+  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
+  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
+  "e08a045c583268a4": "Exporting…",
+  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Verbindungen",
   "e629567149ce1724": "T3-Konto",
   "d29aa6295b2ed960": "anmelden",
@@ -13481,6 +13494,35 @@
   "c73b6841a79e2e6d": [
     ["provider"],
     " beim Hinzufügen oder Veröffentlichen eines Projekts anbieten"
+  ],
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " project"],
+        "other": [["count"], " projects"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "dd157ffd4f6faf21": [
+    "Saved ",
+    ["projects"],
+    " and ",
+    ["threads"],
+    " to ",
+    ["path"],
+    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
   ],
   "7b43c9e41d7bb5eb": "Name des neuen Branches",
   "795d309da3ee9571": "Basis-Branch des Worktrees",

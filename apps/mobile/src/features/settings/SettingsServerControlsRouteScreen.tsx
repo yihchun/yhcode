@@ -26,6 +26,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
+import { T3MigrationSection } from "./components/T3MigrationSection";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -525,6 +526,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     )}
                   />
                 ) : null}
+                {!projectSelected ? <T3MigrationSection targets={selectedTargets} /> : null}
                 {!projectSelected ? (
                   <SettingsSection title={gt`Manage environments`}>
                     {selectedTargets.map((target) => (

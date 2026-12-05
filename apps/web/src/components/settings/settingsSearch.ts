@@ -301,6 +301,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "storage-export-t3code",
+    title: msg("Export YHcode back to T3 Code"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [msg("export migrate backup t3 code t3code yhcode snapshot sqlite")],
+  },
+  {
+    id: "storage-import-t3code",
+    title: msg("Migrate from T3 Code"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [msg("import migrate t3 code t3code yhcode snapshot sqlite")],
+  },
+  {
     id: "project-defaults",
     title: msg("Project defaults and overrides"),
     to: "/settings/threads",

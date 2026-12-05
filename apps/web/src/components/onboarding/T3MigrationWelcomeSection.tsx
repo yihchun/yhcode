@@ -1,0 +1,231 @@
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, T3ImportStatus } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { ArrowRightLeftIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { m } from "../../i18n/messages";
+import { formatBytes } from "../../lib/formatBytes";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+
+/** Offers a one-time read-only migration from an existing `~/.t3` install on first run. */
+export function T3MigrationWelcomeSection({
+  environmentId,
+  isPrimary,
+  onMigrated,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly isPrimary: boolean;
+  readonly onMigrated?: () => void;
+}) {
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canMaintain = useAtomValue(serverEnvironment.importFromT3.permissionAtom(environmentId));
+  if (!isPrimary || serverConfig?.environment?.capabilities?.t3Migration !== true || !canMaintain) {
+    return null;
+  }
+  return <T3MigrationWelcomeContent environmentId={environmentId} onMigrated={onMigrated} />;
+}
+
+function T3MigrationWelcomeContent({
+  environmentId,
+  onMigrated,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly onMigrated?: (() => void) | undefined;
+}) {
+  const statusResult = useAtomValue(serverEnvironment.t3ImportStatus({ environmentId, input: {} }));
+  const [dismissed, setDismissed] = useState(false);
+
+  if (dismissed || !AsyncResult.isSuccess(statusResult) || !statusResult.value.available) {
+    return null;
+  }
+
+  return (
+    <T3MigrationWelcomeCard
+      environmentId={environmentId}
+      status={statusResult.value}
+      onDismiss={() => setDismissed(true)}
+      onMigrated={onMigrated}
+    />
+  );
+}
+
+function T3MigrationWelcomeCard({
+  environmentId,
+  status,
+  onDismiss,
+  onMigrated,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly status: T3ImportStatus;
+  readonly onDismiss: () => void;
+  readonly onMigrated?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
+  const [confirming, setConfirming] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const { copyToClipboard } = useCopyToClipboard({
+    target: {
+      target: "command",
+      unavailableMessage: msg("Clipboard API is unavailable while copying command."),
+      failureMessage: msg("Failed to copy command to the clipboard."),
+    },
+  });
+
+  const projectSummary = gt`${plural(
+    { count: status.projectCount },
+    {
+      one: part`${{ count: status.projectCount }} project`,
+      other: part`${{ count: status.projectCount }} projects`,
+    },
+  )}`;
+  const threadSummary = gt`${plural(
+    { count: status.threadCount },
+    {
+      one: part`${{ count: status.threadCount }} thread`,
+      other: part`${{ count: status.threadCount }} threads`,
+    },
+  )}`;
+
+  const startImport = async () => {
+    setConfirming(false);
+    setRestarting(true);
+    const result = await importFromT3({
+      environmentId,
+      input: { overwrite: true },
+    });
+    if (result._tag === "Success") {
+      toastManager.add({
+        type: "success",
+        title: gt`Migrating from T3 Code`,
+        description: gt`YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.`,
+      });
+      onMigrated?.();
+      return;
+    }
+    setRestarting(false);
+    if (isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not migrate from T3 Code`,
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`An error occurred.`,
+    });
+  };
+
+  return (
+    <section className="grid gap-x-10 border-b border-border/60 py-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
+      <h2 className="text-sm leading-10 text-muted-foreground">
+        <T>T3 Code</T>
+      </h2>
+      <div className="min-w-0 py-2">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+            <ArrowRightLeftIcon className="size-4" aria-hidden="true" />
+          </span>
+          <p className="text-sm font-medium text-foreground">
+            <T>Migrate your existing T3 Code data</T>
+          </p>
+        </div>
+        <p className="mt-1.5 pl-7 text-sm text-muted-foreground">
+          <T>
+            Found <Var>{projectSummary}</Var> and <Var>{threadSummary}</Var> (
+            <Var>{formatBytes(status.databaseBytes)}</Var>) in{" "}
+            <code className="font-mono text-xs text-foreground select-text break-all">
+              <Var>{status.sourceStateDir}</Var>
+            </code>
+            . Copies projects, threads, settings, keybindings, attachments, themes, and workflows
+            without modifying ~/.t3. Sessions, pairing links, peer links, and secrets are not
+            copied.
+          </T>
+        </p>
+        {status.lastFailure === undefined ? null : (
+          <p className="mt-2 pl-7 text-xs text-destructive">
+            <T>
+              The last migration attempt failed: <Var>{status.lastFailure}</Var>
+            </T>
+          </p>
+        )}
+        {status.canRestart ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 pl-7">
+            <Button size="sm" disabled={restarting} onClick={() => setConfirming(true)}>
+              {restarting ? gt`Restarting…` : gt`Migrate from T3 Code`}
+            </Button>
+            <Button size="sm" variant="ghost-muted" disabled={restarting} onClick={onDismiss}>
+              <T>Skip</T>
+            </Button>
+            <AlertDialog open={confirming} onOpenChange={setConfirming}>
+              <AlertDialogPopup>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    <T>Migrate from T3 Code?</T>
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    <T>
+                      YHcode will snapshot <Var>{projectSummary}</Var> and{" "}
+                      <Var>{threadSummary}</Var> from T3 Code and restart to finish the migration.
+                      Your existing ~/.t3 directory is never modified, and you can export back to T3
+                      Code later from Settings → Maintenance.
+                    </T>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    <T>Cancel</T>
+                  </AlertDialogClose>
+                  <Button onClick={() => void startImport()}>
+                    <T>Restart and migrate</T>
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogPopup>
+            </AlertDialog>
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2 pl-7">
+            <p className="text-xs text-muted-foreground">
+              <T>Stop YHcode on this machine, then run this command to migrate:</T>
+            </p>
+            <code className="block rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 font-mono text-xs text-foreground select-text break-all">
+              {status.importCommand}
+            </code>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => copyToClipboard(status.importCommand, undefined)}
+              >
+                <T>Copy command</T>
+              </Button>
+              <Button size="sm" variant="ghost-muted" onClick={onDismiss}>
+                <T>Skip</T>
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

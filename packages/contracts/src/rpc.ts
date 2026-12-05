@@ -24,6 +24,14 @@ import {
 } from "./collaborator.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
+  T3ExportInput,
+  T3ExportResult,
+  T3ImportInput,
+  T3ImportResult,
+  T3ImportStatus,
+  T3MigrationError,
+} from "./t3Migration.ts";
+import {
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppReadResourceInput,
@@ -635,6 +643,9 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  serverGetT3ImportStatus: "server.getT3ImportStatus",
+  serverImportFromT3: "server.importFromT3",
+  serverExportToT3: "server.exportToT3",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1067,6 +1078,24 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetT3ImportStatusRpc = Rpc.make(WS_METHODS.serverGetT3ImportStatus, {
+  payload: Schema.Struct({}),
+  success: T3ImportStatus,
+  error: Schema.Union([T3MigrationError, EnvironmentAuthorizationError]),
+});
+
+const WsServerImportFromT3Rpc = Rpc.make(WS_METHODS.serverImportFromT3, {
+  payload: T3ImportInput,
+  success: T3ImportResult,
+  error: Schema.Union([T3MigrationError, EnvironmentAuthorizationError]),
+});
+
+const WsServerExportToT3Rpc = Rpc.make(WS_METHODS.serverExportToT3, {
+  payload: T3ExportInput,
+  success: T3ExportResult,
+  error: Schema.Union([T3MigrationError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2730,6 +2759,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerGetT3ImportStatusRpc,
+  WsServerImportFromT3Rpc,
+  WsServerExportToT3Rpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

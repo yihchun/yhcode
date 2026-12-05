@@ -1,6 +1,7 @@
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthEnvironmentMaintainScope,
   AuthSettingsWriteScope,
   BranchNamingMode,
   DEFAULT_SERVER_SETTINGS,
@@ -13,6 +14,7 @@ import {
   type RuntimeMode,
   type ServerSettings,
   type ServerSettingsPatch,
+  type T3ExportResult,
   type ThreadEnvMode,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
@@ -32,7 +34,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { prompt } from "../../ui/uikit.ts";
+import { alert, prompt } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import {
   type SettingsTarget,
@@ -916,6 +918,7 @@ function MaintenanceSections(props: {
           ))}
         </GroupedSection>
       )}
+      {props.projectSelected ? null : <T3MigrationNitroSection targets={props.targets} />}
       <GroupedSection title={m(msg("Updates"))}>
         {props.toggle(
           "enableProviderUpdateChecks",
@@ -942,5 +945,86 @@ function MaintenanceSections(props: {
         )}
       </GroupedSection>
     </>
+  );
+}
+
+function T3MigrationNitroSection(props: { readonly targets: ReadonlyArray<SettingsTarget> }) {
+  const m = useMessages();
+  const [exportingId, setExportingId] = useState<EnvironmentId | null>(null);
+  const [exportsByEnvironment, setExportsByEnvironment] = useState<
+    Readonly<Record<string, T3ExportResult>>
+  >({});
+
+  const eligible = props.targets.filter(
+    (target) =>
+      target.serverConfig.environment.capabilities.t3Migration === true &&
+      readEnvironmentScope(target.environmentId, AuthEnvironmentMaintainScope),
+  );
+  if (eligible.length === 0) return null;
+
+  const multiMachine = eligible.length > 1;
+
+  const runExport = async (target: SettingsTarget) => {
+    setExportingId(target.environmentId);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.exportToT3,
+      { environmentId: target.environmentId, input: {} },
+      { reportFailure: false },
+    );
+    setExportingId((current) => (current === target.environmentId ? null : current));
+    if (result._tag === "Success") {
+      setExportsByEnvironment((current) => ({
+        ...current,
+        [target.environmentId]: result.value,
+      }));
+      alert(
+        mNow(msg("Exported for T3 Code")),
+        mNow(
+          msg`Saved to ${{ path: result.value.exportDir }}. Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code.`,
+        ),
+      );
+      return;
+    }
+    const cause = squashAtomCommandFailure(result);
+    alert(
+      mNow(msg("Could not export for T3 Code")),
+      cause instanceof Error ? cause.message : mNow(msg("An error occurred.")),
+    );
+  };
+
+  return (
+    <GroupedSection
+      title={m(msg("T3 Code migration"))}
+      footer={m(
+        msg(
+          "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
+        ),
+      )}
+    >
+      {eligible.map((target) => {
+        const lastExport = exportsByEnvironment[target.environmentId];
+        return (
+          <GroupedRow
+            key={target.environmentId}
+            icon="square.and.arrow.up"
+            title={
+              multiMachine
+                ? m(msg`Export YHcode back to T3 Code (${{ environment: target.label }})`)
+                : m(msg("Export YHcode back to T3 Code"))
+            }
+            detail={
+              exportingId === target.environmentId
+                ? m(msg("Exporting…"))
+                : (lastExport?.exportDir ??
+                  m(msg("Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt")))
+            }
+            onPress={() => {
+              if (exportingId === null) void runExport(target);
+            }}
+          />
+        );
+      })}
+    </GroupedSection>
   );
 }

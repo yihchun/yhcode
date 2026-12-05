@@ -10,6 +10,7 @@ import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
+import * as T3CodeMigration from "../persistence/T3CodeMigration.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import {
@@ -39,10 +40,14 @@ const runServerCommand = Effect.fnUntraced(function* (
     runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
     awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
   ).pipe(
-    // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
+    // Settings' Reclaim and T3 Code migration stop the server; apply once SQLite is closed, before restart.
     Effect.ensuring(
-      DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
-        Effect.provide(DatabaseMaintenance.layer),
+      T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir).pipe(
+        Effect.andThen(
+          DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
+            Effect.provide(DatabaseMaintenance.layer),
+          ),
+        ),
       ),
     ),
   );

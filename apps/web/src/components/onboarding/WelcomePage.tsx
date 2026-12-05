@@ -115,6 +115,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { T3MigrationWelcomeSection } from "./T3MigrationWelcomeSection";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -303,6 +304,13 @@ export function WelcomePage({
               </T>
             </p>
             <div className="mt-10 border-t border-border/60">
+              <T3MigrationWelcomeSection
+                environmentId={environmentId}
+                isPrimary={isPrimary}
+                onMigrated={() => {
+                  void finish();
+                }}
+              />
               <AgentsSection
                 environmentId={environmentId}
                 label={label}

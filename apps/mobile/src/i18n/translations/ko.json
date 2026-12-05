@@ -2660,6 +2660,19 @@
   "cc219dda86f357ab": "업데이트나 다시 시작 후 중단된 스레드를 재개합니다.",
   "ed2b58aa84b4ca1c": "에이전트 작업 중 절전 방지",
   "6422aaf10e826a7a": "에이전트가 작업하는 동안 컴퓨터가 절전 모드로 전환되지 않게 합니다. 노트북 덮개를 닫으면 여전히 절전 모드로 전환됩니다.",
+  "bb3c61bf49621ec6": "Exported for T3 Code",
+  "f337795eb256a637": [
+    "Saved to ",
+    ["path"],
+    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+  ],
+  "45f0aac81952f571": "Could not export for T3 Code",
+  "d49b1bb0a8fbb2bf": "T3 Code migration",
+  "2d9eaca33814f73d": "Creates a sanitized, upstream-compatible T3 Code snapshot outside ~/.t3. YHcode-only schema extensions, auth sessions, pairing links, peer links, and secrets are stripped.",
+  "e196f8b510928ed5": ["Export YHcode back to T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Export YHcode back to T3 Code",
+  "e08a045c583268a4": "Exporting…",
+  "03f880347633e6f0": "Write a sanitized T3 Code snapshot and RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "연결",
   "e629567149ce1724": "T3 계정",
   "d29aa6295b2ed960": "로그인",
@@ -12618,6 +12631,35 @@
   "0c6a492b49c4667c": [["provider"], " 관리"],
   "bd8c6798c25a4b73": ["소스 제어 제공자 · ", ["environment"]],
   "c73b6841a79e2e6d": ["프로젝트를 추가하거나 게시할 때 ", ["provider"], " 표시"],
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " project"],
+        "other": [["count"], " projects"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "dd157ffd4f6faf21": [
+    "Saved ",
+    ["projects"],
+    " and ",
+    ["threads"],
+    " to ",
+    ["path"],
+    ". Follow RESTORE_TO_T3CODE.txt in that folder after quitting T3 Code."
+  ],
   "7b43c9e41d7bb5eb": "새 브랜치 이름",
   "795d309da3ee9571": "워크트리 기준 브랜치",
   "f85f86d550f7586e": "워크트리 브랜치 이름",
