@@ -186,6 +186,7 @@ import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as EventStore from "./orchestration-v2/EventStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import { plainShellView } from "./collaboration/ShellView.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -864,6 +865,94 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
     );
     assert.deepEqual(refresh.resolvedRepositoryIdentityRoots, [workspaceRoot]);
     assert.deepEqual(rowsRead, [64, 2], "startup and refresh project rows read");
+  }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect("shell enrichment names only roots of projects the viewer sees", () =>
+  Effect.gen(function* () {
+    const projects = yield* ProjectStore.make;
+    const changes = yield* PubSub.unbounded<ProjectEnrichment.ProjectEnrichmentChange>();
+    const at = "2026-10-27T00:00:00.000Z";
+    const sharedRoot = "/tmp/enrichment-shared";
+    const privateRoot = "/tmp/enrichment-private";
+    for (const [index, workspaceRoot] of [sharedRoot, privateRoot].entries()) {
+      const projectId = ProjectId.make(`project:${workspaceRoot}`);
+      yield* projects.apply({
+        sequence: index + 1,
+        eventId: EventId.make(`event:${projectId}`),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: at,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: projectId,
+          workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+    }
+    const unresolved = {
+      repositoryIdentity: null,
+      faviconPath: null,
+      repositoryIdentityResolved: false,
+    };
+    const resolved = (workspaceRoot: string) =>
+      PubSub.publish(changes, {
+        workspaceRoot,
+        repositoryIdentityResolved: true,
+        enrichment: { ...unresolved, repositoryIdentityResolved: true },
+      });
+    const stream = yield* subscribeOrchestrationV2Shell(
+      { afterSequence: 0, requestCompletionMarker: true },
+      {
+        ...plainShellView,
+        filterProjects: (rows) =>
+          Effect.succeed(rows.filter((project) => project.workspaceRoot === sharedRoot)),
+      },
+    ).pipe(
+      Effect.provideService(ThreadManagement.ThreadManagementService, {
+        listActiveSubagentThreadIds: () => Effect.succeed([]),
+      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+      Effect.provideService(ProjectStore.ProjectStoreV2, projects),
+      Effect.provideService(
+        ProjectService.ProjectService,
+        {} as ProjectService.ProjectService["Service"],
+      ),
+      Effect.provideService(ProjectEnrichment.ProjectEnrichmentService, {
+        subscribeChanges: PubSub.subscribe(changes),
+        getAvailable: () => Effect.succeed(unresolved),
+      } as unknown as ProjectEnrichment.ProjectEnrichmentService["Service"]),
+    );
+    const [refresh] = yield* stream.pipe(
+      Stream.tap((item) =>
+        item.kind === "synchronized"
+          ? resolved(privateRoot).pipe(
+              Effect.andThen(TestClock.adjust("25 millis")),
+              Effect.andThen(resolved(privateRoot)),
+              Effect.andThen(resolved(sharedRoot)),
+              Effect.andThen(TestClock.adjust("25 millis")),
+            )
+          : Effect.void,
+      ),
+      Stream.filter((item) => item.kind === "snapshot"),
+      Stream.take(1),
+      Stream.runCollect,
+    );
+    // The private-only batch sent nothing; the mixed one names only the shared root.
+    assert.isDefined(refresh);
+    assert.deepEqual(
+      refresh.snapshot.projects.map((project) => project.workspaceRoot),
+      [sharedRoot],
+    );
+    assert.deepEqual(refresh.resolvedRepositoryIdentityRoots, [sharedRoot]);
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 

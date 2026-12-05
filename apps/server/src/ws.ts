@@ -1402,18 +1402,26 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             ...project,
             repositoryIdentity: identities.get(project.workspaceRoot) ?? null,
           }));
-          return shellStreamItemFromEnrichmentRefresh({
-            snapshot: {
-              schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-              snapshotSequence,
-              projects: changedProjects,
-              threads: [],
-              archivedThreads: [],
-            } as OrchestrationV2ShellSnapshot,
-            changes: Array.from(changes),
-          });
+          // Only roots of projects this viewer sees: a collaborator must not learn private paths.
+          const visibleRoots = new Set(changedProjects.map((project) => project.workspaceRoot));
+          if (visibleRoots.size === 0) return [];
+          return [
+            shellStreamItemFromEnrichmentRefresh({
+              snapshot: {
+                schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+                snapshotSequence,
+                projects: changedProjects,
+                threads: [],
+                archivedThreads: [],
+              } as OrchestrationV2ShellSnapshot,
+              changes: Array.from(changes).filter((change) =>
+                visibleRoots.has(change.workspaceRoot),
+              ),
+            }),
+          ];
         }),
       ),
+      Stream.flatMap(Stream.fromIterable),
     );
 
     // Subscribe before loading for racing enrichments; initial refresh covers pre-subscription completions and cold HTTP snapshots.
