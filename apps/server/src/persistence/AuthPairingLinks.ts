@@ -23,6 +23,13 @@ import {
 export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
 export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
 
+/**
+ * Stored as a collaborator code's proof key. Older servers spend a code only for a matching JWK
+ * thumbprint, which is base64url and never this, so they cannot redeem one as the owner's. Rows
+ * read it back as unbound.
+ */
+export const COLLABORATOR_LINK_PROOF_KEY = "collaborator:no-owner-redemption";
+
 const SqliteFlag = Schema.Literals([0, 1]);
 
 export const AuthPairingLinkRecord = Schema.Struct({
@@ -232,7 +239,7 @@ export const make = Effect.gen(function* () {
           ${JSON.stringify(input.scopes)},
           ${input.subject},
           ${input.label},
-          ${input.proofKeyThumbprint},
+          ${input.proofKeyThumbprint ?? (input.collaboratorId === undefined ? null : COLLABORATOR_LINK_PROOF_KEY)},
           ${input.requiresConnectApproval ? 1 : 0},
           ${input.collaboratorId ?? null},
           ${input.createdAt},
@@ -269,7 +276,7 @@ export const make = Effect.gen(function* () {
             OR subject = ${allowedSubject ?? null}
           )
           AND (
-            proof_key_thumbprint IS NULL
+            NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) IS NULL
             OR proof_key_thumbprint = ${proofKeyThumbprint}
           )
           AND (
@@ -315,7 +322,7 @@ export const make = Effect.gen(function* () {
           scopes AS "scopes",
           subject AS "subject",
           label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
+          NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
@@ -342,7 +349,7 @@ export const make = Effect.gen(function* () {
           scopes AS "scopes",
           subject AS "subject",
           label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
+          NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
@@ -395,7 +402,7 @@ export const make = Effect.gen(function* () {
           scopes AS "scopes",
           subject AS "subject",
           label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
+          NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
@@ -420,7 +427,7 @@ export const make = Effect.gen(function* () {
       scopes AS "scopes",
       subject AS "subject",
       label AS "label",
-      proof_key_thumbprint AS "proofKeyThumbprint",
+      NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) AS "proofKeyThumbprint",
       created_at AS "createdAt",
       expires_at AS "expiresAt",
       consumed_at AS "consumedAt",
@@ -543,11 +550,14 @@ export const make = Effect.gen(function* () {
           AND consumed_at IS NULL
           AND (
             (
-              proof_key_thumbprint IS NOT NULL
+              NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) IS NOT NULL
               AND (${proofKeyThumbprint} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint})
               AND proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
             )
-            OR (proof_key_thumbprint IS NULL AND ${includeUnbound ? 1 : 0} = 1)
+            OR (
+              NULLIF(proof_key_thumbprint, ${COLLABORATOR_LINK_PROOF_KEY}) IS NULL
+              AND ${includeUnbound ? 1 : 0} = 1
+            )
           )
         RETURNING id AS "id"
       `,

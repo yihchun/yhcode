@@ -98,3 +98,43 @@ layer("collaborators table", (it) => {
     }),
   );
 });
+
+layer("fork:CollaboratorPairingLinksRefusedByOlderServers", (it) => {
+  it.effect(
+    "marks unspent collaborator codes so a server without collaborators cannot spend them",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const insert = (id: string, collaboratorId: string | null) => sql`
+        INSERT INTO auth_pairing_links (
+          id, credential, method, scopes, subject, proof_key_thumbprint, collaborator_id,
+          created_at, expires_at
+        ) VALUES (
+          ${id}, ${`code-${id}`}, 'one-time-token', '["environment:read"]', 'one-time-token',
+          NULL, ${collaboratorId}, '2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z'
+        )
+      `;
+        yield* insert("owner", null);
+        yield* insert("bob", "collab:bob");
+        assert.isTrue(yield* hasPendingForkMigrations());
+        assert.deepStrictEqual(yield* runForkMigrations(), [
+          "fork:CollaboratorPairingLinksRefusedByOlderServers",
+        ]);
+        assert.deepStrictEqual(yield* runForkMigrations(), []);
+
+        // The proof-key condition an older server spends a code under, with and without a key.
+        for (const thumbprint of [null, "0Qq3x4yVhTqzKkzNvRrCq1oZQ3hB5vWQ6m0K8m0Wq9E"]) {
+          const spendable = yield* sql<{ readonly id: string }>`
+          SELECT id FROM auth_pairing_links
+          WHERE proof_key_thumbprint IS NULL OR proof_key_thumbprint = ${thumbprint}
+          ORDER BY id
+        `;
+          assert.deepStrictEqual(
+            spendable.map((row) => row.id),
+            ["owner"],
+          );
+        }
+      }),
+  );
+});

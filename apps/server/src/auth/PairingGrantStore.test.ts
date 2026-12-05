@@ -1,4 +1,4 @@
-import { AuthStandardClientScopes } from "@t3tools/contracts";
+import { AuthStandardClientScopes, CollaboratorId } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
@@ -43,7 +44,7 @@ const layerPairingGrantStore = (
   >,
 ) =>
   PairingGrantStore.layer.pipe(
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(layerServerConfig(overrides)),
   );
 
@@ -146,6 +147,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
       expect(wrong.message).toContain("proof key mismatch");
       expect(forbiddenScope._tag).toBe("BootstrapCredentialScopeNotGrantedError");
       expect(consumed.proofKeyThumbprint).toBe("client-proof-key-thumbprint");
+    }).pipe(Effect.provide(layerPairingGrantStore())),
+  );
+
+  it.effect("stores a collaborator code so only a collaborator-aware server can spend it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO collaborators (id, name, initials, default_access, created_at, updated_at)
+        VALUES ('collab:bob', 'Bob', 'B', 'read', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+      `;
+      const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
+      const token = yield* bootstrapCredentials.issueOneTimeToken({
+        collaboratorId: CollaboratorId.make("collab:bob"),
+      });
+      // The proof-key condition a server without collaborators spends a code under.
+      const olderServerSpendable = yield* sql`
+        SELECT id FROM auth_pairing_links
+        WHERE id = ${token.id} AND (proof_key_thumbprint IS NULL OR proof_key_thumbprint = ${null})
+      `;
+      expect(olderServerSpendable).toEqual([]);
+
+      const consumed = yield* bootstrapCredentials.consume(token.credential, {
+        collaboratorCapable: true,
+      });
+      expect(consumed.collaboratorId).toBe("collab:bob");
+      expect(consumed.proofKeyThumbprint).toBeUndefined();
     }).pipe(Effect.provide(layerPairingGrantStore())),
   );
 

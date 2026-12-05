@@ -149,6 +149,10 @@ model.
   when the client lacks `collaborator-access-v1` (it would show a collaborator the owner's
   controls), when the collaborator is revoked, or when a direct link is redeemed at the MCP
   approval page. The WebSocket upgrade checks the capability again.
+- **A server without collaborators must not spend their codes.** Collaborator codes store
+  `COLLABORATOR_LINK_PROOF_KEY` as their proof key, which no JWK thumbprint matches, so a rolled-back
+  server that ignores `collaborator_id` refuses them instead of signing in an owner. Read it back as
+  unbound, never as a real key.
 - **Turning collaborator sharing off signs collaborators out.** It runs every active collaborator's
   revoke cascade (sessions, unspent links, pending MCP codes) but keeps the collaborators and their
   shares, so turning it back on revives no credential: devices pair again. A server that starts

@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { COLLABORATOR_LINK_PROOF_KEY } from "./AuthPairingLinks.ts";
+
 const tableExists = Effect.fn("ForkMigrations.tableExists")(function* (name: string) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly name: string }>`
@@ -196,11 +198,41 @@ const collaboratorsAndThreadShares = {
   }),
 };
 
+/** Collaborator codes minted before they carried `COLLABORATOR_LINK_PROOF_KEY`. */
+const unmarkedCollaboratorPairingLinks = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* columnNames("auth_pairing_links");
+  if (columns === undefined || !columns.has("collaborator_id")) return false;
+  const rows = yield* sql<{ readonly id: string }>`
+    SELECT id FROM auth_pairing_links
+    WHERE collaborator_id IS NOT NULL AND proof_key_thumbprint IS NULL
+    LIMIT 1
+  `;
+  return rows.length > 0;
+});
+
+const collaboratorPairingLinksRefusedByOlderServers = {
+  name: "fork:CollaboratorPairingLinksRefusedByOlderServers",
+  pending: unmarkedCollaboratorPairingLinks,
+  run: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE auth_pairing_links
+      SET proof_key_thumbprint = ${COLLABORATOR_LINK_PROOF_KEY}
+      WHERE collaborator_id IS NOT NULL AND proof_key_thumbprint IS NULL
+    `;
+  }),
+};
+
 /**
  * Idempotent fork-only schema additions applied outside `effect_sql_migrations`
  * so upstream integer migration IDs never collide when merging `upstream/main`.
  */
-const FORK_MIGRATIONS = [peerLinkKeyPins, collaboratorsAndThreadShares];
+const FORK_MIGRATIONS = [
+  peerLinkKeyPins,
+  collaboratorsAndThreadShares,
+  collaboratorPairingLinksRefusedByOlderServers,
+];
 
 export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(function* () {
   for (const migration of FORK_MIGRATIONS) {
