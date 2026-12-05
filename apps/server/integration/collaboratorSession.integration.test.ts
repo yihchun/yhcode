@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { assert, it } from "@effect/vitest";
 import {
+  type AssetResource,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   COLLABORATOR_ACCESS_CAPABILITY,
   COLLABORATOR_WS_METHODS,
@@ -677,6 +678,229 @@ it.live(
         visitedAt: "2026-12-05T00:00:00.000Z",
       } as OrchestrationV2Command);
       assert.equal(visit.sequence, 0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
+    ),
+);
+
+it.live(
+  "a collaborator uploads, sends and reads back a file, previews workspace media, and opens a fork's inherited file",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const client = yield* HttpClient.HttpClient;
+      const { origin, ownerCode, home } = yield* startServer();
+      const owner = String((yield* redeem(origin, ownerCode)).body.access_token);
+      const ownerRpc = yield* connect(origin, owner, false);
+      const workspace = path.join(home, "workspace");
+      yield* fs.makeDirectory(path.join(workspace, "docs"), { recursive: true });
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      yield* fs.writeFile(path.join(workspace, "docs", "diagram.png"), png);
+      yield* fs.writeFile(path.join(home, "outside.png"), png);
+      const projectId = ProjectId.make("project-files");
+      assert.equal(
+        (yield* http(origin, "POST", "/api/projects/mutate", {
+          bearer: owner,
+          json: {
+            type: "project.create",
+            commandId: "cmd-project-files",
+            projectId,
+            title: "Workspace",
+            workspaceRoot: workspace,
+          },
+        })).status,
+        200,
+      );
+      let commands = 0;
+      const dispatch = (
+        rpc: typeof ownerRpc,
+        command: Record<string, unknown> & { readonly type: OrchestrationV2Command["type"] },
+      ) =>
+        rpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          commandId: CommandId.make(`cmd-files-${++commands}`),
+          ...command,
+        } as OrchestrationV2Command);
+      const sharedThread = ThreadId.make("thread-files");
+      yield* dispatch(ownerRpc, {
+        type: "thread.create",
+        threadId: sharedThread,
+        projectId,
+        title: "Files",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1-codex" },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const added = yield* http<{ readonly collaborator: { readonly id: CollaboratorId } }>(
+        origin,
+        "POST",
+        "/api/collaborators",
+        { bearer: owner, json: { name: "Grace Writer", defaultAccess: "write_content" } },
+      );
+      const collaboratorId = added.body.collaborator!.id;
+      yield* ownerRpc[COLLABORATOR_WS_METHODS.threadSharesSet]({
+        threadId: sharedThread,
+        collaboratorId,
+        access: "write_content",
+      });
+
+      // A Peer Link code for a collaborator comes from the collaborator route, bound to them.
+      const peerLink = yield* http<{
+        readonly collaboratorId: string;
+        readonly purpose: string;
+        readonly access: string;
+      }>(origin, "POST", "/api/collaborators/pairing-credential", {
+        bearer: owner,
+        json: { collaboratorId, purpose: "peer-link", access: "read-only" },
+      });
+      assert.equal(peerLink.status, 200, JSON.stringify(peerLink.body));
+      assert.deepEqual(
+        [peerLink.body.collaboratorId, peerLink.body.purpose, peerLink.body.access],
+        [collaboratorId, "peer-link", "read-only"],
+      );
+      const pairing = yield* http<{ readonly credential: string; readonly collaboratorId: string }>(
+        origin,
+        "POST",
+        "/api/collaborators/pairing-credential",
+        { bearer: owner, json: { collaboratorId, collaboratorProfile: "workspace" } },
+      );
+      assert.equal(pairing.body.collaboratorId, collaboratorId);
+      const token = yield* redeem(
+        origin,
+        String(pairing.body.credential),
+        COLLABORATOR_ACCESS_CAPABILITY,
+      );
+      const writerRpc = yield* connect(origin, String(token.body.access_token), true);
+
+      const fetchBytes = (relativeUrl: string) =>
+        client
+          .execute(HttpClientRequest.get(`${origin}${relativeUrl}`))
+          .pipe(
+            Effect.flatMap((response) =>
+              response.arrayBuffer.pipe(
+                Effect.map((body) => ({ status: response.status, body: new Uint8Array(body) })),
+              ),
+            ),
+          );
+      const signed = (resource: AssetResource) =>
+        writerRpc[WS_METHODS.assetsCreateUrl]({ resource }).pipe(Effect.exit);
+      const readsBack = (resource: Parameters<typeof signed>[0]) =>
+        Effect.gen(function* () {
+          const url = yield* signed(resource);
+          if (Exit.isFailure(url)) return "refused";
+          const fetched = yield* fetchBytes(url.value.relativeUrl);
+          assert.equal(fetched.status, 200);
+          assert.deepEqual([...fetched.body], [...png]);
+          return "read";
+        });
+
+      // The upload names the thread it is for, and only its uploader may open it before it is sent.
+      const upload = yield* writerRpc[WS_METHODS.attachmentsCreateUploadUrl]({
+        name: "diagram.png",
+        mimeType: "image/png",
+        sizeBytes: png.byteLength,
+        threadId: sharedThread,
+      });
+      const uploaded = yield* client.execute(
+        HttpClientRequest.post(`${origin}${upload.relativeUrl}`).pipe(
+          HttpClientRequest.bodyUint8Array(png, "image/png"),
+        ),
+      );
+      assert.equal(uploaded.status, 204);
+      assert.equal(
+        yield* readsBack({ _tag: "attachment", attachmentId: upload.attachmentId }),
+        "read",
+      );
+
+      // Watched from before the send, so the run settling is never missed.
+      const ownerThread = yield* collect(
+        ownerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({ threadId: sharedThread }),
+      );
+      const messageId = MessageId.make("message-with-file");
+      yield* dispatch(writerRpc, {
+        type: "message.dispatch",
+        threadId: sharedThread,
+        messageId,
+        text: "see the diagram",
+        attachments: [
+          {
+            type: "image",
+            id: upload.attachmentId,
+            name: "diagram.png",
+            mimeType: "image/png",
+            sizeBytes: png.byteLength,
+          },
+        ],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const projection = yield* ownerRpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+        threadId: sharedThread,
+      });
+      const sent = projection.messages.find((message) => message.id === messageId);
+      const attachmentId = sent?.attachments[0]?.id;
+      assert(attachmentId !== undefined && sent?.runId !== null && sent?.runId !== undefined);
+      // Signed for the thread that shows it; without the thread, as before, it is refused.
+      assert.equal(
+        yield* readsBack({ _tag: "attachment", attachmentId, threadId: sharedThread }),
+        "read",
+      );
+      assert.equal(yield* readsBack({ _tag: "attachment", attachmentId }), "refused");
+
+      // A markdown image names its file by its absolute host path; one outside the share fails.
+      assert.equal(
+        yield* readsBack({
+          _tag: "media-file",
+          threadId: sharedThread,
+          path: path.join(yield* fs.realPath(workspace), "docs", "diagram.png"),
+        }),
+        "read",
+      );
+      assert.equal(
+        yield* readsBack({
+          _tag: "media-file",
+          threadId: sharedThread,
+          path: path.join(home, "outside.png"),
+        }),
+        "refused",
+      );
+
+      // A fork of the live thread shows the file too; a collaborator it is shared with opens it there.
+      const forkThread = ThreadId.make("thread-files-fork");
+      const runId = sent.runId;
+      // The turn fails at once (no model); a run forks once it has settled.
+      const settled = new Set(["completed", "waiting", "failed", "interrupted", "cancelled"]);
+      yield* takeUntil(ownerThread.items, (item) =>
+        item.kind === "snapshot"
+          ? item.projection.runs.some((run) => run.id === runId && settled.has(run.status))
+          : item.kind === "event" &&
+            (item.event.type === "run.created" || item.event.type === "run.updated") &&
+            item.event.payload.id === runId &&
+            settled.has(item.event.payload.status),
+      );
+      yield* dispatch(ownerRpc, {
+        type: "thread.fork",
+        sourceThreadId: sharedThread,
+        targetThreadId: forkThread,
+        sourcePoint: { type: "run", runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* ownerRpc[COLLABORATOR_WS_METHODS.threadSharesSet]({
+        threadId: forkThread,
+        collaboratorId,
+        access: "read",
+      });
+      assert.equal(
+        yield* readsBack({ _tag: "attachment", attachmentId, threadId: forkThread }),
+        "read",
+      );
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
