@@ -238,8 +238,13 @@ export const makeCollaboratorShellView = Effect.fn("ShellView.makeCollaboratorSh
         case "thread.updated":
         case "thread.removed":
           break;
+        // Only this view makes them, from rows it already checked; the event log never does.
+        case "visibility.delta":
+          return [];
+        // A kind added later stays off a collaborator's stream until it is scoped here.
         default:
-          return [item];
+          item satisfies never;
+          return [];
       }
       const shared = (yield* collaborators.directShares(collaboratorId)).keys();
       if (!mayMoveVisibility(current, item, shared)) {

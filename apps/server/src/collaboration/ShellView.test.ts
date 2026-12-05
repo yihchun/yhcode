@@ -110,6 +110,26 @@ it.effect("drops events on threads it cannot see before reading any row", () =>
   }),
 );
 
+it.effect("drops a kind it does not scope rather than passing it through", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    if (Option.isNone(harness.view.loadSnapshot)) throw new Error("expected a snapshot loader");
+    yield* harness.view.loadSnapshot.value;
+    const items = yield* run(harness, [
+      { kind: "project.renamed", sequence: 21, workspaceRoot: "/private" } as unknown as ShellDelta,
+      {
+        kind: "visibility.delta",
+        sequence: 22,
+        upsertProjects: [projectOf(projectB)],
+        upsertThreads: [shellOf("thread:x", projectB)],
+        removeThreadIds: [],
+        removeProjectIds: [],
+      },
+    ]);
+    expect(items).toEqual([]);
+  }),
+);
+
 it.effect("delivers a first thread in a new project, and its removal, as one delta each", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
