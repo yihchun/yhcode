@@ -13,6 +13,7 @@ import {
   AuthAccessTokenResult,
   AuthBrowserSessionRequest,
   AuthBrowserSessionResult,
+  AuthCreateCollaboratorPairingCredentialInput,
   AuthCreatePairingCredentialInput,
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
@@ -1159,6 +1160,14 @@ class EnvironmentCollaboratorsHttpApi extends HttpApiGroup.make("collaborators")
       payload: CollaboratorUpdateInput,
       success: CollaboratorMutationResult,
       error: EnvironmentCollaboratorErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("pairingCredential", "/api/collaborators/pairing-credential", {
+      headers: OptionalBearerHeaders,
+      payload: AuthCreateCollaboratorPairingCredentialInput,
+      success: AuthPairingCredentialResult,
+      error: EnvironmentPairingCredentialErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

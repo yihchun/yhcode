@@ -330,7 +330,7 @@ it.live(
         const pairing = yield* http<{ readonly credential: string }>(
           origin,
           "POST",
-          "/api/auth/pairing-token",
+          "/api/collaborators/pairing-credential",
           { bearer: owner, json: { collaboratorId, collaboratorProfile: "workspace" } },
         );
         assert.equal(pairing.status, 200);

@@ -32,6 +32,7 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClientError from "effect/http/HttpClientError";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -92,6 +93,15 @@ export class ReadOnlyNeedsCollaboratorError extends Schema.TaggedError<ReadOnlyN
 ) {
   override get message(): string {
     return "--read-only applies only with --collaborator; without it the link would pair a device with full access.";
+  }
+}
+
+export class CollaboratorLinkUnboundError extends Schema.TaggedError<CollaboratorLinkUnboundError>()(
+  "CollaboratorLinkUnboundError",
+  { collaboratorId: CollaboratorId },
+) {
+  override get message(): string {
+    return `The running server did not mint a link bound to ${this.collaboratorId}, so none was printed. It may be a version without collaborators; update it and try again.`;
   }
 }
 
@@ -513,17 +523,30 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
         AuthAccessWriteScope,
         ...scopes,
       ]);
-      return yield* client.auth.pairingCredential({
-        headers: {},
-        payload: {
-          collaboratorId: input.collaborator.value.collaboratorId,
-          collaboratorProfile: input.collaborator.value.readOnly ? "read-only" : "workspace",
-          // The collaborator's profile decides the scopes; `--scope` can only narrow it.
-          scopes,
-          label,
-          ...(Option.isSome(input.ttl) ? { ttlMs: Duration.toMillis(input.ttl.value) } : {}),
-        },
-      });
+      const collaboratorId = input.collaborator.value.collaboratorId;
+      const issued = yield* client.collaborators
+        .pairingCredential({
+          headers: {},
+          payload: {
+            collaboratorId,
+            collaboratorProfile: input.collaborator.value.readOnly ? "read-only" : "workspace",
+            // The collaborator's profile decides the scopes; `--scope` can only narrow it.
+            scopes,
+            label,
+            ...(Option.isSome(input.ttl) ? { ttlMs: Duration.toMillis(input.ttl.value) } : {}),
+          },
+        })
+        .pipe(
+          Effect.catchIf(
+            (cause) => HttpClientError.isHttpClientError(cause) && cause.response?.status === 404,
+            () => Effect.fail(new CollaboratorLinkUnboundError({ collaboratorId })),
+          ),
+        );
+      // A link that names no collaborator, or another one, would pair someone as the owner.
+      if (issued.collaboratorId !== collaboratorId) {
+        return yield* new CollaboratorLinkUnboundError({ collaboratorId });
+      }
+      return issued;
     }
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,

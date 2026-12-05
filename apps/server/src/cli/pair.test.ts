@@ -373,9 +373,11 @@ describe("t3 pair", () => {
 
   it.effect("asks the running server for a collaborator's code, with its ttl", () => {
     const requests: Array<{ readonly authorization?: string; readonly body: unknown }> = [];
-    let refuse = false;
+    let reply: "bound" | "refused" | "unbound" = "bound";
     const handle = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
-      if (request.method !== "POST" || request.url !== "/api/auth/pairing-token") return false;
+      if (request.method !== "POST" || request.url !== "/api/collaborators/pairing-credential") {
+        return false;
+      }
       let body = "";
       request.on("data", (chunk: Buffer) => (body += chunk.toString()));
       request.on("end", () => {
@@ -385,16 +387,16 @@ describe("t3 pair", () => {
             : {}),
           body: JSON.parse(body),
         });
-        response.writeHead(refuse ? 403 : 200, { "content-type": "application/json" });
+        response.writeHead(reply === "refused" ? 403 : 200, { "content-type": "application/json" });
         response.end(
           JSON.stringify(
-            refuse
+            reply === "refused"
               ? { _tag: "EnvironmentHttpForbiddenError", message: "Collaborator sharing is off." }
               : {
                   id: "link-1",
-                  credential: "SERVERMINTEDCODE",
+                  credential: reply === "bound" ? "SERVERMINTEDCODE" : "UNBOUNDCODE",
                   expiresAt: "2026-12-31T00:00:00.000Z",
-                  collaboratorId: "collab:bob",
+                  ...(reply === "bound" ? { collaboratorId: "collab:bob" } : {}),
                 },
           ),
         );
@@ -423,13 +425,70 @@ describe("t3 pair", () => {
             ttlMs: 3_600_000,
           });
 
-          refuse = true;
+          reply = "refused";
           const error = yield* provideCliTestLayers(runCli(args).pipe(Effect.flip));
           assert.include(String(error), "Collaborator sharing is off.");
+
+          reply = "unbound";
+          const [unbound, unboundLines] = yield* provideCliTestLayers(
+            Effect.all([runCli(args).pipe(Effect.flip), TestConsole.logLines]),
+          );
+          assert.include(String(unbound), "did not mint a link bound to collab:bob");
+          assert.notInclude(unboundLines.map(String).join("\n"), "UNBOUNDCODE");
           const listed = yield* captureStdout(
             runCli(["auth", "pairing", "list", "--base-dir", baseDir, "--json"]),
           );
           assert.deepEqual(JSON.parse(listed), []);
+        }),
+      "127.0.0.1",
+      testDescriptor,
+      handle,
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
+
+  it.effect("never prints an owner link from a server without collaborators", () => {
+    let ownerLinksMinted = 0;
+    // A server without collaborators ignores `collaboratorId` here and mints an owner's link.
+    const handle = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
+      if (request.method !== "POST" || request.url !== "/api/auth/pairing-token") return false;
+      ownerLinksMinted += 1;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          id: "owner-link",
+          credential: "OWNERLINKCODE",
+          expiresAt: "2026-12-31T00:00:00.000Z",
+        }),
+      );
+      return true;
+    };
+    return withDescriptorServer(
+      (origin) =>
+        Effect.gen(function* () {
+          const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-old-"));
+          yield* persistServerRuntimeState({
+            path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: Number(new URL(origin).port),
+            }),
+          });
+          const [error, lines] = yield* provideCliTestLayers(
+            Effect.all([
+              runCli([
+                "pair",
+                "--base-dir",
+                baseDir,
+                "--collaborator",
+                "collab:bob",
+                "--read-only",
+              ]).pipe(Effect.flip),
+              TestConsole.logLines,
+            ]),
+          );
+          assert.include(String(error), "did not mint a link bound to collab:bob");
+          assert.notInclude(lines.map(String).join("\n"), "OWNERLINKCODE");
+          assert.equal(ownerLinksMinted, 0);
         }),
       "127.0.0.1",
       testDescriptor,
@@ -1007,7 +1066,7 @@ describe("auth scope options", () => {
       if (!CliError.isCliError(error) || error._tag !== "ShowHelp") {
         assert.fail(`Expected ShowHelp, got ${String(error)}`);
       }
-      assert.deepEqual(error.commandPath, ["t3", ...command]);
+      assert.deepEqual(error.commandPath, ["yhcode", ...command]);
       const scopeError = error.errors[0];
       if (scopeError?._tag !== "InvalidValue") {
         assert.fail(`Expected InvalidValue, got ${String(scopeError?._tag)}`);

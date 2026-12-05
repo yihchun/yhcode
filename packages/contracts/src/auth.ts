@@ -719,6 +719,17 @@ export const AuthCreatePairingCredentialInput = Schema.Union([
 ]);
 export type AuthCreatePairingCredentialInput = typeof AuthCreatePairingCredentialInput.Type;
 
+/**
+ * A collaborator's pairing link. Its own route, so a server without collaborators answers 404
+ * instead of ignoring `collaboratorId` and minting an owner's link.
+ */
+export const AuthCreateCollaboratorPairingCredentialInput = Schema.Struct({
+  ...pairingCredentialFields,
+  collaboratorId: CollaboratorId,
+});
+export type AuthCreateCollaboratorPairingCredentialInput =
+  typeof AuthCreateCollaboratorPairingCredentialInput.Type;
+
 export const AuthSessionState = Schema.Struct({
   authenticated: Schema.Boolean,
   auth: ServerAuthDescriptor,

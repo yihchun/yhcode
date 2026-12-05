@@ -21,7 +21,12 @@ import {
   EnvironmentAuthenticatedPrincipal,
   mcpClientScopes,
 } from "@t3tools/contracts";
-import type { AuthEnvironmentScope, CollaboratorId, DpopFailureReason } from "@t3tools/contracts";
+import type {
+  AuthCreatePairingCredentialInput,
+  AuthEnvironmentScope,
+  CollaboratorId,
+  DpopFailureReason,
+} from "@t3tools/contracts";
 import { threadAccessAtLeast } from "@t3tools/contracts";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
 import { causeErrorTag } from "@t3tools/shared/observability";
@@ -344,6 +349,40 @@ export const layerAuthenticatedAuth = Layer.effect(
   }),
 );
 
+/** A pairing link for scopes the caller holds, refused when it would grant more. */
+export const issueDelegatedPairingCredential = Effect.fn(
+  "environment.auth.issueDelegatedPairingCredential",
+)(
+  function* (payload: AuthCreatePairingCredentialInput) {
+    const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+    const delegatedScopes = payload.access
+      ? mcpClientScopes(payload.access)
+      : (payload.scopes ?? AuthStandardClientScopes);
+    if (
+      delegatedScopes.length === 0 ||
+      new Set<AuthEnvironmentScope>(delegatedScopes).size !== delegatedScopes.length
+    ) {
+      return yield* failEnvironmentInvalidRequest("invalid_scope");
+    }
+    for (const delegatedScope of delegatedScopes) {
+      if (!session.scopes.has(delegatedScope)) {
+        return yield* failEnvironmentScopeRequired(delegatedScope);
+      }
+    }
+    return yield* serverAuth.issuePairingCredential(payload);
+  },
+  Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+    failEnvironmentInternal("pairing_credential_issuance_failed", error),
+  ),
+  Effect.catchTags({
+    ManagedPolicyRefusedError: (error) =>
+      Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+    ServerAuthCollaboratorPairingError: (error) =>
+      Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+  }),
+);
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "auth",
@@ -565,36 +604,10 @@ export const layer = HttpApiBuilder.group(
       )
       .handle(
         "pairingCredential",
-        Effect.fn("environment.auth.pairingCredential")(
-          function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const delegatedScopes = args.payload.access
-              ? mcpClientScopes(args.payload.access)
-              : (args.payload.scopes ?? AuthStandardClientScopes);
-            if (
-              delegatedScopes.length === 0 ||
-              new Set<AuthEnvironmentScope>(delegatedScopes).size !== delegatedScopes.length
-            ) {
-              return yield* failEnvironmentInvalidRequest("invalid_scope");
-            }
-            for (const delegatedScope of delegatedScopes) {
-              if (!session.scopes.has(delegatedScope)) {
-                return yield* failEnvironmentScopeRequired(delegatedScope);
-              }
-            }
-            return yield* serverAuth.issuePairingCredential(args.payload);
-          },
-          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-            failEnvironmentInternal("pairing_credential_issuance_failed", error),
-          ),
-          Effect.catchTags({
-            ManagedPolicyRefusedError: (error) =>
-              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
-            ServerAuthCollaboratorPairingError: (error) =>
-              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
-          }),
-        ),
+        Effect.fn("environment.auth.pairingCredential")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* issueDelegatedPairingCredential(args.payload);
+        }),
       )
       .handle(
         "revokePairingLink",

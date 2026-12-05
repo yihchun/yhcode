@@ -12,6 +12,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import {
   annotateEnvironmentRequest,
   failEnvironmentInternal,
+  issueDelegatedPairingCredential,
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -82,6 +83,13 @@ export const layer = HttpApiBuilder.group(
             Effect.map((collaborator) => ({ collaborator })),
             Effect.catch(badRequest),
           );
+        }),
+      )
+      .handle(
+        "pairingCredential",
+        Effect.fn("environment.collaborators.pairingCredential")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* issueDelegatedPairingCredential(args.payload);
         }),
       )
       .handle(
