@@ -67,6 +67,7 @@ for (const dir of [
   sharedRoot,
   worktree,
   secretRoot,
+  NodePath.join(secretRoot, "sub"),
   archivedRoot,
   NodePath.join(sharedRoot, "src"),
 ]) {
@@ -75,6 +76,8 @@ for (const dir of [
 afterAll(() => NodeFS.rmSync(sandbox, { recursive: true, force: true }));
 // A link inside the shared project that points at the unshared one.
 NodeFS.symlinkSync(secretRoot, NodePath.join(sharedRoot, "escape"));
+// One a level down, so `link/..` collapses to the shared root on paper but climbs into the secret.
+NodeFS.symlinkSync(NodePath.join(secretRoot, "sub"), NodePath.join(sharedRoot, "deep"));
 
 function thread(
   id: string,
@@ -453,6 +456,31 @@ it.effect("refuses home, relative and padded paths a handler would resolve elsew
         path: ownTree,
       }),
     ).toBe("denied");
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("refuses `..` that the OS would climb from a link's target", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    // `chdir` and `git -C` follow `deep` into the secret project, then climb to its root.
+    const climbed = `${sharedRoot}/deep/..`;
+    expect(NodeFS.realpathSync.native(climbed)).toBe(secretRoot);
+    expect(Option.isNone(yield* access.visibleRootFor(bob, climbed))).toBe(true);
+    expect(Option.isNone(yield* access.visibleRootFor(bob, `${sharedRoot}/src/..`))).toBe(true);
+    const writeThread = ThreadId.make("thread:write");
+    expect(yield* access.threadWorkspaceContains(writeThread, `${worktree}/x/..`)).toBe(false);
+    expect(yield* access.isThreadWorkspace(writeThread, `${worktree}/x/..`)).toBe(false);
+    expect(Option.isNone(yield* access.writableThreadForCwd(bob, `${worktree}/x/..`))).toBe(true);
+    expect(ThreadAccessService.collaboratorFileTarget(sharedRoot, "deep/../x")).toBeUndefined();
+    expect(ThreadAccessService.collaboratorFileTarget(sharedRoot, "deep\\..\\x")).toBeUndefined();
+    expect(
+      ThreadAccessService.collaboratorFileTarget(sharedRoot, `${sharedRoot}/deep/../x`, {
+        hostAbsolute: "linux",
+      }),
+    ).toBeUndefined();
+    expect(ThreadAccessService.collaboratorFileTarget(sharedRoot, "src/a..b")).toBe(
+      NodePath.join(sharedRoot, "src", "a..b"),
+    );
   }).pipe(Effect.provide(layerAccess())),
 );
 

@@ -45,6 +45,12 @@ import {
 } from "./collaboratorCommandPolicy.ts";
 
 /**
+ * Whether a path climbs with `..`. Joining or normalizing would collapse it lexically, while the
+ * OS follows a link first and climbs from its target, so a collaborator's path never may.
+ */
+const climbsPath = (value: string): boolean => value.split(/[\\/]/).includes("..");
+
+/**
  * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
  * reads accept but a collaborator's never do. With `hostAbsolute`, the host's platform, an
  * absolute path native to it passes too, for the caller to hold inside a visible root; a home path, a network path
@@ -55,7 +61,7 @@ export const collaboratorFileTarget = (
   file: string,
   options: { readonly hostAbsolute?: NodeJS.Platform } = {},
 ): string | undefined => {
-  if (/^~/.test(file)) return undefined;
+  if (/^~/.test(file) || climbsPath(file)) return undefined;
   const relative =
     !NodePath.posix.isAbsolute(file) &&
     !NodePath.win32.isAbsolute(file) &&
@@ -313,9 +319,12 @@ const make = Effect.gen(function* () {
       }
     });
   // A path a collaborator names. Handlers expand `~` and trim, and resolve a relative one against
-  // their own folder, so only a path that means the same everywhere is checked at all.
+  // their own folder, so only a path that means the same everywhere is checked at all. `..` is
+  // refused because `realPath` resolves it lexically, before the links the OS would follow.
   const requestedPath = (value: string) =>
-    path.isAbsolute(value) && value === value.trim() ? realPath(value) : Effect.undefined;
+    path.isAbsolute(value) && value === value.trim() && !climbsPath(value)
+      ? realPath(value)
+      : Effect.undefined;
 
   /** Live: off when sharing is off or the collaborator is gone or revoked. */
   const isActive = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
