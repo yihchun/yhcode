@@ -23,6 +23,7 @@ import {
   type ThreadId,
   type ThreadParticipantBadge,
 } from "@t3tools/contracts";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -49,6 +50,24 @@ import {
  * OS follows a link first and climbs from its target, so a collaborator's path never may.
  */
 const climbsPath = (value: string): boolean => value.split(/[\\/]/).includes("..");
+
+/**
+ * Whether a collaborator's absolute path may reach the filesystem. Resolving a network or device
+ * path (`\\host\share`, `\\?\`, `\\.\`) makes Windows sign in to that host as the host's
+ * user, so one is looked up only when it is lexically inside a root the owner already uses.
+ */
+export const collaboratorPathMayResolve = (
+  path: Pick<Path.Path, "resolve" | "relative" | "sep" | "isAbsolute">,
+  value: string,
+  roots: Iterable<string>,
+): boolean => {
+  if (!isNetworkPath(value)) return true;
+  const resolved = path.resolve(value);
+  for (const root of roots) {
+    if (isWithinRoot(path, resolved, path.resolve(root))) return true;
+  }
+  return false;
+};
 
 /**
  * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
@@ -321,8 +340,12 @@ const make = Effect.gen(function* () {
   // A path a collaborator names. Handlers expand `~` and trim, and resolve a relative one against
   // their own folder, so only a path that means the same everywhere is checked at all. `..` is
   // refused because `realPath` resolves it lexically, before the links the OS would follow.
-  const requestedPath = (value: string) =>
-    path.isAbsolute(value) && value === value.trim() && !climbsPath(value)
+  // `roots` are the raw roots it may fall in, the only places a network path may be looked up.
+  const requestedPath = (value: string, roots: Iterable<string>) =>
+    path.isAbsolute(value) &&
+    value === value.trim() &&
+    !climbsPath(value) &&
+    collaboratorPathMayResolve(path, value, roots)
       ? realPath(value)
       : Effect.undefined;
 
@@ -591,8 +614,6 @@ const make = Effect.gen(function* () {
   ) {
     const shared = yield* sharedThreads(collaboratorId);
     if (shared.length === 0) return Option.none();
-    const resolved = yield* requestedPath(target);
-    if (resolved === undefined) return Option.none();
     const candidates = new Map<string, ProjectId>();
     // Shared threads often share a project; read each project's root once.
     const roots = new Map<ProjectId, Option.Option<string>>();
@@ -602,6 +623,8 @@ const make = Effect.gen(function* () {
       roots.set(thread.projectId, root);
       if (Option.isSome(root)) candidates.set(root.value, thread.projectId);
     }
+    const resolved = yield* requestedPath(target, candidates.keys());
+    if (resolved === undefined) return Option.none();
     // The outermost root holding it: a page under a nested worktree may still load files from
     // the shared project around it.
     let outermost: { readonly projectId: ProjectId; readonly rootPath: string } | undefined;
@@ -621,10 +644,11 @@ const make = Effect.gen(function* () {
   const threadWorkspaceAnd = Effect.fnUntraced(function* (threadId: ThreadId, requested: string) {
     const thread = yield* findThread(threadId);
     if (thread === null || thread.deletedAt !== null) return undefined;
-    const resolved = yield* requestedPath(requested);
     const workspace =
       thread.worktreePath ?? Option.getOrUndefined(yield* projectRoot(thread.projectId));
-    if (resolved === undefined || workspace === undefined) return undefined;
+    if (workspace === undefined) return undefined;
+    const resolved = yield* requestedPath(requested, [workspace]);
+    if (resolved === undefined) return undefined;
     return { workspace: yield* realPath(workspace), resolved };
   });
 
@@ -792,15 +816,20 @@ const make = Effect.gen(function* () {
     visibleRootFor: Effect.fn("ThreadAccessService.visibleRootFor")(visibleRootFor),
     writableThreadForCwd: Effect.fn("ThreadAccessService.writableThreadForCwd")(
       function* (collaboratorId, cwd) {
-        const resolved = yield* requestedPath(cwd);
-        if (resolved === undefined) return Option.none();
+        const workspaces: Array<{ readonly threadId: ThreadId; readonly workspace: string }> = [];
         for (const { thread, access } of yield* sharedThreads(collaboratorId)) {
           if (!threadAccessAtLeast(access, "write_content")) continue;
           const workspace =
             thread.worktreePath ?? Option.getOrUndefined(yield* projectRoot(thread.projectId));
-          if (workspace !== undefined && (yield* realPath(workspace)) === resolved) {
-            return Option.some(thread.id);
-          }
+          if (workspace !== undefined) workspaces.push({ threadId: thread.id, workspace });
+        }
+        const resolved = yield* requestedPath(
+          cwd,
+          workspaces.map((entry) => entry.workspace),
+        );
+        if (resolved === undefined) return Option.none();
+        for (const { threadId, workspace } of workspaces) {
+          if ((yield* realPath(workspace)) === resolved) return Option.some(threadId);
         }
         return Option.none();
       },
@@ -811,12 +840,15 @@ const make = Effect.gen(function* () {
     ) {
       // Git runs in `cwd`, so it must be a shared folder too.
       if (Option.isNone(yield* visibleRootFor(collaboratorId, cwd))) return "denied";
-      // Git resolves `path` against `cwd`; both being absolute keeps this check and that removal on one folder.
-      const resolved = yield* requestedPath(target);
-      if (resolved === undefined) return "denied";
       const bound = yield* projections
         .getThreadWorktreePaths({ includeArchived: true })
         .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+      // Git resolves `path` against `cwd`; both being absolute keeps this check and that removal on one folder.
+      const resolved = yield* requestedPath(
+        target,
+        bound.map((entry) => entry.worktreePath),
+      );
+      if (resolved === undefined) return "denied";
       let owned = false;
       let others = 0;
       for (const { threadId, worktreePath } of bound) {
@@ -842,11 +874,14 @@ const make = Effect.gen(function* () {
     ),
     mayChangeCheckout: Effect.fn("ThreadAccessService.mayChangeCheckout")(
       function* (collaboratorId, cwd) {
-        const resolved = yield* requestedPath(cwd);
-        if (resolved === undefined) return false;
         const bound = yield* projections
           .getThreadWorktreePaths({ includeArchived: true })
           .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+        const resolved = yield* requestedPath(
+          cwd,
+          bound.map((entry) => entry.worktreePath),
+        );
+        if (resolved === undefined) return false;
         let sharers = 0;
         for (const { threadId, worktreePath } of bound) {
           if ((yield* realPath(worktreePath)) !== resolved) continue;

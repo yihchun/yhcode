@@ -496,6 +496,26 @@ it.effect("refuses `..` that the OS would climb from a link's target", () =>
   }).pipe(Effect.provide(layerAccess())),
 );
 
+it("never looks up a network or device path outside a root the owner already uses", () => {
+  const mayResolve = (value: string, roots: ReadonlyArray<string>) =>
+    ThreadAccessService.collaboratorPathMayResolve(NodePath.win32, value, roots);
+  const roots = ["C:\\work\\shared", "\\\\nas\\projects\\app"];
+  for (const value of [
+    "\\\\attacker\\share\\x",
+    "//attacker/share/x",
+    "\\\\?\\UNC\\attacker\\share",
+    "\\\\?\\C:\\work\\shared\\a.ts",
+    "\\\\.\\pipe\\x",
+    "\\\\nas\\projects\\other",
+  ]) {
+    expect(mayResolve(value, roots)).toBe(false);
+  }
+  expect(mayResolve("\\\\nas\\projects\\app\\src\\a.ts", roots)).toBe(true);
+  expect(mayResolve("C:\\work\\shared\\a.ts", roots)).toBe(true);
+  expect(mayResolve("C:\\elsewhere", [])).toBe(true);
+  expect(mayResolve("\\\\attacker\\share", [])).toBe(false);
+});
+
 it.effect("keeps a fenced agent to its thread and that thread's subagents", () =>
   Effect.gen(function* () {
     const access = yield* ThreadAccessService.ThreadAccessService;
