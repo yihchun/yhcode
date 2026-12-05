@@ -39,15 +39,31 @@ const encodeStreamItem = Schema.encodeEffect(
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 
-/** Completes once Linked environments is turned off. */
+/**
+ * Completes once Linked environments is off. Subscribes before reading the setting, so a change
+ * between admission and the stream starting is not missed by the non-replaying change stream.
+ */
 export const linkSettingsTurnedOff = (
-  settings: Pick<ServerSettings.ServerSettingsService["Service"], "streamChanges">,
+  settings: Pick<
+    ServerSettings.ServerSettingsService["Service"],
+    "subscribeChanges" | "getSettings"
+  >,
 ) =>
-  settings.streamChanges.pipe(
-    Stream.filter((current) => !current.linkedEnvironmentsEnabled),
-    Stream.runHead,
-    // A stream that ends without turning it off revokes nothing.
-    Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: () => Effect.void })),
+  Effect.scoped(
+    Effect.gen(function* () {
+      const changes = yield* settings.subscribeChanges;
+      const enabled = yield* settings.getSettings.pipe(
+        Effect.map((current) => current.linkedEnvironmentsEnabled),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!enabled) return;
+      yield* changes.pipe(
+        Stream.filter((current) => !current.linkedEnvironmentsEnabled),
+        Stream.runHead,
+        // A stream that ends without turning it off revokes nothing.
+        Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: () => Effect.void })),
+      );
+    }),
   );
 
 const refusal = (status: number, error: string) =>
