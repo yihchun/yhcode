@@ -792,6 +792,79 @@ it.layer(
     }),
   );
 
+  it.effect("moves a terminal to another folder whole even when its opener is interrupted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const saving = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let holdNextSave = false;
+      const held = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (filePath, data, options) => {
+          if (!holdNextSave || !filePath.endsWith(".log")) {
+            return fs.writeFileString(filePath, data, options);
+          }
+          holdNextSave = false;
+          return Deferred.succeed(saving, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(fs.writeFileString(filePath, data, options)),
+          );
+        },
+      });
+      const { manager, ptyAdapter, baseDir } = yield* createManager().pipe(
+        Effect.provideService(FileSystem.FileSystem, held),
+      );
+      const here = openInput({ cwd: process.cwd() });
+      const elsewhere = openInput({ cwd: baseDir });
+      yield* manager.open(here);
+      holdNextSave = true;
+      const moving = yield* manager.open(elsewhere).pipe(Effect.forkScoped);
+      yield* Deferred.await(saving);
+      const interrupting = yield* Fiber.interrupt(moving).pipe(Effect.forkScoped);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(interrupting);
+
+      yield* manager.open(elsewhere);
+      ptyAdapter.processes.at(-1)!.emitData("elsewhere\n");
+      yield* manager.close({ threadId: "thread-1" });
+      expect((yield* manager.open(here)).history).toBe("");
+    }),
+  );
+
+  it.effect("keeps a terminal's history unsaved while the folder it moved to is unrecorded", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let failRecordRemoval = false;
+      const flaky = FileSystem.FileSystem.of({
+        ...fs,
+        remove: (filePath, options) => {
+          if (!failRecordRemoval || !filePath.endsWith(".cwd")) return fs.remove(filePath, options);
+          failRecordRemoval = false;
+          return Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "remove",
+              pathOrDescriptor: filePath,
+            }),
+          );
+        },
+      });
+      const { manager, ptyAdapter, baseDir } = yield* createManager().pipe(
+        Effect.provideService(FileSystem.FileSystem, flaky),
+      );
+      const here = openInput({ cwd: process.cwd() });
+      yield* manager.open(here);
+      ptyAdapter.processes[0]!.emitData("here\n");
+      failRecordRemoval = true;
+      yield* manager.open(openInput({ cwd: baseDir }));
+      ptyAdapter.processes[1]!.emitData("elsewhere\n");
+      yield* manager.close({ threadId: "thread-1" });
+
+      expect((yield* manager.open(here)).history).toBe("");
+    }),
+  );
+
   it.effect("writes, resizes and clears only once its authorization accepts the session", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, getEvents } = yield* createManager();

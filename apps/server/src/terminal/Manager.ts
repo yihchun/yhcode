@@ -2291,8 +2291,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   /** Every file a terminal's history may be in, older names (only ever deleted) included. */
   const historyPaths = (threadId: string, terminalId: string) => [
     ...new Set([
-      historyPath(threadId, terminalId),
+      // The folder record first: a history left without one is never replayed.
       workspaceRecordPath(threadId, terminalId),
+      historyPath(threadId, terminalId),
       ...[olderHistoryPath(threadId, terminalId), encodedHistoryPath(threadId, terminalId)].flatMap(
         (logPath) => [logPath, logPath.replace(/\.log$/, ".cwd")],
       ),
@@ -2574,6 +2575,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   const persistedHistory = new WeakMap<BoundedTerminalHistory, TerminalHistoryPersistenceCursor>();
+  // Histories whose folder could not be recorded stay in memory, never under another folder's.
+  const unrecordedHistories = new WeakSet<BoundedTerminalHistory>();
   // Flushes run outside the worker's dispatcher; writes stay one at a time, as when it ran them
   // all. Distinct terminal ids can also share a file on case-insensitive filesystems.
   const historyWrites = yield* Semaphore.make(1);
@@ -2592,6 +2595,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* Effect.sleep(DEFAULT_PERSIST_DEBOUNCE_MS);
       }
       const { threadId, terminalId } = request;
+      if (unrecordedHistories.has(request.history)) return;
 
       const update = request.history.persistenceUpdate(
         request.immediate ? undefined : persistedHistory.get(request.history),
@@ -2761,24 +2765,30 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   /**
-   * Starts a terminal's history over in this folder. The folder is recorded only once every copy
-   * of the old history is gone, so a failure leaves that history under its own folder or none.
+   * Starts `history` over in this folder. The folder is recorded only once every copy of the old
+   * history is gone, so a failure leaves that history under its own folder or none, and keeps
+   * this one from being saved until a later restart records its folder.
    */
   const restartHistoryIn = Effect.fn("terminal.restartHistoryIn")(function* (
     threadId: string,
     terminalId: string,
     record: string,
+    history: BoundedTerminalHistory,
   ) {
-    if (!(yield* deleteHistory(threadId, terminalId))) return;
-    yield* fileSystem.writeFileString(workspaceRecordPath(threadId, terminalId), record).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("failed to record terminal history folder", {
-          threadId,
-          terminalId,
-          error,
-        }),
-      ),
-    );
+    const recorded =
+      (yield* deleteHistory(threadId, terminalId)) &&
+      (yield* fileSystem.writeFileString(workspaceRecordPath(threadId, terminalId), record).pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("failed to record terminal history folder", {
+            threadId,
+            terminalId,
+            error,
+          }).pipe(Effect.as(false)),
+        ),
+      ));
+    if (recorded) unrecordedHistories.delete(history);
+    else unrecordedHistories.add(history);
   });
 
   const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
@@ -3638,12 +3648,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         .pipe(Effect.option);
       // History from another folder, or saved before folders were recorded, is not replayed:
       // whoever may see this folder's terminal may not have seen that one.
-      const inherited =
-        Option.getOrUndefined(recorded) === record
-          ? yield* readHistory(input.threadId, terminalId)
-          : yield* restartHistoryIn(input.threadId, terminalId, record).pipe(
-              Effect.as(new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit)),
-            );
+      const replay = Option.getOrUndefined(recorded) === record;
+      const inherited = replay
+        ? yield* readHistory(input.threadId, terminalId)
+        : new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
@@ -3653,6 +3661,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         historyByteLimit,
       );
+      if (!replay) yield* restartHistoryIn(input.threadId, terminalId, record, history);
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
       const session: TerminalSessionState = {
@@ -3724,23 +3733,30 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const launchContextChanged = folderChanged || runtimeEnvChanged;
 
     if (launchContextChanged) {
-      yield* stopProcess(liveSession);
-      liveSession.cwd = input.cwd;
-      liveSession.worktreePath = nextWorktreePath;
-      liveSession.runtimeEnv = nextRuntimeEnv;
-      liveSession.history.clear();
-      liveSession.pendingHistoryControlSequence = "";
-      liveSession.pendingProcessEvents = [];
-      liveSession.pendingProcessEventIndex = 0;
-      liveSession.processEventDrainRunning = false;
-      yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
-      if (folderChanged) {
-        yield* restartHistoryIn(
-          liveSession.threadId,
-          liveSession.terminalId,
-          workspaceRecord(liveSession.cwd, liveSession.worktreePath),
-        );
-      }
+      // Whole, and the new folder recorded before the session moves there, so its history is
+      // never saved under the folder it left.
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* stopProcess(liveSession);
+          liveSession.runtimeEnv = nextRuntimeEnv;
+          liveSession.history.clear();
+          liveSession.pendingHistoryControlSequence = "";
+          liveSession.pendingProcessEvents = [];
+          liveSession.pendingProcessEventIndex = 0;
+          liveSession.processEventDrainRunning = false;
+          yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+          if (folderChanged) {
+            yield* restartHistoryIn(
+              liveSession.threadId,
+              liveSession.terminalId,
+              workspaceRecord(input.cwd, nextWorktreePath),
+              liveSession.history,
+            );
+          }
+          liveSession.cwd = input.cwd;
+          liveSession.worktreePath = nextWorktreePath;
+        }),
+      );
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.worktreePath = nextWorktreePath;
