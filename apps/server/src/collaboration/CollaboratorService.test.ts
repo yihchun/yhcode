@@ -3,10 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   COLLABORATOR_ACCESS_CAPABILITY,
   CollaboratorId,
+  DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ServerSettingsValue,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -44,16 +46,18 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
     }),
   ).pipe(Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled })));
 
-const layerFor = (collaboratorSharingEnabled: boolean) =>
+const layerWithSettings = <E>(settings: Layer.Layer<ServerSettings.ServerSettingsService, E>) =>
   CollaboratorService.layer.pipe(
     Layer.provideMerge(EnvironmentAuth.layer),
-    Layer.provideMerge(settingsLayer(collaboratorSharingEnabled)),
+    Layer.provideMerge(settings),
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
   );
+const layerFor = (collaboratorSharingEnabled: boolean) =>
+  layerWithSettings(settingsLayer(collaboratorSharingEnabled));
 
 /** How many collaborator sign-outs fail before one succeeds. */
 const signOutFailures = { remaining: 0 };
@@ -91,6 +95,44 @@ const layerFlakySignOut = CollaboratorService.layer.pipe(
   Layer.provide(ServerEnvironment.layerIdentity),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
 );
+
+/**
+ * Settings whose first read is followed at once by sharing being turned off, before anything that
+ * subscribes only after reading could see it. `pulled` completes once the watcher has handled
+ * every change before `sentinel`, the change the test publishes last.
+ */
+const racingSettingsLayer = (input: {
+  readonly sentinel: ServerSettingsValue;
+  readonly changes: PubSub.PubSub<ServerSettingsValue>;
+  readonly pulled: Deferred.Deferred<void>;
+}) =>
+  Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.gen(function* () {
+      const base = yield* ServerSettings.ServerSettingsService;
+      let reads = 0;
+      return {
+        ...base,
+        getSettings: Effect.gen(function* () {
+          const current = yield* base.getSettings;
+          if (reads++ === 0) {
+            const off = yield* base.updateSettings({ collaboratorSharingEnabled: false });
+            yield* PubSub.publish(input.changes, off);
+          }
+          return current;
+        }),
+        subscribeChanges: PubSub.subscribe(input.changes).pipe(
+          Effect.map((subscription) =>
+            Stream.fromSubscription(subscription).pipe(
+              Stream.tap((next) =>
+                next === input.sentinel ? Deferred.succeed(input.pulled, undefined) : Effect.void,
+              ),
+            ),
+          ),
+        ),
+      };
+    }),
+  ).pipe(Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled: true })));
 
 const metadata = { deviceType: "desktop" as const };
 const thread = ThreadId.make("thread:shared");
@@ -312,6 +354,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
         expect(fresh.collaboratorId).toBe(bob.id);
       }).pipe(Effect.scoped, Effect.provide(layerFlakySignOut)),
+    );
+
+    it.effect("sees sharing turned off between its first settings read and its watch", () =>
+      Effect.gen(function* () {
+        const changes = yield* PubSub.unbounded<ServerSettingsValue>();
+        const pulled = yield* Deferred.make<void>();
+        // Back on, which changes nothing for a watcher that saw it go off and never a sign-out.
+        const sentinel: ServerSettingsValue = {
+          ...DEFAULT_SERVER_SETTINGS,
+          collaboratorSharingEnabled: true,
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* CollaboratorService.CollaboratorService;
+          yield* PubSub.publish(changes, sentinel);
+          yield* Deferred.await(pulled);
+          // Turning sharing off signs everyone out and moves the directory on.
+          expect(yield* service.directoryVersion).toBeGreaterThan(0);
+        }).pipe(
+          Effect.provide(layerWithSettings(racingSettingsLayer({ sentinel, changes, pulled }))),
+          Effect.scoped,
+        );
+      }),
     );
 
     it.effect("tracks direct shares from committed thread collaboration", () =>

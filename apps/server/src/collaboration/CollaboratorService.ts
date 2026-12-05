@@ -231,6 +231,8 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  // Subscribed before the first read, so a change between the two still reaches `watchSettings`.
+  const settingsChanges = yield* serverSettings.subscribeChanges;
   const initialSettings = yield* serverSettings.getSettings.pipe(Effect.option);
   let previousSettings = Option.getOrUndefined(initialSettings);
   // Settings may have been edited while the server was down; sharing off always means signed out.
@@ -473,8 +475,6 @@ const make = Effect.gen(function* () {
       Effect.withSpan("CollaboratorService.bumpDirectoryVersion"),
     );
 
-  // Subscribed before the service is handed out, so no change made after can slip past.
-  const settingsChanges = yield* serverSettings.subscribeChanges;
   yield* settingsChanges.pipe(Stream.runForEach(watchSettings), Effect.forkScoped);
 
   return CollaboratorService.of({
