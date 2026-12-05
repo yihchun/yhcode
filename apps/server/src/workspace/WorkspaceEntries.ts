@@ -540,110 +540,134 @@ export const make = Effect.gen(function* () {
                   relativePath: directoryPath,
                 })
                 .pipe(Effect.mapError(toError));
-        const { entries, throughSymlink, nestedGitRoots } = yield* Effect.tryPromise({
-          try: async () => {
-            const root = await NodeFSP.realpath(normalizedCwd);
-            const isSameOrInside = (parent: string, child: string) => {
-              const relativeChild = path.relative(parent, child);
-              return (
-                relativeChild !== ".." &&
-                !relativeChild.startsWith(`..${path.sep}`) &&
-                !path.isAbsolute(relativeChild)
+        const { entries, throughSymlink, nestedGitRoots, root, rootUsed, listed } =
+          yield* Effect.tryPromise({
+            try: async () => {
+              const root = await NodeFSP.realpath(normalizedCwd);
+              const rootUsed = confineTo === undefined ? undefined : await NodeFSP.lstat(root);
+              const isSameOrInside = (parent: string, child: string) => {
+                const relativeChild = path.relative(parent, child);
+                return (
+                  relativeChild !== ".." &&
+                  !relativeChild.startsWith(`..${path.sep}`) &&
+                  !path.isAbsolute(relativeChild)
+                );
+              };
+              // `filesystem:read` covers the whole OS account, so links may lead out of the
+              // root, but not onto a share: Windows signs in to it with the user's credentials.
+              const isListable = (resolved: string) =>
+                (confineTo === undefined || isSameOrInside(confineTo, resolved)) &&
+                (isSameOrInside(root, resolved)
+                  ? !path.relative(root, resolved).split(path.sep).includes(".git")
+                  : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git"));
+              const directory = await NodeFSP.realpath(target.absolutePath);
+              const relative = path.relative(root, directory);
+              if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {
+                throw new Error(
+                  "Directory must not be a network share, inside .git, or outside a shared folder.",
+                );
+              }
+              const listed = confineTo === undefined ? undefined : await NodeFSP.lstat(directory);
+              const children = await NodeFSP.readdir(directory, { withFileTypes: true });
+              if (
+                confineTo !== undefined &&
+                listed !== undefined &&
+                !(await stillConfinedTo(confineTo, target.absolutePath, listed))
+              ) {
+                throw new Error("Directory moved outside a shared folder while it was listed.");
+              }
+              // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.
+              let visitedFolders: Promise<ReadonlyArray<string>> | undefined;
+              const loadVisitedFolders = () =>
+                (visitedFolders ??= (async () => {
+                  const folders = [root];
+                  let current = normalizedCwd;
+                  for (const segment of target.relativePath.split("/").filter(Boolean)) {
+                    current = path.join(current, segment);
+                    folders.push(await NodeFSP.realpath(current));
+                  }
+                  return folders;
+                })());
+              const resolveSymlinkKind = async (
+                name: string,
+              ): Promise<ProjectEntry["kind"] | undefined> => {
+                const resolved = await NodeFSP.realpath(path.join(directory, name)).catch(
+                  () => undefined,
+                );
+                if (resolved === undefined || !isListable(resolved)) return undefined;
+                const stat = await NodeFSP.stat(resolved).catch(() => undefined);
+                if (stat?.isFile()) return "file";
+                if (!stat?.isDirectory()) return undefined;
+                const folders = await loadVisitedFolders();
+                return folders.some((folder) => isSameOrInside(resolved, folder))
+                  ? undefined
+                  : "directory";
+              };
+              // Bound filesystem work for directories such as pnpm node_modules.
+              const kinds: Array<ProjectEntry["kind"] | undefined> = [];
+              for (let offset = 0; offset < children.length; offset += SYMLINK_RESOLVE_BATCH_SIZE) {
+                kinds.push(
+                  ...(await Promise.all(
+                    children
+                      .slice(offset, offset + SYMLINK_RESOLVE_BATCH_SIZE)
+                      .map(async (child): Promise<ProjectEntry["kind"] | undefined> => {
+                        if (child.name === ".git") return undefined;
+                        if (child.isDirectory()) return "directory";
+                        if (child.isFile()) return "file";
+                        return child.isSymbolicLink() ? resolveSymlinkKind(child.name) : undefined;
+                      }),
+                  )),
+                );
+              }
+              const nestedGitRoots: Array<string> = [];
+              const segments = target.relativePath.split("/").filter(Boolean);
+              for (let index = 1; index <= segments.length; index += 1) {
+                const candidate = segments.slice(0, index).join("/");
+                const dotGit = await NodeFSP.lstat(
+                  path.join(normalizedCwd, candidate, ".git"),
+                ).catch(() => null);
+                if (dotGit) nestedGitRoots.push(candidate);
+              }
+              return {
+                root,
+                rootUsed,
+                listed,
+                nestedGitRoots,
+                entries: children.flatMap((child, index): ProjectEntry[] => {
+                  const kind = kinds[index];
+                  if (kind === undefined) return [];
+                  return [
+                    {
+                      path: target.relativePath
+                        ? `${target.relativePath}/${child.name}`
+                        : child.name,
+                      kind,
+                    },
+                  ];
+                }),
+                // Git refuses to classify paths beyond a symbolic link.
+                throughSymlink: relative !== target.relativePath.split("/").join(path.sep),
+              };
+            },
+            catch: toError,
+          });
+        // Git runs on pathnames after the last check, so a confined listing checks both again.
+        const confinedAfterGit = <A>(result: A) =>
+          confineTo === undefined || rootUsed === undefined || listed === undefined
+            ? Effect.succeed(result)
+            : Effect.promise(
+                async () =>
+                  (await stillConfinedTo(confineTo, normalizedCwd, rootUsed)) &&
+                  (await stillConfinedTo(confineTo, target.absolutePath, listed)),
+              ).pipe(
+                Effect.flatMap((confined) =>
+                  confined
+                    ? Effect.succeed(result)
+                    : Effect.fail(
+                        toError(new Error("Directory moved outside a shared folder while listed.")),
+                      ),
+                ),
               );
-            };
-            // `filesystem:read` covers the whole OS account, so links may lead out of the
-            // root, but not onto a share: Windows signs in to it with the user's credentials.
-            const isListable = (resolved: string) =>
-              (confineTo === undefined || isSameOrInside(confineTo, resolved)) &&
-              (isSameOrInside(root, resolved)
-                ? !path.relative(root, resolved).split(path.sep).includes(".git")
-                : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git"));
-            const directory = await NodeFSP.realpath(target.absolutePath);
-            const relative = path.relative(root, directory);
-            if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {
-              throw new Error(
-                "Directory must not be a network share, inside .git, or outside a shared folder.",
-              );
-            }
-            const listed = confineTo === undefined ? undefined : await NodeFSP.lstat(directory);
-            const children = await NodeFSP.readdir(directory, { withFileTypes: true });
-            if (
-              confineTo !== undefined &&
-              listed !== undefined &&
-              !(await stillConfinedTo(confineTo, target.absolutePath, listed))
-            ) {
-              throw new Error("Directory moved outside a shared folder while it was listed.");
-            }
-            // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.
-            let visitedFolders: Promise<ReadonlyArray<string>> | undefined;
-            const loadVisitedFolders = () =>
-              (visitedFolders ??= (async () => {
-                const folders = [root];
-                let current = normalizedCwd;
-                for (const segment of target.relativePath.split("/").filter(Boolean)) {
-                  current = path.join(current, segment);
-                  folders.push(await NodeFSP.realpath(current));
-                }
-                return folders;
-              })());
-            const resolveSymlinkKind = async (
-              name: string,
-            ): Promise<ProjectEntry["kind"] | undefined> => {
-              const resolved = await NodeFSP.realpath(path.join(directory, name)).catch(
-                () => undefined,
-              );
-              if (resolved === undefined || !isListable(resolved)) return undefined;
-              const stat = await NodeFSP.stat(resolved).catch(() => undefined);
-              if (stat?.isFile()) return "file";
-              if (!stat?.isDirectory()) return undefined;
-              const folders = await loadVisitedFolders();
-              return folders.some((folder) => isSameOrInside(resolved, folder))
-                ? undefined
-                : "directory";
-            };
-            // Bound filesystem work for directories such as pnpm node_modules.
-            const kinds: Array<ProjectEntry["kind"] | undefined> = [];
-            for (let offset = 0; offset < children.length; offset += SYMLINK_RESOLVE_BATCH_SIZE) {
-              kinds.push(
-                ...(await Promise.all(
-                  children
-                    .slice(offset, offset + SYMLINK_RESOLVE_BATCH_SIZE)
-                    .map(async (child): Promise<ProjectEntry["kind"] | undefined> => {
-                      if (child.name === ".git") return undefined;
-                      if (child.isDirectory()) return "directory";
-                      if (child.isFile()) return "file";
-                      return child.isSymbolicLink() ? resolveSymlinkKind(child.name) : undefined;
-                    }),
-                )),
-              );
-            }
-            const nestedGitRoots: Array<string> = [];
-            const segments = target.relativePath.split("/").filter(Boolean);
-            for (let index = 1; index <= segments.length; index += 1) {
-              const candidate = segments.slice(0, index).join("/");
-              const dotGit = await NodeFSP.lstat(path.join(normalizedCwd, candidate, ".git")).catch(
-                () => null,
-              );
-              if (dotGit) nestedGitRoots.push(candidate);
-            }
-            return {
-              nestedGitRoots,
-              entries: children.flatMap((child, index): ProjectEntry[] => {
-                const kind = kinds[index];
-                if (kind === undefined) return [];
-                return [
-                  {
-                    path: target.relativePath ? `${target.relativePath}/${child.name}` : child.name,
-                    kind,
-                  },
-                ];
-              }),
-              // Git refuses to classify paths beyond a symbolic link.
-              throughSymlink: relative !== target.relativePath.split("/").join(path.sep),
-            };
-          },
-          catch: toError,
-        });
         let gitRoot = "";
         let gitPrefix = "";
         // stdin avoids argument limits; ignore classification is optional without git/repositories.
@@ -654,7 +678,7 @@ export const make = Effect.gen(function* () {
               operation: "WorkspaceEntries.list",
               command: "git",
               args: ["-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"],
-              cwd: path.join(normalizedCwd, gitRoot),
+              cwd: path.join(root, gitRoot),
               stdin: `${paths.map((entryPath) => `./${entryPath.slice(gitPrefix.length)}`).join("\0")}\0`,
               allowNonZeroExit: true,
               timeoutMs: 10_000,
@@ -677,10 +701,10 @@ export const make = Effect.gen(function* () {
           !/[*?[\\]/.test(directoryGitPath) &&
           (yield* checkIgnore([target.relativePath]))?.exitCode === 0
         ) {
-          return {
+          return yield* confinedAfterGit({
             entries: entries.map((entry) => ({ ...entry, ignored: true })),
             truncated: false,
-          };
+          });
         }
         // check-ignore reads each path as a glob pathspec when it looks for tracked files, so
         // `[id]/page.tsx` counts as tracked when `i/page.tsx` is. status takes literal pathspecs.
@@ -718,7 +742,7 @@ export const make = Effect.gen(function* () {
                   operation: "WorkspaceEntries.list",
                   command: "git",
                   args: ["rev-parse", "--show-prefix"],
-                  cwd: path.join(normalizedCwd, gitRoot),
+                  cwd: path.join(root, gitRoot),
                   allowNonZeroExit: true,
                   timeoutMs: 10_000,
                 })
@@ -750,7 +774,7 @@ export const make = Effect.gen(function* () {
                 "--",
                 ...batch,
               ],
-              cwd: path.join(normalizedCwd, gitRoot),
+              cwd: path.join(root, gitRoot),
               allowNonZeroExit: true,
               timeoutMs: 10_000,
               maxOutputBytes: 16 * 1024 * 1024,
@@ -774,12 +798,12 @@ export const make = Effect.gen(function* () {
             }
           }
         }
-        return {
+        return yield* confinedAfterGit({
           entries: entries.map((entry) =>
             ignored.has(entry.path) ? { ...entry, ignored: true } : entry,
           ),
           truncated: false,
-        };
+        });
       }
       return yield* withinConfinedRoot(normalizedCwd, confineTo, (_root, keyFor) =>
         Effect.gen(function* () {

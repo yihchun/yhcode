@@ -23,6 +23,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -276,6 +277,51 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         const swapped = yield* workspaceEntries
           .list({ cwd: sharedRoot, directoryPath: "sub" }, sharedRoot)
           .pipe(Effect.flip);
+        expect(swapped._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
+    it.effect("refuses a confined listing whose root was swapped while git labelled it", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const repo = path.join(sharedRoot, "repo");
+        yield* fileSystem.makeDirectory(repo);
+        yield* git(repo, ["init"]);
+        yield* writeTextFile(repo, "sub/inside.txt");
+        yield* writeTextFile(outside, "sub/inside.txt");
+        const vcs = yield* VcsProcess.VcsProcess;
+        let swapOnNextGit = true;
+        const swapping = VcsProcess.VcsProcess.of({
+          ...vcs,
+          run: (input) =>
+            Effect.suspend(() => {
+              if (!swapOnNextGit || input.operation !== "WorkspaceEntries.list") {
+                return vcs.run(input);
+              }
+              swapOnNextGit = false;
+              return Effect.promise(async () => {
+                await NodeFSP.rename(repo, `${repo}-moved`);
+                await NodeFSP.symlink(outside, repo);
+              }).pipe(Effect.andThen(vcs.run(input)));
+            }),
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries.pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+              Layer.provide(Layer.succeed(VcsProcess.VcsProcess, swapping)),
+            ),
+          ),
+        );
+
+        const swapped = yield* workspaceEntries
+          .list({ cwd: repo, directoryPath: "sub" }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(swapOnNextGit).toBe(false);
         expect(swapped._tag).toBe("WorkspaceEntriesReadDirectoryError");
       }),
     );
