@@ -2715,6 +2715,12 @@ export const layerWsRpc = (
               ),
             );
 
+      // History may compare folders the thread has left, so each one compared is reviewed too.
+      const diffScopeGate = (operation: string) =>
+        viewerCollaboratorId === undefined
+          ? undefined
+          : (cwd: string) => reviewRead(operation, cwd, Effect.void);
+
       const removeWorktree = (input: VcsRemoveWorktreeInput) =>
         // A thread's worktree may be a task folder: its repositories' worktrees go with it.
         taskFolders
@@ -2868,7 +2874,10 @@ export const layerWsRpc = (
           threadDiffRead(
             "CheckpointDiffQuery.getTurnDiff",
             input.threadId,
-            checkpointDiffQuery.getTurnDiff(input),
+            checkpointDiffQuery.getTurnDiff(
+              input,
+              diffScopeGate("CheckpointDiffQuery.getTurnDiff"),
+            ),
           ).pipe(
             Effect.mapError(
               (cause) =>
@@ -2884,7 +2893,10 @@ export const layerWsRpc = (
           threadDiffRead(
             "CheckpointDiffQuery.getFullThreadDiff",
             input.threadId,
-            checkpointDiffQuery.getFullThreadDiff(input),
+            checkpointDiffQuery.getFullThreadDiff(
+              input,
+              diffScopeGate("CheckpointDiffQuery.getFullThreadDiff"),
+            ),
           ).pipe(
             Effect.mapError(
               (cause) =>

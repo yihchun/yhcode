@@ -424,6 +424,70 @@ it.effect("adds a patch for each tracked repository that changed in the range", 
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("diffs for a gated viewer only the folders the gate admits, moved ones included", () => {
+  const projection = makeProjection();
+  const otherId = CheckpointScopeId.make("scope:checkpoint-diff-v2:other");
+  const diffCheckpoints = vi.fn((input: CheckpointStore.DiffCheckpointsInput) =>
+    Effect.succeed(input.format === "numstat" ? "1\t0\tfile.ts\0" : `patch of ${input.cwd}`),
+  );
+  const layer = layerFor({
+    projection: Effect.succeed({
+      ...projection,
+      checkpointScopes: [
+        // The turn ran in a worktree the thread has since left.
+        ...projection.checkpointScopes.map((scope) => ({ ...scope, cwd: "/work/old" })),
+        {
+          id: otherId,
+          runId: firstRunId,
+          kind: "manual" as const,
+          cwd: "/work/secret",
+          label: "secret",
+          repositoryPath: "/work/secret",
+        },
+      ],
+      checkpoints: [
+        ...projection.checkpoints,
+        ...[1, 2].map((ordinalWithinScope) => ({
+          scopeId: otherId,
+          runId: ordinalWithinScope === 2 ? secondRunId : null,
+          ordinalWithinScope,
+          appRunOrdinal: null,
+          status: "ready" as const,
+          ref: CheckpointRef.make(`refs/t3/test/secret/${ordinalWithinScope}`),
+        })),
+      ],
+    }),
+    diffCheckpoints,
+  });
+  const gateAdmitting =
+    (...admitted: ReadonlyArray<string>) =>
+    (cwd: string) =>
+      admitted.includes(cwd) ? Effect.void : Effect.fail(`refused ${cwd}` as const);
+  return Effect.gen(function* () {
+    const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+    const input = { threadId, fromTurnCount: 0, toTurnCount: 2 };
+    const admitted = yield* query.getTurnDiff(input, gateAdmitting("/work/old"));
+    assert.strictEqual(admitted.diff, "patch of /work/old");
+    assert.deepEqual(admitted.repositories, []);
+    assert.isFalse(diffCheckpoints.mock.calls.some(([call]) => call.cwd === "/work/secret"));
+
+    diffCheckpoints.mockClear();
+    assert.strictEqual(
+      yield* query
+        .getFullThreadDiff({ threadId, toTurnCount: 2 }, gateAdmitting())
+        .pipe(Effect.flip),
+      "refused /work/old",
+    );
+    assert.strictEqual(diffCheckpoints.mock.calls.length, 0);
+
+    const owner = yield* query.getTurnDiff(input);
+    assert.deepEqual(
+      owner.repositories?.map((repository) => repository.repositoryPath),
+      ["/work/secret"],
+    );
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("answers a turn in a folder that is not a repository with an empty patch", () => {
   const projection = makeProjection();
   const layer = layerFor({
