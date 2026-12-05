@@ -410,6 +410,60 @@ describe("AttachmentUpload", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("takes back an upload whose access ended while it was published", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const issued = yield* issueAttachmentUploadUrl(uploadInput);
+      const claims = yield* validateAttachmentUploadToken(
+        issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+      );
+      if (!claims) throw new Error("Expected upload claims");
+
+      // Allowed when the body ends, revoked by the time the file is published.
+      const checks = [true, false];
+      const stored = yield* storeAttachmentUpload(claims, new Uint8Array(6), {
+        lost: Effect.never,
+        stillAllowed: Effect.sync(() => checks.shift() ?? false),
+      });
+      expect(stored).toMatchObject({ ok: false, status: 404 });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+
+      // Without hard links the copy stops as soon as access ends.
+      const copying = yield* Deferred.make<void>();
+      const accessLost = yield* Deferred.make<void>();
+      const upload = yield* storeAttachmentUpload(claims, new Uint8Array(6), {
+        lost: Deferred.await(accessLost),
+        stillAllowed: Effect.succeed(true),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fileSystem,
+          link: () =>
+            Effect.fail(
+              PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "link" }),
+            ),
+          stream: (file, options) =>
+            file.endsWith(".part")
+              ? fileSystem
+                  .stream(file, options)
+                  .pipe(
+                    Stream.concat(
+                      Stream.fromEffect(
+                        Deferred.succeed(copying, undefined).pipe(Effect.andThen(Effect.never)),
+                      ),
+                    ),
+                  )
+              : fileSystem.stream(file, options),
+        }),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(copying);
+      yield* Deferred.succeed(accessLost, undefined);
+      expect(yield* Fiber.join(upload)).toMatchObject({ ok: false, status: 404 });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("deletes pending uploads without deleting thread-owned copies", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

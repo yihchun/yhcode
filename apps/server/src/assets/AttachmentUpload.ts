@@ -1,6 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exclusive copy and streaming hashes are filesystem boundaries missing from Effect's API.
+// @effect-diagnostics nodeBuiltinImport:off -- streaming hashes are a filesystem boundary missing from Effect's API.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
 import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
   type AttachmentCreateUploadUrlInput,
@@ -17,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -238,32 +236,32 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
       } satisfies StoreAttachmentUploadResult;
     }
     // Publishing without replacement keeps an upload and its cached text immutable.
-    const published = yield* fileSystem.link(partPath, finalPath).pipe(
+    const publish = fileSystem.link(partPath, finalPath).pipe(
       Effect.as(true),
-      Effect.catch((error) => {
-        if (error.reason._tag === "AlreadyExists") return Effect.succeed(false);
-        return Effect.tryPromise({
-          try: () => NodeFSP.copyFile(partPath, finalPath, NodeFSP.constants.COPYFILE_EXCL),
-          catch: (cause) =>
-            PlatformError.systemError({
-              _tag:
-                cause instanceof Error && "code" in cause && cause.code === "EEXIST"
-                  ? "AlreadyExists"
-                  : "Unknown",
-              module: "FileSystem",
-              method: "copyFile",
-              pathOrDescriptor: finalPath,
-              cause,
-            }),
-        }).pipe(
-          Effect.as(true),
-          Effect.catchIf(
-            (error) => error.reason._tag === "AlreadyExists",
-            () => Effect.succeed(false),
-          ),
-        );
-      }),
+      Effect.catch((error) =>
+        error.reason._tag === "AlreadyExists"
+          ? Effect.succeed(false)
+          : fileSystem.stream(partPath).pipe(
+              Stream.run(fileSystem.sink(finalPath, { flag: "wx" })),
+              Effect.as(true),
+              Effect.catchIf(
+                (error) => error.reason._tag === "AlreadyExists",
+                () => Effect.succeed(false),
+              ),
+            ),
+      ),
     );
+    const published =
+      access === undefined
+        ? yield* publish
+        : yield* Effect.raceFirst(publish, access.lost.pipe(Effect.as("lost" as const)));
+    // Access can end while the file is published; a collaborator's upload then takes it back.
+    if (published === "lost" || (access !== undefined && !(yield* access.stillAllowed))) {
+      if (published !== false) {
+        yield* fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore);
+      }
+      return { ok: false, status: 404, detail: "Not Found" } satisfies StoreAttachmentUploadResult;
+    }
     if (!published) {
       if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
