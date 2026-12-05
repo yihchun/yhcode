@@ -322,13 +322,21 @@ export const make = Effect.gen(function* () {
   );
 
   // An index lists what is under the folder it was built for, so a confined caller's is keyed on
-  // where the folder really is; a root swapped for a link while it was read discards the read.
+  // where the folder really is and which folder that is; a root swapped while it was read
+  // discards the read and that index.
   const withinConfinedRoot = <A, E, R>(
     normalizedCwd: string,
     confineTo: string | undefined,
-    read: (root: string) => Effect.Effect<A, E, R>,
+    read: (
+      root: string,
+      indexKey: (variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant) => string,
+    ) => Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | WorkspaceEntriesReadDirectoryError, R> => {
-    if (confineTo === undefined) return read(normalizedCwd);
+    if (confineTo === undefined) {
+      return read(normalizedCwd, (variant) =>
+        WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant),
+      );
+    }
     const refused = (cause: unknown) =>
       new WorkspaceEntriesReadDirectoryError({
         cwd: normalizedCwd,
@@ -346,21 +354,36 @@ export const make = Effect.gen(function* () {
       },
       catch: refused,
     }).pipe(
-      Effect.flatMap(({ realRoot, used }) =>
-        read(realRoot).pipe(
+      Effect.flatMap(({ realRoot, used }) => {
+        const indexKey = (variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant) =>
+          WorkspaceSearchIndex.workspaceSearchIndexKey(
+            realRoot,
+            variant,
+            `${used.dev}:${used.ino}`,
+          );
+        return read(realRoot, indexKey).pipe(
           Effect.flatMap((result) =>
             Effect.flatMap(
               Effect.promise(() => stillConfinedTo(confineTo, normalizedCwd, used)),
               (confined) =>
                 confined
                   ? Effect.succeed(result)
-                  : Effect.fail(
-                      refused(new Error("That folder moved outside a shared folder while read.")),
+                  : Effect.forEach(
+                      WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS,
+                      (variant) => workspaceSearchIndexes.invalidate(indexKey(variant)),
+                    ).pipe(
+                      Effect.andThen(
+                        Effect.fail(
+                          refused(
+                            new Error("That folder moved outside a shared folder while read."),
+                          ),
+                        ),
+                      ),
                     ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   };
 
@@ -370,9 +393,9 @@ export const make = Effect.gen(function* () {
       const normalizedQuery = normalizeSearchQuery(input.query, {
         trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
-      return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+      return yield* withinConfinedRoot(normalizedCwd, confineTo, (root, keyFor) =>
         Effect.gen(function* () {
-          const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "paths");
+          const indexKey = keyFor("paths");
           markSearched(indexKey, yield* Clock.currentTimeMillis);
           const result = yield* Effect.gen(function* () {
             const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
@@ -484,9 +507,9 @@ export const make = Effect.gen(function* () {
     "WorkspaceEntries.searchContents",
   )(function* (input, confineTo) {
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
-    return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+    return yield* withinConfinedRoot(normalizedCwd, confineTo, (_root, keyFor) =>
       Effect.gen(function* () {
-        const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "content");
+        const indexKey = keyFor("content");
         markSearched(indexKey, yield* Clock.currentTimeMillis);
         return yield* Effect.gen(function* () {
           const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
@@ -758,9 +781,9 @@ export const make = Effect.gen(function* () {
           truncated: false,
         };
       }
-      return yield* withinConfinedRoot(normalizedCwd, confineTo, (root) =>
+      return yield* withinConfinedRoot(normalizedCwd, confineTo, (_root, keyFor) =>
         Effect.gen(function* () {
-          const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(root, "paths");
+          const indexKey = keyFor("paths");
           markSearched(indexKey, yield* Clock.currentTimeMillis);
           return yield* Effect.gen(function* () {
             const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;

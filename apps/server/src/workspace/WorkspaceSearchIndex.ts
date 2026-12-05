@@ -1584,16 +1584,24 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 export const WORKSPACE_SEARCH_INDEX_VARIANTS = ["paths", "content"] as const;
 export type WorkspaceSearchIndexVariant = (typeof WORKSPACE_SEARCH_INDEX_VARIANTS)[number];
 
-export const workspaceSearchIndexKey = (cwd: string, variant: WorkspaceSearchIndexVariant) =>
-  `${variant}\n${cwd}`;
+/** `identity` (`dev:ino`) keeps a confined caller's index to the one folder it was built for. */
+export const workspaceSearchIndexKey = (
+  cwd: string,
+  variant: WorkspaceSearchIndexVariant,
+  identity?: string,
+) => `${variant}${identity === undefined ? "" : `@${identity}`}\n${cwd}`;
 
 function parseWorkspaceSearchIndexKey(key: string): {
   readonly cwd: string;
   readonly variant: WorkspaceSearchIndexVariant;
 } {
   const separatorIndex = key.indexOf("\n");
+  const head = key.slice(0, separatorIndex);
+  const identityIndex = head.indexOf("@");
   return {
-    variant: key.slice(0, separatorIndex) as WorkspaceSearchIndexVariant,
+    variant: (identityIndex === -1
+      ? head
+      : head.slice(0, identityIndex)) as WorkspaceSearchIndexVariant,
     cwd: key.slice(separatorIndex + 1),
   };
 }

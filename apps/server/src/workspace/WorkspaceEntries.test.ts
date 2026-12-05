@@ -344,6 +344,28 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("builds a confined index anew for a folder replaced at the same path", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir());
+        const sub = path.join(sharedRoot, "sub");
+        yield* writeTextFile(sub, "old-secret.txt");
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const listed = () =>
+          workspaceEntries
+            .search({ cwd: sub, query: "", limit: 100 }, sharedRoot)
+            .pipe(Effect.map((result) => result.entries.map((entry) => entry.path)));
+        expect(yield* listed()).toEqual(["old-secret.txt"]);
+
+        yield* fileSystem.rename(sub, path.join(outside, "moved"));
+        yield* writeTextFile(sub, "fresh.txt");
+        expect(yield* listed()).toEqual(["fresh.txt"]);
+      }),
+    );
+
     it.effect("hides folder links that lead back to a folder on the listed path", () =>
       // "Expand all folders" loads every folder it expands, so a link that loops would
       // keep nesting the same entries without end.
