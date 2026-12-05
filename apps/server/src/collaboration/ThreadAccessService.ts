@@ -46,12 +46,29 @@ import {
 
 /**
  * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
- * reads accept but a collaborator's never do.
+ * reads accept but a collaborator's never do. With `hostAbsolute`, the host's platform, an
+ * absolute path native to it passes too, for the caller to hold inside a visible root; a home path, a network path
+ * or another platform's absolute path still never does.
  */
-export const collaboratorFileTarget = (cwd: string, file: string): string | undefined =>
-  NodePath.isAbsolute(file) || NodePath.win32.isAbsolute(file) || /^(~|[A-Za-z]:)/.test(file)
-    ? undefined
-    : NodePath.resolve(cwd, file);
+export const collaboratorFileTarget = (
+  cwd: string,
+  file: string,
+  options: { readonly hostAbsolute?: NodeJS.Platform } = {},
+): string | undefined => {
+  if (/^~/.test(file)) return undefined;
+  const relative =
+    !NodePath.posix.isAbsolute(file) &&
+    !NodePath.win32.isAbsolute(file) &&
+    !/^[A-Za-z]:/.test(file);
+  if (relative) return NodePath.resolve(cwd, file);
+  if (options.hostAbsolute === undefined) return undefined;
+  const hostPath = options.hostAbsolute === "win32" ? NodePath.win32 : NodePath.posix;
+  const hostNative =
+    hostPath === NodePath.win32
+      ? /^[A-Za-z]:[\\/]/.test(file)
+      : file.startsWith("/") && !file.startsWith("//");
+  return hostNative ? hostPath.normalize(file) : undefined;
+};
 
 /** A thread the actor cannot see at all resolves to `none`. */
 export type EffectiveThreadAccess = ThreadAccess | "none";
@@ -576,11 +593,19 @@ const make = Effect.gen(function* () {
       roots.set(thread.projectId, root);
       if (Option.isSome(root)) candidates.set(root.value, thread.projectId);
     }
+    // The outermost root holding it: a page under a nested worktree may still load files from
+    // the shared project around it.
+    let outermost: { readonly projectId: ProjectId; readonly rootPath: string } | undefined;
     for (const [root, projectId] of candidates) {
       const rootPath = yield* realPath(root);
-      if (isWithinRoot(path, resolved, rootPath)) return Option.some({ projectId, rootPath });
+      if (
+        isWithinRoot(path, resolved, rootPath) &&
+        (outermost === undefined || isWithinRoot(path, outermost.rootPath, rootPath))
+      ) {
+        outermost = { projectId, rootPath };
+      }
     }
-    return Option.none();
+    return Option.fromNullishOr(outermost);
   });
 
   /** The thread's own workspace and a requested path, both after symlinks. */

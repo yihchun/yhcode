@@ -1,4 +1,5 @@
 import type { AssetResource, AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -58,8 +59,11 @@ export const collaboratorAssetGrant = Effect.fn("CollaboratorAssets.grant")(func
     case "media-file": {
       if (!(yield* access.allows(actor, resource.threadId, "read"))) return none;
       if (workspaceRoot === undefined) return none;
-      // Only paths inside the thread's workspace: no absolute, home or drive paths, no symlink out.
-      const target = collaboratorFileTarget(workspaceRoot, resource.path);
+      // A host path inside a visible root, after symlinks; the signer checks the file it serves
+      // stays there. No home, network or other platforms' paths.
+      const target = collaboratorFileTarget(workspaceRoot, resource.path, {
+        hostAbsolute: yield* HostProcess.Platform,
+      });
       if (target === undefined) return none;
       const root = yield* access.visibleRootFor(collaboratorId, target);
       return Option.flatMap(root, ({ rootPath }) => grantFor({ kind: "project_root", rootPath }));

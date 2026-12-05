@@ -902,7 +902,7 @@ it.effect("finds a folder inside a thread's own worktree even when it sits in th
   Effect.gen(function* () {
     const access = yield* ThreadAccessService.ThreadAccessService;
     const nested = ThreadId.make("thread:nested");
-    // The project root contains it too, and is the first visible root it matches.
+    // The project root contains it too, and the outermost visible root wins.
     expect(
       Option.getOrUndefined(yield* access.visibleRootFor(bob, NodePath.join(nestedTree, "src")))
         ?.rootPath,

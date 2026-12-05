@@ -11,7 +11,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import { assetGrantHolds, assetGrantLost, collaboratorAssetGrant } from "./CollaboratorAssets.ts";
 import { CollaboratorService } from "./CollaboratorService.ts";
 import { uploadTargetAllowed, uploadTargetLost } from "./CollaboratorUploads.ts";
-import { ThreadAccessService } from "./ThreadAccessService.ts";
+import { collaboratorFileTarget, ThreadAccessService } from "./ThreadAccessService.ts";
 
 const bob = CollaboratorId.make("collab:bob");
 const thread = ThreadId.make("thread:shared");
@@ -75,7 +75,7 @@ it.effect("revoking the minting session stops a collaborator's open download and
   }),
 );
 
-it.effect("never grants a collaborator a home, absolute or drive path in a shared thread", () =>
+it.effect("grants a collaborator only host paths inside a shared folder", () =>
   Effect.gen(function* () {
     const grant = (filePath: string, tag: "media-file" | "workspace-file" = "media-file") =>
       collaboratorAssetGrant(
@@ -85,12 +85,18 @@ it.effect("never grants a collaborator a home, absolute or drive path in a share
         "/work/shared",
       ).pipe(Effect.map(Option.isSome));
     expect(yield* grant("src/a.png")).toBe(true);
+    // A markdown image or file preview names its file by its absolute path on the host.
+    expect(yield* grant("/work/shared/docs/a.png")).toBe(true);
+    expect(yield* grant("/work/shared/index.html", "workspace-file")).toBe(true);
     for (const filePath of [
       "C:\\Users\\owner\\.ssh\\id_rsa",
       "c:/Users/owner/.ssh/id_rsa",
       "\\\\server\\share\\a.png",
+      "//server/share/a.png",
       "~/.ssh/id_rsa",
       "/etc/passwd",
+      "/work/shared/../../etc/passwd",
+      "../outside.png",
     ]) {
       expect(yield* grant(filePath)).toBe(false);
       expect(yield* grant(filePath, "workspace-file")).toBe(false);
@@ -109,3 +115,15 @@ it.effect("never grants a collaborator a home, absolute or drive path in a share
     ),
   ),
 );
+
+it("reads an absolute path as one only on the platform it belongs to", () => {
+  const target = (file: string, platform: NodeJS.Platform) =>
+    collaboratorFileTarget("/work", file, { hostAbsolute: platform });
+  expect(target("/work/a.png", "linux")).toBe("/work/a.png");
+  expect(target("C:\\work\\a.png", "linux")).toBeUndefined();
+  expect(target("C:\\work\\a.png", "win32")).toBe("C:\\work\\a.png");
+  expect(target("/work/a.png", "win32")).toBeUndefined();
+  expect(target("\\\\server\\share\\a.png", "win32")).toBeUndefined();
+  expect(target("C:a.png", "win32")).toBeUndefined();
+  expect(collaboratorFileTarget("/work", "/work/a.png")).toBeUndefined();
+});
