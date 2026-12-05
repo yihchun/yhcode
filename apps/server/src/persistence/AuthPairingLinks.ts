@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { AuthClientMetadata, AuthEnvironmentScopes } from "@t3tools/contracts";
+import { AuthClientMetadata, AuthEnvironmentScopes, CollaboratorId } from "@t3tools/contracts";
 
 import {
   type AuthPairingLinkRepositoryError,
@@ -41,6 +41,8 @@ export const AuthPairingLinkRecord = Schema.Struct({
   requiresConnectApproval: SqliteFlag,
   connectApproved: SqliteFlag,
   requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
+  /** The collaborator a redeemed session acts as; null for the owner. */
+  collaboratorId: Schema.NullOr(CollaboratorId),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 
@@ -53,6 +55,7 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
+  collaboratorId: Schema.optionalKey(CollaboratorId),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -63,8 +66,12 @@ export const ConsumeAuthPairingLinkInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requestedScopes: Schema.optionalKey(AuthEnvironmentScopes),
   requiredScopes: Schema.optionalKey(AuthEnvironmentScopes),
+  /** Replaces `requiredScopes` for a collaborator's code. */
+  collaboratorRequiredScopes: Schema.optionalKey(AuthEnvironmentScopes),
   /** Allow a purpose-bound code only when its subject matches the request. */
   allowedSubject: Schema.optionalKey(Schema.String),
+  /** Whether the redeeming client understands collaborator sessions; a collaborator's code needs it. */
+  collaboratorCapable: Schema.optionalKey(Schema.Boolean),
   consumedAt: Schema.DateTimeUtcFromString,
   now: Schema.DateTimeUtcFromString,
 });
@@ -110,6 +117,12 @@ export const RevokeUnspentByProofKeyInput = Schema.Struct({
 });
 export type RevokeUnspentByProofKeyInput = typeof RevokeUnspentByProofKeyInput.Type;
 
+export const RevokeUnspentByCollaboratorInput = Schema.Struct({
+  collaboratorId: CollaboratorId,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeUnspentByCollaboratorInput = typeof RevokeUnspentByCollaboratorInput.Type;
+
 export const RecordConnectRequestClientInput = Schema.Struct({
   id: Schema.String,
   client: Schema.fromJsonString(AuthClientMetadata),
@@ -131,6 +144,7 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   requiresConnectApproval: Schema.Unknown,
   connectApproved: Schema.Unknown,
   requestedClient: Schema.Unknown,
+  collaboratorId: Schema.Unknown,
 });
 
 const decodeAuthPairingLinkDbRow = Schema.decodeUnknownEffect(AuthPairingLinkRecord);
@@ -167,6 +181,9 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly revokeUnspentByProofKey: (
       input: RevokeUnspentByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    readonly revokeUnspentByCollaborator: (
+      input: RevokeUnspentByCollaboratorInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
   }
 >()("t3/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
 
@@ -202,6 +219,7 @@ export const make = Effect.gen(function* () {
           label,
           proof_key_thumbprint,
           requires_connect_approval,
+          collaborator_id,
           created_at,
           expires_at,
           consumed_at,
@@ -216,6 +234,7 @@ export const make = Effect.gen(function* () {
           ${input.label},
           ${input.proofKeyThumbprint},
           ${input.requiresConnectApproval ? 1 : 0},
+          ${input.collaboratorId ?? null},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -232,7 +251,9 @@ export const make = Effect.gen(function* () {
       proofKeyThumbprint,
       requestedScopes,
       requiredScopes,
+      collaboratorRequiredScopes,
       allowedSubject,
+      collaboratorCapable,
       consumedAt,
       now,
     }) =>
@@ -264,9 +285,27 @@ export const make = Effect.gen(function* () {
           ))
           AND NOT EXISTS (
             SELECT 1
-            FROM json_each(${JSON.stringify(requiredScopes ?? [])}) AS required
+            FROM json_each(
+              CASE WHEN collaborator_id IS NULL
+                THEN ${JSON.stringify(requiredScopes ?? [])}
+                ELSE ${JSON.stringify(collaboratorRequiredScopes ?? requiredScopes ?? [])}
+              END
+            ) AS required
             WHERE required.value NOT IN (
               SELECT value FROM json_each(auth_pairing_links.scopes)
+            )
+          )
+          AND (
+            collaborator_id IS NULL
+            OR (
+              ${collaboratorCapable === true ? 1 : 0} = 1
+              AND EXISTS (
+                SELECT 1 FROM collaborators
+                WHERE collaborators.id = auth_pairing_links.collaborator_id
+                  AND collaborators.revoked_at IS NULL
+              )
+              -- A client pairing link never signs an agent in at the MCP approval page.
+              AND (${allowedSubject ?? null} IS NULL OR subject LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`})
             )
           )
         RETURNING
@@ -286,7 +325,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          collaborator_id AS "collaboratorId"
       `,
   });
 
@@ -312,7 +352,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          collaborator_id AS "collaboratorId"
         FROM auth_pairing_links
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
@@ -364,7 +405,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          collaborator_id AS "collaboratorId"
         FROM auth_pairing_links
         WHERE credential = ${credential}
       `,
@@ -388,7 +430,8 @@ export const make = Effect.gen(function* () {
         SELECT 1 FROM auth_connect_devices
         WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
       ) AS "connectApproved",
-      requested_client_json AS "requestedClient"
+      requested_client_json AS "requestedClient",
+      collaborator_id AS "collaboratorId"
     FROM auth_pairing_links
   `;
 
@@ -523,6 +566,32 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.id)),
     );
 
+  const revokeUnspentByCollaboratorRows = SqlSchema.findAll({
+    Request: RevokeUnspentByCollaboratorInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ collaboratorId, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE collaborator_id = ${collaboratorId}
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
+  const revokeUnspentByCollaborator: AuthPairingLinkRepository["Service"]["revokeUnspentByCollaborator"] =
+    (input) =>
+      revokeUnspentByCollaboratorRows(input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthPairingLinkRepository.revokeUnspentByCollaborator:query",
+            "AuthPairingLinkRepository.revokeUnspentByCollaborator:decodeRows",
+          ),
+        ),
+        Effect.map((rows) => rows.map((row) => row.id)),
+      );
+
   const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
     createPairingLinkRow(input).pipe(
       Effect.mapError(
@@ -633,6 +702,7 @@ export const make = Effect.gen(function* () {
     findPendingConnect,
     recordConnectRequestClient,
     revokeUnspentByProofKey,
+    revokeUnspentByCollaborator,
   } satisfies AuthPairingLinkRepository["Service"];
 });
 

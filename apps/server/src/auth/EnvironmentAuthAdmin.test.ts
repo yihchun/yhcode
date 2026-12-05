@@ -75,10 +75,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const sessions = yield* SessionStore.SessionStore;
         const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
         const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const phone = yield* sessions.issue({ subject: "one-time-token" });
-        const bot = yield* sessions.issue({ subject: "cli-issued-session" });
+        const phone = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "one-time-token",
+        });
+        const bot = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "cli-issued-session",
+        });
         const startup = (ipAddress: string) =>
           sessions.issue({
+            principal: SessionStore.OWNER_PRINCIPAL,
             subject: EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
             client: { deviceType: "unknown", ipAddress },
           });
@@ -105,8 +112,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
     it.effect("revokes only T3 Connect clients when the policy keeps remote clients", () =>
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
-        const phone = yield* sessions.issue({ subject: "one-time-token" });
-        const connect = yield* sessions.issue({ subject: "cloud-connect" });
+        const phone = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "one-time-token",
+        });
+        const connect = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "cloud-connect",
+        });
 
         yield* EnvironmentAuth.make.pipe(
           Effect.provide(

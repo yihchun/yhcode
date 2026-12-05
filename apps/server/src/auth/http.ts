@@ -343,6 +343,7 @@ export const layer = HttpApiBuilder.group(
                 EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
                 ? previousCredential.token
                 : undefined,
+              args.payload.capabilities,
             );
             const cookieName = result.cookieName ?? sessions.cookieName;
             const selectedCookie = yield* Effect.fromResult(
@@ -440,6 +441,9 @@ export const layer = HttpApiBuilder.group(
               {
                 ...(proof ? { proofKeyThumbprint: proof.thumbprint } : {}),
                 ...(isDirectTlsRequest(request) ? { directTls: true } : {}),
+                ...(args.payload.capabilities !== undefined
+                  ? { capabilities: args.payload.capabilities }
+                  : {}),
               },
             );
           },
@@ -526,6 +530,8 @@ export const layer = HttpApiBuilder.group(
           ),
           Effect.catchTags({
             ManagedPolicyRefusedError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+            ServerAuthCollaboratorPairingError: (error) =>
               Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
           }),
         ),

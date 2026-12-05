@@ -30,6 +30,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TestClock } from "effect/testing";
 
+import * as SessionStore from "../auth/SessionStore.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -190,6 +191,7 @@ it.effect("serves a thread only to a link's own session", () =>
       yield* linkTo(a.links, b);
       const linkBearer = `Bearer ${(yield* a.links.resolve(box.environmentId)).token}`;
       const agent = yield* b.auth.issueMcpClientSession({
+        principal: SessionStore.OWNER_PRINCIPAL,
         label: "ChatGPT",
         access: "full-access",
         peerLink: false,

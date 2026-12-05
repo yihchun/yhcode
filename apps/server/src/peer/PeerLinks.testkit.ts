@@ -42,6 +42,7 @@ import { attachTlsSniffer } from "../tlsSniffer.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -201,6 +202,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       tlsIdentity,
       /** Its settings, as for turning its Linked environments beta off. */
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
+      /** Its collaborators, for minting a collaborator's Peer Link code there. */
+      collaborators: Context.get(authContext, Collaborators.CollaboratorRepository),
       descriptor,
       bearers,
       /** How often its descriptor was asked for, as a probe of whether it answers. */

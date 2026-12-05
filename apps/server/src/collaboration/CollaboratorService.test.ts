@@ -1,0 +1,183 @@
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { COLLABORATOR_ACCESS_CAPABILITY, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as CollaboratorService from "./CollaboratorService.ts";
+
+const layerFor = (collaboratorSharingEnabled: boolean) =>
+  CollaboratorService.layer.pipe(
+    Layer.provideMerge(EnvironmentAuth.layer),
+    Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled })),
+    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
+  );
+
+const metadata = { deviceType: "desktop" as const };
+const thread = ThreadId.make("thread:shared");
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
+  "CollaboratorService",
+  (it) => {
+    it.effect(
+      "refuses new collaborators while sharing is off but still lets the owner revoke",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* CollaboratorService.CollaboratorService;
+          const repository = yield* Collaborators.CollaboratorRepository;
+          const refused = yield* Effect.flip(
+            service.create({ name: "Bob", defaultAccess: "read" }),
+          );
+          expect(refused.reason).toBe("disabled");
+
+          const created = yield* repository.create({
+            id: CollaboratorId.make("collab:bob"),
+            name: "Bob",
+            initials: "B",
+            defaultAccess: "read",
+            createdAt: "2026-12-01T00:00:00.000Z",
+          });
+          expect(created.kind).toBe("ok");
+          const revoked = yield* service.revoke({
+            collaboratorId: CollaboratorId.make("collab:bob"),
+          });
+          expect(revoked.revokedAt).toBeDefined();
+        }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect("creates with derived initials and keeps the directory live in memory", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const before = yield* service.directoryVersion;
+        const changes = yield* service.changes.pipe(
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        const bob = yield* service.create({ name: "Bob van Dyke", defaultAccess: "write_content" });
+        expect(bob.id).toMatch(/^collab:/);
+        expect(bob.initials).toBe("BD");
+        const renamed = yield* service.update({ collaboratorId: bob.id, name: "Robert" });
+        expect(Option.getOrUndefined(yield* service.get(bob.id))?.name).toBe("Robert");
+        expect(renamed.initials).toBe("BD");
+        expect(yield* service.directoryVersion).toBe(before + 2);
+        expect(yield* Fiber.join(changes)).toEqual([
+          { type: "directory.updated", directoryVersion: before + 1 },
+          { type: "directory.updated", directoryVersion: before + 2 },
+        ]);
+
+        const duplicate = yield* Effect.flip(
+          service.create({ name: " robert ", defaultAccess: "read" }),
+        );
+        expect(duplicate.reason).toBe("duplicate_name");
+        const unnamed = yield* Effect.flip(service.create({ name: "!!!", defaultAccess: "read" }));
+        expect(unnamed.reason).toBe("invalid_initials");
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("revokes the collaborator, its sessions and its unspent links in one step", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "write_full" });
+        const carol = yield* service.create({ name: "Carol", defaultAccess: "read" });
+        const used = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const unspent = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const carolsLink = yield* auth.issuePairingCredential({ collaboratorId: carol.id });
+        const session = yield* auth.createBrowserSession(
+          used.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect(
+          (yield* service.list({})).find((entry) => entry.id === bob.id)?.activeSessionCount,
+        ).toBe(1);
+        yield* service.applyThreadCollaboration(thread, {
+          kind: "collaboration",
+          shares: [
+            {
+              collaboratorId: bob.id,
+              access: "write_full",
+              grantedAt: "2026-12-01T00:00:00.000Z",
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        });
+        const version = yield* service.directoryVersion;
+        const changes = yield* service.changes.pipe(
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        const revoked = yield* service.revoke({ collaboratorId: bob.id });
+        expect(revoked.revokedAt).toBeDefined();
+        expect(yield* service.directoryVersion).toBe(version + 1);
+        expect(yield* Fiber.join(changes)).toEqual([
+          { type: "collaborator.revoked", collaboratorId: bob.id, directoryVersion: version + 1 },
+          { type: "directory.updated", directoryVersion: version + 1 },
+        ]);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        const link = (yield* auth.listPairingLinks()).map((entry) => entry.id);
+        expect(link).toEqual([carolsLink.id]);
+        expect(link).not.toContain(unspent.id);
+        expect((yield* service.directShares(bob.id)).size).toBe(0);
+
+        // A second revoke is a no-op: the same row, no new version.
+        yield* service.revoke({ collaboratorId: bob.id });
+        expect(yield* service.directoryVersion).toBe(version + 1);
+        const missing = yield* Effect.flip(
+          service.revoke({ collaboratorId: CollaboratorId.make("collab:nobody") }),
+        );
+        expect(missing.reason).toBe("not_found");
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("tracks direct shares from committed thread collaboration", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const at = "2026-12-01T00:00:00.000Z";
+        const changes = yield* service.changes.pipe(
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        yield* service.applyThreadCollaboration(thread, {
+          kind: "borrowed",
+          shares: [{ collaboratorId: bob.id, access: "read_fork", grantedAt: at, updatedAt: at }],
+        });
+        expect([...(yield* service.directShares(bob.id))]).toEqual([[thread, "read_fork"]]);
+        yield* service.applyThreadCollaboration(thread, null);
+        expect((yield* service.directShares(bob.id)).size).toBe(0);
+        expect(yield* Fiber.join(changes)).toEqual([
+          { type: "shares.updated", threadId: thread, collaboratorIds: [bob.id] },
+          { type: "shares.updated", threadId: thread, collaboratorIds: [bob.id] },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+  },
+);

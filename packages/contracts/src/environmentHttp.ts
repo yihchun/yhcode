@@ -71,6 +71,7 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
+import type { CollaboratorId } from "./collaborator.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -435,6 +436,8 @@ export interface EnvironmentSessionPrincipalShape {
   readonly scopes: ReadonlySet<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
+  /** Set when a collaborator's session made the request; the owner's sessions omit it. */
+  readonly collaboratorId?: CollaboratorId;
 }
 
 export class EnvironmentAuthenticatedPrincipal extends Context.Service<

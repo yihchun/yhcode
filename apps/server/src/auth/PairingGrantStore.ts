@@ -6,6 +6,7 @@ import {
   type AuthEnvironmentScope,
   type AuthMcpClientAccess,
   type AuthPairingLink,
+  type CollaboratorId,
   LEGACY_PAIRING_CODE_LENGTH,
   LONG_LIVED_PAIRING_CODE_LENGTH,
   mcpApprovalCode,
@@ -45,6 +46,8 @@ export interface BootstrapGrant {
   readonly label?: string;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt: DateTime.DateTime;
+  /** The collaborator the redeemed session acts as; absent for the owner. */
+  readonly collaboratorId?: CollaboratorId;
 }
 
 export class UnknownBootstrapCredentialError extends Schema.TaggedError<UnknownBootstrapCredentialError>()(
@@ -104,8 +107,19 @@ export class BootstrapCredentialConnectApprovalPendingError extends Schema.Tagge
   }
 }
 
+/** A collaborator's code, left unspent because the client cannot show collaborator sessions. */
+export class BootstrapCredentialCapabilityRequiredError extends Schema.TaggedError<BootstrapCredentialCapabilityRequiredError>()(
+  "BootstrapCredentialCapabilityRequiredError",
+  {},
+) {
+  override get message(): string {
+    return "This pairing link needs a newer T3 Code client. It has not been used.";
+  }
+}
+
 export const BootstrapCredentialInvalidError = Schema.Union([
   UnknownBootstrapCredentialError,
+  BootstrapCredentialCapabilityRequiredError,
   ExpiredBootstrapCredentialError,
   BootstrapCredentialProofKeyMismatchError,
   UnavailableBootstrapCredentialError,
@@ -275,6 +289,7 @@ export class PairingGrantStore extends Context.Service<
       readonly mcpApproval?: AuthMcpClientAccess;
       /** Spendable only after someone trusts `proofKeyThumbprint` as a T3 Connect device. */
       readonly requiresConnectApproval?: boolean;
+      readonly collaboratorId?: CollaboratorId;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
     /** A device's open or denied request, reused so retries keep one request and one code. */
     readonly findPendingConnect: (
@@ -315,6 +330,10 @@ export class PairingGrantStore extends Context.Service<
       ReadonlyArray<string>,
       BootstrapCredentialInternalError
     >;
+    /** Revokes a collaborator's unspent codes; returns how many. */
+    readonly revokeByCollaborator: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<number, BootstrapCredentialInternalError>;
     /** Revokes every outstanding pairing code, including startup, approval, and Connect links. */
     readonly revokeAllActive: () => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
@@ -326,7 +345,11 @@ export class PairingGrantStore extends Context.Service<
         readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
         /** All scopes must be granted; requestedScopes only requires an overlap for OAuth. */
         readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+        /** Replaces `requiredScopes` for a collaborator's code. */
+        readonly collaboratorRequiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
         readonly allowedSubject?: string;
+        /** A collaborator's code is spent only by a client that understands collaborator sessions. */
+        readonly collaboratorCapable?: boolean;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;
   }
@@ -364,6 +387,7 @@ const toPairingLink = (row: AuthPairingLinks.AuthPairingLinkRecord): AuthPairing
         },
       }
     : {}),
+  ...(row.collaboratorId !== null ? { collaboratorId: row.collaboratorId } : {}),
 });
 const DESKTOP_BOOTSTRAP_TTL_HOURS = Duration.hours(24);
 const DEV_STARTUP_TTL_HOURS = Duration.hours(24);
@@ -528,6 +552,7 @@ const make = Effect.gen(function* () {
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(input?.collaboratorId ? { collaboratorId: input.collaboratorId } : {}),
         createdAt: now,
         expiresAt: expiresAt,
       })
@@ -558,6 +583,7 @@ const make = Effect.gen(function* () {
               },
             }
           : {}),
+        ...(input?.collaboratorId ? { collaboratorId: input.collaboratorId } : {}),
       });
     }
     return issued;
@@ -682,7 +708,11 @@ const make = Effect.gen(function* () {
             ? { requestedScopes: input.requestedScopes }
             : {}),
           ...(input?.requiredScopes !== undefined ? { requiredScopes: input.requiredScopes } : {}),
+          ...(input?.collaboratorRequiredScopes !== undefined
+            ? { collaboratorRequiredScopes: input.collaboratorRequiredScopes }
+            : {}),
           ...(input?.allowedSubject ? { allowedSubject: input.allowedSubject } : {}),
+          ...(input?.collaboratorCapable === true ? { collaboratorCapable: true } : {}),
           consumedAt: now,
           now,
         })
@@ -701,6 +731,9 @@ const make = Effect.gen(function* () {
             ? { proofKeyThumbprint: consumed.value.proofKeyThumbprint }
             : {}),
           expiresAt: consumed.value.expiresAt,
+          ...(consumed.value.collaboratorId !== null
+            ? { collaboratorId: consumed.value.collaboratorId }
+            : {}),
         } satisfies BootstrapGrant;
       }
 
@@ -730,13 +763,21 @@ const make = Effect.gen(function* () {
         return yield* new BootstrapCredentialProofKeyMismatchError({});
       }
 
+      const requiredScopes =
+        matching.value.collaboratorId === null
+          ? input?.requiredScopes
+          : (input?.collaboratorRequiredScopes ?? input?.requiredScopes);
       if (
         (input?.requestedScopes !== undefined &&
           !input.requestedScopes.some((scope) => matching.value.scopes.includes(scope))) ||
-        (input?.requiredScopes !== undefined &&
-          !input.requiredScopes.every((scope) => matching.value.scopes.includes(scope)))
+        (requiredScopes !== undefined &&
+          !requiredScopes.every((scope) => matching.value.scopes.includes(scope)))
       ) {
         return yield* new BootstrapCredentialScopeNotGrantedError({});
+      }
+
+      if (matching.value.collaboratorId !== null && input?.collaboratorCapable !== true) {
+        return yield* new BootstrapCredentialCapabilityRequiredError({});
       }
 
       if (matching.value.requiresConnectApproval === 1 && matching.value.connectApproved === 0) {
@@ -903,6 +944,17 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ActivePairingLinksLoadError({ cause })),
     );
 
+  const revokeByCollaborator: PairingGrantStore["Service"]["revokeByCollaborator"] = Effect.fn(
+    "PairingGrantStore.revokeByCollaborator",
+  )(function* (collaboratorId) {
+    const revokedAt = yield* DateTime.now;
+    const ids = yield* pairingLinks
+      .revokeUnspentByCollaborator({ collaboratorId, revokedAt })
+      .pipe(Effect.mapError((cause) => new PairingLinkRevokeError({ pairingLinkId: "*", cause })));
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    return ids.length;
+  });
+
   const revokeAllActive: PairingGrantStore["Service"]["revokeAllActive"] = Effect.fn(
     "PairingGrantStore.revokeAllActive",
   )(function* () {
@@ -932,6 +984,7 @@ const make = Effect.gen(function* () {
     revokeConnectDevicesExcept,
     listActive,
     listActivePinCredentials,
+    revokeByCollaborator,
     revokeAllActive,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

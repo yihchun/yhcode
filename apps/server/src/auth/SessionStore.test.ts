@@ -52,6 +52,7 @@ const layerSessionStore = (
   );
 
 const relaySessionInput = {
+  principal: SessionStore.OWNER_PRINCIPAL,
   subject: "managed-relay-bootstrap",
   method: "dpop-access-token",
   proofKeyThumbprint: "relay-proof-key",
@@ -91,7 +92,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     (operation) =>
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
-        const owner = yield* sessions.issue({ subject: "owner" });
+        const owner = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "owner",
+        });
         const client = yield* sessions.issue(relaySessionInput);
         const ownerInvalidated = yield* Deferred.make<void>();
         yield* sessions
@@ -304,7 +308,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       const fromA = yield* Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         const dev = yield* sessions.verify(token);
-        const local = yield* sessions.issue({ subject: "environment-a" });
+        const local = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "environment-a",
+        });
         const ticket = yield* sessions.issueWebSocketToken(local.sessionId);
         yield* sessions.revoke(dev.sessionId);
         return { dev, local, ticket };
@@ -391,11 +398,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const capped = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: "mcp-client",
         method: "bearer-access-token",
         runtimeModeCeiling: "auto",
       });
-      const uncapped = yield* sessions.issue({ method: "bearer-access-token" });
+      const uncapped = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
+        method: "bearer-access-token",
+      });
 
       expect((yield* sessions.verify(capped.token)).runtimeModeCeiling).toBe("auto");
       expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
@@ -406,7 +417,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       const sessions = yield* SessionStore.SessionStore;
       const secrets = yield* ServerSecretStore.ServerSecretStore;
       const legacyScopes = ["orchestration:read", "terminal:operate", "review:write"] as const;
-      const issued = yield* sessions.issue({ subject: "one-time-token", scopes: legacyScopes });
+      const issued = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
+        subject: "one-time-token",
+        scopes: legacyScopes,
+      });
       const [encodedPayload] = issued.token.split(".");
       const currentClaims = base64UrlDecodeUtf8(encodedPayload!);
       expect(currentClaims).toContain('"v":1');
@@ -441,17 +456,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const browser = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: "desktop-bootstrap",
         method: "browser-session-cookie",
       });
       const [firstBearer, secondBearer] = yield* Effect.all(
         [
           sessions.issue({
+            principal: SessionStore.OWNER_PRINCIPAL,
             subject: "desktop-bootstrap",
             method: "bearer-access-token",
             replaceActiveForSubjectAndMethod: true,
           }),
           sessions.issue({
+            principal: SessionStore.OWNER_PRINCIPAL,
             subject: "desktop-bootstrap",
             method: "bearer-access-token",
             replaceActiveForSubjectAndMethod: true,
@@ -483,6 +501,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       const sessions = yield* SessionStore.SessionStore;
       const sql = yield* SqlClient.SqlClient;
       const previous = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: "desktop-bootstrap",
         method: "bearer-access-token",
       });
@@ -495,6 +514,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
 
       const error = yield* sessions
         .issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
           subject: "desktop-bootstrap",
           method: "bearer-access-token",
           replaceActiveForSubjectAndMethod: true,
@@ -515,8 +535,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         const sql = yield* SqlClient.SqlClient;
-        const previous = yield* sessions.issue({ subject: "one-time-token" });
-        const unrelated = yield* sessions.issue({ subject: "one-time-token" });
+        const previous = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "one-time-token",
+        });
+        const unrelated = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
+          subject: "one-time-token",
+        });
         if (operation === "insert") {
           yield* sql`
             CREATE TRIGGER reject_auth_session_insert BEFORE INSERT ON auth_sessions
@@ -535,6 +561,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
 
         const error = yield* sessions
           .issue({
+            principal: SessionStore.OWNER_PRINCIPAL,
             subject: "replacement-pairing",
             scopes: ["orchestration:read"],
             replaceSessionId: previous.sessionId,
@@ -554,6 +581,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const issued = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         method: "bearer-access-token",
         subject: "short-lived",
         ttl: Duration.seconds(1),
@@ -578,8 +606,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const step = Duration.days(1);
-      const issued = yield* sessions.issue({ subject: "owner" });
-      const idle = yield* sessions.issue({ subject: "owner" });
+      const issued = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
+        subject: "owner",
+      });
+      const idle = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
+        subject: "owner",
+      });
       const millis = (expiresAt: Option.Option<DateTime.Utc>) =>
         Option.getOrNull(Option.map(expiresAt, (value) => value.epochMilliseconds));
       const stored = sessions
@@ -623,6 +657,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const administrative = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: "desktop-bootstrap",
         scopes: ["orchestration:read", "access:write"],
         client: {
@@ -633,6 +668,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         },
       });
       const client = yield* sessions.issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: "one-time-token",
         scopes: ["orchestration:read"],
         client: {
@@ -687,6 +723,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         const issued = yield* sessions.issue({
+          principal: SessionStore.OWNER_PRINCIPAL,
           subject: "dpop-client",
           method: "dpop-access-token",
           ttl: Duration.minutes(5),

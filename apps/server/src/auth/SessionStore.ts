@@ -7,6 +7,7 @@ import {
   type AuthClientSession,
   type AuthEnvironmentScope,
   AuthWebSocketTicketUse,
+  CollaboratorId,
   RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
@@ -44,6 +45,22 @@ import {
   resolveSessionCookieName,
 } from "./utils.ts";
 
+/**
+ * Who a session acts as. Every issuance names one, so no path can mint a collaborator's
+ * credential as the owner's by leaving it out.
+ */
+export type SessionPrincipal =
+  | { readonly kind: "owner" }
+  | { readonly kind: "collaborator"; readonly collaboratorId: CollaboratorId };
+
+export const OWNER_PRINCIPAL: SessionPrincipal = { kind: "owner" };
+
+export const sessionPrincipalOf = (collaboratorId: CollaboratorId | undefined): SessionPrincipal =>
+  collaboratorId === undefined ? OWNER_PRINCIPAL : { kind: "collaborator", collaboratorId };
+
+const collaboratorIdOf = (principal: SessionPrincipal) =>
+  principal.kind === "collaborator" ? principal.collaboratorId : undefined;
+
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
   readonly token: string;
@@ -52,6 +69,7 @@ export interface IssuedSession {
   readonly expiresAt: DateTime.DateTime;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
+  readonly collaboratorId?: CollaboratorId;
 }
 
 export interface VerifiedSession {
@@ -66,6 +84,8 @@ export interface VerifiedSession {
   readonly runtimeModeCeiling?: RuntimeMode;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
+  /** Set on a collaborator's session; absent on the owner's. */
+  readonly collaboratorId?: CollaboratorId;
 }
 
 export interface VerifiedWebSocketTicket extends VerifiedSession {
@@ -380,6 +400,17 @@ export class ProofKeySessionsError extends Schema.TaggedError<ProofKeySessionsEr
   }
 }
 
+export class CollaboratorSessionsRevocationError extends Schema.TaggedError<CollaboratorSessionsRevocationError>()(
+  "CollaboratorSessionsRevocationError",
+  {
+    ...sessionCredentialInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to revoke a collaborator's sessions.";
+  }
+}
+
 export const SessionCredentialInternalError = Schema.Union([
   SessionClaimsEncodingError,
   SessionCredentialIssueError,
@@ -390,6 +421,7 @@ export const SessionCredentialInternalError = Schema.Union([
   SessionRevocationError,
   OtherSessionsRevocationError,
   ProofKeySessionsError,
+  CollaboratorSessionsRevocationError,
 ]);
 export type SessionCredentialInternalError = typeof SessionCredentialInternalError.Type;
 
@@ -404,7 +436,8 @@ export class SessionStore extends Context.Service<
   {
     readonly cookieName: string;
     readonly legacyCookieName: string | undefined;
-    readonly issue: (input?: {
+    readonly issue: (input: {
+      readonly principal: SessionPrincipal;
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
       readonly method?: ServerAuthSessionMethod;
@@ -450,6 +483,8 @@ export class SessionStore extends Context.Service<
         readonly ttl?: Duration.Duration;
         readonly audience?: AuthWebSocketTicketUse;
         readonly proofKeyThumbprint?: string;
+        /** The session's collaborator; verification checks it against the session row. */
+        readonly collaboratorId?: CollaboratorId;
       },
     ) => Effect.Effect<
       {
@@ -484,6 +519,10 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
+    /** Revokes every session that acts as this collaborator. */
+    readonly revokeByCollaborator: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     /** Derives the 256-bit base64url pin key for a session just issued on a direct TLS socket. */
@@ -504,7 +543,8 @@ const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
 const SessionClaims = Schema.Struct({
-  v: Schema.Literals([1, 2]),
+  // Collaborator sessions are v3, which servers that predate collaborators refuse.
+  v: Schema.Literals([1, 2, 3]),
   kind: Schema.Literal("session"),
   sid: AuthSessionId,
   sub: Schema.String,
@@ -516,17 +556,20 @@ const SessionClaims = Schema.Struct({
   plk: Schema.optionalKey(Schema.Literal(1)),
   /** Signed, so only sessions issued as renewable can renew. */
   rnw: Schema.optionalKey(Schema.Literal(1)),
+  /** The collaborator this session acts as, matched against its row on every use. */
+  cid: Schema.optionalKey(CollaboratorId),
   iat: Schema.Number,
   exp: Schema.Number,
 });
 type SessionClaims = typeof SessionClaims.Type;
 
 const WebSocketClaims = Schema.Struct({
-  v: Schema.Literal(1),
+  v: Schema.Literals([1, 2]),
   kind: Schema.Literal("websocket"),
   sid: AuthSessionId,
   aud: Schema.optionalKey(AuthWebSocketTicketUse),
   jkt: Schema.optionalKey(Schema.String),
+  cid: Schema.optionalKey(CollaboratorId),
   iat: Schema.Number,
   exp: Schema.Number,
 });
@@ -565,6 +608,14 @@ function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthCli
     current: false,
   };
 }
+
+const sameCollaborator = (
+  claimed: CollaboratorId | undefined,
+  row: { readonly collaboratorId: CollaboratorId | null },
+) => (claimed ?? null) === row.collaboratorId;
+
+const collaboratorField = (row: { readonly collaboratorId: CollaboratorId | null }) =>
+  row.collaboratorId === null ? {} : { collaboratorId: row.collaboratorId };
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
@@ -652,6 +703,7 @@ const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...collaboratorField(row.value),
       }),
     );
   });
@@ -743,28 +795,30 @@ const make = Effect.gen(function* () {
       );
       const issuedAt = yield* DateTime.now;
       const expiresAt = DateTime.add(issuedAt, {
-        milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
+        milliseconds: Duration.toMillis(input.ttl ?? DEFAULT_SESSION_TTL),
       });
-      const sessionExpiresAt = input?.renewalWindow
+      const sessionExpiresAt = input.renewalWindow
         ? DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) })
         : expiresAt;
+      const collaboratorId = collaboratorIdOf(input.principal);
       const claims: SessionClaims = {
-        v: 1,
+        v: collaboratorId === undefined ? 1 : 3,
         kind: "session",
         sid: sessionId,
-        sub: input?.subject ?? "browser",
-        scopes: input?.scopes ?? AuthStandardClientScopes,
-        method: input?.method ?? "browser-session-cookie",
-        ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
-        ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
-        ...(input?.peerLink === true ? { plk: 1 as const } : {}),
-        ...(input?.renewalWindow ? { rnw: 1 as const } : {}),
+        sub: input.subject ?? "browser",
+        scopes: input.scopes ?? AuthStandardClientScopes,
+        method: input.method ?? "browser-session-cookie",
+        ...(input.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
+        ...(input.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
+        ...(input.peerLink === true ? { plk: 1 as const } : {}),
+        ...(input.renewalWindow ? { rnw: 1 as const } : {}),
+        ...(collaboratorId === undefined ? {} : { cid: collaboratorId }),
         iat: issuedAt.epochMilliseconds,
         exp: expiresAt.epochMilliseconds,
       };
 
       const token = yield* signClaims(claims);
-      const client = input?.client ?? createDefaultClientMetadata();
+      const client = input.client ?? createDefaultClientMetadata();
       const sessionRecord = {
         sessionId,
         subject: claims.sub,
@@ -781,9 +835,10 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(collaboratorId === undefined ? {} : { collaboratorId }),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
-        input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
+        input.replaceSessionId !== undefined || input.replaceActiveForSubjectAndMethod
           ? authSessions.createReplacingActive({
               session: sessionRecord,
               revokedAt: issuedAt,
@@ -818,6 +873,7 @@ const make = Effect.gen(function* () {
           expiresAt: sessionExpiresAt,
           lastConnectedAt: null,
           connected: false,
+          ...(collaboratorId === undefined ? {} : { collaboratorId }),
         }),
       );
 
@@ -829,6 +885,7 @@ const make = Effect.gen(function* () {
         expiresAt: expiresAt,
         scopes: claims.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(collaboratorId === undefined ? {} : { collaboratorId }),
       } satisfies IssuedSession;
     },
   );
@@ -919,6 +976,9 @@ const make = Effect.gen(function* () {
           revokedAt: row.value.revokedAt,
         });
       }
+      if (!sameCollaborator(claims.cid, row.value)) {
+        return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
+      }
       if (
         rowHoldsDeadline &&
         row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds
@@ -941,6 +1001,7 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
+        ...collaboratorField(row.value),
       } satisfies VerifiedSession;
     },
   );
@@ -1007,6 +1068,9 @@ const make = Effect.gen(function* () {
           revokedAt: row.value.revokedAt,
         });
       }
+      if (!sameCollaborator(claims.cid, row.value)) {
+        return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+      }
       const now = yield* DateTime.now;
       if (row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
@@ -1051,6 +1115,7 @@ const make = Effect.gen(function* () {
         expiresAt,
         scopes: row.value.scopes,
         proofKeyThumbprint: input.proofKeyThumbprint,
+        ...collaboratorField(row.value),
       } satisfies IssuedSession;
     },
   );
@@ -1064,11 +1129,12 @@ const make = Effect.gen(function* () {
       milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_WEBSOCKET_TOKEN_TTL),
     });
     const claims: WebSocketClaims = {
-      v: 1,
+      v: input?.collaboratorId === undefined ? 1 : 2,
       kind: "websocket",
       sid: sessionId,
       ...(input?.audience ? { aud: input.audience } : {}),
       ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
+      ...(input?.collaboratorId === undefined ? {} : { cid: input.collaboratorId }),
       iat: issuedAt.epochMilliseconds,
       exp: expiresAt.epochMilliseconds,
     };
@@ -1151,6 +1217,9 @@ const make = Effect.gen(function* () {
         revokedAt: row.value.revokedAt,
       });
     }
+    if (!sameCollaborator(claims.cid, row.value)) {
+      return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+    }
 
     return {
       sessionId: row.value.sessionId,
@@ -1162,6 +1231,7 @@ const make = Effect.gen(function* () {
       scopes: row.value.scopes,
       ...(claims.aud ? { audience: claims.aud } : {}),
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+      ...collaboratorField(row.value),
     } satisfies VerifiedWebSocketTicket;
   });
 
@@ -1185,6 +1255,7 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...collaboratorField(row),
         }),
       );
     },
@@ -1224,6 +1295,22 @@ const make = Effect.gen(function* () {
     const revokedSessionIds = yield* authSessions
       .revokeByProofKey({ proofKeyThumbprint, revokedAt })
       .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
+    yield* Ref.update(connectedSessionsRef, (current) => {
+      const next = new Map(current);
+      for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
+      return next;
+    });
+    yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
+    return revokedSessionIds.length;
+  });
+
+  const revokeByCollaborator: SessionStore["Service"]["revokeByCollaborator"] = Effect.fn(
+    "SessionStore.revokeByCollaborator",
+  )(function* (collaboratorId) {
+    const revokedAt = yield* DateTime.now;
+    const revokedSessionIds = yield* authSessions
+      .revokeByCollaborator({ collaboratorId, revokedAt })
+      .pipe(Effect.mapError((cause) => new CollaboratorSessionsRevocationError({ cause })));
     yield* Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
@@ -1337,6 +1424,7 @@ const make = Effect.gen(function* () {
           if (
             Option.isNone(successor) ||
             successor.value.subject !== original.value.subject ||
+            successor.value.collaboratorId !== original.value.collaboratorId ||
             !original.value.scopes.every((scope) => successor.value.scopes.includes(scope))
           ) {
             return;
@@ -1410,7 +1498,8 @@ const make = Effect.gen(function* () {
         row.value.revokedAt !== null ||
         row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds ||
         row.value.subject !== parsed.sub ||
-        row.value.method !== parsed.method
+        row.value.method !== parsed.method ||
+        !sameCollaborator(parsed.cid, row.value)
       ) {
         return Option.none<string>();
       }
@@ -1448,6 +1537,7 @@ const make = Effect.gen(function* () {
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,
+    revokeByCollaborator,
     markConnected,
     markDisconnected,
     derivePinKeyForIssuedSession,

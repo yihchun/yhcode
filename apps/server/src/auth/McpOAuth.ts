@@ -40,6 +40,7 @@ import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as SessionStore from "./SessionStore.ts";
 import {
   base64UrlDecodeUtf8,
   base64UrlEncode,
@@ -198,6 +199,8 @@ interface PendingCode {
   readonly codeChallenge: string;
   readonly resource: string;
   readonly access: AuthMcpClientAccess;
+  /** Who the session acts as; a collaborator's Peer Link code makes it that collaborator. */
+  readonly principal: SessionStore.SessionPrincipal;
   readonly approvedAtRevocationCount: number;
   readonly expiresAtMs: number;
 }
@@ -447,6 +450,7 @@ const make = Effect.gen(function* () {
   const mintCode = Effect.fn("McpOAuth.mintCode")(function* (
     authorization: AuthorizationRequest,
     access: AuthMcpClientAccess,
+    principal: SessionStore.SessionPrincipal,
     approvedAtRevocationCount: number,
   ) {
     const now = yield* Clock.currentTimeMillis;
@@ -461,6 +465,7 @@ const make = Effect.gen(function* () {
         codeChallenge: authorization.codeChallenge,
         resource: authorization.resource,
         access,
+        principal,
         approvedAtRevocationCount,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
@@ -475,6 +480,7 @@ const make = Effect.gen(function* () {
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
     let access = decision.access;
+    let principal = SessionStore.OWNER_PRINCIPAL;
     if (decision._tag === "pairing-code") {
       // An approval code is for one app's sign-in, never for linking another environment.
       if (input.authorization.client.peerLink && parseMcpApprovalCode(decision.code)) {
@@ -482,7 +488,7 @@ const make = Effect.gen(function* () {
           description: "Linking needs a plain pairing code, not an app approval code.",
         });
       }
-      access = yield* environmentAuth
+      const approved = yield* environmentAuth
         .consumeMcpApprovalCode(decision.code, decision.access, input.authorization.client.peerLink)
         .pipe(
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (cause) =>
@@ -497,6 +503,8 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+      access = approved.access;
+      principal = approved.principal;
     } else {
       const session = yield* approvingSession(input.request, input.authorization);
       if (
@@ -509,7 +517,7 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    const code = yield* mintCode(input.authorization, access, approvedAtRevocationCount);
+    const code = yield* mintCode(input.authorization, access, principal, approvedAtRevocationCount);
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
       access,
@@ -570,6 +578,7 @@ const make = Effect.gen(function* () {
       }
       const issued = yield* environmentAuth
         .issueMcpClientSession({
+          principal: pending.principal,
           label: pending.clientName,
           access: pending.access,
           peerLink: pending.peerLink,
@@ -592,8 +601,11 @@ const make = Effect.gen(function* () {
         access_token: issued.token,
         token_type: "Bearer",
         expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000)),
-        scope: encodeOAuthScope(mcpClientScopes(pending.access)),
+        scope: encodeOAuthScope(issued.scopes),
         ...(issued.pinKey !== undefined ? { pinKey: issued.pinKey } : {}),
+        ...(pending.principal.kind === "collaborator"
+          ? { collaborator_id: pending.principal.collaboratorId }
+          : {}),
       };
     },
   );
@@ -646,6 +658,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                     linked: client.peerLink,
                     linkExpiresAt: client.linkExpiresAt,
                     ...(client.peerLink ? {} : { hostedAppUrl }),
+                    ...(client.collaboratorId ? { collaboratorId: client.collaboratorId } : {}),
                   },
                   capabilities: new Set<McpInvocationContext.McpCapability>([
                     "orchestration",

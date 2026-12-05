@@ -37,7 +37,13 @@ const ClientPairingApi = HttpApi.make(EnvironmentHttpApi.identifier)
 export class PeerClientPairingRefused extends Schema.TaggedError<PeerClientPairingRefused>()(
   "PeerClientPairingRefused",
   {
-    reason: Schema.Literals(["disabled", "not_a_full_access_link", "no_scopes", "policy"]),
+    reason: Schema.Literals([
+      "disabled",
+      "not_a_full_access_link",
+      "no_scopes",
+      "policy",
+      "collaborator",
+    ]),
     message: Schema.String,
   },
 ) {}
@@ -96,6 +102,13 @@ const makeIssuer = Effect.gen(function* () {
   const issue: PeerClientPairingIssuer["Service"]["issue"] = Effect.fn(
     "PeerClientPairingIssuer.issue",
   )(function* (caller, request) {
+    // Whatever its access, a collaborator's link pairs nothing here: that would be host administration.
+    if (caller.collaboratorId !== undefined) {
+      return yield* new PeerClientPairingRefused({
+        reason: "collaborator",
+        message: "A collaborator's link cannot pair clients or links here.",
+      });
+    }
     if (!(yield* enabled)) {
       return yield* new PeerClientPairingRefused({
         reason: "disabled",
@@ -129,7 +142,12 @@ const makeIssuer = Effect.gen(function* () {
           purpose: "peer-link",
           label: `Link · via ${via}`,
         })
-        .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
+        .pipe(
+          Effect.catchTags({
+            ManagedPolicyRefusedError: refusedByPolicy,
+            ServerAuthCollaboratorPairingError: refusedByPolicy,
+          }),
+        );
       return { credential: issued.credential, expiresAt: issued.expiresAt };
     }
     // Never more than the client holds where it asked, nor more than a pairing code grants.

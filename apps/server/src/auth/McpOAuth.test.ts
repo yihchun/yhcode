@@ -4,6 +4,8 @@ import {
   AuthMcpClientAccess,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
+  CollaboratorId,
+  collaboratorMcpClientScopes,
   type EnvironmentCloudLinkStateResult,
   EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
@@ -15,6 +17,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -29,6 +32,7 @@ import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
@@ -970,3 +974,84 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
+
+const layerCollaboratorOAuth = McpOAuth.layer.pipe(
+  Layer.provideMerge(layerEnvironmentAuth),
+  Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const signInWithCollaboratorCode = (beforeExchange: Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const oauth = yield* McpOAuth.McpOAuth;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const collaborators = yield* Collaborators.CollaboratorRepository;
+    yield* collaborators.create({
+      id: CollaboratorId.make("collab:bob"),
+      name: "Bob",
+      initials: "B",
+      defaultAccess: "write_full",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+    const code = yield* auth.issuePairingCredential({
+      collaboratorId: CollaboratorId.make("collab:bob"),
+      access: "full-access",
+      purpose: "peer-link",
+    });
+    const request = HttpServerRequest.fromWeb(at("/oauth/mcp/token"));
+    const urls = McpOAuth.requestUrls(request);
+    const client = yield* oauth.register({
+      client_name: "T3 Code · Bob's laptop",
+      software_id: MCP_PEER_LINK_SOFTWARE_ID,
+      redirect_uris: [REDIRECT],
+    });
+    const authorization = yield* oauth.validateAuthorization({
+      urls,
+      request: {
+        ...authorizeParams(client.clientId, REDIRECT),
+        state: Redacted.make("state-1"),
+      },
+    });
+    const redirect = yield* oauth.approve({
+      request,
+      authorization,
+      decision: { _tag: "pairing-code", access: "full-access", code: code.credential },
+    });
+    yield* beforeExchange;
+    return yield* oauth.exchangeCode({
+      request,
+      urls,
+      token: {
+        grant_type: "authorization_code",
+        code: Redacted.make(new URL(redirect).searchParams.get("code")!),
+        redirect_uri: REDIRECT,
+        client_id: client.clientId,
+        code_verifier: Redacted.make(verifier),
+      },
+    });
+  });
+
+it.effect("answers a collaborator's Peer Link sign-in with the scopes it was issued", () =>
+  Effect.gen(function* () {
+    const token = yield* signInWithCollaboratorCode(Effect.void);
+    expect(token.collaborator_id).toBe("collab:bob");
+    expect(token.scope.split(" ").toSorted()).toEqual(
+      [...collaboratorMcpClientScopes("full-access")].toSorted(),
+    );
+    expect(token.scope.split(" ")).not.toContain("settings:write");
+  }).pipe(Effect.provide(layerCollaboratorOAuth)),
+);
+
+it.effect("refuses the exchange when the collaborator is revoked after approval", () =>
+  Effect.gen(function* () {
+    const collaborators = yield* Collaborators.CollaboratorRepository;
+    const refused = yield* Effect.flip(
+      signInWithCollaboratorCode(
+        collaborators
+          .revoke({ id: CollaboratorId.make("collab:bob"), revokedAt: "2026-12-02T00:00:00.000Z" })
+          .pipe(Effect.orDie, Effect.asVoid),
+      ),
+    );
+    expect(refused).toMatchObject({ error: "invalid_grant" });
+  }).pipe(Effect.provide(layerCollaboratorOAuth)),
+);

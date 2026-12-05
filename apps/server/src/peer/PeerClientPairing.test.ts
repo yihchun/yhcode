@@ -9,6 +9,7 @@ import {
   AuthRelayConfigureScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
+  CollaboratorId,
   type ExecutionEnvironmentDescriptor,
   ProviderInstanceId,
   ThreadId,
@@ -26,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Toolkit } from "effect/ai";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -193,6 +195,7 @@ it.effect("only a full-access link's own session reaches the box's pairing route
 
       // An outside agent approved at full access is not a link.
       const agent = yield* b.auth.issueMcpClientSession({
+        principal: SessionStore.OWNER_PRINCIPAL,
         label: "Outside agent",
         access: "full-access",
         peerLink: false,
@@ -295,6 +298,32 @@ it.effect("a linked environment from before client pairing is never asked", () =
         urls: [b.url],
       });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a collaborator's full-access link pairs nothing on the box", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox();
+      const a = yield* makeLaptop;
+      const bob = CollaboratorId.make("collab:bob");
+      yield* b.collaborators.create({
+        id: bob,
+        name: "Bob",
+        initials: "B",
+        defaultAccess: "write_full",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      });
+      const code = yield* b.auth.issuePairingCredential({
+        collaboratorId: bob,
+        access: "full-access",
+        purpose: "peer-link",
+      });
+      yield* a.links.link({ url: b.url, pairingCode: code.credential, access: "full-access" });
+
+      expect(yield* askBox(b, yield* linkTokenOf(a))).toBe(403);
+      expect(yield* b.auth.listPairingLinks()).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

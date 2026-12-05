@@ -21,8 +21,16 @@ import {
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  COLLABORATOR_ACCESS_CAPABILITY,
+  type CollaboratorId,
+  type CollaboratorSessionSummary,
+  collaboratorMcpClientScopes,
+  collaboratorPairingScopes,
   DpopFailureReason,
   type DpopFailureReason as DpopFailureReasonType,
+  hasClientCapability,
+  isRuntimeModeAbove,
   mcpClientScopes,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -50,6 +58,7 @@ import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./Reusa
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import {
@@ -104,6 +113,8 @@ export interface McpClientSession {
   readonly peerLink: boolean;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
+  /** Set when the client acts as one of this host's collaborators. */
+  readonly collaboratorId?: CollaboratorId;
 }
 
 /** What Connections calls a client session: its label, or its browser and system. */
@@ -119,6 +130,8 @@ export interface AuthenticatedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
+  /** Set on a collaborator's session; the owner's omit it. */
+  readonly collaboratorId?: CollaboratorId;
 }
 
 const serverAuthInternalErrorContext = {
@@ -372,6 +385,17 @@ export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuth
   }
 }
 
+export class ServerAuthCollaboratorLookupError extends Schema.TaggedError<ServerAuthCollaboratorLookupError>()(
+  "ServerAuthCollaboratorLookupError",
+  {
+    ...serverAuthInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to read the collaborator.";
+  }
+}
+
 export const ServerAuthInternalError = Schema.Union([
   ServerAuthBootstrapCredentialValidationError,
   ServerAuthSessionCredentialValidationError,
@@ -396,6 +420,7 @@ export const ServerAuthInternalError = Schema.Union([
   ServerAuthCloudHealthJwtSigningError,
   ServerAuthCloudMintJwtSigningError,
   ServerAuthConnectDevicesError,
+  ServerAuthCollaboratorLookupError,
 ]);
 export type ServerAuthInternalError = typeof ServerAuthInternalError.Type;
 export const isServerAuthInternalError = Schema.is(ServerAuthInternalError);
@@ -490,6 +515,25 @@ export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAut
   }
 }
 
+/** Why a pairing credential cannot be bound to the collaborator it names. */
+export class ServerAuthCollaboratorPairingError extends Schema.TaggedError<ServerAuthCollaboratorPairingError>()(
+  "ServerAuthCollaboratorPairingError",
+  { reason: Schema.Literals(["not_found", "revoked", "unsupported", "no_scopes"]) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "unsupported":
+        return "A collaborator gets a pairing link or a Peer Link code, not an agent approval code.";
+      case "no_scopes":
+        return "Those scopes leave nothing a collaborator with this profile can do.";
+      case "revoked":
+        return "That collaborator was revoked.";
+      case "not_found":
+        return "That collaborator does not exist.";
+    }
+  }
+}
+
 export class ServerAuthForbiddenOperationError extends Schema.TaggedError<ServerAuthForbiddenOperationError>()(
   "ServerAuthForbiddenOperationError",
   {},
@@ -510,6 +554,8 @@ export class EnvironmentAuth extends Context.Service<
       credential: string,
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
+      /** The client's comma-separated capabilities; a collaborator's link needs `collaborator-access-v1`. */
+      capabilities?: string,
     ) => Effect.Effect<
       {
         readonly response: AuthBrowserSessionResult;
@@ -526,6 +572,7 @@ export class EnvironmentAuth extends Context.Service<
       input?: {
         readonly proofKeyThumbprint?: string;
         readonly directTls?: boolean;
+        readonly capabilities?: string;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -551,6 +598,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly purpose?: "startup";
       readonly mcpApproval?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
+      readonly collaboratorId?: CollaboratorId;
     }) => Effect.Effect<
       IssuedPairingLink,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -589,7 +637,9 @@ export class EnvironmentAuth extends Context.Service<
       input?: AuthCreatePairingCredentialInput,
     ) => Effect.Effect<
       AuthPairingCredentialResult,
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+      | ServerAuthInternalError
+      | ManagedLimits.ManagedPolicyRefusedError
+      | ServerAuthCollaboratorPairingError
     >;
     readonly issueStartupPairingCredential: () => Effect.Effect<
       AuthPairingCredentialResult,
@@ -634,7 +684,7 @@ export class EnvironmentAuth extends Context.Service<
       use: AuthWebSocketTicketUse,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
     readonly issueWebSocketTicket: (
-      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint">,
+      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint" | "collaboratorId">,
       input?: { readonly use?: AuthWebSocketTicketUse },
     ) => Effect.Effect<AuthWebSocketTicketResult, ServerAuthInternalError>;
     readonly issueStartupPairingUrl: (
@@ -650,6 +700,7 @@ export class EnvironmentAuth extends Context.Service<
     /** How many times "revoke all others" has run since this server started. */
     readonly otherSessionRevocationCount: Effect.Effect<number>;
     readonly issueMcpClientSession: (input: {
+      readonly principal: SessionStore.SessionPrincipal;
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
@@ -666,21 +717,30 @@ export class EnvironmentAuth extends Context.Service<
         readonly sessionId: AuthSessionId;
         readonly token: string;
         readonly expiresAt: DateTime.DateTime;
+        readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
         readonly pinKey?: string;
       },
       ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
     /**
-     * Spends a code covering all granted scopes and returns the level it approves. A level-bound
-     * code must name `access`. Rejects desktop grants and leaves refused codes unspent.
+     * Spends a code covering all granted scopes and returns the level it approves and who the
+     * sign-in acts as. A level-bound code must name `access`. Rejects desktop grants, a
+     * collaborator's client pairing link, and leaves refused codes unspent.
      */
     readonly consumeMcpApprovalCode: (
       code: string,
       access: AuthMcpClientAccess,
       peerLink?: boolean,
     ) => Effect.Effect<
-      AuthMcpClientAccess,
+      { readonly access: AuthMcpClientAccess; readonly principal: SessionStore.SessionPrincipal },
       ServerAuthMcpApprovalCodeError | ServerAuthInternalError
+    >;
+    /** Ends a collaborator's sessions and unspent pairing codes, firing session invalidation. */
+    readonly revokeByCollaboratorId: (
+      collaboratorId: CollaboratorId,
+    ) => Effect.Effect<
+      { readonly sessions: number; readonly pairingLinks: number },
+      ServerAuthInternalError
     >;
   }
 >()("t3/auth/EnvironmentAuth") {}
@@ -832,7 +892,30 @@ export const make = Effect.gen(function* () {
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+  const collaborators = yield* Collaborators.CollaboratorRepository;
   const devAuth = resolveReusableDevAuth(config);
+
+  /** A live collaborator, or none when it is gone or revoked. */
+  const activeCollaborator = (collaboratorId: CollaboratorId) =>
+    collaborators.getById(collaboratorId).pipe(
+      Effect.map(Option.filter((collaborator) => collaborator.revokedAt === undefined)),
+      Effect.mapError((cause) => new ServerAuthCollaboratorLookupError({ cause })),
+    );
+
+  /** What a collaborator's own client is told it acts as. */
+  const collaboratorSummaryField = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId | undefined,
+  ) {
+    if (collaboratorId === undefined) return {};
+    const collaborator = yield* activeCollaborator(collaboratorId);
+    if (Option.isNone(collaborator)) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "The collaborator this session acts as was revoked.",
+      });
+    }
+    const { id, name, initials } = collaborator.value;
+    return { collaborator: { id, name, initials } satisfies CollaboratorSessionSummary };
+  });
 
   const authenticateToken = (
     token: string,
@@ -859,6 +942,7 @@ export const make = Effect.gen(function* () {
         scopes: session.scopes,
         ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+        ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
       })),
     );
 
@@ -939,16 +1023,21 @@ export const make = Effect.gen(function* () {
 
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
-      Effect.map(
-        (session) =>
-          ({
-            authenticated: true,
-            auth: descriptor,
-            ...authScopeResponse(session.scopes),
-            sessionMethod: session.method,
-            sessionId: session.sessionId,
-            ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
-          }) satisfies AuthSessionState,
+      Effect.flatMap((session) =>
+        collaboratorSummaryField(session.collaboratorId).pipe(
+          Effect.map(
+            (collaborator) =>
+              ({
+                authenticated: true,
+                auth: descriptor,
+                ...authScopeResponse(session.scopes),
+                sessionMethod: session.method,
+                sessionId: session.sessionId,
+                ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
+                ...collaborator,
+              }) satisfies AuthSessionState,
+          ),
+        ),
       ),
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
@@ -983,7 +1072,7 @@ export const make = Effect.gen(function* () {
 
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
-  )(function* (credential, requestMetadata, previousSessionToken) {
+  )(function* (credential, requestMetadata, previousSessionToken, capabilities) {
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
@@ -1017,12 +1106,14 @@ export const make = Effect.gen(function* () {
             Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
           );
     const grant = yield* bootstrapCredentials
-      .consume(credential)
+      .consume(credential, { collaboratorCapable: isCollaboratorCapable(capabilities) })
       .pipe(Effect.mapError(toBootstrapExchangeError));
+    const collaborator = yield* collaboratorSummaryField(grant.collaboratorId);
     const session = yield* issueUnlessOthersRevokedSince(
       revocationsAtStart,
       sessions
         .issue({
+          principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
           method: "browser-session-cookie",
           subject: grant.subject,
           scopes: grant.scopes,
@@ -1042,6 +1133,7 @@ export const make = Effect.gen(function* () {
         ...authScopeResponse(session.scopes),
         sessionMethod: session.method,
         expiresAt: DateTime.toUtc(session.expiresAt),
+        ...collaborator,
       } satisfies AuthBrowserSessionResult,
       sessionToken: session.token,
     } satisfies BootstrapExchangeResult;
@@ -1049,7 +1141,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    "scopes" | "subject" | "label" | "collaboratorId"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1059,7 +1151,9 @@ export const make = Effect.gen(function* () {
       readonly proofKeyThumbprint?: string;
       readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly collaboratorRequiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly allowedSubject?: string;
+      readonly collaboratorCapable?: boolean;
       /** Shown to approvers when the credential waits on T3 Connect device approval. */
       readonly requestMetadata?: AuthClientMetadata;
     },
@@ -1108,9 +1202,9 @@ export const make = Effect.gen(function* () {
   };
 
   const toAccessTokenResult = (session: SessionStore.IssuedSession, pinKey?: string) =>
-    DateTime.now.pipe(
+    Effect.all([DateTime.now, collaboratorSummaryField(session.collaboratorId)]).pipe(
       Effect.map(
-        (now) =>
+        ([now, collaborator]) =>
           ({
             access_token: session.token,
             issued_token_type: AuthAccessTokenType,
@@ -1121,6 +1215,7 @@ export const make = Effect.gen(function* () {
             ),
             scope: encodeOAuthScope(session.scopes),
             ...(pinKey !== undefined ? { pinKey } : {}),
+            ...collaborator,
           }) satisfies AuthAccessTokenResult,
       ),
     );
@@ -1149,8 +1244,9 @@ export const make = Effect.gen(function* () {
     (credential, requestedScopes, requestMetadata, input) => {
       const exchangeSince = (revocationsAtStart: number) =>
         resolveBootstrapGrant(credential, {
-          ...input,
+          ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
           requestMetadata,
+          collaboratorCapable: isCollaboratorCapable(input?.capabilities),
           ...(requestedScopes !== undefined ? { requestedScopes } : {}),
         }).pipe(
           // Every T3 Connect key that gets in is remembered, so turning approval on later
@@ -1179,6 +1275,7 @@ export const make = Effect.gen(function* () {
                 grant.subject === PAIRING_LINK_SUBJECT;
               const issue = sessions
                 .issue({
+                  principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
                   subject: grant.subject,
                   scopes: grantedScopes,
@@ -1241,6 +1338,7 @@ export const make = Effect.gen(function* () {
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(input?.collaboratorId ? { collaboratorId: input.collaboratorId } : {}),
       });
       return {
         id: issued.id,
@@ -1392,6 +1490,7 @@ export const make = Effect.gen(function* () {
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
     sessions
       .issue({
+        principal: SessionStore.OWNER_PRINCIPAL,
         subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
         method: "bearer-access-token",
         scopes: input?.scopes ?? AuthStandardClientScopes,
@@ -1437,25 +1536,59 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
 
-  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) =>
-    createPairingLink({
-      scopes: input?.access
-        ? mcpClientScopes(input.access)
-        : (input?.scopes ?? AuthStandardClientScopes),
+  const collaboratorPairingScopesFor = Effect.fnUntraced(function* (
+    input: AuthCreatePairingCredentialInput & { readonly collaboratorId: CollaboratorId },
+  ) {
+    // An outside agent's approval code would be a third way in, with nothing to show who it is.
+    if (input.access !== undefined && input.purpose !== "peer-link") {
+      return yield* new ServerAuthCollaboratorPairingError({ reason: "unsupported" });
+    }
+    const collaborator = yield* collaborators
+      .getById(input.collaboratorId)
+      .pipe(Effect.mapError((cause) => new ServerAuthCollaboratorLookupError({ cause })));
+    if (Option.isNone(collaborator)) {
+      return yield* new ServerAuthCollaboratorPairingError({ reason: "not_found" });
+    }
+    if (collaborator.value.revokedAt !== undefined) {
+      return yield* new ServerAuthCollaboratorPairingError({ reason: "revoked" });
+    }
+    const scopes =
+      input.access !== undefined
+        ? collaboratorMcpClientScopes(input.access)
+        : collaboratorPairingScopes(input.collaboratorProfile ?? "workspace", input.scopes);
+    if (scopes.length === 0) {
+      return yield* new ServerAuthCollaboratorPairingError({ reason: "no_scopes" });
+    }
+    return scopes;
+  });
+
+  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
+    "EnvironmentAuth.issuePairingCredential",
+  )(function* (input) {
+    const collaboratorId = input?.collaboratorId;
+    const scopes =
+      collaboratorId !== undefined
+        ? yield* collaboratorPairingScopesFor({ ...input, collaboratorId })
+        : input?.access
+          ? mcpClientScopes(input.access)
+          : (input?.scopes ?? AuthStandardClientScopes);
+    const issued = yield* createPairingLink({
+      scopes,
       subject:
         input?.purpose === "peer-link" && input.access
           ? `${PEER_LINK_PAIRING_SUBJECT_PREFIX}${input.access}`
-          : "one-time-token",
+          : PAIRING_LINK_SUBJECT,
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
-    }).pipe(
-      Effect.map((issued) => ({
-        ...toPairingCredential(issued),
-        ...(input?.access ? { access: input.access } : {}),
-        ...(input?.access && input.purpose === "peer-link" ? { purpose: input.purpose } : {}),
-      })),
-      Effect.withSpan("EnvironmentAuth.issuePairingCredential"),
-    );
+      ...(collaboratorId !== undefined ? { collaboratorId } : {}),
+    });
+    return {
+      ...toPairingCredential(issued),
+      ...(input?.access ? { access: input.access } : {}),
+      ...(input?.access && input.purpose === "peer-link" ? { purpose: input.purpose } : {}),
+      ...(collaboratorId !== undefined ? { collaboratorId } : {}),
+    };
+  });
 
   const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
     () => {
@@ -1574,6 +1707,7 @@ export const make = Effect.gen(function* () {
         ...(input?.use === "rpc" && session.proofKeyThumbprint
           ? { proofKeyThumbprint: session.proofKeyThumbprint }
           : {}),
+        ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
       })
       .pipe(
         Effect.mapError((cause) => new ServerAuthWebSocketTokenIssueError({ cause })),
@@ -1594,57 +1728,80 @@ export const make = Effect.gen(function* () {
 
   const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
     Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
-      const url = requestUrl(request);
-      if (Option.isSome(url)) {
-        const query = yield* decodeWebSocketUpgradeQuery(
-          Object.fromEntries(url.value.searchParams),
-        ).pipe(Effect.orDie);
-        const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
-        if (websocketTicket && websocketTicket.trim().length > 0) {
-          const session = yield* sessions
-            .verifyWebSocketToken(websocketTicket)
-            .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
-          if (session.audience !== undefined && session.audience !== use) {
+      const session = yield* authenticateWebSocketSession(request, use);
+      // A client that cannot read collaborator access would show a collaborator the owner's controls.
+      if (
+        session.collaboratorId !== undefined &&
+        use === "rpc" &&
+        !isCollaboratorCapable(
+          Option.getOrUndefined(
+            Option.flatMapNullishOr(requestUrl(request), (url) =>
+              url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM),
+            ),
+          ),
+        )
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "A collaborator's session needs a client that supports collaborator access.",
+        });
+      }
+      return session;
+    });
+
+  const authenticateWebSocketSession = Effect.fnUntraced(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    use: AuthWebSocketTicketUse,
+  ): Effect.fn.Return<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError> {
+    const url = requestUrl(request);
+    if (Option.isSome(url)) {
+      const query = yield* decodeWebSocketUpgradeQuery(
+        Object.fromEntries(url.value.searchParams),
+      ).pipe(Effect.orDie);
+      const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
+      if (websocketTicket && websocketTicket.trim().length > 0) {
+        const session = yield* sessions
+          .verifyWebSocketToken(websocketTicket)
+          .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+        if (session.audience !== undefined && session.audience !== use) {
+          return yield* new ServerAuthInvalidCredentialError({
+            diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,
+          });
+        }
+        if (session.proofKeyThumbprint) {
+          // WebSocket clients cannot set headers, so the proof travels in the query.
+          // The proof hashes the ticket; consuming its jti prevents replay after first use.
+          // Only encrypted transport prevents an active interceptor from racing that use.
+          const proof = request.headers.dpop ?? (query.dpop && Redacted.value(query.dpop));
+          if (!proof) {
             return yield* new ServerAuthInvalidCredentialError({
-              diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,
+              diagnostic: "DPoP-bound WebSocket ticket requires a DPoP proof.",
+              dpopFailureReason: "invalid_proof",
             });
           }
-          if (session.proofKeyThumbprint) {
-            // WebSocket clients cannot set headers, so the proof travels in the query.
-            // The proof hashes the ticket; consuming its jti prevents replay after first use.
-            // Only encrypted transport prevents an active interceptor from racing that use.
-            const proof = request.headers.dpop ?? (query.dpop && Redacted.value(query.dpop));
-            if (!proof) {
-              return yield* new ServerAuthInvalidCredentialError({
-                diagnostic: "DPoP-bound WebSocket ticket requires a DPoP proof.",
-                dpopFailureReason: "invalid_proof",
-              });
-            }
-            yield* verifyRequestDpopProof({
-              request,
-              proof,
-              expectedThumbprint: session.proofKeyThumbprint,
-              expectedAccessToken: websocketTicket,
-            }).pipe(
-              Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-              Effect.provideService(Digest.Digest, digest),
-            );
-          }
-          return {
-            sessionId: session.sessionId,
-            subject: session.subject,
-            method: session.method,
-            scopes: session.scopes,
-            ...(session.proofKeyThumbprint
-              ? { proofKeyThumbprint: session.proofKeyThumbprint }
-              : {}),
-            ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
-          };
+          yield* verifyRequestDpopProof({
+            request,
+            proof,
+            expectedThumbprint: session.proofKeyThumbprint,
+            expectedAccessToken: websocketTicket,
+          }).pipe(
+            Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+            Effect.provideService(Digest.Digest, digest),
+          );
         }
+        return {
+          sessionId: session.sessionId,
+          subject: session.subject,
+          method: session.method,
+          scopes: session.scopes,
+          ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
+          ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+          ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
+        };
       }
+    }
 
-      return yield* authenticateRequest(request);
-    });
+    return yield* authenticateRequest(request);
+  });
 
   /** The expiry of a verified peer link session, moved out when this use finds it a step short. */
   const renewPeerLinkSession = Effect.fnUntraced(function* (
@@ -1670,6 +1827,23 @@ export const make = Effect.gen(function* () {
     return current.value;
   });
 
+  /** A collaborator's agent, held to the collaborator's ceiling as it stands now. */
+  const collaboratorMcpAccess = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId,
+    access: AuthMcpClientAccess,
+  ) {
+    const collaborator = yield* activeCollaborator(collaboratorId);
+    if (Option.isNone(collaborator)) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "The collaborator this session acts as was revoked.",
+      });
+    }
+    const ceiling = collaborator.value.runtimeModeCeiling;
+    return access !== "read-only" && ceiling !== undefined && isRuntimeModeAbove(access, ceiling)
+      ? ceiling
+      : access;
+  });
+
   const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
@@ -1682,13 +1856,18 @@ export const make = Effect.gen(function* () {
               diagnostic: "Only MCP client sessions are accepted here.",
             });
           }
+          const access: AuthMcpClientAccess = session.scopes.includes(AuthOrchestrationOperateScope)
+            ? (session.runtimeModeCeiling ?? "approval-required")
+            : "read-only";
           const client = {
             sessionId: session.sessionId,
             label: session.client.label ?? "MCP client",
-            access: session.scopes.includes(AuthOrchestrationOperateScope)
-              ? (session.runtimeModeCeiling ?? "approval-required")
-              : "read-only",
+            access:
+              session.collaboratorId === undefined
+                ? access
+                : yield* collaboratorMcpAccess(session.collaboratorId, access),
             peerLink: session.peerLink === true,
+            ...(session.collaboratorId ? { collaboratorId: session.collaboratorId } : {}),
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
           return {
@@ -1719,42 +1898,49 @@ export const make = Effect.gen(function* () {
     return yield* revokeSession(session.value.sessionId);
   });
 
-  const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
-    const issue = sessions
-      .issue({
-        subject: MCP_CLIENT_SUBJECT,
-        method: "bearer-access-token",
-        scopes: mcpClientScopes(input.access),
-        ttl: MCP_CLIENT_SESSION_TTL,
-        ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
-        peerLink: input.peerLink,
-        client: { ...input.client, label: input.label, deviceType: "bot" },
-      })
-      .pipe(
-        Effect.flatMap((issued) =>
-          input.directTls === true
-            ? sessions.derivePinKeyForIssuedSession(issued.sessionId).pipe(
-                Effect.map((pinKey) => ({
-                  sessionId: issued.sessionId,
-                  token: issued.token,
-                  expiresAt: issued.expiresAt,
-                  pinKey,
-                })),
-              )
-            : Effect.succeed({
-                sessionId: issued.sessionId,
-                token: issued.token,
-                expiresAt: issued.expiresAt,
-              }),
-        ),
-        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-      );
-    return (
-      input.approvedAtRevocationCount === undefined
-        ? issue
-        : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
-    ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
-  };
+  const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = Effect.fn(
+    "EnvironmentAuth.issueMcpClientSession",
+  )(function* (input) {
+    const collaboratorId =
+      input.principal.kind === "collaborator" ? input.principal.collaboratorId : undefined;
+    const issue = Effect.gen(function* () {
+      // A collaborator revoked between approval and exchange gets nothing.
+      if (
+        collaboratorId !== undefined &&
+        Option.isNone(yield* activeCollaborator(collaboratorId))
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "The collaborator was revoked before the sign-in finished.",
+        });
+      }
+      const issued = yield* sessions
+        .issue({
+          principal: input.principal,
+          subject: MCP_CLIENT_SUBJECT,
+          method: "bearer-access-token",
+          scopes:
+            collaboratorId === undefined
+              ? mcpClientScopes(input.access)
+              : collaboratorMcpClientScopes(input.access),
+          ttl: MCP_CLIENT_SESSION_TTL,
+          ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+          peerLink: input.peerLink,
+          client: { ...input.client, label: input.label, deviceType: "bot" },
+        })
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })));
+      const session = {
+        sessionId: issued.sessionId,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        scopes: issued.scopes,
+      };
+      if (input.directTls !== true) return session;
+      return { ...session, pinKey: yield* sessions.derivePinKeyForIssuedSession(issued.sessionId) };
+    });
+    return yield* input.approvedAtRevocationCount === undefined
+      ? issue
+      : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue);
+  });
 
   const consumeMcpApprovalCode: EnvironmentAuth["Service"]["consumeMcpApprovalCode"] = (
     code,
@@ -1763,7 +1949,10 @@ export const make = Effect.gen(function* () {
   ) =>
     resolveBootstrapGrant(code.trim(), {
       requiredScopes: mcpClientScopes(access),
+      collaboratorRequiredScopes: collaboratorMcpClientScopes(access),
       allowedSubject: `${peerLink ? PEER_LINK_PAIRING_SUBJECT_PREFIX : MCP_APPROVAL_SUBJECT_PREFIX}${access}`,
+      // The approval page has no client to show; the agent's host decides what it can do.
+      collaboratorCapable: true,
     }).pipe(
       Effect.catchTags({
         ServerAuthInvalidCredentialError: () =>
@@ -1776,10 +1965,25 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((grant) =>
         grant.method !== "one-time-token" && grant.method !== "reusable-dev-token"
           ? Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "not_a_pairing_code" }))
-          : Effect.succeed(mcpApprovalLevel(grant.subject) ?? access),
+          : Effect.succeed({
+              access: mcpApprovalLevel(grant.subject) ?? access,
+              principal: SessionStore.sessionPrincipalOf(grant.collaboratorId),
+            }),
       ),
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
     );
+
+  const revokeByCollaboratorId: EnvironmentAuth["Service"]["revokeByCollaboratorId"] = Effect.fn(
+    "EnvironmentAuth.revokeByCollaboratorId",
+  )(function* (collaboratorId) {
+    const pairingLinks = yield* bootstrapCredentials
+      .revokeByCollaborator(collaboratorId)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    const revokedSessions = yield* sessions
+      .revokeByCollaborator(collaboratorId)
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    return { sessions: revokedSessions, pairingLinks };
+  });
 
   yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
     sessions,
@@ -1821,10 +2025,14 @@ export const make = Effect.gen(function* () {
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     issueMcpClientSession,
     consumeMcpApprovalCode,
+    revokeByCollaboratorId,
   });
 });
 
 const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
+
+const isCollaboratorCapable = (capabilities: string | undefined) =>
+  hasClientCapability(capabilities, COLLABORATOR_ACCESS_CAPABILITY);
 
 const normalizeVerificationCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
 
@@ -1885,6 +2093,7 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
 });
 
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
+  Layer.provideMerge(Collaborators.layer),
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),

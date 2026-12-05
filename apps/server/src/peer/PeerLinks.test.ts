@@ -6,7 +6,11 @@ import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import type * as NodeTls from "node:tls";
 import { NodeHttpServer } from "@effect/platform-node";
-import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  CollaboratorId,
+  type ExecutionEnvironmentDescriptor,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1006,3 +1010,62 @@ it("reads Node's TLS verification code from anywhere in a cause chain", () => {
   expect(PeerLinks.certificateErrorCode({ cause: { code: "ECONNREFUSED" } })).toBeUndefined();
   expect(PeerLinks.certificateErrorCode(new Error("timed out"))).toBeUndefined();
 });
+
+it.effect(
+  "stores a collaborator's link as that collaborator and never keeps it for a new code",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const a = yield* makeA(laptop);
+        const bob = CollaboratorId.make("collab:bob");
+        yield* b.collaborators.create({
+          id: bob,
+          name: "Bob",
+          initials: "B",
+          defaultAccess: "write_full",
+          createdAt: "2026-12-01T00:00:00.000Z",
+        });
+        const collaboratorCode = () =>
+          b.auth.issuePairingCredential({
+            collaboratorId: bob,
+            access: "auto",
+            purpose: "peer-link",
+          });
+        const storedPrincipal = a.sql<{ readonly peer: string | null }>`
+        SELECT peer_collaborator_id AS "peer" FROM peer_environment_links
+      `.pipe(Effect.map((rows) => rows.map((row) => row.peer)));
+
+        const first = yield* collaboratorCode();
+        yield* a.links.link({ url: b.url, pairingCode: first.credential, access: "auto" });
+        expect(yield* storedPrincipal).toEqual([bob]);
+
+        // The peer may have revoked Bob or the code may act as someone else, so it is spent.
+        const second = yield* collaboratorCode();
+        const relinked = yield* a.links.linkUnlessLinked({
+          url: b.url,
+          pairingCode: second.credential,
+          access: "auto",
+        });
+        expect(relinked.alreadyLinked).toBe(false);
+
+        // An owner's link is kept as before, its code unused.
+        const owner = yield* b.auth.issuePairingCredential({
+          access: "auto",
+          purpose: "peer-link",
+        });
+        yield* a.links.link({ url: b.url, pairingCode: owner.credential, access: "auto" });
+        expect(yield* storedPrincipal).toEqual([null]);
+        const unused = yield* b.auth.issuePairingCredential({
+          access: "auto",
+          purpose: "peer-link",
+        });
+        const kept = yield* a.links.linkUnlessLinked({
+          url: b.url,
+          pairingCode: unused.credential,
+          access: "auto",
+        });
+        expect(kept.alreadyLinked).toBe(true);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);

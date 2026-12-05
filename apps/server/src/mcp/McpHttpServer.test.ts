@@ -42,6 +42,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -1694,6 +1695,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       });
       const providerToken = issued.config.authorizationHeader.slice("Bearer ".length);
       const oauth = yield* auth.issueMcpClientSession({
+        principal: SessionStore.OWNER_PRINCIPAL,
         label: "MCP header test",
         access: "read-only",
         peerLink: false,

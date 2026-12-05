@@ -1,0 +1,336 @@
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  AuthCollaboratorReadOnlyScopes,
+  AuthCollaboratorWorkspaceScopes,
+  AuthSettingsWriteScope,
+  COLLABORATOR_ACCESS_CAPABILITY,
+  CollaboratorId,
+  collaboratorMcpClientScopes,
+} from "@t3tools/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as SessionStore from "./SessionStore.ts";
+
+const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" })),
+);
+
+const bob = CollaboratorId.make("collab:bob");
+const requestMetadata = { deviceType: "desktop" as const, os: "macOS", browser: "Chrome" };
+
+const addBob = (runtimeModeCeiling?: "auto") =>
+  Effect.gen(function* () {
+    const repository = yield* Collaborators.CollaboratorRepository;
+    yield* repository.create({
+      id: bob,
+      name: "Bob",
+      initials: "B",
+      defaultAccess: "write_full",
+      runtimeModeCeiling,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+  });
+
+const revokeBobRow = Effect.gen(function* () {
+  const repository = yield* Collaborators.CollaboratorRepository;
+  yield* repository.revoke({ id: bob, revokedAt: "2026-12-02T00:00:00.000Z" });
+});
+
+const bearer = (token: string) =>
+  ({ cookies: {}, headers: { authorization: `Bearer ${token}` } }) as never;
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
+  "EnvironmentAuth collaborators",
+  (it) => {
+    it.effect("leaves a collaborator's link unspent for a client without the capability", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        expect(link.collaboratorId).toBe(bob);
+
+        const outdatedBrowser = yield* Effect.flip(
+          auth.createBrowserSession(link.credential, requestMetadata),
+        );
+        expect(outdatedBrowser._tag).toBe("ServerAuthInvalidCredentialError");
+        const outdatedToken = yield* Effect.flip(
+          auth.exchangeBootstrapCredentialForAccessToken(
+            link.credential,
+            undefined,
+            requestMetadata,
+          ),
+        );
+        expect(outdatedToken._tag).toBe("ServerAuthInvalidCredentialError");
+
+        const exchanged = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          link.credential,
+          undefined,
+          requestMetadata,
+          { capabilities: `other-capability,${COLLABORATOR_ACCESS_CAPABILITY}` },
+        );
+        expect(exchanged.collaborator).toEqual({ id: bob, name: "Bob", initials: "B" });
+        expect(exchanged.scope.split(" ").toSorted()).toEqual(
+          [...AuthCollaboratorWorkspaceScopes].toSorted(),
+        );
+        const session = yield* auth.authenticateHttpRequest(bearer(exchanged.access_token));
+        expect(session.collaboratorId).toBe(bob);
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("pairs a read-only collaborator narrowed by the scopes asked for", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({
+          collaboratorId: bob,
+          collaboratorProfile: "read-only",
+          scopes: ["orchestration:read", "terminal:operate"],
+        });
+        const browser = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect(browser.response.scopes).toEqual(["orchestration:read"]);
+        expect(browser.response.collaborator?.id).toBe(bob);
+        expect(AuthCollaboratorReadOnlyScopes).toContain("orchestration:read");
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("never burns a collaborator's client link at the MCP approval page", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+
+        for (const peerLink of [false, true]) {
+          const refused = yield* Effect.flip(
+            auth.consumeMcpApprovalCode(link.credential, "approval-required", peerLink),
+          );
+          expect(refused._tag).toBe("ServerAuthMcpApprovalCodeError");
+        }
+
+        const browser = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        expect(browser.response.collaborator?.id).toBe(bob);
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("signs a collaborator's full-access Peer Link in without settings:write", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const code = yield* auth.issuePairingCredential({
+          collaboratorId: bob,
+          access: "full-access",
+          purpose: "peer-link",
+        });
+        const approved = yield* auth.consumeMcpApprovalCode(code.credential, "full-access", true);
+        expect(approved).toEqual({
+          access: "full-access",
+          principal: { kind: "collaborator", collaboratorId: bob },
+        });
+
+        const issued = yield* auth.issueMcpClientSession({
+          principal: approved.principal,
+          label: "T3 Code · Bob's laptop",
+          access: approved.access,
+          peerLink: true,
+          client: { deviceType: "bot" },
+        });
+        expect(issued.scopes).toEqual(collaboratorMcpClientScopes("full-access"));
+        expect(issued.scopes).not.toContain(AuthSettingsWriteScope);
+        const client = yield* auth.authenticateMcpClient(bearer(issued.token));
+        expect(client.collaboratorId).toBe(bob);
+        expect(client.access).toBe("full-access");
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("holds a collaborator's agent to its ceiling as it stands on each request", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        yield* addBob();
+        const issued = yield* auth.issueMcpClientSession({
+          principal: { kind: "collaborator", collaboratorId: bob },
+          label: "Bob's agent",
+          access: "full-access",
+          peerLink: true,
+          client: { deviceType: "bot" },
+        });
+        expect((yield* auth.authenticateMcpClient(bearer(issued.token))).access).toBe(
+          "full-access",
+        );
+        yield* repository.update({
+          id: bob,
+          runtimeModeCeiling: "auto-accept-edits",
+          updatedAt: "2026-12-03T00:00:00.000Z",
+        });
+        expect((yield* auth.authenticateMcpClient(bearer(issued.token))).access).toBe(
+          "auto-accept-edits",
+        );
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("refuses an agent approval code and an unknown or revoked collaborator", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const unknown = yield* Effect.flip(auth.issuePairingCredential({ collaboratorId: bob }));
+        expect(unknown).toMatchObject({
+          _tag: "ServerAuthCollaboratorPairingError",
+          reason: "not_found",
+        });
+        yield* addBob();
+        const approval = yield* Effect.flip(
+          auth.issuePairingCredential({ collaboratorId: bob, access: "auto" }),
+        );
+        expect(approval).toMatchObject({ reason: "unsupported" });
+        const nothing = yield* Effect.flip(
+          auth.issuePairingCredential({
+            collaboratorId: bob,
+            collaboratorProfile: "read-only",
+            scopes: ["terminal:operate"],
+          }),
+        );
+        expect(nothing).toMatchObject({ reason: "no_scopes" });
+        yield* revokeBobRow;
+        const revoked = yield* Effect.flip(auth.issuePairingCredential({ collaboratorId: bob }));
+        expect(revoked).toMatchObject({ reason: "revoked" });
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("refuses an RPC socket for a collaborator's client without the capability", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const exchanged = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          link.credential,
+          undefined,
+          requestMetadata,
+          { capabilities: COLLABORATOR_ACCESS_CAPABILITY },
+        );
+        const session = yield* auth.authenticateHttpRequest(bearer(exchanged.access_token));
+        const ticket = Redacted.value((yield* auth.issueWebSocketTicket(session)).ticket);
+        const upgrade = (query: string) =>
+          auth.authenticateWebSocketUpgrade(
+            {
+              url: `/ws?wsTicket=${ticket}${query}`,
+              cookies: {},
+              headers: { host: "127.0.0.1" },
+            } as never,
+            "rpc",
+          );
+
+        const outdated = yield* Effect.flip(upgrade(""));
+        expect(outdated._tag).toBe("ServerAuthInvalidCredentialError");
+        const upgraded = yield* upgrade(`&clientCapabilities=${COLLABORATOR_ACCESS_CAPABILITY}`);
+        expect(upgraded.collaboratorId).toBe(bob);
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("ends sessions and unspent links when the collaborator is revoked", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        yield* addBob();
+        const first = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const unspent = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const owner = yield* auth.issuePairingCredential();
+        const browser = yield* auth.createBrowserSession(
+          first.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+
+        expect(yield* auth.revokeByCollaboratorId(bob)).toEqual({ sessions: 1, pairingLinks: 1 });
+        expect((yield* Effect.flip(sessions.verify(browser.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        const spent = yield* Effect.flip(
+          auth.createBrowserSession(
+            unspent.credential,
+            requestMetadata,
+            undefined,
+            COLLABORATOR_ACCESS_CAPABILITY,
+          ),
+        );
+        expect(spent._tag).toBe("ServerAuthInvalidCredentialError");
+        // The owner's own link is untouched.
+        yield* auth.createBrowserSession(owner.credential, requestMetadata);
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+
+    it.effect("refuses a revoked collaborator's links and sessions without a cascade", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const code = yield* auth.issuePairingCredential({
+          collaboratorId: bob,
+          access: "auto",
+          purpose: "peer-link",
+        });
+        const issued = yield* auth.issueMcpClientSession({
+          principal: { kind: "collaborator", collaboratorId: bob },
+          label: "Bob's agent",
+          access: "auto",
+          peerLink: true,
+          client: { deviceType: "bot" },
+        });
+
+        yield* revokeBobRow;
+
+        expect((yield* Effect.flip(sessions.verify(issued.token)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        expect(
+          (yield* Effect.flip(
+            auth.createBrowserSession(
+              link.credential,
+              requestMetadata,
+              undefined,
+              COLLABORATOR_ACCESS_CAPABILITY,
+            ),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+        expect(
+          (yield* Effect.flip(auth.consumeMcpApprovalCode(code.credential, "auto", true)))._tag,
+        ).toBe("ServerAuthMcpApprovalCodeError");
+        expect(
+          (yield* Effect.flip(
+            auth.issueMcpClientSession({
+              principal: { kind: "collaborator", collaboratorId: bob },
+              label: "Bob's agent",
+              access: "auto",
+              peerLink: true,
+              client: { deviceType: "bot" },
+            }),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuth)),
+    );
+  },
+);

@@ -196,6 +196,8 @@ interface PeerLinkRow {
   readonly key_pin_json: string | null;
   readonly pinned_urls_json: string | null;
   readonly pin_key_secret_name: string | null;
+  /** The peer's collaborator this link's session acts as; null when it acts as the peer's owner. */
+  readonly peer_collaborator_id: string | null;
 }
 
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -1035,7 +1037,12 @@ const make = Effect.gen(function* () {
       stored !== undefined && DateTime.isGreaterThan(stored.expiresAt, yield* DateTime.now)
         ? stored
         : undefined;
-    if (keepLinked && current !== undefined) return { link: current, alreadyLinked: true };
+    // A collaborator's link is never kept: the peer may have revoked or re-scoped that
+    // collaborator, and the new code may act as someone else.
+    const keptPrincipal = Option.isSome(row) && row.value.peer_collaborator_id === null;
+    if (keepLinked && current !== undefined && keptPrincipal) {
+      return { link: current, alreadyLinked: true };
+    }
     if (
       input.expectedEnvironmentId === undefined &&
       current !== undefined &&
@@ -1119,11 +1126,13 @@ const make = Effect.gen(function* () {
       yield* sql`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
-          last_reached_at, last_error, fenced, key_pin_json, pinned_urls_json, pin_key_secret_name
+          last_reached_at, last_error, fenced, key_pin_json, pinned_urls_json, pin_key_secret_name,
+          peer_collaborator_id
         ) VALUES (
           ${linked.environmentId}, ${secretName}, ${linked.label}, ${urlsJson}, ${linked.access},
           ${DateTime.formatIso(linked.linkedAt)}, ${DateTime.formatIso(linked.expiresAt)},
-          ${DateTime.formatIso(now)}, NULL, 1, ${keyPinJson}, ${pinnedUrlsJson}, ${pinKeySecretName}
+          ${DateTime.formatIso(now)}, NULL, 1, ${keyPinJson}, ${pinnedUrlsJson}, ${pinKeySecretName},
+          ${issued.collaborator_id ?? null}
         )
         ON CONFLICT (environment_id) DO UPDATE SET
           secret_name = excluded.secret_name,
@@ -1137,7 +1146,8 @@ const make = Effect.gen(function* () {
           last_error = NULL,
           key_pin_json = excluded.key_pin_json,
           pinned_urls_json = excluded.pinned_urls_json,
-          pin_key_secret_name = excluded.pin_key_secret_name
+          pin_key_secret_name = excluded.pin_key_secret_name,
+          peer_collaborator_id = excluded.peer_collaborator_id
       `.pipe(Effect.catch(failStorage));
       return previous;
     }).pipe(

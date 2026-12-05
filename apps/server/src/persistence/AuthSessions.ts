@@ -11,6 +11,7 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   AuthSessionId,
+  CollaboratorId,
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
@@ -40,7 +41,10 @@ export const AuthSessionRecord = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  /** Also set once the session's collaborator is revoked. */
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  /** Null for the owner's sessions. */
+  collaboratorId: Schema.NullOr(CollaboratorId),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -53,6 +57,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  collaboratorId: Schema.optionalKey(CollaboratorId),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -102,6 +107,13 @@ export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
 
+export const RevokeAuthSessionsByCollaboratorInput = Schema.Struct({
+  collaboratorId: CollaboratorId,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeAuthSessionsByCollaboratorInput =
+  typeof RevokeAuthSessionsByCollaboratorInput.Type;
+
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
   lastConnectedAt: Schema.DateTimeUtcFromString,
@@ -145,6 +157,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    readonly revokeByCollaborator: (
+      input: RevokeAuthSessionsByCollaboratorInput,
+    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
   }
 >()("t3/persistence/AuthSessions/AuthSessionRepository") {}
 
@@ -163,6 +178,7 @@ const AuthSessionDbRow = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  collaboratorId: Schema.NullOr(CollaboratorId),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -180,6 +196,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   expiresAt: Schema.Unknown,
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
+  collaboratorId: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -202,6 +219,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     expiresAt: row.expiresAt,
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
+    collaboratorId: row.collaboratorId,
   };
 }
 
@@ -243,7 +261,8 @@ export const make = Effect.gen(function* () {
           issued_at,
           expires_at,
           revoked_at,
-          proof_key_thumbprint
+          proof_key_thumbprint,
+          collaborator_id
         )
         VALUES (
           ${input.sessionId},
@@ -259,7 +278,8 @@ export const make = Effect.gen(function* () {
           ${input.issuedAt},
           ${input.expiresAt},
           NULL,
-          ${input.proofKeyThumbprint ?? null}
+          ${input.proofKeyThumbprint ?? null},
+          ${input.collaboratorId ?? null}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
       `,
@@ -267,29 +287,47 @@ export const make = Effect.gen(function* () {
   const createSessionRow = insertSessionRow(false);
   const createSessionRowIfAbsent = insertSessionRow(true);
 
+  // A session lives only while its collaborator does, whatever revoked that collaborator.
+  const collaboratorActive = sql`(
+    auth_sessions.collaborator_id IS NULL
+    OR EXISTS (
+      SELECT 1 FROM collaborators
+      WHERE collaborators.id = auth_sessions.collaborator_id AND collaborators.revoked_at IS NULL
+    )
+  )`;
+  const selectSessions = sql`
+    SELECT
+      auth_sessions.session_id AS "sessionId",
+      auth_sessions.subject AS "subject",
+      auth_sessions.scopes AS "scopes",
+      auth_sessions.method AS "method",
+      auth_sessions.client_label AS "clientLabel",
+      auth_sessions.client_ip_address AS "clientIpAddress",
+      auth_sessions.client_user_agent AS "clientUserAgent",
+      auth_sessions.client_device_type AS "clientDeviceType",
+      auth_sessions.client_os AS "clientOs",
+      auth_sessions.client_browser AS "clientBrowser",
+      auth_sessions.issued_at AS "issuedAt",
+      auth_sessions.expires_at AS "expiresAt",
+      auth_sessions.last_connected_at AS "lastConnectedAt",
+      COALESCE(
+        auth_sessions.revoked_at,
+        collaborators.revoked_at,
+        CASE
+          WHEN auth_sessions.collaborator_id IS NOT NULL AND collaborators.id IS NULL
+          THEN auth_sessions.issued_at
+        END
+      ) AS "revokedAt",
+      auth_sessions.collaborator_id AS "collaboratorId"
+    FROM auth_sessions
+    LEFT JOIN collaborators ON collaborators.id = auth_sessions.collaborator_id
+  `;
+
   const getSessionRowById = SqlSchema.findOneOption({
     Request: GetAuthSessionByIdInput,
     Result: AuthSessionRawDbRow,
     execute: ({ sessionId }) =>
-      sql`
-        SELECT
-          session_id AS "sessionId",
-          subject AS "subject",
-          scopes AS "scopes",
-          method AS "method",
-          client_label AS "clientLabel",
-          client_ip_address AS "clientIpAddress",
-          client_user_agent AS "clientUserAgent",
-          client_device_type AS "clientDeviceType",
-          client_os AS "clientOs",
-          client_browser AS "clientBrowser",
-          issued_at AS "issuedAt",
-          expires_at AS "expiresAt",
-          last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
-        FROM auth_sessions
-        WHERE session_id = ${sessionId}
-      `,
+      sql`${selectSessions} WHERE auth_sessions.session_id = ${sessionId}`,
   });
 
   const revokeActiveSessionsForReplacement = SqlSchema.findAll({
@@ -316,25 +354,14 @@ export const make = Effect.gen(function* () {
     Result: AuthSessionRawDbRow,
     execute: ({ now, connectedSessionIds = [] }) =>
       sql`
-        SELECT
-          session_id AS "sessionId",
-          subject AS "subject",
-          scopes AS "scopes",
-          method AS "method",
-          client_label AS "clientLabel",
-          client_ip_address AS "clientIpAddress",
-          client_user_agent AS "clientUserAgent",
-          client_device_type AS "clientDeviceType",
-          client_os AS "clientOs",
-          client_browser AS "clientBrowser",
-          issued_at AS "issuedAt",
-          expires_at AS "expiresAt",
-          last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
-        FROM auth_sessions
-        WHERE revoked_at IS NULL
-          AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
-        ORDER BY issued_at DESC, session_id DESC
+        ${selectSessions}
+        WHERE auth_sessions.revoked_at IS NULL
+          AND ${collaboratorActive}
+          AND (
+            auth_sessions.expires_at > ${now}
+            OR ${sql.in("auth_sessions.session_id", connectedSessionIds)}
+          )
+        ORDER BY auth_sessions.issued_at DESC, auth_sessions.session_id DESC
       `,
   });
 
@@ -371,6 +398,7 @@ export const make = Effect.gen(function* () {
         SET expires_at = ${expiresAt}
         WHERE session_id = ${sessionId}
           AND revoked_at IS NULL
+          AND ${collaboratorActive}
           AND expires_at > ${now}
           AND (${onlyIfExpiresBy ?? null} IS NULL OR expires_at <= ${onlyIfExpiresBy ?? null})
         RETURNING session_id AS "sessionId"
@@ -397,6 +425,19 @@ export const make = Effect.gen(function* () {
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
         WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND revoked_at IS NULL
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
+  const revokeByCollaboratorRows = SqlSchema.findAll({
+    Request: RevokeAuthSessionsByCollaboratorInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ collaboratorId, revokedAt }) =>
+      sql`
+        UPDATE auth_sessions
+        SET revoked_at = ${revokedAt}
+        WHERE collaborator_id = ${collaboratorId}
           AND revoked_at IS NULL
         RETURNING session_id AS "sessionId"
       `,
@@ -586,6 +627,17 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
+  const revokeByCollaborator: AuthSessionRepository["Service"]["revokeByCollaborator"] = (input) =>
+    revokeByCollaboratorRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.revokeByCollaborator:query",
+          "AuthSessionRepository.revokeByCollaborator:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.map((row) => row.sessionId)),
+    );
+
   return {
     create,
     createReplacingActive,
@@ -598,6 +650,7 @@ export const make = Effect.gen(function* () {
     setLastConnectedAt,
     getProofKeyThumbprint,
     revokeByProofKey,
+    revokeByCollaborator,
   } satisfies AuthSessionRepository["Service"];
 });
 

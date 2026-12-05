@@ -536,6 +536,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const day = 24 * 60 * 60 * 1000;
         const issue = (peerLink: boolean) =>
           serverAuth.issueMcpClientSession({
+            principal: SessionStore.OWNER_PRINCIPAL,
             label: peerLink ? "T3 Code · A" : "ChatGPT",
             access: "auto",
             peerLink,
@@ -716,7 +717,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
         expect(
           yield* serverAuth.consumeMcpApprovalCode(pairing.credential, "approval-required", true),
-        ).toBe("approval-required");
+        ).toEqual({ access: "approval-required", principal: SessionStore.OWNER_PRINCIPAL });
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
@@ -751,7 +752,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           makeCookieRequest(sessions.cookieName, browser.sessionToken),
         );
         const staleSessions = yield* Effect.forEach([1, 2, 3], () =>
-          sessions.issue({ subject: "desktop-bootstrap", method: "bearer-access-token" }),
+          sessions.issue({
+            principal: SessionStore.OWNER_PRINCIPAL,
+            subject: "desktop-bootstrap",
+            method: "bearer-access-token",
+          }),
         );
         const pairing = yield* serverAuth.issuePairingCredential();
         const paired = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(

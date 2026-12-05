@@ -875,6 +875,8 @@ export const AuthMcpTokenResult = Schema.Struct({
   scope: Schema.String,
   /** 256-bit base64url key issued once on direct TLS pairing to authenticate later cert changes. */
   pinKey: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Set when the token acts as one of the issuing host's collaborators. */
+  collaborator_id: Schema.optionalKey(CollaboratorId),
 });
 export type AuthMcpTokenResult = typeof AuthMcpTokenResult.Type;
 

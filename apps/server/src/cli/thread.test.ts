@@ -49,6 +49,7 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
           sessionId: AuthSessionId.make("test-session"),
           token: "synthetic-token",
           expiresAt,
+          scopes: [],
         })),
       revokeSession: () => Effect.succeed(true),
     }),
