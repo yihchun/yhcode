@@ -783,15 +783,20 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         input.collaborator?.target.kind === "project_root"
           ? input.collaborator.target.rootPath
           : undefined;
+      // The grant's root is canonical, so the path is held to it after its links.
+      const canonicalRequest =
+        grantRoot !== undefined &&
+        path.isAbsolute(input.resource.path) &&
+        !isWithinRoot(path, input.resource.path, workspaceRoot)
+          ? yield* canonicalPath(input.resource.path).pipe(Effect.option)
+          : Option.none();
+      const fromGrantRoot =
+        grantRoot !== undefined &&
+        Option.isSome(canonicalRequest) &&
+        isWithinRoot(path, canonicalRequest.value, grantRoot);
       const finalized = yield* finalizeWorkspaceFileAsset({
-        workspaceRoot:
-          grantRoot !== undefined &&
-          path.isAbsolute(input.resource.path) &&
-          !isWithinRoot(path, input.resource.path, workspaceRoot) &&
-          isWithinRoot(path, input.resource.path, grantRoot)
-            ? grantRoot
-            : workspaceRoot,
-        requestedPath: input.resource.path,
+        workspaceRoot: fromGrantRoot ? grantRoot : workspaceRoot,
+        requestedPath: fromGrantRoot ? canonicalRequest.value : input.resource.path,
         resource: input.resource,
         expiresAt,
       });

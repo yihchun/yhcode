@@ -62,7 +62,9 @@ builds on.
 ([filesystem boundary](./04_environment-auth.md#the-environment-is-the-filesystem-boundary)). A
 collaborator's reads stay inside the roots of the threads shared with them. Signed asset URLs are
 normally checked only at mint time; a URL minted for a collaborator carries their grant and is
-checked again on every use.
+checked again on every use. A known gap: a thread's checkpoint `files` lists (paths and line
+counts) still reach a collaborator whose share is a subfolder of a larger repository, although its
+diffs do not.
 
 An attachment is signed for a collaborator only with the thread that shows it, matched against
 everything that thread displays, a fork's inherited history included. Clients build every

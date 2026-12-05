@@ -2692,10 +2692,12 @@ export const layerWsRpc = (
           const root = yield* Effect.option(gitWorkflow.repositoryRoot(cwd));
           const reviewable = Option.isNone(root)
             ? false
-            : root.value === null ||
-              (yield* withCollaboration(repositoryReviewable(collaboratorId, root.value)).pipe(
-                Effect.orElseSucceed(() => false),
-              ));
+            : root.value === null
+              ? // No repository to be larger than the folder, which must still be shared.
+                typeof (yield* collaboratorReadRoot(cwd)) === "string"
+              : yield* withCollaboration(repositoryReviewable(collaboratorId, root.value)).pipe(
+                  Effect.orElseSucceed(() => false),
+                );
           if (!reviewable) {
             return yield* new VcsRepositoryDetectionError({
               operation,

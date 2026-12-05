@@ -1622,6 +1622,22 @@ describe("AssetAccess", () => {
         "AssetWorkspacePathValidationError",
       );
       expect((yield* issue().pipe(Effect.flip))._tag).toBe("AssetWorkspacePathValidationError");
+
+      // Named through a link to the project, the page is still in the grant's canonical root.
+      const linked = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-workspace-collaborator-link-" }),
+        "project",
+      );
+      yield* fs.symlink(root, linked);
+      yield* issueAssetUrl({
+        resource: {
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: path.join(linked, "docs", "preview.html"),
+        },
+        workspaceRoot: path.join(linked, ".worktrees", "wt1"),
+        collaborator: grant(root),
+      });
     }).pipe(Effect.provide(layerTest)),
   );
 
