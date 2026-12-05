@@ -1,0 +1,531 @@
+// A collaborator session end to end: a real `t3 serve` process on a temp home, paired and driven
+// over its real HTTP and WebSocket transports, as a collaborator's own client would.
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import { assert, it } from "@effect/vitest";
+import {
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  COLLABORATOR_ACCESS_CAPABILITY,
+  COLLABORATOR_WS_METHODS,
+  type CollaboratorAccessLevel,
+  type CollaboratorId,
+  CommandId,
+  MessageId,
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  type OrchestrationV2ShellStreamItem,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  WS_METHODS,
+  WsRpcGroup,
+} from "@t3tools/contracts";
+import * as NetService from "@t3tools/shared/Net";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Socket } from "effect/socket";
+
+const SERVER_BIN = new URL("../src/bin.ts", import.meta.url);
+// Codex is a command that only fails and every other provider is off: nothing here reaches a model.
+const PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
+
+interface Server {
+  readonly origin: string;
+  /** The one-time owner pairing code `t3 serve` prints. */
+  readonly ownerCode: string;
+}
+
+/** Starts `t3 serve` in the caller's scope and waits for the pairing details it prints. */
+const startServer = Effect.fn("collaboratorE2e.startServer")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-collaborator-e2e-" });
+  const noModel = path.join(home, "no-model");
+  yield* fs.writeFileString(noModel, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  yield* fs.makeDirectory(path.join(home, "userdata"), { recursive: true });
+  yield* fs.writeFileString(
+    path.join(home, "userdata/settings.json"),
+    JSON.stringify({
+      collaboratorSharingEnabled: true,
+      ownerDisplayName: "Host Owner",
+      providerInstances: Object.fromEntries(
+        PROVIDERS.map((driver) => [
+          driver,
+          driver === "codex"
+            ? { driver, enabled: true, config: { binaryPath: noModel } }
+            : { driver, enabled: false },
+        ]),
+      ),
+    }),
+  );
+  const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
+  const hostEnvironment = yield* HostProcess.Environment;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      yield* HostProcess.ExecutablePath,
+      [
+        yield* path.fromFileUrl(SERVER_BIN),
+        "serve",
+        "--base-dir",
+        home,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+      ],
+      {
+        cwd: home,
+        // Only what a fresh machine has: nothing of the T3 Code session running this test.
+        env: {
+          PATH: hostEnvironment.PATH,
+          HOME: home,
+          T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+        },
+        extendEnv: false,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "inherit",
+        forceKillAfter: "5 seconds",
+      },
+    ),
+  );
+  const ready = yield* Deferred.make<Server>();
+  yield* child.stdout.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.runForEach((line) => {
+      const pairing = /^Pairing URL: (https?:\/\/[^/]+)\/pair#token=(\S+)$/.exec(line.trim());
+      return pairing === null
+        ? Effect.void
+        : Deferred.succeed(ready, { origin: pairing[1]!, ownerCode: pairing[2]! });
+    }),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  const server = yield* Effect.raceFirst(
+    Deferred.await(ready),
+    child.exitCode.pipe(
+      Effect.flatMap((code) => Effect.die(`t3 serve exited with ${code} before it was ready`)),
+    ),
+  );
+  return { ...server, home };
+});
+
+const http = Effect.fn("collaboratorE2e.http")(function* <Body = unknown>(
+  origin: string,
+  method: "GET" | "POST",
+  route: string,
+  options: {
+    readonly bearer?: string;
+    readonly json?: unknown;
+    readonly form?: Readonly<Record<string, string>>;
+  } = {},
+) {
+  const client = yield* HttpClient.HttpClient;
+  let request = HttpClientRequest.make(method)(`${origin}${route}`).pipe(
+    HttpClientRequest.setHeader(
+      ORCHESTRATION_PROTOCOL_HEADER,
+      String(ORCHESTRATION_PROTOCOL_VERSION),
+    ),
+  );
+  if (options.bearer !== undefined)
+    request = HttpClientRequest.bearerToken(request, options.bearer);
+  if (options.json !== undefined) request = HttpClientRequest.bodyJsonUnsafe(request, options.json);
+  if (options.form !== undefined) request = HttpClientRequest.bodyUrlParams(request, options.form);
+  const response = yield* client.execute(request);
+  const text = yield* response.text;
+  // Each caller names the fields it reads; a missing one fails its assertion.
+  return { status: response.status, body: (text === "" ? {} : JSON.parse(text)) as Partial<Body> };
+});
+
+/** Redeems a pairing code the way a client does and returns its bearer token. */
+const redeem = Effect.fn("collaboratorE2e.redeem")(function* (
+  origin: string,
+  code: string,
+  capabilities?: string,
+) {
+  return yield* http<{
+    readonly access_token: string;
+    readonly collaborator: { readonly id: string };
+  }>(origin, "POST", "/oauth/token", {
+    form: {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token: code,
+      subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      ...(capabilities === undefined ? {} : { capabilities }),
+    },
+  });
+});
+
+const mintTicket = Effect.fn("collaboratorE2e.mintTicket")(function* (
+  origin: string,
+  bearer: string,
+) {
+  const response = yield* http<{ readonly ticket: string }>(
+    origin,
+    "POST",
+    "/api/auth/websocket-ticket",
+    { bearer },
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return String(response.body.ticket);
+});
+
+const socketUrl = (origin: string, ticket: string, collaborator: boolean) => {
+  const url = new URL("/ws", origin.replace(/^http/, "ws"));
+  url.searchParams.set("orchestrationProtocol", String(ORCHESTRATION_PROTOCOL_VERSION));
+  url.searchParams.set("wsTicket", ticket);
+  if (collaborator) {
+    url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, COLLABORATOR_ACCESS_CAPABILITY);
+  }
+  return url.toString();
+};
+
+/** The typed socket client, built into the caller's scope so it closes with it. */
+const connect = Effect.fn("collaboratorE2e.connect")(function* (
+  origin: string,
+  bearer: string,
+  collaborator: boolean,
+) {
+  const ticket = yield* mintTicket(origin, bearer);
+  const protocol = yield* Layer.build(
+    RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(Socket.layerWebSocket(socketUrl(origin, ticket, collaborator))),
+      Layer.provide(RpcSerialization.layerJson),
+      Layer.provide(NodeWS.layerWebSocketConstructor),
+    ),
+  );
+  return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
+});
+
+/** Whether the server accepts this socket upgrade; it refuses with an HTTP error before upgrading. */
+const upgradeAccepted = (url: string) =>
+  Effect.callback<boolean>((resume) => {
+    const socket = new globalThis.WebSocket(url);
+    socket.addEventListener("open", () => {
+      socket.close();
+      resume(Effect.succeed(true));
+    });
+    socket.addEventListener("error", () => resume(Effect.succeed(false)));
+    return Effect.sync(() => socket.close());
+  });
+
+/** Collects a stream's items into a queue from a scoped fiber; the queue fails as the stream does. */
+const collect = <A, E>(stream: Stream.Stream<A, E>) =>
+  Effect.gen(function* () {
+    const items = yield* Queue.unbounded<A, E | Cause.Done>();
+    const fiber = yield* stream.pipe(
+      Stream.runForEach((item) => Queue.offer(items, item)),
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit) ? Queue.end(items) : Queue.failCause(items, exit.cause),
+      ),
+      Effect.forkScoped,
+    );
+    return { items, fiber };
+  });
+
+/** Takes items until one matches, returning it. */
+const takeUntil = <A, E>(
+  items: Queue.Dequeue<A, E | Cause.Done>,
+  match: (item: A) => boolean,
+): Effect.Effect<A, E | Cause.Done> =>
+  Queue.take(items).pipe(Effect.filterOrElse(match, () => takeUntil(items, match)));
+
+it.live(
+  "a collaborator pairs, sees only its share, is held to its level, and loses access on unshare and revoke",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { origin, ownerCode, home } = yield* startServer();
+
+      const ownerToken = yield* redeem(origin, ownerCode);
+      assert.equal(ownerToken.status, 200);
+      const owner = String(ownerToken.body.access_token);
+      const ownerRpc = yield* connect(origin, owner, false);
+
+      // One project with a shared thread and a private one.
+      const workspace = path.join(home, "workspace");
+      yield* fs.makeDirectory(workspace);
+      const projectId = ProjectId.make("project-e2e");
+      const created = yield* http(origin, "POST", "/api/projects/mutate", {
+        bearer: owner,
+        json: {
+          type: "project.create",
+          commandId: "cmd-project",
+          projectId,
+          title: "Workspace",
+          workspaceRoot: workspace,
+        },
+      });
+      assert.equal(created.status, 200);
+      let commands = 0;
+      const dispatch = (
+        rpc: typeof ownerRpc,
+        command: Record<string, unknown> & { readonly type: OrchestrationV2Command["type"] },
+      ) =>
+        rpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          commandId: CommandId.make(`cmd-${++commands}`),
+          ...command,
+        } as OrchestrationV2Command);
+      const createThread = (threadId: ThreadId) =>
+        dispatch(ownerRpc, {
+          type: "thread.create",
+          threadId,
+          projectId,
+          title: threadId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1-codex" },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+      const sharedThread = ThreadId.make("thread-shared");
+      const privateThread = ThreadId.make("thread-private");
+      yield* createThread(sharedThread);
+      yield* createThread(privateThread);
+
+      const addCollaborator = Effect.fn("addCollaborator")(function* (
+        name: string,
+        access: CollaboratorAccessLevel,
+      ) {
+        const response = yield* http<{ readonly collaborator: { readonly id: CollaboratorId } }>(
+          origin,
+          "POST",
+          "/api/collaborators",
+          { bearer: owner, json: { name, defaultAccess: access } },
+        );
+        assert.equal(response.status, 200);
+        const collaboratorId = response.body.collaborator!.id;
+        const shared = yield* ownerRpc[COLLABORATOR_WS_METHODS.threadSharesSet]({
+          threadId: sharedThread,
+          collaboratorId,
+          access,
+        });
+        assert.equal(
+          shared.collaboration?.shares.find((share) => share.collaboratorId === collaboratorId)
+            ?.access,
+          access,
+        );
+        // The workspace profile, so refusals below come from the thread's level, not the scopes.
+        const pairing = yield* http<{ readonly credential: string }>(
+          origin,
+          "POST",
+          "/api/auth/pairing-token",
+          { bearer: owner, json: { collaboratorId, collaboratorProfile: "workspace" } },
+        );
+        assert.equal(pairing.status, 200);
+        const code = String(pairing.body.credential);
+        // A client that cannot show collaborator access is refused without spending the code.
+        assert.equal((yield* redeem(origin, code)).status, 401);
+        const token = yield* redeem(origin, code, COLLABORATOR_ACCESS_CAPABILITY);
+        assert.equal(token.status, 200);
+        assert.equal(token.body.collaborator?.id, collaboratorId);
+        return { collaboratorId, bearer: String(token.body.access_token) };
+      });
+
+      const reader = yield* addCollaborator("Ada Reader", "read");
+      const readerRpc = yield* connect(origin, reader.bearer, true);
+      const readerShell = yield* collect(
+        readerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({ requestCompletionMarker: true }),
+      );
+      const snapshot = yield* takeUntil(readerShell.items, (item) => item.kind === "snapshot");
+      assert(snapshot.kind === "snapshot");
+      assert.deepEqual(
+        snapshot.snapshot.threads.map((thread) => [thread.id, thread.threadAccess]),
+        [[sharedThread, "read"]],
+      );
+      yield* takeUntil(readerShell.items, (item) => item.kind === "synchronized");
+
+      // The HTTP API refuses owner endpoints and scopes the ones it allows.
+      const adminRead = yield* http<{ readonly code: string }>(
+        origin,
+        "GET",
+        "/api/collaborators",
+        {
+          bearer: reader.bearer,
+        },
+      );
+      assert.equal(adminRead.status, 403);
+      assert.equal(adminRead.body.code, "collaborator_forbidden");
+      const httpShell = yield* http<{ readonly threads: ReadonlyArray<{ readonly id: string }> }>(
+        origin,
+        "GET",
+        "/api/orchestration/shell",
+        { bearer: reader.bearer },
+      );
+      assert.equal(httpShell.status, 200);
+      assert.deepEqual(
+        httpShell.body.threads?.map((thread) => thread.id),
+        [sharedThread],
+      );
+
+      const refusals = yield* Effect.all({
+        turn: dispatch(readerRpc, {
+          type: "message.dispatch",
+          threadId: sharedThread,
+          messageId: MessageId.make("message-reader"),
+          text: "run something",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        }).pipe(Effect.exit),
+        terminal: readerRpc[WS_METHODS.terminalOpen]({
+          threadId: sharedThread,
+          terminalId: "term-reader",
+          cwd: workspace,
+        }).pipe(Effect.exit),
+        fileWrite: readerRpc[WS_METHODS.projectsWriteFile]({
+          cwd: workspace,
+          relativePath: "owned.txt",
+          contents: "written by a reader",
+        }).pipe(Effect.exit),
+        git: readerRpc[WS_METHODS.vcsCreateRef]({
+          cwd: workspace,
+          refName: "reader-branch",
+          switchRef: true,
+        }).pipe(Effect.exit),
+        privateThread: readerRpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+          threadId: privateThread,
+        }).pipe(Effect.exit),
+      });
+      // The thread's level refuses each, not the session's scopes or a malformed request.
+      assert.deepEqual(
+        Object.fromEntries(
+          Object.entries(refusals).map(([name, exit]: [string, Exit.Exit<unknown, unknown>]) => [
+            name,
+            Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : "allowed",
+          ]),
+        ),
+        {
+          turn: "You do not have access to do that on this thread.",
+          terminal: "Your access to this thread does not allow that.",
+          fileWrite: "That folder is not a workspace you can change.",
+          git: "That folder is not a workspace you can change.",
+          privateThread: "That thread does not exist or is not shared with you.",
+        },
+      );
+      assert.isFalse(yield* fs.exists(path.join(workspace, "owned.txt")));
+
+      const writer = yield* addCollaborator("Grace Writer", "write_content");
+      const writerRpc = yield* connect(origin, writer.bearer, true);
+      const writerShell = yield* collect(
+        writerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({ requestCompletionMarker: true }),
+      );
+      yield* takeUntil(writerShell.items, (item) => item.kind === "synchronized");
+      yield* dispatch(writerRpc, {
+        type: "message.dispatch",
+        threadId: sharedThread,
+        messageId: MessageId.make("message-writer"),
+        text: "please look at this",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+        // A client cannot name its own author; the server stamps it.
+        author: { kind: "owner", name: "Host Owner", initials: "HO", via: "client" },
+      });
+      const projection = yield* ownerRpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+        threadId: sharedThread,
+      });
+      const sent = projection.messages.find((message) => message.id === "message-writer");
+      assert.deepEqual(sent?.author, {
+        kind: "collaborator",
+        collaboratorId: writer.collaboratorId,
+        name: "Grace Writer",
+        initials: "GW",
+        via: "client",
+      });
+
+      // Unsharing ends the reader's thread view, drops the thread from its shell, and stops its
+      // old cursor resuming.
+      const readerThread = yield* collect(
+        readerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({ threadId: sharedThread }),
+      );
+      yield* Queue.take(readerThread.items);
+      // The rows a client holds now. Adding the writer moved the directory version, so the first
+      // snapshot's cursor would already be refused for that.
+      const held = yield* readerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({}).pipe(
+        Stream.runHead,
+        Effect.scoped,
+      );
+      assert(held._tag === "Some" && held.value.kind === "snapshot");
+      const { snapshotSequence: cursor, collaboratorDirectoryVersion } = held.value.snapshot;
+      const resume = () =>
+        readerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({
+          afterSequence: cursor,
+          httpSnapshotFallback: true,
+          requestCompletionMarker: true,
+          ...(collaboratorDirectoryVersion === undefined ? {} : { collaboratorDirectoryVersion }),
+        }).pipe(
+          // A refused cursor answers `snapshot-required` at once; an accepted one synchronizes.
+          Stream.map((item) => item.kind),
+          Stream.filter((kind) => kind === "synchronized" || kind === "snapshot-required"),
+          Stream.runHead,
+          Effect.scoped,
+        );
+      // Before the unshare the cursor resumes, so the refusal after it is the watermark's.
+      assert.deepEqual(yield* resume(), Option.some("synchronized"));
+      yield* ownerRpc[COLLABORATOR_WS_METHODS.threadSharesRemove]({
+        threadId: sharedThread,
+        collaboratorId: reader.collaboratorId,
+      });
+      const removal = yield* takeUntil(
+        readerShell.items,
+        (item: OrchestrationV2ShellStreamItem) => item.kind === "visibility.delta",
+      );
+      assert(removal.kind === "visibility.delta");
+      assert.deepEqual(removal.removeThreadIds, [sharedThread]);
+      assert.isTrue(Exit.isFailure(yield* Fiber.await(readerThread.fiber)));
+      assert.deepEqual(yield* resume(), Option.some("snapshot-required"));
+
+      // Revoking ends the writer's streams, and its credentials stop working everywhere.
+      const staleTicket = yield* mintTicket(origin, writer.bearer);
+      const revoked = yield* http(origin, "POST", "/api/collaborators/revoke", {
+        bearer: owner,
+        json: { collaboratorId: writer.collaboratorId },
+      });
+      assert.equal(revoked.status, 200);
+      assert.isTrue(Exit.isFailure(yield* Fiber.await(writerShell.fiber)));
+      const session = yield* http<{ readonly authenticated: boolean }>(
+        origin,
+        "GET",
+        "/api/auth/session",
+        { bearer: writer.bearer },
+      );
+      assert.notEqual(session.body.authenticated, true);
+      assert.equal(
+        (yield* http(origin, "POST", "/api/auth/websocket-ticket", { bearer: writer.bearer }))
+          .status,
+        401,
+      );
+      assert.equal(
+        (yield* http(origin, "GET", "/api/orchestration/shell", { bearer: writer.bearer })).status,
+        401,
+      );
+      assert.isFalse(yield* upgradeAccepted(socketUrl(origin, staleTicket, true)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
+    ),
+);

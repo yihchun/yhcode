@@ -326,7 +326,7 @@ export const layerAuthenticatedAuth = Layer.effect(
           session.collaboratorId !== undefined &&
           !(yield* collaboratorMayCall(
             session.collaboratorId,
-            `${group.identifier}.${endpoint.name}`,
+            `${group.identifier}.${endpoint.identifier}`,
           ))
         ) {
           return collaboratorHttpRefusal;

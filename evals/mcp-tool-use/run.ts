@@ -389,6 +389,8 @@ export const McpToolUseCase = Schema.Struct({
   prompt: Schema.String,
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
+  /** Who sent `prompt` on a shared thread. T3 prefixes its sender note, as it does for the provider. */
+  promptAuthor: Schema.optional(Contracts.MessageAuthorAttribution),
   expect: McpToolUseExpect,
   /**
    * The checks for `--arm raw`, when its right outcome differs, as when only T3 can watch a PR.
@@ -1271,8 +1273,15 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const sentText =
+    testCase.promptAuthor === undefined
+      ? userText
+      : Contracts.withMessageSenderNote(
+          { createdBy: "user", creationSource: "web", author: testCase.promptAuthor },
+          userText,
+        );
   const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+    sideChatContext === undefined ? sentText : withInlineContext(sideChatContext, sentText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
