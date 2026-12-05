@@ -1,4 +1,9 @@
-import type { OrchestrationV2FileChangeDetail, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type {
+  OrchestrationV2FileChangeDetail,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+  ThreadId,
+} from "@t3tools/contracts";
 import { turnItemHasDetail } from "@t3tools/client-runtime/work-log/item-detail";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 
@@ -81,4 +86,28 @@ export function inspectorHasDetail(item: OrchestrationV2TurnItem): boolean {
   return item.type === "file_search"
     ? Boolean(item.results?.length) || fileSearchInspectorShowsPattern(item)
     : turnItemHasDetail(item);
+}
+
+/**
+ * The thread an inspector reads through, and whether it streams a command's output. A fork's
+ * inherited row is read through the fork, since its collaborator may not hold the source thread;
+ * guest and linked views (`sourceStreamsOutput` set) read through their own source.
+ */
+export function inspectorThreadReads(input: {
+  readonly environmentStreamsOutput: boolean;
+  readonly sourceStreamsOutput: boolean | undefined;
+  readonly conversationThreadId: ThreadId | undefined;
+  readonly projectedItem: Pick<OrchestrationV2ProjectedTurnItem, "item" | "sourceThreadId">;
+}): { readonly threadId: ThreadId; readonly streamsOutput: boolean } {
+  const { sourceThreadId } = input.projectedItem;
+  const threadId =
+    input.sourceStreamsOutput === undefined
+      ? (input.conversationThreadId ?? sourceThreadId)
+      : sourceThreadId;
+  const streams =
+    input.sourceStreamsOutput ?? (input.environmentStreamsOutput && threadId === sourceThreadId);
+  return {
+    threadId,
+    streamsOutput: streams && input.projectedItem.item.type === "command_execution",
+  };
 }

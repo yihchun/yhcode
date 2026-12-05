@@ -997,9 +997,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         })
       : NOT_SIGNED_IN,
   );
+  // A fork's inherited row is read through the fork: its collaborator may not hold the source.
   const streamsOutput =
     useCommandOutputStreaming(props.environmentId) &&
-    row.projectedItem.item.type === "command_execution";
+    row.projectedItem.item.type === "command_execution" &&
+    (shownThreadId === null || shownThreadId === row.projectedItem.sourceThreadId);
   const fetchedDetail = useTurnItemDetail(
     expanded && row.fetchesDetail && !streamsOutput
       ? { environmentId: props.environmentId, row: row.projectedItem, shownThreadId }

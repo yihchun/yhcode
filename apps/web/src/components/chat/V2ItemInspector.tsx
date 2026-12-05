@@ -40,7 +40,11 @@ import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import type { TurnItemSource } from "./timelineRowContext";
-import { fileChangeInspectorPaths, fileSearchInspectorShowsPattern } from "./V2ItemInspector.logic";
+import {
+  fileChangeInspectorPaths,
+  fileSearchInspectorShowsPattern,
+  inspectorThreadReads,
+} from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
@@ -329,11 +333,13 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
   const gt = useGT();
   // Command rows stream their output, including the final output, from the server.
   const environmentStreamsOutput = useCommandOutputStreaming(props.environmentId);
-  const streamsOutput =
-    (props.source === undefined
-      ? environmentStreamsOutput
-      : props.source.commandOutput !== undefined) &&
-    props.projectedItem.item.type === "command_execution";
+  const { threadId, streamsOutput } = inspectorThreadReads({
+    environmentStreamsOutput,
+    sourceStreamsOutput:
+      props.source === undefined ? undefined : props.source.commandOutput !== undefined,
+    conversationThreadId: props.conversationThreadId,
+    projectedItem: props.projectedItem,
+  });
   const fetched = useFetchedTurnItem(
     props.projectedItem,
     props.environmentId,
@@ -355,10 +361,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           <ChatMarkdown
             text={item.text}
             cwd={props.cwd}
-            threadRef={{
-              environmentId: props.environmentId,
-              threadId: props.projectedItem.sourceThreadId,
-            }}
+            threadRef={{ environmentId: props.environmentId, threadId }}
             lineBreaks
           />
         </div>
@@ -461,10 +464,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
                 {safeHref ? (
                   <WebSearchResultLink
                     href={safeHref}
-                    threadRef={{
-                      environmentId: props.environmentId,
-                      threadId: props.projectedItem.sourceThreadId,
-                    }}
+                    threadRef={{ environmentId: props.environmentId, threadId }}
                   >
                     {result.title ?? result.url}
                   </WebSearchResultLink>
