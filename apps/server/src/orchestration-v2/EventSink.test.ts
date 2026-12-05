@@ -254,14 +254,18 @@ it.effect("gives a subagent its parent's MCP fence and indexes only shared threa
   }).pipe(Effect.provide(layerWithStores)),
 );
 
-it.effect("tells sharers a subagent inherits from when its worktree moves", () =>
+it.effect("tells sharers a subagent inherits from when it or its project folder moves", () =>
   Effect.gen(function* () {
     const announced = yield* Ref.make<ReadonlyArray<readonly [ThreadId, ReadonlyArray<string>]>>(
       [],
     );
     const bob = CollaboratorId.make("collab:bob");
+    const carol = CollaboratorId.make("collab:carol");
     const collaborators = Layer.mock(CollaboratorService.CollaboratorService)({
       applyThreadCollaboration: () => Effect.void,
+      sharedThreadIds: Effect.succeed(
+        new Set([ThreadId.make("shared-parent"), ThreadId.make("shared-child")]),
+      ),
       announceThreadMoved: (threadId, inheritedBy = []) =>
         Ref.update(announced, (moves) => [...moves, [threadId, inheritedBy] as const]),
     });
@@ -297,11 +301,55 @@ it.effect("tells sharers a subagent inherits from when its worktree moves", () =
           relationshipToParent: "subagent",
         },
       });
+      // A subagent with a share of its own still inherits its parent's sharers.
+      const sharedChild = appThread("shared-child", now, {
+        lineage: child.lineage,
+        collaboration: {
+          kind: "collaboration",
+          shares: [{ collaboratorId: carol, access: "read", grantedAt: iso, updatedAt: iso }],
+        },
+      });
       yield* write("thread.created", parent);
       yield* write("thread.created", child);
+      yield* write("thread.created", sharedChild);
       yield* Ref.set(announced, []);
+      yield* write("thread.metadata-updated", { ...child, title: "Renamed" });
+      assert.deepEqual(yield* Ref.get(announced), []);
       yield* write("thread.metadata-updated", { ...child, worktreePath: "/work/elsewhere" });
-      assert.deepEqual(yield* Ref.get(announced), [[child.id, [bob]]]);
+      yield* write("thread.metadata-updated", { ...sharedChild, worktreePath: "/work/elsewhere" });
+      assert.deepEqual(yield* Ref.get(announced), [
+        [child.id, [bob]],
+        [sharedChild.id, [bob]],
+      ]);
+
+      // A project's folder moving reaches a subagent there whose shared parent is elsewhere.
+      const elsewhere = ProjectId.make("project:elsewhere");
+      const movedChild = appThread("moved-child", now, {
+        projectId: elsewhere,
+        lineage: child.lineage,
+      });
+      yield* write("thread.created", movedChild);
+      yield* Ref.set(announced, []);
+      const commandId = CommandId.make("command:project-root");
+      yield* sink.commitProjectCommand({
+        commandId,
+        projectId: elsewhere,
+        commandType: "project.meta.update",
+        acceptedAt: now,
+        event: {
+          eventId: EventId.make("event:project-root"),
+          aggregateKind: "project",
+          aggregateId: elsewhere,
+          occurredAt: iso,
+          commandId,
+          causationEventId: null,
+          correlationId: commandId,
+          metadata: {},
+          type: "project.meta-updated",
+          payload: { projectId: elsewhere, workspaceRoot: "/work/moved", updatedAt: iso },
+        },
+      });
+      assert.deepEqual(yield* Ref.get(announced), [[movedChild.id, [bob]]]);
     }).pipe(
       Effect.provide(
         EventSink.layer.pipe(

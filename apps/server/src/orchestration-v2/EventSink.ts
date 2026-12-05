@@ -407,20 +407,27 @@ const layerBase: Layer.Layer<
             ? Effect.void
             : service.sharedThreadIds.pipe(
                 Effect.flatMap((threadIds) =>
-                  Effect.forEach(
-                    threadIds,
-                    (threadId) =>
-                      projectionStore
-                        .findThread(threadId)
-                        .pipe(
-                          Effect.flatMap((thread) =>
-                            thread?.projectId === event.payload.projectId
-                              ? service.announceThreadMoved(threadId)
-                              : Effect.void,
-                          ),
-                        ),
-                    { discard: true },
-                  ),
+                  threadIds.size === 0
+                    ? Effect.void
+                    : Effect.gen(function* () {
+                        for (const threadId of threadIds) {
+                          const thread = yield* projectionStore.findThread(threadId);
+                          if (thread?.projectId === event.payload.projectId) {
+                            yield* service.announceThreadMoved(threadId);
+                          }
+                        }
+                        // A subagent here may inherit a share from an ancestor elsewhere.
+                        const threads = yield* projectionStore.listActiveThreads(
+                          event.payload.projectId,
+                        );
+                        for (const thread of threads) {
+                          if (thread.lineage.relationshipToParent !== "subagent") continue;
+                          const inheritedBy = yield* inheritedSharers(thread);
+                          if (inheritedBy.length > 0) {
+                            yield* service.announceThreadMoved(thread.id, inheritedBy);
+                          }
+                        }
+                      }),
                 ),
                 Effect.catchCause((cause) =>
                   Effect.logError("Could not announce a moved project to its sharers.", { cause }),
@@ -576,7 +583,9 @@ const layerBase: Layer.Layer<
      * Collaborators a subagent with no share of its own inherits one from: whoever holds a share
      * of an ancestor it is a subagent of, within the inheritance limit.
      */
-    const inheritedSharers = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    const inheritedSharers = Effect.fnUntraced(function* (thread: {
+      readonly lineage: OrchestrationV2AppThread["lineage"];
+    }) {
       const sharers = new Set<CollaboratorId>();
       let lineage = thread.lineage;
       for (let depth = 1; depth <= MAX_INHERITANCE_DEPTH; depth++) {
@@ -612,23 +621,29 @@ const layerBase: Layer.Layer<
       }
       if (!carriesThread(event)) return;
       const shares = event.payload.collaboration?.shares ?? [];
-      const inheritedBy = shares.length > 0 ? [] : yield* inheritedSharers(event.payload);
-      if (shares.length === 0 && inheritedBy.length === 0) return;
+      // Only a shared thread or a subagent, which may inherit a share, can matter; ancestors
+      // are read only once the event has moved the thread.
+      if (shares.length === 0 && event.payload.lineage.relationshipToParent !== "subagent") return;
       const before = yield* projectionStore.findThread(event.threadId);
-      if (before === null) return;
+      if (
+        before === null ||
+        (before.projectId === event.payload.projectId &&
+          before.worktreePath === event.payload.worktreePath)
+      ) {
+        return;
+      }
+      const inheritedBy = yield* inheritedSharers(event.payload);
+      if (shares.length === 0 && inheritedBy.length === 0) return;
       // A move changes which project the shared row shows under.
       if (before.projectId !== event.payload.projectId) {
         yield* shareIndex.advanceVisibilityWatermarks({
-          collaboratorIds: [...shares.map((share) => share.collaboratorId), ...inheritedBy],
+          collaboratorIds: [
+            ...new Set([...shares.map((share) => share.collaboratorId), ...inheritedBy]),
+          ],
           sequence,
         });
       }
-      if (
-        before.projectId !== event.payload.projectId ||
-        before.worktreePath !== event.payload.worktreePath
-      ) {
-        movedSharedThreads.set(event.threadId, inheritedBy);
-      }
+      movedSharedThreads.set(event.threadId, inheritedBy);
     });
 
     // The enclosing write or commit span already traces this projection bookkeeping.
