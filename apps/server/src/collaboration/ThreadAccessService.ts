@@ -271,8 +271,17 @@ const make = Effect.gen(function* () {
     projections
       .findThread(threadId)
       .pipe(Effect.mapError((cause) => new ThreadAccessError({ cause })));
+  // A missing path resolves through its nearest existing folder, so a link out of a root still
+  // counts as outside for files under it that do not exist yet.
   const realPath = (value: string) =>
-    Effect.promise(() => NodeFSP.realpath(value).catch(() => path.resolve(value)));
+    Effect.promise(async () => {
+      const absolute = path.resolve(value);
+      for (let candidate = absolute; ; candidate = path.dirname(candidate)) {
+        const real = await NodeFSP.realpath(candidate).catch(() => undefined);
+        if (real !== undefined) return path.join(real, path.relative(candidate, absolute));
+        if (path.dirname(candidate) === candidate) return absolute;
+      }
+    });
 
   /** Live: off when sharing is off or the collaborator is gone or revoked. */
   const isActive = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {

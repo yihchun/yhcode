@@ -393,6 +393,8 @@ it.effect("contains paths in visible roots after symlinks and matches write cwds
     });
     expect((yield* rootOf(NodePath.join(worktree, "a.txt")))?.rootPath).toBe(worktree);
     expect(yield* rootOf(NodePath.join(sharedRoot, "escape"))).toBeUndefined();
+    expect(yield* rootOf(NodePath.join(sharedRoot, "escape", "missing.txt"))).toBeUndefined();
+    expect((yield* rootOf(NodePath.join(sharedRoot, "src", "new.ts")))?.rootPath).toBe(sharedRoot);
     expect(yield* rootOf(NodePath.join(sharedRoot, "..", "secret"))).toBeUndefined();
     expect(yield* rootOf(NodePath.join(sandbox, "unknown"))).toBeUndefined();
 

@@ -55,9 +55,10 @@ const makeHarness = Effect.gen(function* () {
           ),
         ),
       isThreadWorkspace: () => Effect.succeed(true),
+      // `escape` stands for a link in the shared folder that resolves out of it.
       visibleRootFor: (_collaboratorId, path) =>
         Effect.succeed(
-          path.startsWith(sharedRoot)
+          path.startsWith(sharedRoot) && !path.startsWith(`${sharedRoot}/escape`)
             ? Option.some({ projectId: ProjectId.make("project:shared"), rootPath: sharedRoot })
             : Option.none(),
         ),
@@ -219,4 +220,29 @@ it.effect(
       });
       expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
     }),
+);
+
+it.effect("keeps a collaborator's file reads and listings inside the shared folder", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    const gate = yield* gateFor.pipe(Effect.provide(harness.layer));
+    const allowed = (method: string, payload: object) =>
+      gate(method, payload, Effect.void).pipe(Effect.exit, Effect.map(Exit.isSuccess));
+    const read = (relativePath: string) =>
+      allowed("projects.readFile", { cwd: sharedRoot, relativePath });
+    expect(yield* read("src/index.ts")).toBe(true);
+    expect(yield* read("/etc/passwd")).toBe(false);
+    expect(yield* read(`${sharedRoot}/src/index.ts`)).toBe(false);
+    expect(yield* read("~/.ssh/id_ed25519")).toBe(false);
+    expect(yield* read("C:\\Windows\\win.ini")).toBe(false);
+    expect(yield* read("../secret/notes.md")).toBe(false);
+    expect(yield* read("escape/notes.md")).toBe(false);
+    const list = (directoryPath: string | undefined) =>
+      allowed("projects.listEntries", { cwd: sharedRoot, directoryPath });
+    expect(yield* list(undefined)).toBe(true);
+    expect(yield* list("src")).toBe(true);
+    expect(yield* list("escape")).toBe(false);
+    expect(yield* list("..")).toBe(false);
+    expect(yield* list("/etc")).toBe(false);
+  }),
 );

@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - The gate is a plain function the socket builds per session.
+import * as NodePath from "node:path";
+
 import {
   type CollaboratorAccessLevel,
   type CollaboratorId,
@@ -54,6 +57,8 @@ export type CollaboratorRpcRule<P> =
       /** `read` needs a visible root; `write` needs `cwd` to be a `write_content` thread's workspace. */
       readonly path: "read" | "write";
       readonly cwd: (payload: P) => string;
+      /** A path under `cwd` the call reads, which must resolve inside a visible root too. */
+      readonly file?: (payload: P) => string | undefined;
       /** Changes what a checkout has out, which every thread sharing it must allow. */
       readonly switchesCheckout?: (payload: P) => boolean;
     };
@@ -128,9 +133,15 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.attachmentsCreateUploadUrl]: "scoped",
   [WS_METHODS.attachmentsDelete]: "scoped",
 
-  [WS_METHODS.projectsListEntries]: readPath(),
+  [WS_METHODS.projectsListEntries]: {
+    ...readPath(),
+    file: (payload) => payload.directoryPath,
+  },
   [WS_METHODS.projectsListIgnoredFiles]: readPath(),
-  [WS_METHODS.projectsReadFile]: readPath(),
+  [WS_METHODS.projectsReadFile]: {
+    ...readPath(),
+    file: (payload) => payload.relativePath,
+  },
   [WS_METHODS.projectsSearchContents]: readPath(),
   [WS_METHODS.projectsSearchEntries]: readPath(),
   [WS_METHODS.projectsWriteFile]: writePath(),
@@ -400,6 +411,15 @@ const refusal = (method: string, message: string) =>
     requiredPermission: "owner",
   });
 
+/**
+ * `file` resolved under `cwd`, or none for an absolute, home or drive path, which the owner's
+ * reads accept but a collaborator's never do.
+ */
+const collaboratorFileTarget = (cwd: string, file: string): string | undefined =>
+  NodePath.isAbsolute(file) || NodePath.win32.isAbsolute(file) || /^(~|[A-Za-z]:)/.test(file)
+    ? undefined
+    : NodePath.resolve(cwd, file);
+
 /** The same refusal whether a thread is missing or unshared, so a collaborator learns neither. */
 export const threadNotVisibleMessage = "That thread does not exist or is not shared with you.";
 
@@ -443,7 +463,13 @@ export const makeCollaboratorRpcGate = (
     }
     const cwd = rule.cwd(input);
     if (rule.path === "read") {
-      const visible = access.visibleRootFor(collaboratorId, cwd).pipe(Effect.map(Option.isSome));
+      const file = rule.file?.(input);
+      const target = file === undefined ? cwd : collaboratorFileTarget(cwd, file);
+      if (target === undefined) return yield* refusal(method, "That file is not shared with you.");
+      const isVisible = (value: string) =>
+        access.visibleRootFor(collaboratorId, value).pipe(Effect.map(Option.isSome));
+      // A link under the folder may point out of every visible root, so the target is checked too.
+      const visible = Effect.zipWith(isVisible(cwd), isVisible(target), (a, b) => a && b);
       if (!(yield* visible)) return yield* refusal(method, "That folder is not shared with you.");
       return visible;
     }
