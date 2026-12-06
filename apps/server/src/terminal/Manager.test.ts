@@ -1198,6 +1198,93 @@ it.layer(
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect.each([
+    { verdict: "refuses", allowed: false },
+    { verdict: "allows", allowed: true },
+  ])(
+    "keeps a restart a collaborator's stream accepted while a stale recheck $verdict",
+    ({ allowed }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        // Activity is published by the subprocess poll, outside the shell's output drain.
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          subprocessPollIntervalMs: 1_000,
+          processKillGraceMs: 0,
+          subprocessInspector: () =>
+            Effect.succeed({ hasRunningSubprocess: true, childCommand: "node", processIds: [200] }),
+        });
+        const here = yield* fs.realPath(process.cwd());
+        let holdNext:
+          | {
+              readonly checking: Deferred.Deferred<void>;
+              readonly verdict: Deferred.Deferred<boolean>;
+            }
+          | undefined;
+        const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+          Effect.suspend(() => {
+            const hold = holdNext;
+            holdNext = undefined;
+            const decided = hold
+              ? Deferred.succeed(hold.checking, undefined).pipe(
+                  Effect.andThen(Deferred.await(hold.verdict)),
+                )
+              : Effect.succeed(terminals.every((terminal) => terminal?.cwd === here));
+            return Effect.flatMap(decided, (ok) =>
+              ok ? Effect.void : Effect.fail("refused" as const),
+            );
+          });
+        const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+        yield* manager.open(openInput({ cwd: process.cwd(), env: { RUN: "1" } }));
+        const first = ptyAdapter.processes[0]!;
+        first.onKill = () => first.emitExit({ exitCode: 0, signal: 0 });
+        const events: Array<TerminalAttachStreamEvent> = [];
+        const restartSeen = yield* Deferred.make<void>();
+        yield* manager.observeStream(
+          target,
+          (event) =>
+            Effect.suspend(() => {
+              events.push(event);
+              // The restarted shell's start arrives as a second snapshot.
+              return event.type === "snapshot" && events.length > 1
+                ? Deferred.succeed(restartSeen, undefined)
+                : Effect.void;
+            }),
+          undefined,
+          onlyHere,
+        );
+
+        // The first shell's activity starts a recheck that is still running...
+        const hold = {
+          checking: yield* Deferred.make<void>(),
+          verdict: yield* Deferred.make<boolean>(),
+        };
+        holdNext = hold;
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.await(hold.checking);
+        // ...when the stream accepts a restart in the same folder.
+        const reopened = yield* manager
+          .open(openInput({ cwd: process.cwd(), env: { RUN: "2" } }))
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(restartSeen);
+        yield* Deferred.succeed(hold.verdict, allowed);
+        yield* Fiber.join(reopened);
+        const second = ptyAdapter.processes[1]!;
+        second.onKill = () => second.emitExit({ exitCode: 0, signal: 0 });
+        const published = yield* Deferred.make<void>();
+        yield* manager.subscribe((event) =>
+          event.type === "output" && event.data === "fresh\n"
+            ? Deferred.succeed(published, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        );
+        second.emitData("fresh\n");
+        yield* Deferred.await(published);
+
+        const shown = events.map((event) => (event.type === "output" ? event.data : event.type));
+        expect(shown).not.toContain("closed");
+        expect(shown.slice(shown.lastIndexOf("snapshot"))).toEqual(["snapshot", "fresh\n"]);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("deletes a closed terminal's history only where its record says it was written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -4179,6 +4179,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
     let refused = false;
     const refuse = Effect.suspend(() => {
+      if (refused) return Effect.void;
       refused = true;
       stop();
       return listener(
@@ -4223,6 +4224,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             Effect.as(true),
             Effect.orElseSucceed(() => false),
           );
+          // A restart accepted while this checked is not this check's to end or follow.
+          if (refused || generation !== accepted) return;
           if (!allowed) return yield* refuse;
           locatedAt = now;
         }
