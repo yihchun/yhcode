@@ -571,8 +571,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           undefined,
           COLLABORATOR_ACCESS_CAPABILITY,
         );
-        // The settings layer stores the debt as it sees `false`; by the time the watcher reads
-        // the switch again, a hand edit has turned it back on.
+        // The settings layer counts the turn-off as it sees `false`; by the time the watcher
+        // reads the switch again, a hand edit has turned it back on.
         cachedSettings.value = yield* settings.getSettings;
         yield* Effect.addFinalizer(() => Effect.sync(() => (cachedSettings.value = undefined)));
         const signedOut = yield* service.changes.pipe(
@@ -580,14 +580,51 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           Stream.runHead,
           Effect.forkScoped({ startImmediately: true }),
         );
-        yield* settings.updateSettings({ collaboratorSharingEnabled: false }, () =>
-          repository.setSignOutPending(true).pipe(Effect.orDie),
-        );
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
         yield* Fiber.join(signedOut);
         expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
           "SessionTokenRevokedError",
         );
         expect(yield* repository.signOutPending).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("keeps collaborators out after a quick off-and-on edit until a sign-out", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          metadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        // Off and back on by hand, both seen by the settings before the watcher acts on either.
+        changesUnseen.value = true;
+        yield* Effect.addFinalizer(() => Effect.sync(() => (changesUnseen.value = false)));
+        yield* settings.updateSettings({ collaboratorSharingEnabled: false });
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        expect(yield* auth.collaboratorsAdmitted).toBe(false);
+        expect(
+          (yield* Effect.flip(auth.issuePairingCredential({ collaboratorId: bob.id })))._tag,
+        ).toBe("ServerAuthCollaboratorPairingError");
+
+        changesUnseen.value = false;
+        const signedOut = yield* service.changes.pipe(
+          Stream.filter((change) => change.type === "sharing.disabled"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* settings.updateSettings({ ownerDisplayName: "Owner" });
+        yield* Fiber.join(signedOut);
+        expect((yield* Effect.flip(sessions.verify(session.sessionToken)))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        expect(yield* auth.collaboratorsAdmitted).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
 

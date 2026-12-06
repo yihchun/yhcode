@@ -332,6 +332,38 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+/**
+ * Turn-offs of collaborator sharing seen by any load or write, counted in memory so a hand edit
+ * back on cannot hide one. A sign-out settles the count it read before starting. Never touches
+ * SQLite: loads run inside other callers' transactions.
+ */
+export interface CollaboratorSharingDisables {
+  readonly observed: Effect.Effect<number>;
+  readonly settle: (observed: number) => Effect.Effect<void>;
+  readonly settled: Effect.Effect<boolean>;
+}
+
+/** `startedOff` counts no turn-off for the state a test double starts in. */
+const makeCollaboratorSharingDisables = (startedOff = false) => {
+  let observed = 0;
+  let settled = 0;
+  let seenOff = startedOff;
+  return {
+    observe: (settings: ServerSettings) => {
+      if (!settings.collaboratorSharingEnabled && !seenOff) observed++;
+      seenOff = !settings.collaboratorSharingEnabled;
+    },
+    disables: {
+      observed: Effect.sync(() => observed),
+      settle: (epoch: number) =>
+        Effect.sync(() => {
+          settled = Math.max(settled, epoch);
+        }),
+      settled: Effect.sync(() => settled === observed),
+    } satisfies CollaboratorSharingDisables,
+  };
+};
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -375,6 +407,9 @@ export class ServerSettingsService extends Context.Service<
 
     /** Subscribe before reading a snapshot to retain changes before lazy stream startup. */
     readonly subscribeChanges: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
+
+    /** Turn-offs of collaborator sharing this process has seen; absent from test doubles. */
+    readonly collaboratorSharingDisables?: CollaboratorSharingDisables;
   }
 >()("t3/serverSettings/ServerSettingsService") {
   static readonly layerTest = (
@@ -401,6 +436,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   });
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
   const writeSemaphore = yield* Semaphore.make(1);
+  const sharingDisables = makeCollaboratorSharingDisables(
+    !initialSettings.collaboratorSharingEnabled,
+  );
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
   const updateTestSettings = <E>(
@@ -412,7 +450,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.tap((current) => beforeWrite?.(current) ?? Effect.void),
         Effect.flatMap(update),
         Effect.flatMap(normalizeServerSettings),
-        Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
+        Effect.tap((nextSettings) =>
+          Ref.set(currentSettingsRef, nextSettings).pipe(
+            Effect.tap(() => Effect.sync(() => sharingDisables.observe(nextSettings))),
+          ),
+        ),
         Effect.map(resolveTextGenerationProvider),
       ),
     );
@@ -449,6 +491,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.succeed(Stream.empty),
+    collaboratorSharingDisables: sharingDisables.disables,
   } satisfies ServerSettingsService["Service"];
 });
 
@@ -1176,23 +1219,14 @@ const make = Effect.gen(function* () {
     return { settings: migrated, parseFailure };
   });
 
-  // Every turn-off seen here owes collaborators a sign-out, stored before the change is published,
-  // so a hand edit back on before CollaboratorService acts (or a restart) cannot skip it.
+  const sharingDisables = makeCollaboratorSharingDisables();
   const collaborators = yield* Collaborators.make;
-  let sharingSeenOff = false;
-  const recordSharing = (settings: ServerSettings) =>
-    settings.collaboratorSharingEnabled || sharingSeenOff
-      ? Effect.sync(() => (sharingSeenOff = !settings.collaboratorSharingEnabled))
-      : collaborators.setSignOutPending(true).pipe(
-          Effect.tap(() => Effect.sync(() => (sharingSeenOff = true))),
-          Effect.catchCause((cause) =>
-            Effect.logError("Could not record that collaborators must be signed out.", { cause }),
-          ),
-        );
 
   const settingsCache = yield* Cache.makeWith(
     (_key: typeof cacheKey) =>
-      loadSettingsFromDisk.pipe(Effect.tap(({ settings }) => recordSharing(settings))),
+      loadSettingsFromDisk.pipe(
+        Effect.tap(({ settings }) => Effect.sync(() => sharingDisables.observe(settings))),
+      ),
     {
       capacity: 1,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
@@ -1568,7 +1602,7 @@ const make = Effect.gen(function* () {
               settings: next,
               parseFailure: Option.none(),
             });
-            yield* recordSharing(next);
+            sharingDisables.observe(next);
             materialized = { source: next, value: toEffective(materializedExit.value) };
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
@@ -1584,7 +1618,19 @@ const make = Effect.gen(function* () {
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
+      const disablesBefore = yield* sharingDisables.disables.observed;
       const { settings } = yield* reloadSettings;
+      // A hand edit turned sharing off: store the sign-out it owes so a restart retries it, even
+      // if the file is turned back on first. The in-memory count already keeps collaborators out.
+      if ((yield* sharingDisables.disables.observed) !== disablesBefore) {
+        yield* collaborators
+          .setSignOutPending(true)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("Could not record that collaborators must be signed out.", { cause }),
+            ),
+          );
+      }
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
@@ -1769,6 +1815,7 @@ const make = Effect.gen(function* () {
         Effect.map((subscription) => Stream.fromSubscription(subscription)),
       );
     },
+    collaboratorSharingDisables: sharingDisables.disables,
   } satisfies ServerSettingsService["Service"];
 });
 

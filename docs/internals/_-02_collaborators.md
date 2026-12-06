@@ -44,13 +44,19 @@ builds on.
   sharing check, and redemption and session issuance compare it inside their transactions. A code
   or sign-in that raced a sharing off-and-on is refused. Until a failed sign-out succeeds, no
   collaborator gets in whatever the setting says. That pending state is stored before the cascade
-  (before `false`, when the owner turns sharing off, and by the settings layer whenever it reads
-  or writes `false`, so a hand edit back on cannot hide it) and cleared in its transaction, so it
-  survives a restart, which retries it before admitting anyone. Turning sharing on decides whether
-  to sign everyone out from the file it reloads under the settings write lock, not the cached
-  settings, so a hand edit to `false` that nothing has seen yet still signs them out. Sessions,
-  socket calls and signed asset and upload URLs all ask the same gate
-  (`EnvironmentAuth.collaboratorsAdmitted`), never the setting alone.
+  (before `false`, when the owner turns sharing off) and cleared in its transaction, so it
+  survives a restart, which retries it before admitting anyone.
+- **Every turn-off the settings see is owed a sign-out, counted in memory.** A hand edit off and
+  back on can land before `CollaboratorService` acts on either, so the settings service counts each
+  load or write that sees `false` (`collaboratorSharingDisables`), and a sign-out settles the count
+  it read before starting. Collaborators are admitted only while every counted turn-off is settled.
+  The count never touches SQLite: settings load inside callers' transactions (issuing a session
+  reads the switch in its write transaction), so a write there deadlocks or rolls back. The file
+  watcher stores the pending row after its reload, for a restart, and admission does not depend
+  on that write. Turning sharing on decides whether to sign everyone out from the file it reloads
+  under the settings write lock, not the cached settings. Sessions, socket calls and signed asset
+  and upload URLs all ask the same gate (`EnvironmentAuth.collaboratorsAdmitted`), never the
+  setting alone.
 - **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
   for a collaborator who was revoked or signed out by turning sharing off, is answered with
   `collaborator_access_ended` (and `collaboratorAccessEnded` on `/api/auth/session`) so their

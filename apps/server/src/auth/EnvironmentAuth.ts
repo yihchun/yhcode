@@ -772,7 +772,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly signOutCollaborators: (
       collaboratorIds: ReadonlyArray<CollaboratorId>,
     ) => Effect.Effect<number, ServerAuthInternalError>;
-    /** Whether the last sign-out failed and none has succeeded since, restarts included. */
+    /**
+     * Whether a sign-out is owed: the last one failed and none has succeeded since (restarts
+     * included), or the settings were seen with sharing off since the last one started.
+     */
     readonly collaboratorSignOutPending: Effect.Effect<boolean>;
     /**
      * Records a sign-out as owed, durably, before the change that owes it: no collaborator gets
@@ -780,7 +783,7 @@ export class EnvironmentAuth extends Context.Service<
      */
     readonly markCollaboratorSignOutPending: Effect.Effect<void, ServerAuthInternalError>;
     /**
-     * The one gate for every collaborator check: sharing is on and no sign-out is pending.
+     * The one gate for every collaborator check: sharing is on and no sign-out is owed.
      * Sessions, signed asset and upload URLs and socket calls all consult it.
      */
     readonly collaboratorsAdmitted: Effect.Effect<boolean>;
@@ -949,6 +952,9 @@ export const make = Effect.gen(function* () {
   const signOutPending = yield* Ref.make(
     yield* collaborators.signOutPending.pipe(Effect.orElseSucceed(() => true)),
   );
+  // Every turn-off the settings saw, even one a later hand edit hid, is owed a sign-out.
+  const sharingDisables = Option.getOrUndefined(settingsService)?.collaboratorSharingDisables;
+  const disablesSettled = sharingDisables?.settled ?? Effect.succeed(true);
   const collaboratorSharingEnabled = Effect.flatMap(Ref.get(signOutPending), (pending) =>
     pending
       ? Effect.succeed(false)
@@ -956,7 +962,10 @@ export const make = Effect.gen(function* () {
           onNone: () => Effect.succeed(true),
           onSome: (service) =>
             service.getSettings.pipe(
-              Effect.map((settings) => settings.collaboratorSharingEnabled),
+              // Read after the settings, whose load may have just seen a turn-off.
+              Effect.flatMap((settings) =>
+                settings.collaboratorSharingEnabled ? disablesSettled : Effect.succeed(false),
+              ),
               Effect.orElseSucceed(() => false),
             ),
         }),
@@ -2178,6 +2187,8 @@ export const make = Effect.gen(function* () {
   const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.fn(
     "EnvironmentAuth.signOutCollaborators",
   )(function* (collaboratorIds) {
+    // Captured first: a turn-off seen once the cascade has started stays owed.
+    const disablesSeen = yield* sharingDisables?.observed ?? Effect.succeed(0);
     // Recorded before the cascade, so a crash part way through still keeps everyone out.
     yield* markCollaboratorSignOutPending;
     const revoked = yield* sql
@@ -2192,6 +2203,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     yield* Ref.set(signOutPending, false);
+    if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
     return revoked.reduce(
       (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
       0,
@@ -2237,7 +2249,11 @@ export const make = Effect.gen(function* () {
     revokeMcpClientToken,
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     signOutCollaborators,
-    collaboratorSignOutPending: Ref.get(signOutPending),
+    collaboratorSignOutPending: Ref.get(signOutPending).pipe(
+      Effect.flatMap((pending) =>
+        pending ? Effect.succeed(true) : Effect.map(disablesSettled, (settled) => !settled),
+      ),
+    ),
     markCollaboratorSignOutPending,
     collaboratorsAdmitted: collaboratorSharingEnabled,
     issueMcpClientSession,

@@ -569,19 +569,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("stores a sign-out owed when it sees sharing off, before a later edit hides it", () =>
+  it.effect("counts a turn-off it sees before a later edit hides it, without SQLite", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const collaborators = yield* Collaborators.make;
+      const disables = serverSettings.collaboratorSharingDisables!;
       yield* serverSettings.updateSettings({ collaboratorSharingEnabled: true });
-      yield* collaborators.setSignOutPending(false);
+      // The defaults it read first were off; turning sharing on signs out for them.
+      assert.isFalse(yield* disables.settled);
+      yield* disables.settle(yield* disables.observed);
 
       yield* writeFileStringAtomically({
         filePath: config.settingsPath,
         contents: `{ "collaboratorSharingEnabled": false }`,
       });
-      // Read from disk, as the file watcher's reload does, then turned back on by hand.
+      // Read from disk, as any reload does, then turned back on by hand.
       yield* Effect.flip(
         serverSettings.updateSettings({ collaboratorSharingEnabled: true }, () =>
           Effect.fail("refused" as const),
@@ -591,7 +594,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         filePath: config.settingsPath,
         contents: `{ "collaboratorSharingEnabled": true }`,
       });
-      assert.equal(yield* collaborators.signOutPending, true);
+      assert.isFalse(yield* disables.settled);
+      // Loads run inside callers' transactions, so they leave the sign-out row alone.
+      assert.isFalse(yield* collaborators.signOutPending);
+
+      yield* disables.settle(yield* disables.observed);
+      assert.isTrue(yield* disables.settled);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

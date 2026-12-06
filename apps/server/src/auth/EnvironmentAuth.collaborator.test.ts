@@ -12,9 +12,12 @@ import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -99,6 +102,52 @@ const layerEnvironmentAuthWithSettings = Layer.effect(
     ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-test-" }),
   ),
 );
+
+/** Completes once, the next time the settings file is read after `armed` is set. */
+const settingsRead = { armed: false, read: Deferred.makeUnsafe<void>() };
+const layerSettingsFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { settingsPath } = yield* ServerConfig.ServerConfig;
+    return FileSystem.FileSystem.of({
+      ...fs,
+      readFileString: (path, encoding) =>
+        Effect.suspend(() => {
+          if (path !== settingsPath || !settingsRead.armed)
+            return fs.readFileString(path, encoding);
+          settingsRead.armed = false;
+          return Deferred.succeed(settingsRead.read, undefined).pipe(
+            Effect.andThen(fs.readFileString(path, encoding)),
+          );
+        }),
+    });
+  }),
+);
+// The real settings service over a database file, whose reads have their own connections.
+const layerEnvironmentAuthOverSettingsFile = Layer.effect(
+  EnvironmentAuth.EnvironmentAuth,
+  EnvironmentAuth.make,
+).pipe(
+  Layer.provideMerge(Collaborators.layer),
+  Layer.provideMerge(PairingGrantStore.layer),
+  Layer.provideMerge(SessionStore.layer),
+  Layer.provideMerge(EnvironmentAuthPolicy.layer),
+  Layer.provideMerge(ServerSettings.layer.pipe(Layer.provide(layerSettingsFileSystem))),
+  Layer.provideMerge(ManagedPolicy.layerTest()),
+  Layer.provideMerge(SqlitePersistence.layerConfig),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(ServerEnvironment.layerIdentity),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-settings-test-" }),
+  ),
+);
+
+/** Reloads the settings file, as the file watcher does. */
+const reloadSettings = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  yield* Effect.flip(settings.updateSettings({}, () => Effect.fail("reload only" as const)));
+});
 
 const bob = CollaboratorId.make("collab:bob");
 const requestMetadata = { deviceType: "desktop" as const, os: "macOS", browser: "Chrome" };
@@ -411,7 +460,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const token = yield* Fiber.join(signingIn);
           yield* Fiber.join(cascade);
 
-          // Turning sharing back on revives nothing.
+          // Turning sharing back on revives nothing. It settles the turn-off it saw first, as
+          // CollaboratorService does, with nobody else to sign out.
+          yield* auth.signOutCollaborators([]);
           yield* settings.updateSettings({ collaboratorSharingEnabled: true });
           expect((yield* Effect.flip(auth.authenticateHttpRequest(bearer(token))))._tag).toBe(
             "ServerAuthInvalidCredentialError",
@@ -579,6 +630,95 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const restartedAgain = yield* EnvironmentAuth.make;
         expect(yield* restartedAgain.collaboratorsAdmitted).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("checks a collaborator in a transaction while another fiber loads sharing off", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        // As turning sharing on does for the defaults it found off.
+        yield* auth.signOutCollaborators([]);
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": false }`,
+        });
+        settingsRead.read = yield* Deferred.make<void>();
+
+        // Holds the writer, as issuing a collaborator's session does, while another fiber's
+        // reload, outside the transaction, is still loading the settings this check waits on.
+        const startReload = yield* Deferred.make<void>();
+        const reload = yield* Deferred.await(startReload).pipe(
+          Effect.andThen(reloadSettings),
+          Effect.forkChild,
+        );
+        const admitted = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* repository.getById(bob);
+              settingsRead.armed = true;
+              yield* Deferred.succeed(startReload, undefined);
+              yield* Deferred.await(settingsRead.read);
+              return yield* auth.collaboratorsAdmitted;
+            }),
+          )
+          .pipe(Effect.timeout("10 seconds"), TestClock.withLive);
+        yield* Fiber.join(reload);
+        expect(admitted).toBe(false);
+      }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsFile)),
+    );
+
+    it.effect("keeps collaborators out after sharing is turned off and on by hand", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        yield* auth.signOutCollaborators([]);
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        // Storing the sign-out owed fails; keeping collaborators out must not depend on it.
+        yield* sql`
+          CREATE TRIGGER refuse_sign_out_pending
+          BEFORE UPDATE OF sign_out_pending ON collaborator_directory_state
+          WHEN NEW.sign_out_pending = 1
+          BEGIN SELECT RAISE(ABORT, 'disk full'); END
+        `;
+
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": false }`,
+        });
+        yield* reloadSettings;
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": true }`,
+        });
+        yield* reloadSettings;
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+        expect(yield* auth.collaboratorsAdmitted).toBe(false);
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+
+        yield* sql`DROP TRIGGER refuse_sign_out_pending`;
+        yield* auth.signOutCollaborators([bob]);
+        expect(yield* auth.collaboratorsAdmitted).toBe(true);
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsFile)),
     );
 
     it.effect("tells only a revoked collaborator's own credential that its access ended", () =>

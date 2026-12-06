@@ -250,9 +250,9 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // The settings layer stores the debt itself as soon as it sees sharing off, so the row, not
-  // EnvironmentAuth's mirror, says whether one is owed. Unreadable means owed.
-  const signOutOwed = repository.signOutPending.pipe(Effect.orElseSucceed(() => true));
+  // Owed for a failed sign-out and for every turn-off the settings saw, even one a later hand
+  // edit hid, until a sign-out that started after it succeeds.
+  const signOutOwed = environmentAuth.collaboratorSignOutPending;
 
   // Subscribed before the first read, so a change between the two still reaches `watchSettings`.
   const settingsChanges = yield* serverSettings.subscribeChanges;
@@ -330,7 +330,7 @@ const make = Effect.gen(function* () {
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them. A change may be
   // delivered after a later one was acted on, so the switch is read again under the lock; a
-  // turn-off that a later edit hid is still owed, from the row.
+  // turn-off that a later edit hid is still owed.
   const watchSharing = Effect.fn("CollaboratorService.watchSharing")(function* (
     settings: ServerSettingsValue,
   ) {
