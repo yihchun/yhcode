@@ -235,36 +235,18 @@ const seedRealSchemaDatabase = Effect.fn("test.seedRealSchemaDatabase")(function
     `;
 
     if (options.withForkExtensions) {
-      yield* sql`ALTER TABLE auth_sessions ADD COLUMN collaborator_id TEXT`;
-      yield* sql`CREATE INDEX idx_auth_sessions_collaborator ON auth_sessions (collaborator_id)`;
       yield* sql`
         INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, revoked_at, collaborator_id)
         VALUES ('collab-sess', 'alice', '["*"]', 'bootstrap', ${NOW_ISO}, '2027-01-01T00:00:00.000Z', NULL, 'collab-1')
       `;
-      yield* sql`ALTER TABLE auth_pairing_links ADD COLUMN collaborator_id TEXT`;
-      yield* sql`ALTER TABLE auth_pairing_links ADD COLUMN collaborator_sign_out_generation INTEGER`;
-      yield* sql`ALTER TABLE peer_environment_links ADD COLUMN peer_collaborator_id TEXT`;
-
-      yield* sql`CREATE TABLE collaborators (id TEXT PRIMARY KEY, name TEXT)`;
-      yield* sql`INSERT INTO collaborators VALUES ('collab-1', 'Alice')`;
-      yield* sql`CREATE INDEX idx_collaborators_active_name ON collaborators (name)`;
-      yield* sql`CREATE TABLE collaborator_directory_state (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0)`;
       yield* sql`
-        CREATE TABLE projection_thread_shares (
-          thread_id TEXT NOT NULL,
-          collaborator_id TEXT NOT NULL,
-          access TEXT NOT NULL,
-          granted_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          PRIMARY KEY (thread_id, collaborator_id)
-        )
+        INSERT INTO collaborators (id, name, initials, default_access, created_at, updated_at)
+        VALUES ('collab-1', 'Alice', 'AL', 'write_content', ${NOW_ISO}, ${NOW_ISO})
       `;
       yield* sql`
-        INSERT INTO projection_thread_shares VALUES (${t1}, 'collab-1', 'write', ${NOW_ISO}, ${NOW_ISO})
+        INSERT INTO projection_thread_shares (thread_id, collaborator_id, access, granted_at, updated_at)
+        VALUES (${t1}, 'collab-1', 'write_content', ${NOW_ISO}, ${NOW_ISO})
       `;
-      yield* sql`CREATE INDEX idx_projection_thread_shares_collaborator ON projection_thread_shares (collaborator_id, thread_id)`;
-      yield* sql`CREATE TABLE collaborator_visibility_watermarks (actor_key TEXT PRIMARY KEY, sequence INTEGER NOT NULL)`;
-      yield* sql`CREATE TABLE attachment_uploads (attachment_id TEXT PRIMARY KEY, created_at TEXT NOT NULL)`;
       yield* sql`
         INSERT INTO orchestration_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
