@@ -2968,17 +2968,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
           threadParts.some(
             (part) =>
-              name === `${part}.log` || name === `${part}.cwd` || name.startsWith(`${part}_`),
+              (name.endsWith(".log") || name.endsWith(".cwd")) &&
+              (name === `${part}.log` || name === `${part}.cwd` || name.startsWith(`${part}_`)),
           ),
       )
       .map((name) => path.join(logsDir, name));
   });
 
-  /** Where each of these history files was written; none for a history with no record of it. */
+  /** Where each of these history files was written; none for a file with no record of it. */
   const recordedLaunches = (files: ReadonlyArray<string>) => {
     const present = new Set(files);
     return Effect.forEach(
-      files.filter((file) => file.endsWith(".cwd") || !present.has(file.replace(/\.log$/, ".cwd"))),
+      files.filter(
+        (file) => !file.endsWith(".log") || !present.has(file.replace(/\.log$/, ".cwd")),
+      ),
       (file) =>
         file.endsWith(".cwd")
           ? fileSystem.readFileString(file).pipe(

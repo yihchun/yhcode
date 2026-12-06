@@ -1408,6 +1408,27 @@ it.layer(
       }).pipe(Effect.scoped),
   );
 
+  it.effect("deletes only history files on closing all of a thread's terminals", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { manager, ptyAdapter, logsDir } = yield* createManager();
+      const here = yield* fs.realPath(process.cwd());
+      const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === here)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      // Named like a history of this thread, but neither a history nor its folder's record.
+      const other = `terminal_${Base64Url.encode("thread-1")}_${Base64Url.encode("x")}.tmp`;
+      yield* fs.writeFileString(path.join(logsDir, other), "elsewhere\n");
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      ptyAdapter.processes[0]!.emitData("here\n");
+
+      yield* manager.close({ threadId: "thread-1", deleteHistory: true }, onlyHere);
+      expect(yield* fs.readDirectory(logsDir)).toEqual([other]);
+    }),
+  );
+
   it.effect("deletes only the closed terminal's histories it listed and authorized", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
