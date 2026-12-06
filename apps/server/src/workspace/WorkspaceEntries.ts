@@ -322,8 +322,8 @@ export const make = Effect.gen(function* () {
   );
 
   // An index lists what is under the folder it was built for, so a confined caller's is keyed on
-  // where the folder really is and which folder that is; a root swapped while it was read
-  // discards the read and that index.
+  // where the folder really is and which folder that is. A read that fails, is interrupted, or
+  // finds its root swapped before its check passes discards that index too.
   const withinConfinedRoot = <A, E, R>(
     normalizedCwd: string,
     confineTo: string | undefined,
@@ -368,18 +368,14 @@ export const make = Effect.gen(function* () {
               (confined) =>
                 confined
                   ? Effect.succeed(result)
-                  : Effect.forEach(
-                      WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS,
-                      (variant) => workspaceSearchIndexes.invalidate(indexKey(variant)),
-                    ).pipe(
-                      Effect.andThen(
-                        Effect.fail(
-                          refused(
-                            new Error("That folder moved outside a shared folder while read."),
-                          ),
-                        ),
-                      ),
+                  : Effect.fail(
+                      refused(new Error("That folder moved outside a shared folder while read.")),
                     ),
+            ),
+          ),
+          Effect.onError(() =>
+            Effect.forEach(WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS, (variant) =>
+              workspaceSearchIndexes.invalidate(indexKey(variant)),
             ),
           ),
         );

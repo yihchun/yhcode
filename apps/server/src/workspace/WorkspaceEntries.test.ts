@@ -3,12 +3,15 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { FileFinder } from "@ff-labs/fff-node";
 import { it, afterEach, describe, expect } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import {
@@ -409,6 +412,58 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         yield* fileSystem.rename(sub, path.join(outside, "moved"));
         yield* writeTextFile(sub, "fresh.txt");
         expect(yield* listed()).toEqual(["fresh.txt"]);
+      }),
+    );
+
+    it.effect("drops a confined index whose read was interrupted before its check", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+        );
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const sub = path.join(sharedRoot, "sub");
+        yield* writeTextFile(sub, "inside.txt");
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => vi.mocked(NodeFSP.lstat).mockImplementation(native.lstat)),
+        );
+
+        yield* Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const indexes = yield* WorkspaceSearchIndex.WorkspaceSearchIndexMap;
+          const search = workspaceEntries.search({ cwd: sub, query: "", limit: 100 }, sharedRoot);
+          expect((yield* search).entries.map((entry) => entry.path)).toEqual(["inside.txt"]);
+          const used = yield* Effect.promise(() => native.lstat(sub));
+          const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(
+            sub,
+            "paths",
+            `${used.dev}:${used.ino}`,
+          );
+          expect(yield* RcMap.has(indexes.rcMap, indexKey)).toBe(true);
+
+          // The root's second stat in a search is its post-read check; it never answers.
+          const checking = yield* Deferred.make<void>();
+          let rootStats = 0;
+          vi.mocked(NodeFSP.lstat).mockImplementation((async (target: string) => {
+            if (target === sub && ++rootStats === 2) {
+              Deferred.doneUnsafe(checking, Exit.void);
+              return new Promise<never>(() => {});
+            }
+            return native.lstat(target);
+          }) as typeof NodeFSP.lstat);
+          const reading = yield* Effect.forkChild(search);
+          yield* Deferred.await(checking);
+          yield* Fiber.interrupt(reading);
+          expect(yield* RcMap.has(indexes.rcMap, indexKey)).toBe(false);
+        }).pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provideMerge(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+            ),
+          ),
+        );
       }),
     );
 
