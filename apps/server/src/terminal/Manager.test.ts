@@ -1764,6 +1764,31 @@ it.layer(
     }),
   );
 
+  it.effect("closes an idle terminal on its own check, not after another terminal's", () =>
+    Effect.gen(function* () {
+      const ptyAdapter = new FakePtyAdapter();
+      // A shell can start a command without input or output, which only its own check sees: here
+      // the first starts one, if it is still open, while the second is checked.
+      let commandStarted = false;
+      const { manager } = yield* createManager(5, {
+        ptyAdapter,
+        subprocessPollIntervalMs: 60_000,
+        subprocessInspector: (pid) =>
+          Effect.sync(() => {
+            const [first, second] = ptyAdapter.processes;
+            if (pid === second!.pid && !first!.killed) commandStarted = true;
+            return { hasRunningSubprocess: false, childCommand: null, processIds: [] };
+          }),
+      });
+      yield* manager.open(openInput({ terminalId: "first" }));
+      yield* manager.open(openInput({ terminalId: "second" }));
+
+      yield* manager.closeIdle({ threadId: "thread-1" });
+
+      expect(commandStarted && ptyAdapter.processes[0]!.killed).toBe(false);
+    }),
+  );
+
   it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>
     Effect.gen(function* () {
       const { manager } = yield* createManager();

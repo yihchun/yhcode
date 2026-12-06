@@ -5192,20 +5192,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
         );
         const inspector = yield* Effect.fromResult(inspectorResult);
-        const isIdle = (session: (typeof running)[number]) =>
-          terminalActivityMark(session) === marks.get(session.terminalId);
-        const idle = yield* Effect.filter(running, (session) =>
-          inspector(session.pid, session.shell).pipe(
-            Effect.map((result) => !result.hasRunningSubprocess && isIdle(session)),
-          ),
-        );
-        // Settlement waits on idle closes, so a stalled subscriber must not hold them.
-        yield* closeAnnounced(
-          Effect.forEach(idle, (session) =>
-            isIdle(session)
-              ? closeSessionUnannounced(input.threadId, session.terminalId, false)
-              : Effect.succeed(null),
-          ),
+        // Each closes on its own check: a command started without input or output while another
+        // terminal is checked shows only in a fresh one. Settlement waits on these closes, so a
+        // stalled subscriber must not hold them.
+        yield* Effect.forEach(
+          running,
+          (session) =>
+            inspector(session.pid, session.shell).pipe(
+              Effect.flatMap((result) =>
+                result.hasRunningSubprocess ||
+                terminalActivityMark(session) !== marks.get(session.terminalId)
+                  ? Effect.void
+                  : closeAnnounced(
+                      closeSessionUnannounced(input.threadId, session.terminalId, false).pipe(
+                        Effect.map((closed) => [closed]),
+                      ),
+                    ),
+              ),
+            ),
+          { discard: true },
         );
       }),
     ).pipe(
