@@ -31,7 +31,7 @@ const GNOME_ACCESS_COPY = {
   "not-installed": {
     title: msg("Install the extension"),
     description: msg(
-      "The T3 Code GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing.",
+      "The T3 Code SnapShots GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing.",
     ),
   },
   "restart-required": {
@@ -177,7 +177,7 @@ export function SnapShotSetupDialog({
                     helper?.status === "update-required"
                       ? gt`Update the capture helper`
                       : gt`Allow snapshots`,
-                  description: gt`T3 Code's capture helper lets you capture other apps and return to your draft. It's included with T3 Code.`,
+                  description: gt`YHcode's capture helper lets you capture other apps and return to your draft. It's included with YHcode.`,
                 }
           : backend === "niri"
             ? {
@@ -362,7 +362,7 @@ export function SnapShotSetupDialog({
                   ))}
                   {step === "access" && (backend === "gnome" || helperBackend) ? (
                     <p>
-                      <T>Included with T3 Code. No download needed.</T>
+                      <T>Included with YHcode. No download needed.</T>
                     </p>
                   ) : null}
                   {step === "access" && backend === "gnome" && extension?.status === "enabled" ? (

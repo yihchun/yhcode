@@ -46,7 +46,7 @@ const renderPalette = (onlyCollaborator: boolean) => {
   );
 };
 
-const OWNER_ONLY = ["Project settings", "Use T3 Code in another app (MCP)"];
+const OWNER_ONLY = ["Project settings", "Use YHcode in another app (MCP)"];
 
 const optionName = (title: string) => new RegExp(title.replace(/[()]/g, "\\$&"));
 

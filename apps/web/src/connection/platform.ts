@@ -316,7 +316,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
         reason: "authentication",
         detail: m(
           msg(
-            "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your T3 Code data folder and pair your environments again.",
+            "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your YHcode data folder and pair your environments again.",
           ),
         ),
       });
@@ -325,7 +325,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
         reason: "remote-unavailable",
         detail: m(
           msg(
-            "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your T3 Code data folder and pair again.",
+            "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your YHcode data folder and pair again.",
           ),
         ),
       });
@@ -464,7 +464,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       return new ConnectionBlockedError({
         reason: "configuration",
         detail: m(
-          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
+          msg`${{ label: descriptor.label }} runs YHcode ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
         ),
       });
     },

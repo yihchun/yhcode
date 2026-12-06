@@ -598,103 +598,103 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nYHcode threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating YHcode threads",
+            completed: "Created YHcode threads",
+            failed: "Failed to create YHcode threads",
+            declined: "Declined to create YHcode threads",
+            stopped: "Stopped creating YHcode threads",
+            other: "Creating YHcode threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na YHcode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a YHcode thread",
+            completed: "Started a YHcode thread",
+            failed: "Failed to start a YHcode thread",
+            declined: "Declined to start a YHcode thread",
+            stopped: "Stopped starting a YHcode thread",
+            other: "Starting a YHcode thread",
           },
         )}`,
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nYHcode threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing YHcode threads",
+            completed: "Listed YHcode threads",
+            failed: "Failed to list YHcode threads",
+            declined: "Declined to list YHcode threads",
+            stopped: "Stopped listing YHcode threads",
+            other: "Listing YHcode threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na YHcode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a YHcode thread",
+            completed: "Read a YHcode thread",
+            failed: "Failed to read a YHcode thread",
+            declined: "Declined to read a YHcode thread",
+            stopped: "Stopped reading a YHcode thread",
+            other: "Reading a YHcode thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a YHcode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a YHcode thread",
+            completed: "Sent to a YHcode thread",
+            failed: "Failed to send to a YHcode thread",
+            declined: "Declined to send to a YHcode thread",
+            stopped: "Stopped sending to a YHcode thread",
+            other: "Sending to a YHcode thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a YHcode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a YHcode thread",
+            completed: "Waited for a YHcode thread",
+            failed: "Failed to wait for a YHcode thread",
+            declined: "Declined to wait for a YHcode thread",
+            stopped: "Stopped waiting for a YHcode thread",
+            other: "Waiting for a YHcode thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na YHcode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a YHcode thread",
+            completed: "Requested an interrupt of a YHcode thread",
+            failed: "Failed to interrupt a YHcode thread",
+            declined: "Declined to interrupt a YHcode thread",
+            stopped: "Stopped interrupting a YHcode thread",
+            other: "Interrupting a YHcode thread",
           },
         )}`,
     },
@@ -1533,18 +1533,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nYHcode thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating YHcode thread metadata",
+            completed: "Updated YHcode thread metadata",
+            failed: "Failed to update YHcode thread metadata",
+            declined: "Declined to update YHcode thread metadata",
+            stopped: "Stopped updating YHcode thread metadata",
+            other: "Updating YHcode thread metadata",
           },
         )}`,
     },

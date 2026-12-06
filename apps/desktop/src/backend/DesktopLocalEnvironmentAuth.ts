@@ -114,7 +114,7 @@ export const make = Effect.gen(function* () {
             // Desktop runs the web UI, which shows a collaborator only what is shared.
             capabilities: clientCapabilities(true),
             clientMetadata: {
-              label: "T3 Code Desktop",
+              label: "YHcode Desktop",
               deviceType: "desktop",
             },
           }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));

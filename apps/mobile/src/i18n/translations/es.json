@@ -397,6 +397,7 @@
   "096cc0de15e75327": "Instalar",
   "0973e04154d07e98": "Aquí no ha pasado nada todavía.",
   "0976199d79c4e798": "Este equipo usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Tu código de vinculación y el token de enlace se enviarán sin cifrar.",
+  "097c082484566ac9": [["host"], " ejecuta una versión antigua de YHcode"],
   "098016eeb5240d42": "Plantilla de la clave de agrupación",
   "099eef32a2cf82a1": "Plantilla de imagen",
   "099f09dc56979b98": "Cargando más archivos…",
@@ -472,6 +473,7 @@
   "0ace4a65809cf492": "Copiar referencia del modelo",
   "0ad6e26fba455611": "Archivos modificados",
   "0adc7b8dee7ac46e": "Muestra el correo de la cuenta",
+  "0af77ef88b402e86": ["YHcode en ", ["host"], " envió una respuesta inesperada"],
   "0b013f8eee27ce52": "Vídeo no disponible",
   "0b03bc2c5d351a8e": "Archivos cambiados",
   "0b069aa27d11360d": "Intentar de nuevo",
@@ -494,6 +496,7 @@
   "0b65a7f4475ecdd1": "La clave de prueba DPoP guardada no es válida.",
   "0b82e56a1396f9d4": "Sus agentes se detienen y la ejecución no se podrá reanudar.",
   "0b85e906f5622cd5": ["Tu acceso a ", ["environment"], " ha terminado"],
+  "0b8d545c2d12f0ed": "Esperar a un hilo de YHcode",
   "0b91b4754f5ddaf2": [
     [
       "count",
@@ -532,10 +535,8 @@
   ],
   "0bd195c272af522b": "Las guías de revisión están desactivadas en este servidor.",
   "0bd50ddaa62021e1": "Commit, archivos, ramas",
-  "0bdc021cb93821d7": ["T3 Code en ", ["host"], " no respondió"],
   "0be4acc71edb9a3c": "No se pudo encontrar la cita",
   "0be5e0749250664d": "créditos de agentes",
-  "0bf893cf81f4d690": "Iniciar un hilo de T3",
   "0bfb32fa43486ac7": "Ocultar archivos modificados",
   "0bfeccb3889fefd7": "Comentar",
   "0c081aa150cccda2": [
@@ -671,6 +672,7 @@
   "0e2233fb297f7c07": "Los intervalos deben ser de al menos 1 minuto. Actualiza este intervalo antes de guardar.",
   "0e2fac3a29f00795": "Comando detenido",
   "0e3278a840d97202": "Filas de hilos",
+  "0e47c8c86871a0c5": "Conecta este dispositivo a internet. YHcode se vuelve a conectar solo.",
   "0e50139ae52e8574": "Eliminar una tarea programada",
   "0e518931a3263996": "Rotar",
   "0e54bead1984a4c7": "Esta acción no se puede deshacer.",
@@ -688,20 +690,6 @@
   "0f07629ec19e8b16": "No hay ningún proyecto disponible en esta máquina.",
   "0f3a7823d6ec8641": [["provider"], " en ", ["environment"]],
   "0f504cbe523e5f00": "Hasta que se resuelva",
-  "0f51af35ebc9e0b0": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Solicitó interrumpir un hilo de T3",
-        "declined": "Se rechazó interrumpir un hilo de T3",
-        "failed": "No se pudo interrumpir un hilo de T3",
-        "inProgress": "Interrumpiendo un hilo de T3",
-        "other": "Interrumpiendo un hilo de T3",
-        "stopped": "Se dejó de interrumpir un hilo de T3"
-      }
-    ]
-  ],
   "0f76020eb2fe072e": ["Iniciar sesión en ", ["provider"]],
   "0f8f21eb6c71c604": "Borrar las cachés nunca quita las conexiones de entornos, las credenciales, los datos de la cuenta ni las preferencias de apariencia.",
   "0f9ee33c83dbc5da": "Redirigir ahora",
@@ -858,6 +846,7 @@
   "133051b985374ef8": ["A- ", ["size"], " pt"],
   "133d7c7d7e275e56": "Editar título",
   "134dda79db45a126": "Copiar ID",
+  "136b56df5c3427cc": ["YHcode en ", ["host"], " no respondió"],
   "136e886dfbe5951a": "La grabadora de voz no está lista. Inténtalo de nuevo.",
   "1375fbce39327151": ["↻ +", ["percent"], " % en ", ["duration"]],
   "1381f649a54865d2": "Nombre",
@@ -904,13 +893,6 @@
   "14a799ffe5d53894": "Crear un commit de merge",
   "14bbcad4e392e8f7": ["Crea ", ["path"], " en ", ["environment"]],
   "14c2ff17a39ed3b7": "No se pudieron actualizar las ramas.",
-  "14c3786a3f156c23": [
-    "Esta dirección ahora ejecuta otra instalación de T3 Code (",
-    ["actual"],
-    ", no ",
-    ["expected"],
-    "). Elimina esta conexión y vuelve a añadirla."
-  ],
   "14d96e3d6fdce978": "Nunca",
   "14e2cedff2cdec36": ["No se pudo guardar la cuenta de ", ["provider"], "."],
   "14e81fc5c0d311d9": "Contraer la entrada del usuario",
@@ -932,6 +914,7 @@
   "15368ca423bc9cd5": "cerrar sesión",
   "1543e498e4ea156e": "Iniciar una tarea",
   "1549a5d96bbb3b25": "Aprobar",
+  "15524724d4773d3b": "Esta sesión del entorno ya no es válida (invalid_credential). Actualiza la página o cierra y vuelve a abrir YHcode.",
   "155b5572ac312150": "No se pudo compartir el archivo",
   "1560ba9b106abab6": "No se pudo cargar la ejecución",
   "1566d9801127dba7": "Compartir",
@@ -948,6 +931,7 @@
   ],
   "157fff4c984665e4": "Comprobaciones con fallos",
   "1594d4e86e1d316e": "Toca dos veces para ocultar el prompt.",
+  "15a1e0360c1f0905": ["YHcode en ", ["host"]],
   "15addf845885ce67": "El servidor de este entorno aún no admite posponer. Actualiza el servidor para reactivar este hilo.",
   "15c195c21d74e854": [["scope"], " de ", ["tracker"], " para ", ["project"]],
   "15c880499b66f931": "cohete",
@@ -1136,7 +1120,6 @@
   "19a158e0e79f75a5": "Volver a ejecutar CI",
   "19a9b9806761347e": "Actualizar",
   "19b00cde38765136": ["Se vinculó una máquina · ", ["access"]],
-  "19b48fcc52328f1a": "Interrumpir un hilo de T3",
   "19c9f7874920b6af": "Respuesta de la terminal",
   "19dd7c79d1e9f4bd": "Viendo",
   "19f516bedbfd712b": ["No se pudo leer este hilo a través de ", ["via"]],
@@ -1277,7 +1260,6 @@
   "1beaf4a85c14844b": "Código de emparejamiento",
   "1c044052eb832c83": ["Inicia sesión en ", ["product"], " para conectar este entorno."],
   "1c0a01f61338cfd9": "Esta máquina no tiene máquinas vinculadas. Vincula una en Ajustes desde la app de escritorio o la web.",
-  "1c0b60942485e277": [["organization"], " gestiona las actualizaciones de T3 Code."],
   "1c1929d5704758d3": "Entornos vinculados",
   "1c3550ca6f3e631a": "Los agentes también informan por su cuenta de los problemas que encuentran en T3 Code.",
   "1c4e9b198e796a3b": "Lista",
@@ -1324,11 +1306,6 @@
   "1d1e6fb25d47cdb5": "Cargando el estado de la rama…",
   "1d27750e85c2b8dc": "Cuenta",
   "1d4678e717f592ad": "No se pudo cargar este vídeo.",
-  "1d532ae8b2574e59": [
-    "Este prompt tiene más de ",
-    ["maxLength"],
-    " caracteres, así que T3 Code no lo abrió."
-  ],
   "1d5449700a1a967e": [
     "Se restablece",
     " ",
@@ -1640,6 +1617,11 @@
   "2103f4975328c00d": "Cada ejecución inicia un hilo nuevo.",
   "21237eb6b59ebd67": "Mantenerla",
   "212c7a5ff1b4dcb4": "Contrae los hilos resueltos.",
+  "212ec43ef4d8fc15": [
+    "Este cliente necesita un servidor más reciente. Actualiza YHcode en ",
+    ["host"],
+    " para conectarte."
+  ],
   "2143520ca11ac13e": ["Crear ", ["shortLabel"]],
   "214c1d6ba0c990d9": [
     "Fase ",
@@ -1701,11 +1683,6 @@
   "229280e12ae9023f": "Conecta este entorno para cambiar sus ajustes.",
   "229961ee1c32a532": "Permisos limitados",
   "22aa380db6f12f31": "Guardar de forma segura",
-  "22c061bbf746d551": [
-    "Asegúrate de que ",
-    ["host"],
-    " está activo y de que T3 Code se está ejecutando en él."
-  ],
   "22e86c320ddd2541": "Todas las comprobaciones",
   "22f467e9b33118ac": "Leer registros de CI",
   "230a7de3117292db": "O usa el relay gestionado",
@@ -1737,6 +1714,7 @@
       }
     ]
   ],
+  "2347cad58f94eb56": "Los hilos archivados se eliminan de YHcode. Las sesiones del proveedor se conservan.",
   "234faf7d865dd9e7": "No se pudo buscar en los mensajes de los hilos",
   "23556f5bd5185c9e": "Hacer una captura de pantalla del dispositivo",
   "2356c8d5dd6540f1": [
@@ -2071,6 +2049,7 @@
   "2a2f509dc02395c0": "Hacer clic en el navegador de vista previa",
   "2a35521e83ff88a1": "Este servidor usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Confirma para continuar por HTTP sin cifrar o actualiza el servidor.",
   "2a61b633ec5035a5": "Aún no hay agentes",
+  "2a64af37bfd3ac2a": "Reinicia YHcode en este dispositivo.",
   "2a69e5a7c987613a": "Uso del ordenador",
   "2a81ada236077479": "¿Mover este hilo a otra máquina?",
   "2a84feba2a5a0f50": "No se pudo iniciar la vinculación de T3 Chat:",
@@ -2233,7 +2212,6 @@
       }
     ]
   ],
-  "2cdb53a074eaf3e2": ["Actualiza T3 Code en ", ["host"], "."],
   "2cdf65433e635c76": "Aún no hay nada en este hilo.",
   "2cf067643b7be5e5": ["Se vinculó ", ["target"]],
   "2d10c9b81f008e9c": ["¿Guardar un archivo de ", ["server"], "?"],
@@ -2336,6 +2314,7 @@
     ]
   ],
   "2f09590a7f4f03e3": ["por ", ["who"], ", ", ["time"]],
+  "2f1e968b129b3266": ["YHcode en ", ["host"], " no aceptó este dispositivo"],
   "2f203d694df1d443": "Actualizar el servidor y controlar los procesos del entorno.",
   "2f268cdafba84d0a": "Yo",
   "2f3938b87c64406c": "Sin precio",
@@ -2706,20 +2685,6 @@
   "3625049ca3119da9": "Skills",
   "3625dcd6c3fe7c45": "No hay límites disponibles",
   "362e364a5e90281f": "spacer",
-  "3632732db1ce1416": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Esperó a un hilo de T3",
-        "declined": "Se rechazó esperar a un hilo de T3",
-        "failed": "No se pudo esperar a un hilo de T3",
-        "inProgress": "Esperando a un hilo de T3",
-        "other": "Esperando a un hilo de T3",
-        "stopped": "Se dejó de esperar a un hilo de T3"
-      }
-    ]
-  ],
   "3632768b95354f46": "Se agotó el tiempo al vincular el entorno del relay.",
   "36372bd5ec7f80c7": "Plantilla de Google Docs",
   "363ac2c20d8ab7c3": "Usar el navegador de vista previa",
@@ -2766,10 +2731,6 @@
   "376c1a919cb09310": "Cargar más archivos",
   "377aa4ea24aa0c3b": "Guarda la tarea para obtener su URL de webhook.",
   "3784848cc2c6116c": "Controlar vistas previas",
-  "3790963245580be2": [
-    ["organization"],
-    " gestiona las actualizaciones de T3 Code. Solo se pueden instalar versiones estables."
-  ],
   "37c2334897cd002b": ["Fase ", ["number"]],
   "37c363ef09a08a15": ["quitó la etiqueta ", ["label"]],
   "37cf0f199f9afac1": "Dejar de seguir",
@@ -2782,7 +2743,6 @@
   "380ac33a4ff9f22e": "Cargando entornos",
   "380b52407948a23a": "Iniciar, actualizar y detener tareas.",
   "3810eda57e4cf9bb": "Mostrar modelos antiguos",
-  "3819e28f9f4791d8": ["Abre o reinicia T3 Code en ", ["host"], "."],
   "381a989d1c911bf6": ["Editar ", ["title"]],
   "381cb077d77f652c": "Cancelada",
   "382039fd6af12147": "Forzando la detención...",
@@ -2905,6 +2865,7 @@
   "39db243430e8a76e": "Usar esta carpeta",
   "39e15c4269cce207": ["Conflictos con ", ["branch"]],
   "39e1686dc3a77742": "Nota interna",
+  "39e1cf4ffe46b437": "Este enlace apunta a un repositorio que YHcode no puede leer.",
   "39eb7a38b5f05efa": [
     "Una VPN o un nodo de salida de Tailscale en ",
     ["host"],
@@ -3069,6 +3030,7 @@
       "v": "v"
     }
   ],
+  "3c2fa5079bd5c39e": "Si sigue esperando, recarga o reinicia YHcode en este dispositivo.",
   "3c3a60f7ed588826": "No se pudo leer esta grabación. Vuelve a grabar.",
   "3c3cbf29e6cffcaa": "Por velocidad",
   "3c5185df378edef9": "Se ejecuta solo cuando coinciden todos los filtros. Las demás solicitudes se registran como filtradas. Separa los valores de «es uno de» con comas; un valor no puede contener una coma.",
@@ -3362,6 +3324,7 @@
   "416268289fa2ef0f": [["count"], " min"],
   "4167f1bf8f061fad": "No se pudieron guardar los ajustes.",
   "4179bcfa8fe1618f": [["environment"], " está desconectado"],
+  "41936b6e3644c435": "Estuvo sin conexión un tiempo, así que se eliminó su túnel de T3 Connect. Inicia YHcode en ese equipo y actualízalo a la última versión para volver a conectar.",
   "419f0d628cf40808": "Rama",
   "41b67c1c5549c994": ["Actualiza y reinicia ", ["product"], " en esta máquina."],
   "41cad1acff9b5f6e": ["Buscar, o ", ["example"]],
@@ -3566,6 +3529,7 @@
   "46825d7858411a48": ["No se puede acceder a ", ["label"], " desde este dispositivo"],
   "469b1233ac1c6d4a": "No se pudo mostrar el PDF. Puede estar dañado.",
   "469ccff3173ec636": "Lunes",
+  "46accd2082b3c27a": ["Asegúrate de que YHcode se está ejecutando en ", ["host"], "."],
   "46b0d70b1b7b9425": ["Se usó ", ["names"]],
   "46c60b6d49263467": [
     [
@@ -3655,7 +3619,6 @@
     ["platform"],
     " o posterior."
   ],
-  "48914c27b7c236c1": [["host"], " ejecuta una versión antigua de T3 Code"],
   "48a25443db00cfd3": [
     [
       "count",
@@ -3762,6 +3725,7 @@
     ]
   ],
   "4a9289e77a1b2b26": "Abriendo la hoja para compartir…",
+  "4a9cf5683aa3dad5": ["Abre o reinicia YHcode en ", ["host"], "."],
   "4a9e45a2d7e44691": "Almacenamiento no disponible",
   "4aaff4a18bbcecf1": "Eliminar",
   "4ab3f217246fe953": "risa",
@@ -3840,6 +3804,7 @@
       }
     ]
   ],
+  "4c457612e13737bc": "Este prompt solo tenía caracteres ocultos, así que puede ser malicioso. YHcode no lo abrió.",
   "4c46497b3097aed7": [
     [
       "count",
@@ -4048,7 +4013,6 @@
   "50a3c440d5b8a97c": "Copiar solicitud para el administrador",
   "50a3f1ad686cf15d": "Mira y controla las pestañas del navegador abiertas en este hilo",
   "50a7302620702fd1": "Enviando comentarios a OpenAI...",
-  "50aa3d832d08ed63": "Si sigue esperando, recarga o reinicia T3 Code en este dispositivo.",
   "50b9cb99643f1b8c": "Las acciones pueden usar permisos de control de versiones más amplios que los del entorno original.",
   "50bf2c8a1914d74d": "Ya no está registrado en este servidor",
   "50c8c3fc4b4e2d40": "Solo Solo lectura es una barrera de seguridad",
@@ -4082,12 +4046,12 @@
   "51a23cd4d7f5e252": "No se pudo leer el portapapeles",
   "51a4f2af5676c203": ["Iniciar sesión con ", ["method"]],
   "51aa0219340d940c": "Ningún proveedor de los entornos seleccionados informa de límites de suscripción.",
-  "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
   "51b6768e2444e508": "Ajustar a cada hilo",
   "51b91978b22fe2c8": "Buscando archivos…",
   "51bac5d7ec223674": "Todos los entornos",
   "51bc0e376d49308f": "1 hora",
   "51be347f869ce7c8": "Prueba otra búsqueda u otro entorno.",
+  "51cb1cc41a964832": "Enviar a un hilo de YHcode",
   "51dba0dc3fafe4af": "Organizar un hilo",
   "51e4c77f8ed218f0": [
     [
@@ -4479,7 +4443,6 @@
       }
     ]
   ],
-  "5aa542d96a0586e4": "Espera un minuto. T3 Code lo reintenta solo.",
   "5ab61492f25b40ff": [
     [
       "status",
@@ -4580,7 +4543,6 @@
   "5c9d185d1bf7a872": "Editar comentario",
   "5ca269bd41ae5dd4": "Proyecto",
   "5ca31f8a5e4fdd78": "Código y diffs",
-  "5ca851d41763ed6e": "Concede a T3 Code acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
   "5cc512fd5cc02f57": "El archivo local no está disponible.",
   "5ccb5d6ac62fb4c4": "No se pudo crear la prueba DPoP de la solicitud al relay.",
   "5cd31e4a180d5252": [["count"], " terminados"],
@@ -4598,7 +4560,6 @@
     ]
   ],
   "5cdc1ca17324be8e": [["mark"], "  ", ["hop"], " · Falló"],
-  "5ce2e1997e265e92": "Este enlace apunta a una pull request que T3 Code no puede leer.",
   "5cf1711f75abaf49": "Ver en directo",
   "5cf4c79bd08492bb": "El relay devolvió credenciales de otro proveedor de endpoint.",
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
@@ -4870,6 +4831,20 @@
       }
     ]
   ],
+  "6377bb19b5401afe": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Envió a un hilo de YHcode",
+        "declined": "Se rechazó enviar a un hilo de YHcode",
+        "failed": "No se pudo enviar a un hilo de YHcode",
+        "inProgress": "Enviando a un hilo de YHcode",
+        "other": "Enviando a un hilo de YHcode",
+        "stopped": "Se dejó de enviar a un hilo de YHcode"
+      }
+    ]
+  ],
   "638aecaf76618853": "¿Cuántos minutos posponer?",
   "639eca5ec1a73f26": "Un riesgo que evaluar",
   "63a0b11525d6e945": "Toca a alguien para solicitar una revisión. Toca a un revisor solicitado para quitar la solicitud. Los cambios se envían al cerrar esta pantalla.",
@@ -5018,7 +4993,6 @@
   "65a50986c7272583": "Solo lectura",
   "65acb2ad23d2a8eb": "Fecha",
   "65be55ab7a5695a0": "Experimentos",
-  "65c6ae1b8c479bd9": "Crear hilos de T3",
   "65ce18ed9e68a629": ["Respondió ", ["choice"], ": ", ["reason"]],
   "65dacd78e64ee408": "Este navegador no puede decodificar la transmisión de este dispositivo (WebCodecs no disponible).",
   "65ff4c2423e824b4": "Salto de línea",
@@ -5057,7 +5031,6 @@
   "669ab9125fd81a10": "Selector",
   "669bcd01847bdf30": "No se pudo abrir la fototeca.",
   "66b784f787acf8c1": "Ya hay otra grabación de voz activa.",
-  "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
   "66c6b478f21bc67a": "El almacenamiento del cliente no está disponible temporalmente. Inténtalo de nuevo tras reiniciar la app.",
   "66cfa2b205f47297": "Esperar a la página de vista previa",
   "66e03177c1329f70": "lista de hilos",
@@ -5077,6 +5050,7 @@
   ],
   "671bbeb40c37e051": "Añadir flujos de trabajo dinámicos a la app móvil",
   "6722b2a5b7175510": "Pide a su propietario más acceso para enviar mensajes.",
+  "6722b9ee16a4dc4a": ["YHcode en ", ["host"], " estaba demasiado ocupado para responder."],
   "67287dc43398c14f": "HTTP sin cifrar",
   "6736b8861264ef69": "Ningún entorno coincide con los filtros actuales. Cambia los filtros para crear una tarea.",
   "6742616f8bdf1698": ["Bifurcación de ", ["title"]],
@@ -5189,20 +5163,6 @@
         "inProgress": "Eliminando un proyecto",
         "other": "Eliminando un proyecto",
         "stopped": "Se dejó de eliminar un proyecto"
-      }
-    ]
-  ],
-  "6a0a61799496d235": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Envió a un hilo de T3",
-        "declined": "Se rechazó enviar a un hilo de T3",
-        "failed": "No se pudo enviar a un hilo de T3",
-        "inProgress": "Enviando a un hilo de T3",
-        "other": "Enviando a un hilo de T3",
-        "stopped": "Se dejó de enviar a un hilo de T3"
       }
     ]
   ],
@@ -5367,12 +5327,10 @@
   ],
   "6bf89f76f3c14957": "pestañas",
   "6c0f36e93d8e8707": "Detener un flujo de trabajo",
-  "6c121f1343c70355": "Espera un momento. T3 Code lo reintenta solo.",
   "6c14f01f5493a9d3": ["Usa como máximo ", ["max"], " filtros."],
   "6c153c606975ca7d": "Para cambiar asignados se necesita acceso de triaje en este gestor de issues.",
   "6c18d86c876365ec": "Quitar solicitud de revisión",
   "6c1c9d5885e3d6a0": "No se pudieron cargar las pull requests.",
-  "6c259b0d84925fb1": "Este prompt solo tenía caracteres ocultos, así que puede ser malicioso. T3 Code no lo abrió.",
   "6c268814a463830b": "No se pudo adjuntar la foto o el vídeo",
   "6c2de1d96da46394": "Abrir cita",
   "6c334e6bf0ceb470": "Creando enlace…",
@@ -5598,6 +5556,11 @@
   "6eefc4a4a2fea182": "Código",
   "6f083128b9828423": "Deseleccionar todo",
   "6f0b0faf488b3b8f": "Los archivos vistos están ocultos en esta revisión.",
+  "6f196e8f92c69523": [
+    "Este prompt tiene más de ",
+    ["maxLength"],
+    " caracteres, así que YHcode no lo abrió."
+  ],
   "6f1c7414253a4eeb": "Quitando de resueltos...",
   "6f46d1e4a4a928c3": "Hide",
   "6f4adb92c63e4dd7": [
@@ -5622,6 +5585,7 @@
     ]
   ],
   "6f56ff5d7cff7b06": [["message"], "\n\nID de traza: ", ["traceId"]],
+  "6f5bf6dd31ec103b": "Iniciar un hilo de YHcode",
   "6f62a89b8062fabc": [
     "Instala la herramienta de línea de comandos de GitLab (",
     ["cli"],
@@ -5674,6 +5638,10 @@
     ]
   ],
   "70bba14fec24ad1c": ["Se detienen todos los agentes en ejecución de ", ["label"], "."],
+  "70bf8273b6192848": [
+    ["organization"],
+    " gestiona las actualizaciones de YHcode. Solo se pueden instalar versiones estables."
+  ],
   "70db8b135e278033": "No se pudieron cargar las claves · Reintentar",
   "70e0e9dd62d303d5": [
     [
@@ -5691,20 +5659,6 @@
   "70fa821e7d835c51": "Créditos de restablecimiento",
   "710b4429b8e77959": "Estás sin conexión",
   "712008dc3d24f18f": "Este hilo aún no tiene worktrees de repositorio.",
-  "7143e444132a8d5a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Listó hilos de T3",
-        "declined": "Se rechazó listar hilos de T3",
-        "failed": "No se pudo listar hilos de T3",
-        "inProgress": "Listando hilos de T3",
-        "other": "Listando hilos de T3",
-        "stopped": "Se dejó de listar hilos de T3"
-      }
-    ]
-  ],
   "714fc58594f960e9": [["seconds"], " s"],
   "715795882962d7ce": "Tuyas",
   "715bb3406a22f84d": "Cada repositorio parte de su propia rama predeterminada",
@@ -6064,7 +6018,6 @@
       }
     ]
   ],
-  "77cf0dd437e97fc8": ["T3 Code en ", ["host"]],
   "77e43456845c79a6": "Un contrato que comprobar",
   "77e5d94940eab20c": "Enlaces",
   "77f45b0b20bc504c": [
@@ -6088,6 +6041,20 @@
         "inProgress": "Cambiando el tema",
         "other": "Cambiando el tema",
         "stopped": "Se dejó de cambiar el tema"
+      }
+    ]
+  ],
+  "780101188468451a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó los metadatos del hilo de YHcode",
+        "declined": "Se rechazó actualizar los metadatos del hilo de YHcode",
+        "failed": "No se pudo actualizar los metadatos del hilo de YHcode",
+        "inProgress": "Actualizando los metadatos del hilo de YHcode",
+        "other": "Actualizando los metadatos del hilo de YHcode",
+        "stopped": "Se dejó de actualizar los metadatos del hilo de YHcode"
       }
     ]
   ],
@@ -6237,6 +6204,20 @@
     ]
   ],
   "7a3a623d99a79a3f": "No se pudo cargar el archivo. Inténtalo de nuevo.",
+  "7a4a9f819debe6e0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leyó un hilo de YHcode",
+        "declined": "Se rechazó leer un hilo de YHcode",
+        "failed": "No se pudo leer un hilo de YHcode",
+        "inProgress": "Leyendo un hilo de YHcode",
+        "other": "Leyendo un hilo de YHcode",
+        "stopped": "Se dejó de leer un hilo de YHcode"
+      }
+    ]
+  ],
   "7a5d1c9379d91c1d": "Último turno",
   "7a656abfe379ae42": [
     [
@@ -6356,6 +6337,7 @@
   "7bd4bc60d5154717": "Cargando cambios",
   "7bfe6d72241ff293": "Filtros",
   "7c0f0a7a9d297cfa": "Actualizar el estado del repositorio",
+  "7c0f246628ba7375": "Crear hilos de YHcode",
   "7c1807136c3a6c13": "Todas las PR",
   "7c2012f984145017": "Crea una tarea para iniciar un nuevo entorno de código en uno de tus proyectos conectados.",
   "7c23536b145592bd": [["used"], " / ", ["budget"], " tokens"],
@@ -6942,6 +6924,7 @@
   "87ccd096596c6b9f": "Los fragmentos están ocultos hasta que la guía se reescriba para el head actual.",
   "87d593f7d18f1d57": "No es un archivo ZIP legible.",
   "87db335d17f1a59a": "Buscando métodos de inicio de sesión…",
+  "87ea99c4bf24fa32": "Interrumpir un hilo de YHcode",
   "8802e6b9ae8df7b9": [
     [
       "count",
@@ -6956,7 +6939,6 @@
   "88371b74f569f3ce": ["Hora, ", ["time"], " ", ["zone"]],
   "883cb1fd1467ce6f": "Uso",
   "883d489d2c10e9c0": ["Aceptado para ", ["machine"]],
-  "883dcb0264d65bf1": "Esos hilos y los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
   "8860c743bf0b5088": "No se informó límite semanal",
   "8863b8ff85b21afd": "La transcripción de voz no está disponible.",
   "886730f4461ac81a": "Una VPN, un firewall o un bloqueador de anuncios en este dispositivo puede bloquear T3 Connect.",
@@ -7110,20 +7092,6 @@
       }
     ]
   ],
-  "8b317df13b514c87": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Actualizó los metadatos del hilo de T3",
-        "declined": "Se rechazó actualizar los metadatos del hilo de T3",
-        "failed": "No se pudo actualizar los metadatos del hilo de T3",
-        "inProgress": "Actualizando los metadatos del hilo de T3",
-        "other": "Actualizando los metadatos del hilo de T3",
-        "stopped": "Se dejó de actualizar los metadatos del hilo de T3"
-      }
-    ]
-  ],
   "8b479a8cc85ec5d8": "Buscar hilos",
   "8b48abfdcbafa969": [
     "Gestionado por ",
@@ -7191,20 +7159,6 @@
       {
         "one": [["count"], " más en ", ["app"]],
         "other": [["count"], " más en ", ["app"]]
-      }
-    ]
-  ],
-  "8cba2374c6af2325": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Inició un hilo de T3",
-        "declined": "Se rechazó iniciar un hilo de T3",
-        "failed": "No se pudo iniciar un hilo de T3",
-        "inProgress": "Iniciando un hilo de T3",
-        "other": "Iniciando un hilo de T3",
-        "stopped": "Se dejó de iniciar un hilo de T3"
       }
     ]
   ],
@@ -7702,20 +7656,6 @@
   "9356ebdd147d1485": "¿Rotar la URL?",
   "93588122692ad0be": "Abriendo hilo…",
   "935cb589bd5676b6": "Aprobado antes del último commit",
-  "9361a5a94ab1a281": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Leyó un hilo de T3",
-        "declined": "Se rechazó leer un hilo de T3",
-        "failed": "No se pudo leer un hilo de T3",
-        "inProgress": "Leyendo un hilo de T3",
-        "other": "Leyendo un hilo de T3",
-        "stopped": "Se dejó de leer un hilo de T3"
-      }
-    ]
-  ],
   "936d9a0e60f04dcf": [
     "Esta ",
     [
@@ -7938,6 +7878,7 @@
   "969c326dfa29e816": "Otros repositorios…",
   "96abb2b9f5588524": "Escribir archivos",
   "96b19f9f77cdd2a1": "Reintentar importación",
+  "96b21f8050dde3fb": "Este enlace apunta a una pull request que YHcode no puede leer.",
   "96cc94129a2d07b1": "código",
   "96e261ec462ae465": "Finalizada",
   "96e36e0333af5535": "Hilos resueltos",
@@ -8119,7 +8060,6 @@
   "990f3b7494d8bf58": "Ya no es colaborador",
   "990fbcf67ee6866e": ["Borrar ", ["size"], " de datos en caché"],
   "99143ca58211f28b": "Ocultar las correctas",
-  "991645bf3b64de7e": "Listar hilos de T3",
   "99176868269d7231": "Más",
   "991b6ef93df44316": "Historial de sesiones",
   "99203222db28dd1c": "Esta copia es de solo lectura.",
@@ -8248,7 +8188,6 @@
   "9a8534c8e2ca9b28": "Limitado",
   "9a8b3449e0fcf103": "Oscuro",
   "9a9813c9ac981d18": "Analizar un problema",
-  "9aaa21da01497d8d": "Estuvo sin conexión un tiempo, así que se eliminó su túnel de T3 Connect. Inicia T3 Code en ese equipo y actualízalo a la última versión para volver a conectar.",
   "9aaf46b24c3eeb6f": "La vista previa se limita al primer MB. Guarda o comparte el archivo para leerlo entero.",
   "9ab86e201b2ca9e1": "añadió una etiqueta",
   "9ade536105186bfc": "El servidor de este entorno aún no permite fijar hilos. Actualiza el servidor para usar Fijar.",
@@ -8293,6 +8232,7 @@
   "9bf7e48e6694d2cf": ["Asegúrate de que ", ["host"], " está activo y conectado."],
   "9bfb06fb47f757bb": ["y ", ["count"], " más"],
   "9c14882e16c9eef8": "Escribe en Markdown…",
+  "9c1a3ba176e17403": [["organization"], " gestiona las actualizaciones de YHcode."],
   "9c1ae7fa9c9b2d0d": "No se muestran los pasos anteriores.",
   "9c1bd163f5d267d7": "Solicitud",
   "9c239cd8bbce4799": "Nombre de la cuenta",
@@ -8546,6 +8486,11 @@
     ["host"],
     " de este dispositivo y vuelve a añadirlo."
   ],
+  "a08850a969ba66b9": [
+    "Actualiza YHcode en ",
+    ["host"],
+    " manualmente; no puede actualizarse solo."
+  ],
   "a08dc15d5a75f0af": "Título",
   "a0ab6f156dfbd7cf": [
     [
@@ -8623,7 +8568,6 @@
       }
     ]
   ],
-  "a1c2c8fb58478ef7": "Este enlace apunta a un repositorio que T3 Code no puede leer.",
   "a1cf50ddc345b7f3": "Buscar hilos archivados",
   "a1dbcb6bfbe48af8": ["No se pudieron enviar los comentarios a OpenAI.\n\n", ["errorMessage"]],
   "a1e2aa31871695e4": "Cancelar reanudación automática",
@@ -8833,7 +8777,6 @@
   ],
   "a4cec41b7334e4c0": "La rama ha divergido de upstream. Haz rebase o merge primero.",
   "a4e5eb542d6e1711": "Adjuntando texto pegado",
-  "a4ec28193a956093": "Enviar a un hilo de T3",
   "a4eda188f4f06e36": "Cargar más pull requests",
   "a4ef3b14c4cb1d21": [
     [
@@ -8903,6 +8846,7 @@
   "a6932d527b6e3772": "El trabajo espera la mayor parte del tiempo a lecturas y escrituras del disco, así que los agentes van lentos.",
   "a69a73702723349c": "No se pudo dar de baja el dispositivo móvil en el relay.",
   "a6acbdd310cb0a6e": "Vincular una máquina a este entorno",
+  "a6bbe4ee45e63a16": "Espera un minuto. YHcode lo reintenta solo.",
   "a6d75673728ca8b7": [
     [
       "count",
@@ -9104,7 +9048,6 @@
   "aa9d6b9fc5e5238a": "Issues vinculados",
   "aaa8d2ef5b9ce1ab": "Guardar vídeo",
   "aab252b6f21fd9e3": "Editar",
-  "aabc7679b1936396": "Actualizar los metadatos del hilo de T3",
   "aabca63ff16b7016": [["count"], " acumulados · caduca en ", ["expires"]],
   "aac81e62cf8cd19b": "Se agotó el tiempo de la consulta del vínculo de T3 Chat en el relay.",
   "aad5a5d9845ece1b": ["Resolver ", ["title"]],
@@ -9356,7 +9299,6 @@
     " ejecuta una versión de T3 Code que no puede abrir sus páginas de localhost en este dispositivo. Actualízala allí y vuelve a intentarlo."
   ],
   "af67486ef9577b7b": "Esta tarea se ejecutaba antes más de una vez por minuto. Para guardar se requiere un intervalo de al menos 1 minuto.",
-  "af6e26f55b8534f4": ["Asegúrate de que T3 Code se está ejecutando en ", ["host"], "."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
   "af8f2a96e9672196": [["error"], " Guarda el ZIP para abrirlo en otra app."],
   "afb937fdab286709": [["label"], " en ", ["elapsed"]],
@@ -9368,7 +9310,6 @@
   "afe23b12c7029da3": "Las ejecuciones continúan una misma conversación. La primera ejecución inicia el hilo. Al eliminarlo también se elimina esta tarea.",
   "afe99176d9110617": "Bifurcar desde esta respuesta",
   "aff155d2426f4a2d": ["¿Quitar la clave de ", ["provider"], " de ", ["environment"], "?"],
-  "aff5dac41c1f2c66": "Esperar a un hilo de T3",
   "aff931ed5de6d89b": ["Va en ", ["path"]],
   "b00acc791a8e0a29": "Por encima del ritmo",
   "b0178bf62f018fa3": "Toca de nuevo para actualizar y reiniciar. Los hilos en ejecución pueden interrumpirse.",
@@ -9488,6 +9429,34 @@
   "b1be806dc7b23b2f": "No se pudo cargar esta issue",
   "b1c9b9106ce7b55e": "Creando rama",
   "b1da843da12c2933": ["Falló la última ejecución: ", ["error"]],
+  "b1ecb1f3ea693802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Creó hilos de YHcode",
+        "declined": "Se rechazó crear hilos de YHcode",
+        "failed": "No se pudo crear hilos de YHcode",
+        "inProgress": "Creando hilos de YHcode",
+        "other": "Creando hilos de YHcode",
+        "stopped": "Se dejó de crear hilos de YHcode"
+      }
+    ]
+  ],
+  "b2026edcfbc98340": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listó hilos de YHcode",
+        "declined": "Se rechazó listar hilos de YHcode",
+        "failed": "No se pudo listar hilos de YHcode",
+        "inProgress": "Listando hilos de YHcode",
+        "other": "Listando hilos de YHcode",
+        "stopped": "Se dejó de listar hilos de YHcode"
+      }
+    ]
+  ],
   "b20b211e83d282ce": "cola",
   "b20c254fc4f4c948": "Ejecutando un subagente",
   "b21176a27c782f61": "Busca personas y equipos con acceso a este repositorio.",
@@ -9583,7 +9552,6 @@
   "b3b574a4fc90cc14": [["items"], " y ", ["last"]],
   "b3ba5706e76376b1": "Mover el borrador a esta línea",
   "b3fa1369256921f6": "Terminal no disponible",
-  "b3fb340aca1c3cf1": "Conecta este dispositivo a internet. T3 Code se vuelve a conectar solo.",
   "b3fbb70881591bcc": "nombre del proyecto",
   "b401dc3c2f7e61bb": "No se pudo descargar este ZIP",
   "b41988d3bac56d0c": "No se detectó voz.",
@@ -9738,11 +9706,6 @@
     ", se quitará cualquier túnel gestionado y quedará libre un espacio de host. Las conexiones locales de tus dispositivos no cambian."
   ],
   "b61b6fd318d4cd4c": "Sin prefijo",
-  "b621c5f18bf15dbe": [
-    "Actualiza T3 Code en ",
-    ["host"],
-    " manualmente; no puede actualizarse solo."
-  ],
   "b626be04f15c5cbd": ["Abrir ", ["path"], " en la línea ", ["line"], " en el diff completo"],
   "b62a86a779ee0f28": "Esta selección de contexto es demasiado grande para copiarla. Selecciona menos elementos.",
   "b647f53a6b1b9128": "Icon",
@@ -9793,6 +9756,7 @@
   "b787aa9ced655c64": "Portátil",
   "b78b10cdc142d34b": "Toca dos veces para mostrar el mensaje.",
   "b78bd271936438f2": "Crear y hacer checkout",
+  "b7a423b7f957f67b": "Esos hilos y los hilos archivados se eliminan de YHcode. Las sesiones del proveedor se conservan.",
   "b7a969be583e9bde": "Esta conexión no puede gestionar las cuentas de proveedores.",
   "b7a9f45c51f95881": ["Inicia sesión en tu cuenta de T3 para configurar ", ["product"], "."],
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
@@ -9874,10 +9838,12 @@
   "b9cf50b7e7b1bc54": "Copiando contexto…",
   "ba013365eeb16a3c": "Abre una carpeta o clona un repositorio",
   "ba2b444c4aebc6ec": "Esta conexión no puede actualizar la rama del hilo.",
+  "ba384d94116d1ed9": "Espera unos minutos. YHcode lo reintenta solo.",
   "ba3fa151a0d1cbad": "Cargar comentarios anteriores",
   "ba513bd51a61d626": "Autenticado",
   "ba5546045af86fc2": "Tamaño de fuente",
   "ba7bbbdfc8f0f5ed": "Cerrada",
+  "ba7f5ac2f3a39be7": "El acceso completo omite las aprobaciones, pero el agente sigue deteniéndose en algunas comprobaciones de seguridad propias que ningún ajuste puede omitir, como una eliminación cuya ruta no puede verificar. YHcode no puede desactivarlas, así que revisa la solicitud y apruébala si es lo que esperas.",
   "ba8451a3828bc177": "Adjunto del borrador",
   "ba8ca8505f83237b": [
     "Se concedió el acceso a las notificaciones, pero no se pudo registrar este dispositivo en ",
@@ -10347,6 +10313,11 @@
   "c40cfafd34538c75": "Responder…",
   "c40dd083ef2241c1": "Mostrar menos",
   "c411174ec107ea60": "Prestados",
+  "c43a579eb2e4f4f5": [
+    "Asegúrate de que ",
+    ["host"],
+    " está activo y de que YHcode se está ejecutando en él."
+  ],
   "c43ff42b3f7fabea": "Oculta los controles de dictado",
   "c445252646fde1d5": ["Zoom (", ["percent"], "%)"],
   "c44d11fba59128ae": [
@@ -10534,11 +10505,6 @@
   ],
   "c73b6841a79e2e6d": ["Ofrecer ", ["provider"], " al añadir o publicar un proyecto"],
   "c73d016420bae71c": "Filtrar por asignado",
-  "c74f5d4944999841": [
-    "Este cliente necesita un servidor más reciente. Actualiza T3 Code en ",
-    ["host"],
-    " para conectarte."
-  ],
   "c762ca23f1fbabe1": "Una vez",
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
   "c773f8ffc9995bd7": "El servidor de este entorno aún no permite desactivar la resolución automática por hilo. Actualiza el servidor para usarlo.",
@@ -10549,6 +10515,7 @@
   "c7b50f76847131da": "hide tab",
   "c7bf5f50c9f01bd4": "Permite que los agentes de una máquina trabajen en tus otras máquinas, y los de ellas en esta. Actívalo en cada máquina. Mientras esté desactivado, no se inicia nada nuevo a través de un vínculo; las tareas en curso terminan.",
   "c7d81854deaeea8d": "Sin selección",
+  "c7dcaf9443cd0c6a": "Listar hilos de YHcode",
   "c7e754bdace59255": ["Puede estar eliminado o no estar en ", ["environment"], "."],
   "c7fbdfe4a3bb4ac9": "Se necesita una respuesta del usuario",
   "c800cb87b7a3067d": "Pantalla del emulador de Android",
@@ -10587,7 +10554,6 @@
   ],
   "c8b3f1804f03d3a6": "No hay personas que coincidan",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
-  "c8b5aa11f271a13f": ["T3 Code en ", ["host"], " estaba demasiado ocupado para responder."],
   "c8b79ab24381d15e": [
     [
       "count",
@@ -10650,6 +10616,7 @@
   "c8d546b7a4352f76": "Commit y push",
   "c8d9ad531533cb32": ["Pull request ", ["number"], " ", ["status"], ", ", ["title"]],
   "c8f628c10dd40f1c": "Reproducir",
+  "c90d9f638454436a": "Leer un hilo de YHcode",
   "c90db88f9421b5ae": ["Abrir ", ["account"]],
   "c91c01fe3601b4bb": "Escribir guía",
   "c91d9833437dbf90": "La hora de restablecimiento ya pasó. Vuelve a intentar el hilo manualmente.",
@@ -10991,6 +10958,7 @@
   "cfe4a7be59986805": ["Parada ", ["position"], ": ", ["title"]],
   "d0014927278c92ef": "Código fuente",
   "d01cbbcbbb3545c6": "Subir",
+  "d0227cadfe0d6429": ["El túnel funciona, pero YHcode en ", ["host"], " no respondió"],
   "d0318fa3dbd215cf": [
     [
       "attachments",
@@ -11294,7 +11262,6 @@
     ["command"],
     "."
   ],
-  "d5e292bd317ce0f5": ["T3 Code en ", ["host"], " envió una respuesta inesperada"],
   "d5fc26bc0e251a53": "No hay nada ejecutándose en segundo plano.",
   "d600a23042aca16a": {
     "t": "Select",
@@ -11600,7 +11567,6 @@
       }
     ]
   ],
-  "da20a85d67fc4a71": "Espera unos minutos. T3 Code lo reintenta solo.",
   "da213f610a6cea88": "Enviar",
   "da26d922c7e1895b": ["Forzar detención de ", ["name"]],
   "da4525efcb069c29": [
@@ -11654,6 +11620,20 @@
   "dacb40d170b2af7d": "Todos los días",
   "dacf5e91681c0bf1": "Atrás",
   "dad6d03305812b15": "Esta conexión no puede cambiar de rama.",
+  "dadab4a6f4d19f1c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Esperó a un hilo de YHcode",
+        "declined": "Se rechazó esperar a un hilo de YHcode",
+        "failed": "No se pudo esperar a un hilo de YHcode",
+        "inProgress": "Esperando a un hilo de YHcode",
+        "other": "Esperando a un hilo de YHcode",
+        "stopped": "Se dejó de esperar a un hilo de YHcode"
+      }
+    ]
+  ],
   "daf7725a67ee91fe": "Usa el t3.json del repositorio o inicializa de forma recursiva.",
   "db0ba6dfd35ed1db": "Terminar selección",
   "db156f54150910d9": [
@@ -11905,6 +11885,13 @@
   ],
   "df6cb24194da05fb": "Esta conexión no puede cambiar proyectos en este entorno.",
   "df7afcdf1b878813": "Elige una issue en la barra lateral para leerla.",
+  "df8127e83839b7a7": [
+    "Esta dirección ahora ejecuta otra instalación de YHcode (",
+    ["actual"],
+    ", no ",
+    ["expected"],
+    "). Elimina esta conexión y vuelve a añadirla."
+  ],
   "df92dd799e6892c1": "No se pudo confirmar la bifurcación",
   "df9802dc2391f80d": "No se pudo abrir el vídeo",
   "dfa0d3a94067ed36": "Apagar dispositivo",
@@ -12287,6 +12274,7 @@
     ["size"],
     ". Guarda el archivo para abrirlo en otra app."
   ],
+  "e490bd7dcdebd86d": ["Actualiza YHcode en ", ["host"], "."],
   "e49f3905197ce71b": "No se pudo cargar la salida.",
   "e4a4479ddf39a081": "entorno",
   "e4a5c813644623b8": "Ya vinculada",
@@ -12429,6 +12417,7 @@
   "e89422a28c0fd585": "El contenido compartido ya no está en la bandeja de entrada.",
   "e899c19bd86a5f78": "No se pudo crear la carpeta para los hilos sin proyecto.",
   "e8ca66826fa1869f": "Mostrar archivos modificados",
+  "e8cd42d2441348c2": "Concede a YHcode acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
   "e8dda92caec01b81": [
     [
       "count",
@@ -12619,7 +12608,6 @@
       }
     ]
   ],
-  "eb5348123c451d7e": [["host"], " no volvió con una versión compatible de T3 Code."],
   "eb61a3b5f74c6a29": [
     [
       "count",
@@ -12658,7 +12646,6 @@
   ],
   "ec5e89ce54bc1048": "Crear enlace",
   "ec64197f38b8217c": "Terminada",
-  "ec72bcb7a2beb08b": "El acceso completo omite las aprobaciones, pero el agente sigue deteniéndose en algunas comprobaciones de seguridad propias que ningún ajuste puede omitir, como una eliminación cuya ruta no puede verificar. T3 Code no puede desactivarlas, así que revisa la solicitud y apruébala si es lo que esperas.",
   "ec7b0cdfbad3781b": "Búsquedas recientes",
   "ec7c2ee84df7b03b": "La rama cambió · Toca para elegir una línea nueva",
   "ec7e77f3a271d158": ["Mostrar prestados (", ["count"], ")"],
@@ -12770,6 +12757,20 @@
   "ee6c5844f9bfa854": "Compartir con un invitado",
   "ee73f305272c8fa9": "No se pudo guardar el mensaje en cola",
   "ee87bc51004c46d0": "Text preview",
+  "ee8bafb6fd9d6219": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Solicitó interrumpir un hilo de YHcode",
+        "declined": "Se rechazó interrumpir un hilo de YHcode",
+        "failed": "No se pudo interrumpir un hilo de YHcode",
+        "inProgress": "Interrumpiendo un hilo de YHcode",
+        "other": "Interrumpiendo un hilo de YHcode",
+        "stopped": "Se dejó de interrumpir un hilo de YHcode"
+      }
+    ]
+  ],
   "ee8f10f9673d9aa2": "Actualización pendiente. Las herramientas requeridas se instalarán automáticamente la próxima vez que se usen. El host necesita acceso a la red; no se usa una instalación anterior como alternativa.",
   "ee97d9388a5da031": "Mensaje de commit",
   "ee9ff58cbf4e181d": "La configuración de Claude de este proyecto desactiva el modo automático.",
@@ -12799,6 +12800,7 @@
   "ef53234e7822c472": "Conecta un entorno para ver y crear tareas programadas.",
   "ef54905141390481": "bundled on Android",
   "ef5fd3138f95f318": "No se pudieron cargar todos los archivados",
+  "ef62a58572011c75": [["host"], " no volvió con una versión compatible de YHcode."],
   "ef6e33947cebd566": "Solo quien pueda ejecutar agentes en esta máquina puede moverlo o rechazarlo.",
   "ef6f24ec951d5f6b": [
     {
@@ -12819,6 +12821,20 @@
   "efae3b7c2acd13c8": "Vista previa cancelada.",
   "efb476970bebe324": "Interrumpido",
   "efc1c9bd6297535c": "Restablecer pestañas",
+  "efc4f77c1590cbae": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Inició un hilo de YHcode",
+        "declined": "Se rechazó iniciar un hilo de YHcode",
+        "failed": "No se pudo iniciar un hilo de YHcode",
+        "inProgress": "Iniciando un hilo de YHcode",
+        "other": "Iniciando un hilo de YHcode",
+        "stopped": "Se dejó de iniciar un hilo de YHcode"
+      }
+    ]
+  ],
   "efdbea5c2d108c35": "Actividades en directo activadas",
   "efecdbff3e0124d7": "Compacta primero",
   "f000b56920d8deae": "Iniciando",
@@ -12826,23 +12842,10 @@
   "f014b8c4f111a8d0": "No se pudieron cambiar las etiquetas",
   "f03e8cc5b9869a42": "Terminar dictado",
   "f046283284b14165": "Abre los ajustes del entorno",
+  "f050ba2722c26df8": "Actualizar los metadatos del hilo de YHcode",
   "f060dfc4581205ca": "Imágenes",
   "f063a3a6abaf3c2b": "Listar pull requests",
   "f068d785016c5b55": ["¿Enviar este mensaje desde ", ["server"], "?"],
-  "f07ed192005ff2e7": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Creó hilos de T3",
-        "declined": "Se rechazó crear hilos de T3",
-        "failed": "No se pudo crear hilos de T3",
-        "inProgress": "Creando hilos de T3",
-        "other": "Creando hilos de T3",
-        "stopped": "Se dejó de crear hilos de T3"
-      }
-    ]
-  ],
   "f080d6e3b4b5fd44": ["Quita adjuntos hasta que haya como máximo ", ["max"], "."],
   "f08d0c340f114844": "Los archivos antiguo y nuevo no tienen salto de línea al final.",
   "f0bfc2f4382b2a6c": "¿Eliminar este borrador?",
@@ -13070,6 +13073,7 @@
   ],
   "f45d8b49e274c62e": "La clave pública DPoP generada no es un punto P-256 sin comprimir.",
   "f47a9a3eee9807b5": "La rama cambió. Vuelve al diff actual y selecciona la línea de nuevo.",
+  "f4834b8d7bf5c822": "Espera un momento. YHcode lo reintenta solo.",
   "f4863adc6ba72b82": "Script de configuración",
   "f48e45a740513248": ["El audio se envía a través de ", ["environment"], " con su clave de API."],
   "f4ae9e9654a0e0dc": "Tamaño del texto",
@@ -13289,7 +13293,6 @@
   ],
   "f86e230035fbc5eb": "Filtrar issues",
   "f87190afbed03e8a": "La transmisión del dispositivo dejó de recibir vídeo. Reconectando…",
-  "f8991a490732b907": "Los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
   "f8b4193df470d2e8": "No se pudieron actualizar los archivos vistos.",
   "f8be452f9c548a18": "Sin selección",
   "f8d9f7cd7fdae259": "Resueltos",
@@ -13488,7 +13491,6 @@
     ]
   ],
   "fc276e57fc0e5c99": "No se pudo compartir el enlace",
-  "fc2ffe5f298d89fa": "Esta sesión del entorno ya no es válida (invalid_credential). Actualiza la página o cierra y vuelve a abrir T3 Code.",
   "fc316c5cb7f4a88f": ["No se pudo conectar con ", ["environmentLabel"], ": ", ["connectionError"]],
   "fc4c03fcf791c13d": [
     "Este dispositivo guarda en caché la lista de hilos de cada entorno, los hilos abiertos y la configuración del servidor en ",
@@ -13521,7 +13523,6 @@
   "fd16edb8e14be650": "Se agotó el tiempo de la solicitud de vínculo de T3 Chat en el relay.",
   "fd18f42dccbb6610": "¿Eliminar la tarea?",
   "fd31bcfde2acb452": "Añadir espaciador",
-  "fd3ad10da61be23e": "Leer un hilo de T3",
   "fd3cae74f96bbb15": "Move right",
   "fd51645cde0e6cce": "sección en curso",
   "fd51ab16d2e59566": "comandos ediciones búsquedas",
@@ -13685,7 +13686,6 @@
     ]
   ],
   "ff740b9a85183f7a": "Se ejecuta como parte de otros flujos de trabajo",
-  "ff7dd3aab2eb7853": ["El túnel funciona, pero T3 Code en ", ["host"], " no respondió"],
   "ff8499f923b0d7d6": "Hilo movido desde",
   "ff8e2084d7537432": [
     [
