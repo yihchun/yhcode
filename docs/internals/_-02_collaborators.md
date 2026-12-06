@@ -77,9 +77,9 @@ collaborator's reads stay inside the roots of the threads shared with them. Conf
 the root's identity before and after pathname-based `git` and `FileFinder` reads (Node's spawn and
 FileFinder take pathnames, with no `fchdir` or `openat`), so another host process swapping the
 root A→B→A during a read goes undetected; a `read` collaborator cannot modify the host filesystem
-to make that swap. Terminal history files in `logsDir` are private server state, serialized by the
-server's per-thread lock; another host process replacing files directly inside the live `logsDir`
-is outside the collaborator boundary, the same OS-user ceiling. Signed asset URLs are
+to make that swap. Terminal history files in `logsDir` are private server state, read and deleted
+under the server's per-thread lock; another host process replacing files directly inside the live
+`logsDir` is outside the collaborator boundary, the same OS-user ceiling. Signed asset URLs are
 normally checked only at mint time; a URL minted for a collaborator carries their grant and is
 checked again on every use. A known gap: a thread's checkpoint `files` lists (paths and line
 counts) still reach a collaborator whose share is a subfolder of a larger repository, although its
