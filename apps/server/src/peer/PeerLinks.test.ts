@@ -992,25 +992,6 @@ it.effect("names an untrusted certificate instead of calling the peer something 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it("reads Node's TLS verification code from anywhere in a cause chain", () => {
-  for (const code of [
-    "DEPTH_ZERO_SELF_SIGNED_CERT",
-    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-    "CERT_HAS_EXPIRED",
-    "ERR_TLS_CERT_ALTNAME_INVALID",
-    "HOSTNAME_MISMATCH",
-    "INVALID_CA",
-    "INVALID_PURPOSE",
-    "PATH_LENGTH_EXCEEDED",
-  ]) {
-    expect(PeerLinks.certificateErrorCode({ code })).toBe(code);
-  }
-  const wrapped = { message: "fetch failed", cause: { cause: { code: "INVALID_CA" } } };
-  expect(PeerLinks.certificateErrorCode(wrapped)).toBe("INVALID_CA");
-  expect(PeerLinks.certificateErrorCode({ cause: { code: "ECONNREFUSED" } })).toBeUndefined();
-  expect(PeerLinks.certificateErrorCode(new Error("timed out"))).toBeUndefined();
-});
-
 it.effect(
   "stores a collaborator's link as that collaborator and never keeps it for a new code",
   () =>

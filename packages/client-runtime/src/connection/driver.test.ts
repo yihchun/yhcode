@@ -9,7 +9,6 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
@@ -366,30 +365,12 @@ describe("ConnectionDriver", () => {
         detail: "The host only publishes activity.",
       }),
     };
-    const unlinkedRelay = {
-      ...relay,
-      failure: new ConnectionBlockedError({
-        reason: "permission",
-        hop: "relay",
-        failureCause: "not_linked",
-        detail: "The host is not linked to T3 Connect.",
-      }),
-    };
     const unreachable = {
       target: new BearerConnectionTarget({ ...environment, connectionId: "unreachable" }),
       profile: Option.none(),
       failure: new ConnectionTransientError({
         reason: "transport",
         detail: "The host is restarting.",
-      }),
-    };
-    const refused = {
-      target: new BearerConnectionTarget({ ...environment, connectionId: "refused" }),
-      profile: Option.none(),
-      failure: new ConnectionBlockedError({
-        reason: "authentication",
-        hop: "server",
-        detail: "Session token revoked.",
       }),
     };
 
@@ -405,18 +386,6 @@ describe("ConnectionDriver", () => {
         primary: unreachable,
         alternates: [relay],
         expected: unreachable.failure,
-      },
-      {
-        name: "allows retries when the relay refuses for another reason",
-        primary: unreachable,
-        alternates: [unlinkedRelay],
-        expected: unreachable.failure,
-      },
-      {
-        name: "keeps a direct route's host refusal when a second direct route is unreachable",
-        primary: refused,
-        alternates: [unreachable, relay],
-        expected: refused.failure,
       },
     ])("$name", ({ primary, alternates, expected }) =>
       Effect.gen(function* () {

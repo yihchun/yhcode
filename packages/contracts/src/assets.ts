@@ -59,6 +59,7 @@ export const AssetResource = Schema.Union([
     renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
     /** The thread showing it, so a collaborator can open a file a fork inherited. */
     threadId: Schema.optionalKey(ThreadId),
+    mcpAppDocumentId: Schema.optionalKey(Schema.String.check(Schema.isUUID())),
   }),
   Schema.TaggedStruct("tool-output-image", {
     threadId: ThreadId,
@@ -111,6 +112,7 @@ export const AssetCreateUrlResult = Schema.Struct({
   imageDimensions: Schema.optional(AssetImageDimensions),
   /** Changes only when the file's contents or identity change, unlike `relativeUrl`, which is re-signed on every mint. */
   fileRevision: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  mcpAppDocumentProof: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
 

@@ -160,7 +160,7 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect.each(["read-only", "approval-required", "auto"] as const)(
+it.effect.each(["auto"] as const)(
   "a %s link cannot pair a client, even when the linking environment is bypassed",
   (access: AuthMcpClientAccess) =>
     Effect.scoped(

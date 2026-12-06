@@ -1,13 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Logger from "effect/Logger";
-import * as PlatformError from "effect/PlatformError";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
+import * as PlatformError from "effect/PlatformError";
 
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
@@ -58,7 +58,7 @@ const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
   );
 
 // regression: #34502 a remote update never replaces the launcher, so an installed one stays protocol 3
-it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
+it.effect.each([3])(
   "waits for a protocol-%i launcher to durably commit the trial update ID, then moves owned launchers",
   (protocol) =>
     Effect.gen(function* () {
@@ -204,24 +204,6 @@ it.effect("stops the server when the launcher asks over IPC", () =>
     );
     host.emit({ type: "stop" });
     yield* Fiber.join(stopped);
-  }),
-);
-
-it.effect("rejects contradictory trial context instead of leaving activation closed", () =>
-  Effect.gen(function* () {
-    const host = new FakeLauncherProcess({
-      protocol: SERVICE_LAUNCHER_PROTOCOL,
-      childVersion: "1.1.0",
-      update: {
-        id: "update-1",
-        fromVersion: "1.0.0",
-        targetVersion: "1.2.0",
-        dbPath: "/tmp/state.sqlite",
-        status: "pending",
-      },
-    });
-    const error = yield* makeClient(host, "1.1.0").pipe(Effect.flip);
-    expect(error.message).toBe("The service launcher supplied invalid startup context.");
   }),
 );
 

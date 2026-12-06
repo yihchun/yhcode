@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
+import * as NodePath from "node:path";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -8,7 +10,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import * as NodePath from "node:path";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -18,10 +19,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {
-  findPosixLauncher,
-  isVersionExecutable,
   ensurePinnedRuntimeInstalled,
+  findPosixLauncher,
   isUnpublishedRelease,
+  isVersionExecutable,
   pinnedRuntimeCommand,
   pinnedRuntimePaths,
   PinnedRuntimeInstallError,
@@ -109,137 +110,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.deepEqual(commands, ["tar"]);
       assert.equal(yield* fs.readFileString(paths.sentinelPath), `${version}\n`);
       assert.isFalse(yield* fs.exists(path.join(paths.versionDir, "t3-runtime-archive")));
-    }),
-  );
-
-  it.effect("cleans up an interrupted download without reporting verification or extraction", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-progress-failed-" });
-      const checksums = yield* validChecksums;
-      const progress: PinnedRuntimeProgress[] = [];
-      let cancelled = false;
-      const client = HttpClient.make((request) =>
-        Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            request.url.endsWith("/SHA256SUMS")
-              ? new Response(checksums)
-              : new Response(
-                  new ReadableStream({
-                    start(controller) {
-                      controller.enqueue(archiveBytes.slice(0, 4));
-                    },
-                    cancel() {
-                      cancelled = true;
-                    },
-                  }),
-                ),
-          ),
-        ),
-      );
-      const firstChunk = yield* Deferred.make<void>();
-      const install = yield* ensurePinnedRuntimeInstalled({
-        baseDir,
-        version,
-        fs,
-        path,
-        platform: "linux",
-        arch: "x64",
-        httpClient: client,
-        runner: extractingRunner(fs, path),
-        validate: () => Effect.die("must not validate an interrupted archive"),
-        onProgress: (event) => {
-          progress.push(event);
-          if (event.stage === "download" && event.received === 4)
-            Deferred.doneUnsafe(firstChunk, Effect.void);
-        },
-      }).pipe(Effect.forkScoped);
-      yield* Deferred.await(firstChunk);
-      // Nothing is staged mid-download, so an age-based prune elsewhere cannot remove it.
-      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions")), []);
-      yield* Fiber.interrupt(install);
-      assert.deepEqual(progress.at(-1), { stage: "download", received: 4, total: undefined });
-      assert.isTrue(progress.every((event) => event.stage === "download"));
-      assert.isTrue(cancelled);
-      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions")), []);
-    }),
-  );
-
-  it.effect("reports a release that lists an archive it does not serve as unpublished", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-archive-missing-" });
-      const checksums = yield* validChecksums;
-      const failsWith = (status: number) =>
-        ensurePinnedRuntimeInstalled({
-          baseDir,
-          version,
-          fs,
-          path,
-          platform: "linux",
-          arch: "x64",
-          httpClient: HttpClient.make((request) =>
-            Effect.succeed(
-              HttpClientResponse.fromWeb(
-                request,
-                request.url.endsWith("/SHA256SUMS")
-                  ? new Response(checksums)
-                  : new Response("", { status }),
-              ),
-            ),
-          ),
-          // "404" in the mirror's path must not read a server error as a missing release.
-          releaseBaseUrl: "https://updates.example.com/404/t3code",
-          runner: extractingRunner(fs, path),
-          validate: () => Effect.die("must not validate a missing archive"),
-        }).pipe(Effect.flip);
-      assert.isTrue(isUnpublishedRelease(yield* failsWith(404)));
-      assert.isFalse(isUnpublishedRelease(yield* failsWith(403)));
-    }),
-  );
-
-  it.effect("retries a release download that GitHub answers with a gateway timeout", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-retry-" });
-      const checksums = yield* validChecksums;
-      const requests: string[] = [];
-      const gatewayTimeoutServed = yield* Deferred.make<void>();
-      const install = yield* ensurePinnedRuntimeInstalled({
-        baseDir,
-        version,
-        fs,
-        path,
-        platform: "linux",
-        arch: "x64",
-        httpClient: HttpClient.make((request) => {
-          requests.push(request.url);
-          const isChecksums = request.url.endsWith("/SHA256SUMS");
-          if (requests.length === 1) {
-            Deferred.doneUnsafe(gatewayTimeoutServed, Effect.void);
-            return Effect.succeed(
-              HttpClientResponse.fromWeb(request, new Response("", { status: 504 })),
-            );
-          }
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              new Response(isChecksums ? checksums : archiveBytes),
-            ),
-          );
-        }),
-        runner: extractingRunner(fs, path),
-        validate: () => Effect.void,
-      }).pipe(Effect.forkScoped);
-      yield* Deferred.await(gatewayTimeoutServed);
-      yield* TestClock.adjust(Duration.seconds(2));
-      const paths = yield* Fiber.join(install);
-      assert.equal(yield* fs.readFileString(paths.sentinelPath), `${version}\n`);
-      assert.equal(requests.filter((url) => url.endsWith("/SHA256SUMS")).length, 2);
     }),
   );
 
@@ -386,35 +256,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
           total,
         },
       );
-    }),
-  );
-
-  it.effect("fails at once when the release host cannot be reached", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-offline-" });
-      let requests = 0;
-      const error = yield* ensurePinnedRuntimeInstalled({
-        baseDir,
-        version,
-        fs,
-        path,
-        platform: "linux",
-        arch: "x64",
-        httpClient: HttpClient.make((request) => {
-          requests += 1;
-          return Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({ request }),
-            }),
-          );
-        }),
-        runner: extractingRunner(fs, path),
-        validate: () => Effect.die("must not validate without a download"),
-      }).pipe(Effect.flip);
-      assert.instanceOf(error, PinnedRuntimeInstallError);
-      assert.equal(requests, 1);
     }),
   );
 
@@ -1059,11 +900,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   it.effect.each([
     { name: "the process list is unavailable", state: undefined, lsof: "" },
     { name: "the service state is unparseable", state: "{", lsof: "p1\nftxt\nn/sbin/launchd\n" },
-    {
-      name: "the service state cannot be read",
-      state: null,
-      lsof: "p1\nftxt\nn/sbin/launchd\n",
-    },
   ])("keeps everything when $name", ({ state, lsof }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

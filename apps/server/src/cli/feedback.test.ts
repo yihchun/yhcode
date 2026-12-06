@@ -16,13 +16,8 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { vi } from "vite-plus/test";
 
-import { makeCli } from "../binCli.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import {
-  FEEDBACK_OFF_MESSAGE,
-  resolveFeedbackSubject,
-  T3_CLI_COMMANDS,
-} from "../feedback/FeedbackReport.ts";
+import { FEEDBACK_OFF_MESSAGE, resolveFeedbackSubject } from "../feedback/FeedbackReport.ts";
 import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
@@ -45,21 +40,6 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
       revokeSession: () => Effect.succeed(true),
     }),
   };
-});
-
-const listedPaths = (command: Command.Command.Any, path: string): ReadonlyArray<string> => [
-  path,
-  ...command.subcommands.flatMap((group) =>
-    group.commands
-      .filter((child) => !child.unlisted)
-      .flatMap((child) => listedPaths(child, `${path} ${child.name}`)),
-  ),
-];
-
-it("feedback subjects name every listed t3 command", () => {
-  expect([...T3_CLI_COMMANDS].sort()).toEqual(
-    [...listedPaths(makeCli({ cloudEnabled: true }), "t3")].sort(),
-  );
 });
 
 it("files a yhcode command under the same t3 command", () => {

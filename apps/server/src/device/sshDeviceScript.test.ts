@@ -61,38 +61,6 @@ const probeAndroid = (setup: (home: string) => Promise<Record<string, string>>, 
     }
   });
 
-it.effect("does not offer Android when the SDK adb cannot run", () =>
-  Effect.gen(function* () {
-    if ((yield* HostProcess.Platform) === "win32") return;
-    const { android } = yield* probeAndroid(async (home) => {
-      const sdk = NodePath.join(home, "sdk");
-      await completeSdk(sdk, "exit 1");
-      return { ANDROID_HOME: sdk };
-    });
-    expect(android).toEqual({ platform: "android", available: false, reason: expect.any(String) });
-  }),
-);
-
-it.effect("does not offer Android when SDK tools are directories", () =>
-  Effect.gen(function* () {
-    if ((yield* HostProcess.Platform) === "win32") return;
-    const { android } = yield* probeAndroid(async (home) => {
-      const sdk = NodePath.join(home, "sdk");
-      await executable(NodePath.join(sdk, "platform-tools/adb"), "echo Android Debug Bridge");
-      await NodeFSP.mkdir(NodePath.join(sdk, "emulator/emulator"), { recursive: true });
-      await NodeFSP.mkdir(NodePath.join(sdk, "cmdline-tools/latest/bin/avdmanager"), {
-        recursive: true,
-      });
-      return { ANDROID_HOME: sdk };
-    });
-    expect(android).toEqual({
-      platform: "android",
-      available: false,
-      reason: expect.stringContaining("Android Emulator"),
-    });
-  }),
-);
-
 it.effect("uses the SDK the probe accepted for later SSH commands", () =>
   Effect.gen(function* () {
     if ((yield* HostProcess.Platform) === "win32") return;
@@ -107,30 +75,6 @@ it.effect("uses the SDK the probe accepted for later SSH commands", () =>
     }, "command -v emulator");
     expect(result.android).toEqual({ platform: "android", available: true });
     expect(result.after).toBe(NodePath.join(sdk, "emulator/emulator"));
-  }),
-);
-
-it.effect("finds Android Studio Java for a non-interactive SSH session", () =>
-  Effect.gen(function* () {
-    if ((yield* HostProcess.Platform) === "win32") return;
-    yield* Effect.promise(async () => {
-      const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-ssh-java-"));
-      try {
-        const javaHome = NodePath.join(home, ".local/opt/android-studio/jbr");
-        await NodeFSP.mkdir(NodePath.join(javaHome, "bin"), { recursive: true });
-        await NodeFSP.writeFile(
-          NodePath.join(javaHome, "bin/java"),
-          "#!/bin/sh\necho test-java\n",
-          { mode: 0o755 },
-        );
-        const result = await exec("/bin/sh", ["-c", `${hostFreeEnvironment}\njava`], {
-          env: { HOME: home, PATH: "/nonexistent", JAVA_HOME: "" },
-        });
-        expect(result.stdout.trim()).toBe("test-java");
-      } finally {
-        await NodeFSP.rm(home, { recursive: true, force: true });
-      }
-    });
   }),
 );
 

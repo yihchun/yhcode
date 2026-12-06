@@ -81,7 +81,7 @@ const CODE_DEADLINE_PRUNE_AGE_MS = 24 * 60 * 60 * 1000;
 const isPinnedTlsError = Schema.is(PinnedTlsError);
 
 /** Node's TLS verification code in a failed request's cause chain, if any. */
-export const certificateErrorCode = (error: unknown) => {
+const certificateErrorCode = (error: unknown) => {
   let current = error;
   for (let depth = 0; depth < 8 && Predicate.isObject(current); depth++) {
     if (isPinnedTlsError(current) && current.reason === "certificate_rejected") {

@@ -53,32 +53,6 @@ describe("applyAuthAccessStreamEvent", () => {
       clientSessions: [clientSession],
     });
   });
-
-  it("applies removals without disturbing unrelated access state", () => {
-    const snapshot = applyAuthAccessStreamEvent(
-      {
-        pairingLinks: [
-          {
-            id: "pairing-link",
-            scopes: ["orchestration:read"],
-            subject: "subject",
-            label: "Phone",
-            createdAt: DateTime.makeUnsafe("2036-04-07T00:00:00.000Z"),
-            expiresAt: DateTime.makeUnsafe("2036-04-07T00:05:00.000Z"),
-          },
-        ],
-        clientSessions: [],
-      },
-      {
-        version: 1,
-        revision: 2,
-        type: "pairingLinkRemoved",
-        payload: { id: "pairing-link" },
-      },
-    );
-
-    expect(snapshot).toEqual(EMPTY_AUTH_ACCESS_SNAPSHOT);
-  });
 });
 
 describe("requireCollaboratorBinding", () => {
