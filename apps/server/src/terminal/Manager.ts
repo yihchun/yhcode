@@ -3255,14 +3255,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
     }
 
+    // Where the launch resolved, so a link retargeted since cannot move the shell elsewhere; relative
+    // lookups use it too, so they find the shell in the folder it starts in.
+    const spawnCwd = session.launch?.cwd ?? session.cwd;
     // PATH lookup must use the child's working directory, not the server's.
     const searchDirectories = (spawnEnv.PATH ?? spawnEnv.Path ?? spawnEnv.path ?? "")
       .split(":")
       // An empty entry means the working directory, which resolve("") yields.
-      .map((entry) => path.resolve(session.cwd, entry.replace(/^"+|"+$/g, "")));
+      .map((entry) => path.resolve(spawnCwd, entry.replace(/^"+|"+$/g, "")));
     // POSIX node-pty can return a PTY before exec fails, so validate before accepting a candidate.
     const shellCommand = candidate.shell.includes("/")
-      ? path.resolve(session.cwd, candidate.shell)
+      ? path.resolve(spawnCwd, candidate.shell)
       : candidate.shell;
     const explicitPath = shellCommand.includes("/") || shellCommand.includes("\\");
     const lookup =
@@ -3314,8 +3317,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       options.ptyAdapter.spawn({
         shell: launch.command,
         ...(launch.args.length > 0 ? { args: [...launch.args] } : {}),
-        // Where the launch resolved, so a link retargeted since cannot move the shell elsewhere.
-        cwd: session.launch?.cwd ?? session.cwd,
+        cwd: spawnCwd,
         cols: session.cols,
         rows: session.rows,
         env: spawnEnv,

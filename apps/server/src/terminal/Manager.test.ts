@@ -962,6 +962,45 @@ it.layer(
       }),
   );
 
+  it.effect("looks a relative shell up in the folder its launch resolved, where it starts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      let retarget: Effect.Effect<void> | null = null;
+      const hooked = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (filePath, data, options) => {
+          const before = filePath.endsWith(".cwd") ? retarget : null;
+          if (before !== null) retarget = null;
+          return (before ?? Effect.void).pipe(
+            Effect.andThen(fs.writeFileString(filePath, data, options)),
+          );
+        },
+      });
+      const { manager, ptyAdapter, baseDir } = yield* createManager(5, {
+        env: { ...process.env, T3CODE_TERMINAL_SHELL: "./tools/custom-shell" },
+      }).pipe(Effect.provideService(FileSystem.FileSystem, hooked));
+      const link = path.join(baseDir, "link");
+      for (const folder of ["shared", "outside"]) {
+        yield* fs.makeDirectory(path.join(baseDir, folder, "tools"), { recursive: true });
+        const shell = path.join(baseDir, folder, "tools", "custom-shell");
+        yield* fs.writeFileString(shell, "#!/bin/sh\nexec /bin/sh\n");
+        yield* fs.chmod(shell, 0o755);
+      }
+      yield* fs.symlink(path.join(baseDir, "shared"), link);
+      const sharedReal = yield* fs.realPath(path.join(baseDir, "shared"));
+      retarget = fs
+        .remove(link)
+        .pipe(Effect.andThen(fs.symlink(path.join(baseDir, "outside"), link)), Effect.orDie);
+
+      yield* manager.open(openInput({ cwd: link }));
+      expect(ptyAdapter.spawnInputs[0]).toMatchObject({
+        cwd: sharedReal,
+        shell: path.join(sharedReal, "tools", "custom-shell"),
+      });
+    }),
+  );
+
   it.effect("refuses a terminal whose folder was moved away and made again at its path", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -3784,13 +3823,20 @@ it.layer(
         yield* fs.makeDirectory(spacedDir);
         yield* fs.writeFileString(spacedShell, "#!/bin/sh\nexec /bin/sh\n");
         yield* fs.chmod(spacedShell, 0o755);
+        // Relative entries resolve in the folder the shell starts in, which is resolved.
+        const resolvedCustomShell = path.join(yield* fs.realPath(toolsDir), "custom-shell");
         for (const { shell, searchPath, cwd, expectedShell } of [
           { shell: path.join(baseDir, "missing"), searchPath: "/bin", expectedShell: "/bin/sh" },
           { shell: nonExecutable, searchPath: "/bin", expectedShell: "/bin/sh" },
-          { shell: "custom-shell", searchPath: "./tools", expectedShell: customShell },
+          { shell: "custom-shell", searchPath: "./tools", expectedShell: resolvedCustomShell },
           { shell: "custom-shell", searchPath: toolsDir, expectedShell: customShell },
-          { shell: "custom-shell", searchPath: '"./tools"', expectedShell: customShell },
-          { shell: "custom-shell", searchPath: ":/bin", cwd: toolsDir, expectedShell: customShell },
+          { shell: "custom-shell", searchPath: '"./tools"', expectedShell: resolvedCustomShell },
+          {
+            shell: "custom-shell",
+            searchPath: ":/bin",
+            cwd: toolsDir,
+            expectedShell: resolvedCustomShell,
+          },
           { shell: "custom-shell", searchPath: `${spacedDir}:/bin`, expectedShell: spacedShell },
         ] as ReadonlyArray<{
           shell: string;
