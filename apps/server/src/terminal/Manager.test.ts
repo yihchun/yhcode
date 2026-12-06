@@ -1654,7 +1654,72 @@ it.layer(
       yield* Deferred.await(printed);
 
       expect(later).not.toContain("closed");
-      expect(watched.map((event) => event.type)).toEqual(["snapshot", "snapshot", "output"]);
+      expect(watched.map((event) => event.type)).toEqual([
+        "snapshot",
+        "closed",
+        "snapshot",
+        "output",
+      ]);
+    }),
+  );
+
+  it.effect("announces an interrupted close past a subscriber that never returns", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      yield* manager.open(openInput());
+      const stalled = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(stalled, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      );
+      const closed = yield* Deferred.make<void>();
+      // As a setup script waits for its terminal to finish.
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(closed, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      const closing = yield* manager
+        .close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(stalled);
+      yield* Fiber.interrupt(closing);
+
+      expect(yield* Deferred.isDone(closed)).toBe(true);
+    }),
+  );
+
+  it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      yield* manager.open(openInput({ terminalId: "a" }));
+      yield* manager.open(openInput({ terminalId: "b" }));
+      const announcing = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const announcedB = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type !== "closed"
+          ? Effect.void
+          : event.terminalId === "a"
+            ? Deferred.succeed(announcing, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+            : Deferred.succeed(announcedB, undefined).pipe(Effect.asVoid),
+      );
+      const closing = yield* manager.close({ threadId: "thread-1" }).pipe(Effect.forkScoped);
+      yield* Deferred.await(announcing);
+      yield* Fiber.interrupt(closing);
+
+      yield* manager.open(openInput({ terminalId: "b" }));
+      const closedAfter: Array<string> = [];
+      yield* manager.subscribe((event) =>
+        Effect.sync(() => {
+          if (event.type === "closed") closedAfter.push(event.terminalId);
+        }),
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Deferred.await(announcedB);
+
+      expect(closedAfter).toEqual([]);
     }),
   );
 
@@ -1939,6 +2004,9 @@ it.layer(
       yield* manager.subscribe((event) =>
         isOld(event) ? Deferred.succeed(published, undefined).pipe(Effect.asVoid) : Effect.void,
       );
+      // Attached before, so the old output reaches it and only its start can set it aside.
+      const watched: Array<TerminalAttachStreamEvent> = [];
+      yield* manager.observeStream(target, (event) => Effect.sync(() => watched.push(event)));
       ptyAdapter.processes[0]!.emitData("old\n");
       yield* Deferred.await(publishing);
 
@@ -1950,6 +2018,7 @@ it.layer(
       yield* Deferred.await(published);
 
       expect(events.map((event) => event.type)).toEqual(["snapshot"]);
+      expect(watched.map((event) => event.type)).toEqual(["snapshot", "closed", "snapshot"]);
     }),
   );
 

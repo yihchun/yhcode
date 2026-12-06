@@ -3655,7 +3655,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   }, Effect.uninterruptible);
 
-  /** Closes the session, returning the announcement of that for the caller to run. */
+  interface ClosedEvent {
+    readonly event: TerminalEvent;
+    readonly generation: number | null;
+  }
+
+  /** Closes the session, returning its `closed` event, if any, for the caller to announce. */
   const closeSessionUnannounced = Effect.fn("terminal.closeSession")(function* (
     threadId: string,
     terminalId: string,
@@ -3689,16 +3694,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return [true, { ...state, sessions }] as const;
     });
 
-    return removed
-      ? publishEvent(
-          { type: "closed", threadId, terminalId, sequence: closedEventSequence },
-          Option.isSome(session) ? session.value.generation : null,
-        )
-      : Effect.void;
+    if (!removed) return null;
+    const closed: ClosedEvent = {
+      event: { type: "closed", threadId, terminalId, sequence: closedEventSequence },
+      generation: Option.isSome(session) ? session.value.generation : null,
+    };
+    return closed;
   });
 
   const closeSession = (threadId: string, terminalId: string, discardHistory: boolean) =>
-    Effect.flatten(closeSessionUnannounced(threadId, terminalId, discardHistory));
+    closeSessionUnannounced(threadId, terminalId, discardHistory).pipe(
+      Effect.flatMap((closed) =>
+        closed === null ? Effect.void : publishEvent(closed.event, closed.generation),
+      ),
+    );
 
   // Two unchanged snapshots cover children forked just after the first snapshot.
   // Process identity prevents a restarted shell from inheriting quiet state.
@@ -5006,15 +5015,32 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
-  // Each close runs whole once allowed: stopped partway, a session it kept from being saved would
-  // stay open for a reopen to reuse. Its announcement starts before an interruption can land, so
-  // waiters for `closed` still hear it; only waiting on slow subscribers can be interrupted.
-  const closeWhole = (body: Effect.Effect<Effect.Effect<void>>) =>
+  // Runs whole once allowed: stopped partway, a session kept from being saved stays for a reopen.
+  // Each listener present under the lock hears `closed` on its own fiber, started before an
+  // interruption can land, so a stalled one delays no other and a reopen's never hear it.
+  const closeWhole = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const announce = yield* body;
-        const announced = yield* Effect.forkIn(announce, workerScope, { startImmediately: true });
-        yield* restore(Fiber.join(announced));
+        const closed = (yield* body).filter((entry) => entry !== null);
+        if (closed.length === 0) return;
+        const announced = yield* Effect.forEach(Array.from(terminalEventListeners), (listener) =>
+          Effect.forkIn(
+            Effect.forEach(
+              closed,
+              ({ event, generation }) =>
+                Effect.suspend(() =>
+                  terminalEventListeners.has(listener)
+                    ? listener(event, generation).pipe(Effect.ignoreCause({ log: true }))
+                    : Effect.void,
+                ),
+              { discard: true },
+            ),
+            workerScope,
+            { startImmediately: true },
+          ),
+        );
+        // Awaited, not joined: closing the worker scope must not interrupt the caller.
+        yield* restore(Effect.forEach(announced, Fiber.await, { discard: true }));
       }),
     );
 
@@ -5046,13 +5072,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             yield* closeWhole(
               Effect.gen(function* () {
                 yield* discardEvicted;
-                const announce = yield* closeSessionUnannounced(
+                const closed = yield* closeSessionUnannounced(
                   input.threadId,
                   terminalId,
                   input.deleteHistory === true,
                 );
                 if (input.deleteHistory) yield* deleteHistory(input.threadId, terminalId);
-                return announce;
+                return [closed];
               }),
             );
             return;
@@ -5073,7 +5099,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           yield* closeWhole(
             Effect.gen(function* () {
               yield* discardEvicted;
-              const announce = yield* closeSessionUnannounced(
+              const closed = yield* closeSessionUnannounced(
                 input.threadId,
                 terminalId,
                 input.deleteHistory === true,
@@ -5083,7 +5109,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                   ...new Set([...historyFiles, ...ownFiles]),
                 ]);
               }
-              return announce;
+              return [closed];
             }),
           );
           return;
@@ -5110,7 +5136,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* closeWhole(
           Effect.gen(function* () {
             yield* discardEvicted;
-            const announcements = yield* Effect.forEach(live, (session) =>
+            const closed = yield* Effect.forEach(live, (session) =>
               closeSessionUnannounced(
                 input.threadId,
                 session.terminalId,
@@ -5123,7 +5149,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 ...ownFiles,
               ]);
             }
-            return Effect.all(announcements, { discard: true });
+            return closed;
           }),
         );
       }),
