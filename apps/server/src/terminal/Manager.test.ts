@@ -1712,6 +1712,36 @@ it.layer(
     }),
   );
 
+  it.effect("closes a cancelled open's shell past a subscriber stalled on its start", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const returned = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "started"
+          ? Deferred.succeed(starting, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(Deferred.succeed(returned, undefined)),
+            )
+          : Effect.void,
+      );
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true]);
+      // Once the stalled subscriber returns, the closed shell is not announced as started.
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(returned);
+      expect(heard).toEqual(["closed"]);
+    }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>

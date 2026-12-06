@@ -2314,6 +2314,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       event: TerminalEvent,
       generation: number | null,
       launch?: LaunchLocation | null,
+      /** Checked before each listener: an event a slow listener held up is dropped once stale. */
+      current?: () => boolean,
     ) {
       if (shouldPublishTerminalMetadataEvent(event)) {
         enqueueMetadataChange({
@@ -2325,7 +2327,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // A copy: a slow listener ahead must not hand this event to one added meanwhile, e.g. by a
       // reopen, as iterating the live set would.
       for (const listener of Array.from(terminalEventListeners)) {
-        if (!terminalEventListeners.has(listener)) continue;
+        if (!terminalEventListeners.has(listener) || current?.() === false) continue;
         yield* listener(event, generation, launch).pipe(Effect.ignoreCause({ log: true }));
       }
     });
@@ -3600,28 +3602,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               }
             }
 
-            yield* publishEvent(
-              {
-                type: eventType,
-                threadId: session.threadId,
-                terminalId: session.terminalId,
-                sequence: eventStamp.sequence,
-                snapshot: snapshot(session),
-              },
-              generation,
-              session.launch,
+            const started: TerminalEvent = {
+              type: eventType,
+              threadId: session.threadId,
+              terminalId: session.terminalId,
+              sequence: eventStamp.sequence,
+              snapshot: snapshot(session),
+            };
+            // On its own fiber, for the caller to await: a stalled subscriber must not keep a
+            // cancelled open from closing this shell, and a shell closed meanwhile is not
+            // announced as started to subscribers still waiting to hear it.
+            return yield* Effect.forkIn(
+              Effect.gen(function* () {
+                yield* publishEvent(
+                  started,
+                  generation,
+                  session.launch,
+                  () => session.process === spawnResult.process,
+                );
+                // Publish startup before draining any events replayed during subscription.
+                eventsActivated = true;
+                if (session.processEventDrainRunning)
+                  runFork(drainProcessEvents(session, processPid, generation));
+              }),
+              workerScope,
+              { startImmediately: true },
             );
-            // Publish startup before draining any events replayed during subscription.
-            eventsActivated = true;
-            if (session.processEventDrainRunning)
-              runFork(drainProcessEvents(session, processPid, generation));
           }),
         ),
       ),
     );
 
     if (startResult._tag === "Success") {
-      return;
+      return startResult.success;
     }
 
     {
@@ -4054,7 +4067,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
-      yield* modifyManagerState((state) => {
+      const announcing = yield* modifyManagerState((state) => {
         const sessions = new Map(state.sessions);
         sessions.set(sessionKey, createdSession);
         closedSessionKeys.delete(sessionKey);
@@ -4074,6 +4087,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         Effect.uninterruptible,
       );
+      // Awaited, not joined: closing the worker scope must not interrupt the caller.
+      if (announcing) yield* Fiber.await(announcing);
       // Starting drops a launch whose folder was replaced meanwhile; the caller may not see it then.
       if (authorize !== undefined) yield* authorize([session.launch]);
       return session;
@@ -4151,7 +4166,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     if (!liveSession.process) {
-      yield* startSession(
+      const announcing = yield* startSession(
         liveSession,
         {
           cwd: input.cwd,
@@ -4161,6 +4176,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         },
         "started",
       );
+      if (announcing) yield* Fiber.await(announcing);
       if (authorize !== undefined) yield* authorize([liveSession.launch]);
       return liveSession;
     }
