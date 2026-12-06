@@ -1789,6 +1789,66 @@ it.layer(
     }),
   );
 
+  it.effect("keeps a reopened shell's stream when a cancelled open's start is refused late", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput());
+      const held = { armed: false };
+      const authorizing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const authorized = yield* Deferred.make<void>();
+      const events: Array<readonly [TerminalAttachStreamEvent["type"], boolean]> = [];
+      const closes = { count: 0 };
+      const reclosed = yield* Deferred.make<void>();
+      const closedAgain = yield* Deferred.make<void>();
+      yield* manager.observeStream(
+        target,
+        (event, final) =>
+          Effect.sync(() => events.push([event.type, final === true])).pipe(
+            Effect.andThen(() => {
+              if (event.type !== "closed") return Effect.void;
+              closes.count += 1;
+              if (closes.count === 2) return Deferred.succeed(reclosed, undefined);
+              if (closes.count === 3) return Deferred.succeed(closedAgain, undefined);
+              return Effect.void;
+            }),
+          ),
+        undefined,
+        () => {
+          if (!held.armed) return Effect.void;
+          held.armed = false;
+          return Deferred.succeed(authorizing, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(Effect.fail("refused" as const)),
+            Effect.ensuring(Deferred.succeed(authorized, undefined)),
+          );
+        },
+      );
+      yield* manager.close(target);
+
+      held.armed = true;
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(authorizing);
+      yield* Fiber.interrupt(cancelled);
+      yield* Deferred.await(reclosed);
+      yield* manager.open(openInput());
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(authorized);
+
+      expect(events).toEqual([
+        ["snapshot", false],
+        ["closed", false],
+        ["closed", false],
+        ["snapshot", false],
+      ]);
+      yield* manager.close(target);
+      yield* Deferred.await(closedAgain);
+    }),
+  );
+
   it.effect("tells a stream a restarted shell closed though it never heard that start", () =>
     Effect.gen(function* () {
       const { manager } = yield* createManager();

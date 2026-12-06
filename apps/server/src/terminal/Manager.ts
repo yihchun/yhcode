@@ -4418,23 +4418,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (!starts && event.type !== "closed" && (generation === null || generation !== accepted)) {
         return;
       }
+      // Closed or superseded, possibly while it was authorized: never shown as running after
+      // that, and its refusal is not the newer shell's to end.
+      const superseded = () =>
+        starts &&
+        (refused ||
+          (generation !== null &&
+            ((closedThrough !== null && generation <= closedThrough) ||
+              (accepted !== null && generation < accepted))));
+      if (superseded()) return;
       if (authorize !== undefined && launch !== undefined) {
         const allowed = yield* authorize([launch]).pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
+        if (superseded()) return;
         if (!allowed) return yield* refuse;
       }
       if (starts) {
-        // Closed or superseded while it was authorized: never shown as running after that.
-        if (
-          refused ||
-          (generation !== null &&
-            ((closedThrough !== null && generation <= closedThrough) ||
-              (accepted !== null && generation < accepted)))
-        ) {
-          return;
-        }
         accepted = generation;
         if (launch !== undefined) acceptedLaunch = launch;
         locatedAt = clock.monotonicTimeNanosUnsafe();
