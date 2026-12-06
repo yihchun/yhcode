@@ -2200,6 +2200,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
   // Keep close markers in memory so unknown IDs recover after a server restart.
   const closedSessionKeys = new Set<string>();
+  // Evicted sessions whose history may still be saved, until it has been.
+  const drainingEvicted = new Map<string, TerminalSessionState>();
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
   let lastGeneration = 0;
@@ -3091,6 +3093,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const evictInactiveSessionsIfNeeded = Effect.fn("terminal.evictInactiveSessionsIfNeeded")(
     function* () {
+      const draining: Array<TerminalSessionState> = [];
       yield* modifyManagerState((state) => {
         const inactiveSessions = [...state.sessions.values()].filter(canEvictSession);
         if (inactiveSessions.length <= maxRetainedInactiveSessions) {
@@ -3107,17 +3110,52 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const sessions = new Map(state.sessions);
 
         const toEvict = inactiveSessions.length - maxRetainedInactiveSessions;
-        for (const { threadId, terminalId } of inactiveSessions.slice(0, toEvict)) {
+        for (const session of inactiveSessions.slice(0, toEvict)) {
+          const { threadId, terminalId } = session;
           const key = toSessionKey(threadId, terminalId);
           sessions.delete(key);
           closedSessionKeys.add(key);
+          if (!unrecordedHistories.has(session.history)) {
+            drainingEvicted.set(key, session);
+            draining.push(session);
+          }
           enqueueMetadataChange({ type: "removed", threadId, terminalId });
         }
 
         return [undefined, { ...state, sessions }] as const;
       });
+      yield* Effect.forEach(
+        draining,
+        (session) =>
+          flushPersist(session.threadId, session.terminalId).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                const key = toSessionKey(session.threadId, session.terminalId);
+                if (drainingEvicted.get(key) === session) drainingEvicted.delete(key);
+              }),
+            ),
+            Effect.forkIn(workerScope),
+          ),
+        { discard: true },
+      );
     },
+    Effect.uninterruptible,
   );
+
+  /** Live sessions, and evicted ones whose history may still be saved, read together. */
+  const closingSessions = (threadId: string, terminalId?: string) =>
+    Effect.map(readManagerState, (state) => {
+      const matches = (session: TerminalSessionState) =>
+        session.threadId === threadId &&
+        (terminalId === undefined || session.terminalId === terminalId);
+      return {
+        live: [...state.sessions.values()].filter(matches),
+        // Evicted since the state was read, a session stays among the live ones.
+        evicted: [...drainingEvicted]
+          .filter(([key, session]) => matches(session) && !state.sessions.has(key))
+          .map(([, session]) => session),
+      };
+    });
 
   // Runs for every output burst; a span each would flood the trace file.
   const drainProcessEvents = Effect.fnUntraced(function* (
@@ -3921,6 +3959,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
+      drainingEvicted.delete(sessionKey);
       const launch = yield* resolveLaunch(input.cwd, input.worktreePath ?? null);
       if (authorize !== undefined) yield* authorize([launch]);
       const record = launchRecord(launch);
@@ -4968,6 +5007,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 Effect.flatMap((launches) => Effect.forEach(launches, stillThere)),
               )
             : Effect.succeed([]);
+        // Read before histories are listed: an evicted history saved meanwhile is listed instead.
+        const { live, evicted: draining } = yield* closingSessions(
+          input.threadId,
+          input.terminalId,
+        );
+        const evicted = input.deleteHistory === true ? draining : [];
+        const discardEvicted = Effect.forEach(
+          evicted,
+          (session) => discardPersist(session.threadId, session.terminalId, session.history),
+          { discard: true },
+        );
         if (input.terminalId) {
           const terminalId = input.terminalId;
           // Each close runs whole once allowed: stopped partway, a session it kept from being
@@ -4977,6 +5027,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             yield* Effect.flatten(
               Effect.uninterruptible(
                 Effect.gen(function* () {
+                  yield* discardEvicted;
                   const announce = yield* closeSessionUnannounced(
                     input.threadId,
                     terminalId,
@@ -4989,7 +5040,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             );
             return;
           }
-          const found = Option.toArray(yield* getSession(input.threadId, terminalId));
+          const found = [...live, ...evicted];
           // Listed once: only what was authorized is deleted, never what appears after.
           const historyFiles =
             input.deleteHistory === true
@@ -5005,6 +5056,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           yield* Effect.flatten(
             Effect.uninterruptible(
               Effect.gen(function* () {
+                yield* discardEvicted;
                 const announce = yield* closeSessionUnannounced(
                   input.threadId,
                   terminalId,
@@ -5022,7 +5074,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           return;
         }
 
-        const threadSessions = yield* sessionsForThread(input.threadId);
+        const threadSessions = [...live, ...evicted];
         // Listed once: only what was authorized is deleted, never what appears after.
         const historyFiles =
           input.deleteHistory === true ? yield* threadHistoryFiles(input.threadId) : [];
@@ -5032,7 +5084,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             ...(historyFiles === undefined ? [null] : yield* deleted(Effect.succeed(historyFiles))),
           ]);
         }
-        // A live session's own history, when saved; taken before closing keeps it from being saved.
+        // A session's own history, when saved; taken before closing keeps it from being saved.
         const ownFiles =
           authorize === undefined
             ? threadSessions.flatMap((session) => [
@@ -5042,7 +5094,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             : recordedHistoryFiles(threadSessions);
         const announcements = yield* Effect.uninterruptible(
           Effect.gen(function* () {
-            const announcements = yield* Effect.forEach(threadSessions, (session) =>
+            yield* discardEvicted;
+            const announcements = yield* Effect.forEach(live, (session) =>
               closeSessionUnannounced(
                 input.threadId,
                 session.terminalId,

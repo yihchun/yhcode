@@ -1542,6 +1542,32 @@ it.layer(
     }),
   );
 
+  it.effect("deletes the history of an evicted terminal whose save is pending", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { manager, ptyAdapter, logsDir } = yield* createManager(5, {
+        maxRetainedInactiveSessions: 0,
+      });
+      const removed = yield* Queue.unbounded<void>();
+      const unsubscribe = yield* manager.subscribeMetadata((event) =>
+        event.type === "remove" ? Queue.offer(removed, undefined).pipe(Effect.asVoid) : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      const historyFile = yield* historyLogPath(logsDir);
+
+      for (const authorize of [undefined, () => Effect.void]) {
+        yield* manager.open(openInput());
+        ptyAdapter.processes.at(-1)!.emitData("evicted\n");
+        ptyAdapter.processes.at(-1)!.emitExit({ exitCode: 0, signal: 0 });
+        yield* Queue.take(removed);
+        yield* manager.close({ threadId: "thread-1", deleteHistory: true }, authorize);
+        // Settles any save still pending for the terminal.
+        yield* manager.close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID });
+        expect(yield* fs.exists(historyFile)).toBe(false);
+      }
+    }),
+  );
+
   it.effect("never saves a history it is about to delete", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
