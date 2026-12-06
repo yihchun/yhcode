@@ -2967,6 +2967,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   };
 
+  const existingHistoryPaths = (threadId: string, terminalId: string) =>
+    Effect.filter(historyPaths(threadId, terminalId), (file) =>
+      historyExists(file).pipe(Effect.orElseSucceed(() => true)),
+    );
+
   const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
     threadId: string,
   ) {
@@ -3870,6 +3875,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         historyByteLimit,
       );
+      if (!replay && authorize !== undefined) {
+        // Starting over deletes the history there, which is only as visible as where it was written.
+        const recordedElsewhere = yield* recordedLaunches(
+          yield* existingHistoryPaths(input.threadId, terminalId),
+        );
+        if (recordedElsewhere.length > 0) yield* authorize(recordedElsewhere);
+      }
       if (!replay) yield* restartHistoryIn(input.threadId, terminalId, record, history);
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
@@ -4855,13 +4867,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             // A history outlives its session, and is only as visible as where it was written.
             yield* authorize([
               ...(yield* locatedLaunches(found)),
-              ...(found.length > 0
-                ? []
-                : yield* deleted(
-                    Effect.filter(historyPaths(input.threadId, input.terminalId), (file) =>
-                      historyExists(file).pipe(Effect.orElseSucceed(() => true)),
-                    ),
-                  )),
+              ...(yield* deleted(existingHistoryPaths(input.threadId, input.terminalId))),
             ]);
           }
           yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);

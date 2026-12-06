@@ -1119,6 +1119,54 @@ it.layer(
     }),
   );
 
+  it.effect(
+    "never deletes history written elsewhere for a collaborator, live or starting over",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { manager, ptyAdapter, baseDir, logsDir } = yield* createManager();
+        const here = yield* fs.realPath(process.cwd());
+        const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+          terminals.every((terminal) => terminal?.cwd === here)
+            ? Effect.void
+            : Effect.fail("refused" as const);
+        const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+
+        // A copy under an older name, recorded in another folder, beside a live session here.
+        yield* manager.open(openInput({ cwd: process.cwd() }));
+        const elsewhere = yield* fs.realPath(baseDir);
+        const info = yield* fs.stat(elsewhere);
+        const olderCopy = path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}`);
+        yield* fs.writeFileString(`${olderCopy}.log`, "elsewhere\n");
+        yield* fs.writeFileString(
+          `${olderCopy}.cwd`,
+          JSON.stringify({
+            cwd: elsewhere,
+            worktreePath: null,
+            identity: `${info.dev}:${Option.getOrElse(info.ino, () => "")}/`,
+          }),
+        );
+        expect(
+          yield* manager.close({ ...target, deleteHistory: true }, onlyHere).pipe(Effect.flip),
+        ).toBe("refused");
+        expect(yield* fs.exists(`${olderCopy}.log`)).toBe(true);
+        yield* manager.close({ ...target, deleteHistory: true });
+
+        // Opening here starts the history over, deleting the one written elsewhere.
+        yield* manager.open(openInput({ cwd: baseDir }));
+        ptyAdapter.processes.at(-1)!.emitData("elsewhere\n");
+        yield* manager.close({ threadId: "thread-1" });
+        const historyFiles = yield* fs.readDirectory(logsDir);
+        expect(
+          yield* manager
+            .open(openInput({ cwd: process.cwd() }), { authorize: onlyHere })
+            .pipe(Effect.flip),
+        ).toBe("refused");
+        expect(yield* fs.readDirectory(logsDir)).toEqual(historyFiles);
+      }),
+  );
+
   it.effect("neither replays nor locates a terminal whose checkout cannot be resolved", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, baseDir } = yield* createManager();
