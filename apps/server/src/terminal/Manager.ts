@@ -2200,8 +2200,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
   // Keep close markers in memory so unknown IDs recover after a server restart.
   const closedSessionKeys = new Set<string>();
-  // Sessions a close removed, unlike eviction, which tells listeners nothing.
-  const closedSessions = new WeakSet<TerminalSessionState>();
+  // Per terminal, the failed start whose error may still be told, held only while it is: a close
+  // or a new session there withdraws it; eviction, which tells listeners nothing, does not.
+  const pendingStartErrors = new Map<string, number>();
   // Evicted sessions whose history may still be saved, until it has been.
   const drainingEvicted = new Map<string, TerminalSessionState>();
   const reservedSessions = new Set<TerminalSessionState>();
@@ -3660,7 +3661,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* startKillEscalation(ptyProcess, session.threadId, session.terminalId);
       }
 
+      const generation = session.generation;
+      const key = toSessionKey(session.threadId, session.terminalId);
       yield* modifyManagerState((state) => {
+        if (state.sessions.get(key) === session) pendingStartErrors.set(key, generation);
         cleanupProcessHandles(session);
         session.status = "error";
         session.startupError = message;
@@ -3689,14 +3693,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
       // On its own fiber, for the caller to await, as a start's is; not once closed, restarted or
       // reopened. Still once evicted: no `closed` told its listeners how it ended.
-      const generation = session.generation;
-      const key = toSessionKey(session.threadId, session.terminalId);
-      const current = () => {
-        const live = SynchronizedRef.getUnsafe(managerStateRef).sessions.get(key) ?? session;
-        return (
-          live === session && session.generation === generation && !closedSessions.has(session)
-        );
-      };
+      const current = () =>
+        pendingStartErrors.get(key) === generation && session.generation === generation;
       return yield* Effect.forkIn(
         publishEvent(
           {
@@ -3709,6 +3707,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           generation,
           session.launch,
           current,
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (pendingStartErrors.get(key) === generation) pendingStartErrors.delete(key);
+            }),
+          ),
         ),
         workerScope,
         { startImmediately: true },
@@ -3746,11 +3750,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const removed = yield* modifyManagerState((state) => {
       closedSessionKeys.add(key);
+      pendingStartErrors.delete(key);
       const live = state.sessions.get(key);
       if (live === undefined) {
         return [false, state] as const;
       }
-      closedSessions.add(live);
       const sessions = new Map(state.sessions);
       sessions.delete(key);
       enqueueMetadataChange({ type: "removed", threadId, terminalId });
@@ -4104,6 +4108,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const sessions = new Map(state.sessions);
         sessions.set(sessionKey, createdSession);
         closedSessionKeys.delete(sessionKey);
+        pendingStartErrors.delete(sessionKey);
         return [undefined, { ...state, sessions }] as const;
       }).pipe(
         Effect.andThen(() =>
