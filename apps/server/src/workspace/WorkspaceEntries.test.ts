@@ -1186,6 +1186,48 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("refreshes a collaborator's index, and drops one for a folder since replaced", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir());
+        const sub = path.join(sharedRoot, "sub");
+        yield* writeTextFile(sub, "src/index.ts");
+        let rescans = 0;
+        let destroyed = 0;
+        const createFinder = FileFinder.create.bind(FileFinder);
+        vi.spyOn(FileFinder, "create").mockImplementation((options) => {
+          const created = createFinder(options);
+          if (created.ok) {
+            const finder = created.value;
+            const scanFilesAsync = finder.scanFilesAsync.bind(finder);
+            finder.scanFilesAsync = () => {
+              rescans += 1;
+              return scanFilesAsync();
+            };
+            const destroy = finder.destroy.bind(finder);
+            finder.destroy = () => {
+              destroyed += 1;
+              destroy();
+            };
+          }
+          return created;
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        yield* workspaceEntries.search({ cwd: sub, query: "index", limit: 10 }, sharedRoot);
+
+        yield* workspaceEntries.refresh(sub, "passive");
+        expect({ rescans, destroyed }).toEqual({ rescans: 1, destroyed: 0 });
+
+        yield* fileSystem.rename(sub, path.join(outside, "moved"));
+        yield* writeTextFile(sub, "src/index.ts");
+        yield* workspaceEntries.refresh(sub, "passive");
+        expect({ rescans, destroyed }).toEqual({ rescans: 1, destroyed: 1 });
+      }),
+    );
+
     it.effect("releases an index nobody searched within the idle timeout on refresh", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "t3code-workspace-idle-refresh-" });

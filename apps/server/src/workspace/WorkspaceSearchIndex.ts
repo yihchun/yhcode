@@ -1591,9 +1591,10 @@ export const workspaceSearchIndexKey = (
   identity?: string,
 ) => `${variant}${identity === undefined ? "" : `@${identity}`}\n${cwd}`;
 
-function parseWorkspaceSearchIndexKey(key: string): {
+export function parseWorkspaceSearchIndexKey(key: string): {
   readonly cwd: string;
   readonly variant: WorkspaceSearchIndexVariant;
+  readonly identity: string | undefined;
 } {
   const separatorIndex = key.indexOf("\n");
   const head = key.slice(0, separatorIndex);
@@ -1603,6 +1604,7 @@ function parseWorkspaceSearchIndexKey(key: string): {
       ? head
       : head.slice(0, identityIndex)) as WorkspaceSearchIndexVariant,
     cwd: key.slice(separatorIndex + 1),
+    identity: identityIndex === -1 ? undefined : head.slice(identityIndex + 1),
   };
 }
 

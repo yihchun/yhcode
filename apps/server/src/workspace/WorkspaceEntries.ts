@@ -207,6 +207,42 @@ export const make = Effect.gen(function* () {
     lastSearchedAt.set(indexKey, now);
   };
 
+  const refreshIndex = Effect.fn("WorkspaceEntries.refreshIndex")(function* (
+    cwd: string,
+    indexKey: string,
+    variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
+    mode: Parameters<WorkspaceEntries["Service"]["refresh"]>[1],
+  ) {
+    const searchedAt = lastSearchedAt.get(indexKey) ?? 0;
+    if ((yield* Clock.currentTimeMillis) - searchedAt >= indexIdleMillis) {
+      lastSearchedAt.delete(indexKey);
+      yield* workspaceSearchIndexes.invalidate(indexKey);
+      return;
+    }
+    const recoverRefreshFailure = Effect.fn("WorkspaceEntries.recoverRefreshFailure")(function* (
+      cause:
+        | WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed
+        | WorkspaceSearchIndex.WorkspaceSearchIndexRefreshFailed,
+    ) {
+      yield* Effect.logWarning("Failed to refresh workspace search index", {
+        cwd,
+        variant,
+        cause,
+      });
+      yield* workspaceSearchIndexes.invalidate(indexKey);
+    });
+    yield* Effect.gen(function* () {
+      const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
+      yield* searchIndex.refresh(mode);
+    }).pipe(
+      Effect.provide(workspaceSearchIndexes.get(indexKey)),
+      Effect.catchTags({
+        WorkspaceSearchIndexCreateFailed: recoverRefreshFailure,
+        WorkspaceSearchIndexRefreshFailed: recoverRefreshFailure,
+      }),
+    );
+  });
+
   const refresh: WorkspaceEntries["Service"]["refresh"] = Effect.fn("WorkspaceEntries.refresh")(
     function* (cwd, mode) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(
@@ -214,39 +250,34 @@ export const make = Effect.gen(function* () {
       );
       for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
         const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
-        if (!(yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey))) {
-          continue;
+        if (yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey)) {
+          yield* refreshIndex(cwd, indexKey, variant, mode);
         }
-        const searchedAt = lastSearchedAt.get(indexKey) ?? 0;
-        if ((yield* Clock.currentTimeMillis) - searchedAt >= indexIdleMillis) {
-          lastSearchedAt.delete(indexKey);
-          yield* workspaceSearchIndexes.invalidate(indexKey);
-          continue;
+      }
+      // Collaborators' indexes are keyed on the real folder and which folder it is; one built for
+      // a folder since replaced is dropped rather than refilled from the new one.
+      const confinedKeys = [...(yield* RcMap.keys(workspaceSearchIndexes.rcMap))].flatMap((key) => {
+        const parsed = WorkspaceSearchIndex.parseWorkspaceSearchIndexKey(key);
+        return parsed.identity === undefined ? [] : [{ key, ...parsed }];
+      });
+      if (confinedKeys.length === 0) return;
+      const current = yield* Effect.promise(async () => {
+        const real = await NodeFSP.realpath(normalizedCwd).catch(() => undefined);
+        const used =
+          real === undefined ? undefined : await NodeFSP.lstat(real).catch(() => undefined);
+        return real === undefined || used === undefined
+          ? undefined
+          : { real, identity: `${used.dev}:${used.ino}` };
+      });
+      if (current === undefined) return;
+      for (const confined of confinedKeys) {
+        if (confined.cwd !== current.real) continue;
+        if (confined.identity === current.identity) {
+          yield* refreshIndex(cwd, confined.key, confined.variant, mode);
+        } else {
+          lastSearchedAt.delete(confined.key);
+          yield* workspaceSearchIndexes.invalidate(confined.key);
         }
-        const recoverRefreshFailure = Effect.fn("WorkspaceEntries.recoverRefreshFailure")(
-          function* (
-            cause:
-              | WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed
-              | WorkspaceSearchIndex.WorkspaceSearchIndexRefreshFailed,
-          ) {
-            yield* Effect.logWarning("Failed to refresh workspace search index", {
-              cwd,
-              variant,
-              cause,
-            });
-            yield* workspaceSearchIndexes.invalidate(indexKey);
-          },
-        );
-        yield* Effect.gen(function* () {
-          const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-          yield* searchIndex.refresh(mode);
-        }).pipe(
-          Effect.provide(workspaceSearchIndexes.get(indexKey)),
-          Effect.catchTags({
-            WorkspaceSearchIndexCreateFailed: recoverRefreshFailure,
-            WorkspaceSearchIndexRefreshFailed: recoverRefreshFailure,
-          }),
-        );
       }
     },
   );
