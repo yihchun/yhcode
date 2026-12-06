@@ -1801,6 +1801,12 @@ function historyNameHash(id: string): string {
   return NodeCrypto.createHash("sha256").update(Buffer.from(id, "utf16le")).digest("hex");
 }
 
+// Names from builds that hashed UTF-8 to hex under "terminal_."; only ever deleted.
+function utf8HexHistoryStem(threadId: string, terminalId: string | null): string {
+  const hex = (id: string) => NodeCrypto.createHash("sha256").update(id).digest("hex");
+  return `terminal_.${hex(threadId)}${terminalId === null ? "" : `_${hex(terminalId)}`}`;
+}
+
 // "." is outside the base64url alphabet, so a hashed name can never collide with an encoded one.
 function hashedHistoryThreadPart(threadId: string): string {
   return `terminal_sha256.${hashId(threadId)}`;
@@ -2323,12 +2329,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  // Lowercase hex, so no two ids share a file on a case-insensitive filesystem. "." is outside
-  // the base64url alphabet of the older names, so none of them can be mistaken for one of these.
+  // Lowercase hex, so no two ids share a file on a case-insensitive filesystem. "~" is outside
+  // the base64url and legacy alphabets and differs from the UTF-8 hex names' ".", so no older
+  // name can be mistaken for one of these; it also keeps names within 143 bytes.
   const historyFileStem = (threadId: string, terminalId: string) =>
     path.join(
       logsDir,
-      `terminal_.${historyNameHash(threadId)}${
+      `terminal_~${historyNameHash(threadId)}${
         terminalId === DEFAULT_TERMINAL_ID ? "" : `_${historyNameHash(terminalId)}`
       }`,
     );
@@ -2362,9 +2369,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // The folder record first: a history left without one is never replayed.
       workspaceRecordPath(threadId, terminalId),
       historyPath(threadId, terminalId),
-      ...[olderHistoryPath(threadId, terminalId), encodedHistoryPath(threadId, terminalId)].flatMap(
-        (logPath) => [logPath, logPath.replace(/\.log$/, ".cwd")],
-      ),
+      ...[
+        olderHistoryPath(threadId, terminalId),
+        encodedHistoryPath(threadId, terminalId),
+        path.join(
+          logsDir,
+          `${utf8HexHistoryStem(threadId, terminalId === DEFAULT_TERMINAL_ID ? null : terminalId)}.log`,
+        ),
+      ].flatMap((logPath) => [logPath, logPath.replace(/\.log$/, ".cwd")]),
       ...(terminalId === DEFAULT_TERMINAL_ID && hasLegacyHistoryName(threadId)
         ? [path.join(logsDir, legacyHistoryName(threadId))]
         : []),
@@ -2920,7 +2932,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const threadHistoryFiles = Effect.fnUntraced(function* (threadId: string) {
     const threadParts = [
-      `terminal_.${historyNameHash(threadId)}`,
+      `terminal_~${historyNameHash(threadId)}`,
+      utf8HexHistoryStem(threadId, null),
       encodedHistoryThreadPart(threadId),
       hashedHistoryThreadPart(threadId),
     ];

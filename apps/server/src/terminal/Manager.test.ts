@@ -249,7 +249,7 @@ const sha256Hex = (value: string) =>
   NodeCrypto.createHash("sha256").update(Buffer.from(value, "utf16le")).digest("hex");
 const historyLogPath = (logsDir: string, threadId = "thread-1") =>
   Effect.service(Path.Path).pipe(
-    Effect.map(({ join }) => join(logsDir, `terminal_.${sha256Hex(threadId)}.log`)),
+    Effect.map(({ join }) => join(logsDir, `terminal_~${sha256Hex(threadId)}.log`)),
   );
 
 /** Records that the history at `historyPath` was written where `openInput` opens by default. */
@@ -3468,6 +3468,14 @@ it.layer(
           `terminal_${Base64Url.encode(threadId)}_${Base64Url.encode(terminalId)}.log`,
         );
         yield* fs.writeFileString(oldPath, "stale copy\n");
+        // Builds that hashed UTF-8 to hex named history "terminal_.<hex>".
+        const utf8Hex = (id: string) => NodeCrypto.createHash("sha256").update(id).digest("hex");
+        const utf8HexStem = path.join(
+          logsDir,
+          `terminal_.${utf8Hex(threadId)}_${utf8Hex(terminalId)}`,
+        );
+        yield* fs.writeFileString(`${utf8HexStem}.log`, "stale copy\n");
+        yield* fs.writeFileString(`${utf8HexStem}.cwd`, "stale record\n");
         yield* fs.writeFileString(path.join(logsDir, "unrelated.log"), "keep\n");
         if (scope === "terminal") {
           yield* manager.close({ threadId, terminalId, deleteHistory: true });
