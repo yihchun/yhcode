@@ -111,9 +111,8 @@ it.layer(services, { excludeTestServices: true })("terminal metadata", (it) => {
       exitListeners.get(9001)!({ exitCode: 0, signal: null });
       yield* Deferred.await(secondExited);
 
-      const evicting = yield* manager
-        .close(third)
-        .pipe(Effect.forkChild({ startImmediately: true }));
+      // A third inactive terminal evicts the first.
+      exitListeners.get(9002)!({ exitCode: 0, signal: null });
       yield* Deferred.await(removing);
       const closing = yield* manager
         .close(second)
@@ -121,7 +120,6 @@ it.layer(services, { excludeTestServices: true })("terminal metadata", (it) => {
       yield* Deferred.await(closedSecond);
       yield* Fiber.interrupt(closing);
       yield* Deferred.succeed(resume, undefined);
-      yield* Fiber.join(evicting);
       yield* manager.open(first);
       yield* Deferred.await(reopened);
       expect(delivery).toEqual(["evicted", "closed", "reopened"]);

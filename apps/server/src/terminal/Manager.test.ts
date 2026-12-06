@@ -1542,6 +1542,28 @@ it.layer(
     }),
   );
 
+  it.effect("announces closing a running terminal when it keeps no inactive terminals", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+      const closed: Array<string> = [];
+      yield* manager.subscribe((event) =>
+        Effect.sync(() => {
+          if (event.type === "closed") closed.push(event.terminalId);
+        }),
+      );
+
+      for (const input of [
+        { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID },
+        { threadId: "thread-1" },
+      ]) {
+        closed.length = 0;
+        yield* manager.open(openInput());
+        yield* manager.close(input);
+        expect(closed).toEqual([DEFAULT_TERMINAL_ID]);
+      }
+    }),
+  );
+
   it.effect("deletes the history of an evicted terminal whose save is pending", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -5260,6 +5282,7 @@ it.layer(
       const first = openInput({ threadId: "first" });
       const second = openInput({ threadId: "second" });
       const exited = yield* Deferred.make<void>();
+      const evicted = yield* Deferred.make<void>();
       const closed = yield* Deferred.make<void>();
       const liveIds = new Set<string>();
       const unsubscribe = yield* manager.subscribeMetadata((event) =>
@@ -5274,6 +5297,7 @@ it.layer(
             }
           } else {
             liveIds.delete(event.threadId);
+            if (event.threadId === first.threadId) yield* Deferred.succeed(evicted, undefined);
             if (event.threadId === second.threadId) yield* Deferred.succeed(closed, undefined);
           }
         }),
@@ -5285,6 +5309,9 @@ it.layer(
       yield* Deferred.await(exited);
       expect(liveIds.has(first.threadId)).toBe(true);
 
+      // A second inactive terminal evicts the first; one closing is not counted.
+      ptyAdapter.processes[1]!.emitExit({ exitCode: 0, signal: null });
+      yield* Deferred.await(evicted);
       yield* manager.close(second);
       yield* Deferred.await(closed);
 
