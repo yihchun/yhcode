@@ -30,6 +30,7 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   createBuildConfig,
+  createStagePackageJson,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
@@ -653,6 +654,22 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       ),
     ),
   );
+
+  it("stages app.asar package.json under yhcode so OS safeStorage is isolated from t3code", () => {
+    const manifest = createStagePackageJson({
+      appVersion: "0.1.14-nightly.20261206.5",
+      commitHash: "0123456789ab",
+      macWebAuthn: undefined,
+      packageManager: "pnpm@12.14.0",
+      build: {},
+      dependencies: {},
+      electronVersion: "44.10.1",
+    });
+
+    assert.equal(manifest.name, "yhcode");
+    assert.isFalse("productName" in manifest);
+    assert.equal(manifest.homepage, "https://github.com/yihchun/yhcode");
+  });
 
   it.effect("declares Calendar and Apple Events access for hosted commands in macOS builds", () =>
     Effect.gen(function* () {

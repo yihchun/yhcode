@@ -982,6 +982,40 @@ interface StagePackageJson {
   };
 }
 
+// Electron binds macOS Keychain ("<name> Safe Storage") and Linux secret service from app.asar's
+// package.json before async startup calls app.setName; omit top-level productName so channels share one entry.
+export function createStagePackageJson(input: {
+  readonly appVersion: string;
+  readonly commitHash: string;
+  readonly macWebAuthn: MacWebAuthnEntitlements | undefined;
+  readonly packageManager: string;
+  readonly build: Record<string, unknown>;
+  readonly dependencies: Record<string, unknown>;
+  readonly electronVersion: string;
+}): StagePackageJson {
+  return {
+    name: "yhcode",
+    version: input.appVersion,
+    buildVersion: input.appVersion,
+    t3codeCommitHash: input.commitHash,
+    // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
+    ...(input.macWebAuthn ? { t3codeWebAuthn: input.macWebAuthn } : {}),
+    private: true,
+    packageManager: input.packageManager,
+    description:
+      "YHcode is an unofficial personal fork of the open-source T3 Code desktop app for coding agents.",
+    license: "MIT",
+    homepage: "https://github.com/yihchun/yhcode",
+    author: "yihchun",
+    main: "apps/desktop/dist-electron/boot.cjs",
+    build: input.build,
+    dependencies: input.dependencies,
+    devDependencies: {
+      electron: input.electronVersion,
+    },
+  };
+}
+
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
@@ -3971,21 +4005,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
-  const stagePackageJson: StagePackageJson = {
-    name: "t3code",
-    version: appVersion,
-    buildVersion: appVersion,
-    t3codeCommitHash: commitHash,
-    // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
-    ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
-    private: true,
+  const stagePackageJson = createStagePackageJson({
+    appVersion,
+    commitHash,
+    macWebAuthn,
     packageManager: rootPackageJson.packageManager,
-    description:
-      "YHcode is an unofficial personal fork of the open-source T3 Code desktop app for coding agents.",
-    license: "MIT",
-    homepage: "https://github.com/yihchun/yhcode",
-    author: "yihchun",
-    main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
       options.target,
@@ -4003,10 +4027,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.arch,
     ),
     dependencies: stageDependencies,
-    devDependencies: {
-      electron: electronVersion,
-    },
-  };
+    electronVersion,
+  });
 
   const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);

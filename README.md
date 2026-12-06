@@ -37,10 +37,10 @@ For a stable release tag, omit `YHCODE_CHANNEL=nightly`. Once installed, run `yh
 
 ### macOS desktop (Apple Silicon)
 
-Download `YHcode-<version>-arm64.dmg` from [GitHub Releases](https://github.com/yihchun/yhcode/releases). Because fork builds are ad-hoc signed without Apple notarization, clear quarantine on first install:
+Download `YHcode-<version>-arm64.dmg` from [GitHub Releases](https://github.com/yihchun/yhcode/releases). Because fork builds are ad-hoc signed without Apple notarization, clear quarantine on first install (use `/Applications/YHcode.app` for stable releases):
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/YHcode.app"
+/usr/bin/xattr -dr com.apple.quarantine "/Applications/YHcode (Nightly).app"
 ```
 
 ## Cutting a release
