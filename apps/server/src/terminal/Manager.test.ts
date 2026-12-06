@@ -806,7 +806,7 @@ it.layer(
       const held = FileSystem.FileSystem.of({
         ...fs,
         writeFileString: (filePath, data, options) => {
-          if (!holdNextSave || !filePath.endsWith(".log")) {
+          if (!holdNextSave || !filePath.endsWith(".cwd")) {
             return fs.writeFileString(filePath, data, options);
           }
           holdNextSave = false;
@@ -1491,6 +1491,43 @@ it.layer(
         thenWriteOlderCopy,
       );
       expect(yield* fs.readDirectory(logsDir)).toEqual([path.basename(olderCopy)]);
+    }),
+  );
+
+  it.effect("never saves a history it is about to delete", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let historyWrites = 0;
+      const counted = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (filePath, data, options) => {
+          if (filePath.endsWith(".log")) historyWrites += 1;
+          return fs.writeFileString(filePath, data, options);
+        },
+      });
+      const { manager, baseDir } = yield* createManager().pipe(
+        Effect.provideService(FileSystem.FileSystem, counted),
+      );
+      const here = openInput({ cwd: process.cwd() });
+      const allowAll = () => Effect.void;
+
+      for (const authorize of [undefined, allowAll]) {
+        for (const terminalId of [DEFAULT_TERMINAL_ID, undefined]) {
+          yield* manager.open(here);
+          historyWrites = 0;
+          yield* manager.close(
+            { threadId: "thread-1", ...(terminalId ? { terminalId } : {}), deleteHistory: true },
+            authorize,
+          );
+          expect(historyWrites).toBe(0);
+        }
+      }
+
+      // Moving a live terminal to another folder starts its history over.
+      yield* manager.open(here);
+      historyWrites = 0;
+      yield* manager.open(openInput({ cwd: baseDir }));
+      expect(historyWrites).toBe(0);
     }),
   );
 

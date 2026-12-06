@@ -2799,6 +2799,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* persistWorker.flushKey(toSessionKey(threadId, terminalId));
   });
 
+  /** Settles `history`'s writes, including any in flight, without writing it again. */
+  const discardPersist = Effect.fn("terminal.discardPersist")(function* (
+    threadId: string,
+    terminalId: string,
+    history: BoundedTerminalHistory,
+  ) {
+    unrecordedHistories.add(history);
+    // Flushed as immediate, so a queued write is skipped without waiting out its debounce.
+    yield* persistHistory(threadId, terminalId, history);
+  });
+
   const readHistoryTail = Effect.fn("terminal.readHistoryTail")(function* (filePath: string) {
     const file = yield* fileSystem.open(filePath, { flag: "r" });
     const info = yield* file.stat;
@@ -3606,7 +3617,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const closeSession = Effect.fn("terminal.closeSession")(function* (
     threadId: string,
     terminalId: string,
-    deleteHistoryOnClose: boolean,
+    /** Its history is about to be deleted, so is not saved first. */
+    discardHistory: boolean,
   ) {
     const key = toSessionKey(threadId, terminalId);
     const session = yield* getSession(threadId, terminalId);
@@ -3615,7 +3627,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (Option.isSome(session)) {
       yield* stopProcess(session.value);
       yield* unregisterTerminal({ threadId, terminalId });
-      yield* persistHistory(threadId, terminalId, session.value.history);
+      yield* (discardHistory ? discardPersist : persistHistory)(
+        threadId,
+        terminalId,
+        session.value.history,
+      );
     }
 
     yield* flushPersist(threadId, terminalId);
@@ -3636,10 +3652,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         { type: "closed", threadId, terminalId, sequence: closedEventSequence },
         Option.isSome(session) ? session.value.generation : null,
       );
-    }
-
-    if (deleteHistoryOnClose) {
-      yield* deleteHistory(threadId, terminalId);
     }
   });
 
@@ -4025,15 +4037,26 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           liveSession.pendingProcessEvents = [];
           liveSession.pendingProcessEventIndex = 0;
           liveSession.processEventDrainRunning = false;
-          yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
           if (folderChanged) {
+            // With its own history, when saved; taken before it is kept from being saved again.
+            const ownFiles = recordedHistoryFiles([liveSession]);
+            yield* discardPersist(
+              liveSession.threadId,
+              liveSession.terminalId,
+              liveSession.history,
+            );
             yield* restartHistoryIn(
               liveSession.threadId,
               liveSession.terminalId,
               launchRecord(launch),
               liveSession.history,
-              // With its own history, which was just saved there.
-              authorized && [...authorized, ...recordedHistoryFiles([liveSession])],
+              authorized && [...authorized, ...ownFiles],
+            );
+          } else {
+            yield* persistHistory(
+              liveSession.threadId,
+              liveSession.terminalId,
+              liveSession.history,
             );
           }
           liveSession.cwd = input.cwd;
@@ -4944,6 +4967,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (input.terminalId) {
           if (authorize === undefined) {
             yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
+            if (input.deleteHistory) yield* deleteHistory(input.threadId, input.terminalId);
             return;
           }
           const found = Option.toArray(yield* getSession(input.threadId, input.terminalId));
@@ -4957,11 +4981,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             ...(yield* locatedLaunches(found)),
             ...(yield* deleted(Effect.succeed(historyFiles))),
           ]);
-          yield* closeSession(input.threadId, input.terminalId, false);
+          // With its own history, when saved; taken before closing keeps it from being saved.
+          const ownFiles = recordedHistoryFiles(found);
+          yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
           if (input.deleteHistory) {
-            // With its own history, which closing it may have just saved.
             yield* deleteHistory(input.threadId, input.terminalId, [
-              ...new Set([...historyFiles, ...recordedHistoryFiles(found)]),
+              ...new Set([...historyFiles, ...ownFiles]),
             ]);
           }
           return;
@@ -4977,22 +5002,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             ...(historyFiles === undefined ? [null] : yield* deleted(Effect.succeed(historyFiles))),
           ]);
         }
+        // A live session's own history, when saved; taken before closing keeps it from being saved.
+        const ownFiles =
+          authorize === undefined
+            ? threadSessions.flatMap((session) => [
+                historyPath(input.threadId, session.terminalId),
+                workspaceRecordPath(input.threadId, session.terminalId),
+              ])
+            : recordedHistoryFiles(threadSessions);
         yield* Effect.forEach(
           threadSessions,
-          (session) => closeSession(input.threadId, session.terminalId, false),
+          (session) =>
+            closeSession(input.threadId, session.terminalId, input.deleteHistory === true),
           { discard: true },
         );
 
         if (input.deleteHistory) {
-          // A live session's own history, which closing it may have just written.
           yield* deleteHistoryFilesForThread(input.threadId, [
             ...(historyFiles ?? []),
-            ...(authorize === undefined
-              ? threadSessions.flatMap((session) => [
-                  historyPath(input.threadId, session.terminalId),
-                  workspaceRecordPath(input.threadId, session.terminalId),
-                ])
-              : recordedHistoryFiles(threadSessions)),
+            ...ownFiles,
           ]);
         }
       }),
