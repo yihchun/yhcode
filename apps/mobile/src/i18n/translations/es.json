@@ -4372,10 +4372,10 @@
   "ece7c59acc26a52f": "Resolviendo deltas",
   "72ff7998c0bc5796": "Haciendo checkout de archivos",
   "f999afca00c8768e": "Detenido",
-  "1c0b60942485e277": [["organization"], " gestiona las actualizaciones de T3 Code."],
-  "3790963245580be2": [
+  "9c1a3ba176e17403": [["organization"], " gestiona las actualizaciones de YHcode."],
+  "70bf8273b6192848": [
     ["organization"],
-    " gestiona las actualizaciones de T3 Code. Solo se pueden instalar versiones estables."
+    " gestiona las actualizaciones de YHcode. Solo se pueden instalar versiones estables."
   ],
   "78f24f0bffc911e5": [["organization"], " limita los hilos a Supervisado."],
   "3d01047596ba4f86": [["organization"], " limita los hilos a Aceptar ediciones automáticamente."],
@@ -4414,7 +4414,7 @@
   "173fdc5b4643db9d": "No está instalado en esta máquina.",
   "844111bf06abda7b": "Necesita acceso al Llavero para leer sus cookies.",
   "5200d1e06ba2b6af": "No hay clave de cifrado en tu Llavero. Inicia sesión una vez en ese navegador y vuelve a intentarlo.",
-  "5ca851d41763ed6e": "Concede a T3 Code acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
+  "e8cd42d2441348c2": "Concede a YHcode acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
   "0014fd338f658c7e": "Cierra primero el navegador para poder leer su base de datos de cookies.",
   "a9c9b92f663fa340": "No se puede importar desde este navegador en esta plataforma.",
   "d8429a8868b599d8": "No se pudo acceder al llavero del sistema. Asegúrate de que el llavero de tu escritorio está en ejecución y desbloqueado y vuelve a intentarlo.",
@@ -6991,15 +6991,15 @@
     ["host"],
     "."
   ],
-  "c74f5d4944999841": [
-    "Este cliente necesita un servidor más reciente. Actualiza T3 Code en ",
+  "212ec43ef4d8fc15": [
+    "Este cliente necesita un servidor más reciente. Actualiza YHcode en ",
     ["host"],
     " para conectarte."
   ],
   "061db4286660c980": "Este dispositivo no tiene conexión",
   "7ada273df5553bca": "Este dispositivo aún está cargando su inicio de sesión de T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " está esperando a que alguien apruebe este dispositivo"],
-  "48914c27b7c236c1": [["host"], " ejecuta una versión antigua de T3 Code"],
+  "097c082484566ac9": [["host"], " ejecuta una versión antigua de YHcode"],
   "1264a8595d7f54c0": "El reloj de este dispositivo no está en hora",
   "7f1fbbeca06af652": [["host"], " no está vinculado a tu cuenta de T3 Connect"],
   "a74cb03733de05dd": "T3 Connect devolvió un error",
@@ -7007,8 +7007,8 @@
   "57dea97fc7fb406f": ["T3 Connect no está activado en ", ["host"]],
   "f219784d5331d4e5": ["Tu acceso a ", ["host"], " ha terminado"],
   "ec84381209552a7a": ["El túnel de ", ["host"], " no tiene conexión"],
-  "ff7dd3aab2eb7853": ["El túnel funciona, pero T3 Code en ", ["host"], " no respondió"],
-  "d5e292bd317ce0f5": ["T3 Code en ", ["host"], " envió una respuesta inesperada"],
+  "d0227cadfe0d6429": ["El túnel funciona, pero YHcode en ", ["host"], " no respondió"],
+  "0af77ef88b402e86": ["YHcode en ", ["host"], " envió una respuesta inesperada"],
   "1eaee247ae41504e": ["No se pudo resolver la dirección del túnel de ", ["host"]],
   "e10f24b8aaffb6cc": ["Falló la conexión segura con el túnel de ", ["host"]],
   "89afd6fd3f7e1da0": ["El túnel de ", ["host"], " rechazó la conexión"],
@@ -7018,16 +7018,16 @@
   "c987a6d0235cc6c4": "Este dispositivo no puede acceder a T3 Connect",
   "8f820ec6dbabefd2": ["Este dispositivo no puede acceder al túnel de ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect no pudo acceder al túnel de ", ["host"]],
-  "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
-  "0bdc021cb93821d7": ["T3 Code en ", ["host"], " no respondió"],
+  "2f1e968b129b3266": ["YHcode en ", ["host"], " no aceptó este dispositivo"],
+  "136b56df5c3427cc": ["YHcode en ", ["host"], " no respondió"],
   "bb54c41bcdcd711b": [
     "En ",
     ["host"],
     ", revisa Ajustes > Compartir y acceso o ejecuta `t3 connect status`."
   ],
-  "b3fb340aca1c3cf1": "Conecta este dispositivo a internet. T3 Code se vuelve a conectar solo.",
-  "6c121f1343c70355": "Espera un momento. T3 Code lo reintenta solo.",
-  "50aa3d832d08ed63": "Si sigue esperando, recarga o reinicia T3 Code en este dispositivo.",
+  "0e47c8c86871a0c5": "Conecta este dispositivo a internet. YHcode se vuelve a conectar solo.",
+  "f4834b8d7bf5c822": "Espera un momento. YHcode lo reintenta solo.",
+  "3c2fa5079bd5c39e": "Si sigue esperando, recarga o reinicia YHcode en este dispositivo.",
   "d8acbd125d2486c5": [
     "En un dispositivo ya conectado a ",
     ["host"],
@@ -7047,7 +7047,7 @@
     ["host"],
     "."
   ],
-  "2cdb53a074eaf3e2": ["Actualiza T3 Code en ", ["host"], "."],
+  "e490bd7dcdebd86d": ["Actualiza YHcode en ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Activa la fecha y hora automáticas en este dispositivo y en ",
     ["host"],
@@ -7055,27 +7055,27 @@
   ],
   "959db46811a67482": "Comprueba que este dispositivo ha iniciado sesión en la misma cuenta de T3 Connect que el host.",
   "08623649139481e8": ["En ", ["host"], ", abre Ajustes > Compartir y acceso y activa T3 Connect."],
-  "5aa542d96a0586e4": "Espera un minuto. T3 Code lo reintenta solo.",
-  "da20a85d67fc4a71": "Espera unos minutos. T3 Code lo reintenta solo.",
+  "a6bbe4ee45e63a16": "Espera un minuto. YHcode lo reintenta solo.",
+  "ba384d94116d1ed9": "Espera unos minutos. YHcode lo reintenta solo.",
   "e3f82d69d5f4af68": "Si sigue fallando, copia el diagnóstico e infórmalo.",
   "c132d996a2747dda": [
     "El propietario de ",
     ["host"],
     " te ha quitado o ha desactivado el uso compartido. Pídele un nuevo enlace de emparejamiento para volver a entrar."
   ],
-  "22c061bbf746d551": [
+  "c43a579eb2e4f4f5": [
     "Asegúrate de que ",
     ["host"],
-    " está activo y de que T3 Code se está ejecutando en él."
+    " está activo y de que YHcode se está ejecutando en él."
   ],
   "39eb7a38b5f05efa": [
     "Una VPN o un nodo de salida de Tailscale en ",
     ["host"],
     " puede bloquear el túnel (puerto 7844). Desactívalo o permite el túnel."
   ],
-  "3819e28f9f4791d8": ["Abre o reinicia T3 Code en ", ["host"], "."],
+  "4a9cf5683aa3dad5": ["Abre o reinicia YHcode en ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Asegúrate de que ", ["host"], " está activo y conectado."],
-  "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
+  "2a64af37bfd3ac2a": "Reinicia YHcode en este dispositivo.",
   "a06bdd94d9a766d7": [
     "Si sigue fallando, quita ",
     ["host"],
@@ -7093,10 +7093,10 @@
     ["host"],
     "."
   ],
-  "af6e26f55b8534f4": ["Asegúrate de que T3 Code se está ejecutando en ", ["host"], "."],
+  "46accd2082b3c27a": ["Asegúrate de que YHcode se está ejecutando en ", ["host"], "."],
   "908211dc25baaa25": "Vuelve a intentarlo. Si sigue fallando, copia el diagnóstico.",
   "febd60fc49e52e52": ["Túnel de ", ["host"]],
-  "77cf0dd437e97fc8": ["T3 Code en ", ["host"]],
+  "15a1e0360c1f0905": ["YHcode en ", ["host"]],
   "19525502f7f9d83d": "Causa",
   "142615b813f083e3": "Estado HTTP",
   "5097e97ca9105f0b": "Intentos",
@@ -7112,8 +7112,8 @@
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "0c6351625399f2eb": "Tu acceso a este entorno ha terminado.",
-  "14c3786a3f156c23": [
-    "Esta dirección ahora ejecuta otra instalación de T3 Code (",
+  "df8127e83839b7a7": [
+    "Esta dirección ahora ejecuta otra instalación de YHcode (",
     ["actual"],
     ", no ",
     ["expected"],
@@ -7139,7 +7139,7 @@
     ],
     ")."
   ],
-  "c8b5aa11f271a13f": ["T3 Code en ", ["host"], " estaba demasiado ocupado para responder."],
+  "6722b9ee16a4dc4a": ["YHcode en ", ["host"], " estaba demasiado ocupado para responder."],
   "8abbb805af80b2a5": "Los datos de emparejamiento no son válidos.",
   "f0d1a3ad1f6a872f": [
     "Esa dirección lleva a ",
@@ -7152,12 +7152,12 @@
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
   "91944040850cf263": "La etiqueta del entorno no puede estar vacía.",
-  "b621c5f18bf15dbe": [
-    "Actualiza T3 Code en ",
+  "a08850a969ba66b9": [
+    "Actualiza YHcode en ",
     ["host"],
     " manualmente; no puede actualizarse solo."
   ],
-  "eb5348123c451d7e": [["host"], " no volvió con una versión compatible de T3 Code."],
+  "ef62a58572011c75": [["host"], " no volvió con una versión compatible de YHcode."],
   "967e098b5f1cd486": "Disponible",
   "7ca97056e5a14fad": "Sin conexión",
   "e5178e2feb17b236": "Conectando...",
@@ -7307,7 +7307,7 @@
   "95690dfe04bff138": ["El relay encontró un error interno (", ["reason"], ")."],
   "451052f59781a678": "Se agotó el tiempo de espera del relay antes de terminar la solicitud (HTTP 504). Vuelve a intentarlo en unos minutos. Si sigue fallando, copia el ID de traza cuando lo informes.",
   "cd1b7f7fe4209f60": ["El relay devolvió un HTTP ", ["status"], " inesperado."],
-  "9aaa21da01497d8d": "Estuvo sin conexión un tiempo, así que se eliminó su túnel de T3 Connect. Inicia T3 Code en ese equipo y actualízalo a la última versión para volver a conectar.",
+  "41936b6e3644c435": "Estuvo sin conexión un tiempo, así que se eliminó su túnel de T3 Connect. Inicia YHcode en ese equipo y actualízalo a la última versión para volver a conectar.",
   "2047a3b7ca77f365": "No se pudo cargar la clave de prueba DPoP del relay.",
   "9516251633488486": "Se agotó el tiempo del intercambio del token de acceso DPoP del relay.",
   "1860144bdea16f13": "Se agotó el tiempo al listar los entornos del relay.",
@@ -7694,12 +7694,12 @@
   "94e485621988ab44": ["Ruta: ", ["path"]],
   "ff56417bdb195448": ["Entorno: ", ["environment"]],
   "d4c2ae84e841347e": ["Esto quita ", ["count"], " entradas de proyecto agrupadas."],
-  "883dcb0264d65bf1": "Esos hilos y los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
-  "f8991a490732b907": "Los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
+  "b7a423b7f957f67b": "Esos hilos y los hilos archivados se eliminan de YHcode. Las sesiones del proveedor se conservan.",
+  "2347cad58f94eb56": "Los hilos archivados se eliminan de YHcode. Las sesiones del proveedor se conservan.",
   "bebcd316dae945d9": "Esto solo quita las entradas del proyecto, no los archivos del disco.",
   "35dbd4fa0d95b57e": "Las demás entradas de este proyecto agrupado no se ven afectadas.",
   "0e54bead1984a4c7": "Esta acción no se puede deshacer.",
-  "fc2ffe5f298d89fa": "Esta sesión del entorno ya no es válida (invalid_credential). Actualiza la página o cierra y vuelve a abrir T3 Code.",
+  "15524724d4773d3b": "Esta sesión del entorno ya no es válida (invalid_credential). Actualiza la página o cierra y vuelve a abrir YHcode.",
   "f35ed412353e4761": "El entorno no respondió a la solicitud de la PR.",
   "fbd8f6c6e68baa18": "Se eliminó el entorno.",
   "d08ccb18ce9f350f": "La conexión HTTP del entorno no está lista.",
@@ -7930,7 +7930,7 @@
   "86fd5e56fce46f08": "Hook configurado",
   "983f531acc51c3c2": "¿Por qué se me pregunta esto?",
   "2f74dfe54d8347e3": "El acceso completo omite las aprobaciones, pero una regla de preguntar en los ajustes del propio agente coincide con esta acción, así que sigue preguntando. Quita o restringe esa regla para dejar de ver estas solicitudes.",
-  "ec72bcb7a2beb08b": "El acceso completo omite las aprobaciones, pero el agente sigue deteniéndose en algunas comprobaciones de seguridad propias que ningún ajuste puede omitir, como una eliminación cuya ruta no puede verificar. T3 Code no puede desactivarlas, así que revisa la solicitud y apruébala si es lo que esperas.",
+  "ba7f5ac2f3a39be7": "El acceso completo omite las aprobaciones, pero el agente sigue deteniéndose en algunas comprobaciones de seguridad propias que ningún ajuste puede omitir, como una eliminación cuya ruta no puede verificar. YHcode no puede desactivarlas, así que revisa la solicitud y apruébala si es lo que esperas.",
   "1c7d050a23500052": [
     [
       "count",
@@ -8712,87 +8712,87 @@
       }
     ]
   ],
-  "f07ed192005ff2e7": [
+  "b1ecb1f3ea693802": [
     [
       "status",
       "select",
       {
-        "completed": "Creó hilos de T3",
-        "declined": "Se rechazó crear hilos de T3",
-        "failed": "No se pudo crear hilos de T3",
-        "inProgress": "Creando hilos de T3",
-        "other": "Creando hilos de T3",
-        "stopped": "Se dejó de crear hilos de T3"
+        "completed": "Creó hilos de YHcode",
+        "declined": "Se rechazó crear hilos de YHcode",
+        "failed": "No se pudo crear hilos de YHcode",
+        "inProgress": "Creando hilos de YHcode",
+        "other": "Creando hilos de YHcode",
+        "stopped": "Se dejó de crear hilos de YHcode"
       }
     ]
   ],
-  "8cba2374c6af2325": [
+  "efc4f77c1590cbae": [
     [
       "status",
       "select",
       {
-        "completed": "Inició un hilo de T3",
-        "declined": "Se rechazó iniciar un hilo de T3",
-        "failed": "No se pudo iniciar un hilo de T3",
-        "inProgress": "Iniciando un hilo de T3",
-        "other": "Iniciando un hilo de T3",
-        "stopped": "Se dejó de iniciar un hilo de T3"
+        "completed": "Inició un hilo de YHcode",
+        "declined": "Se rechazó iniciar un hilo de YHcode",
+        "failed": "No se pudo iniciar un hilo de YHcode",
+        "inProgress": "Iniciando un hilo de YHcode",
+        "other": "Iniciando un hilo de YHcode",
+        "stopped": "Se dejó de iniciar un hilo de YHcode"
       }
     ]
   ],
-  "7143e444132a8d5a": [
+  "b2026edcfbc98340": [
     [
       "status",
       "select",
       {
-        "completed": "Listó hilos de T3",
-        "declined": "Se rechazó listar hilos de T3",
-        "failed": "No se pudo listar hilos de T3",
-        "inProgress": "Listando hilos de T3",
-        "other": "Listando hilos de T3",
-        "stopped": "Se dejó de listar hilos de T3"
+        "completed": "Listó hilos de YHcode",
+        "declined": "Se rechazó listar hilos de YHcode",
+        "failed": "No se pudo listar hilos de YHcode",
+        "inProgress": "Listando hilos de YHcode",
+        "other": "Listando hilos de YHcode",
+        "stopped": "Se dejó de listar hilos de YHcode"
       }
     ]
   ],
-  "9361a5a94ab1a281": [
+  "7a4a9f819debe6e0": [
     [
       "status",
       "select",
       {
-        "completed": "Leyó un hilo de T3",
-        "declined": "Se rechazó leer un hilo de T3",
-        "failed": "No se pudo leer un hilo de T3",
-        "inProgress": "Leyendo un hilo de T3",
-        "other": "Leyendo un hilo de T3",
-        "stopped": "Se dejó de leer un hilo de T3"
+        "completed": "Leyó un hilo de YHcode",
+        "declined": "Se rechazó leer un hilo de YHcode",
+        "failed": "No se pudo leer un hilo de YHcode",
+        "inProgress": "Leyendo un hilo de YHcode",
+        "other": "Leyendo un hilo de YHcode",
+        "stopped": "Se dejó de leer un hilo de YHcode"
       }
     ]
   ],
-  "6a0a61799496d235": [
+  "6377bb19b5401afe": [
     [
       "status",
       "select",
       {
-        "completed": "Envió a un hilo de T3",
-        "declined": "Se rechazó enviar a un hilo de T3",
-        "failed": "No se pudo enviar a un hilo de T3",
-        "inProgress": "Enviando a un hilo de T3",
-        "other": "Enviando a un hilo de T3",
-        "stopped": "Se dejó de enviar a un hilo de T3"
+        "completed": "Envió a un hilo de YHcode",
+        "declined": "Se rechazó enviar a un hilo de YHcode",
+        "failed": "No se pudo enviar a un hilo de YHcode",
+        "inProgress": "Enviando a un hilo de YHcode",
+        "other": "Enviando a un hilo de YHcode",
+        "stopped": "Se dejó de enviar a un hilo de YHcode"
       }
     ]
   ],
-  "3632732db1ce1416": [
+  "dadab4a6f4d19f1c": [
     [
       "status",
       "select",
       {
-        "completed": "Esperó a un hilo de T3",
-        "declined": "Se rechazó esperar a un hilo de T3",
-        "failed": "No se pudo esperar a un hilo de T3",
-        "inProgress": "Esperando a un hilo de T3",
-        "other": "Esperando a un hilo de T3",
-        "stopped": "Se dejó de esperar a un hilo de T3"
+        "completed": "Esperó a un hilo de YHcode",
+        "declined": "Se rechazó esperar a un hilo de YHcode",
+        "failed": "No se pudo esperar a un hilo de YHcode",
+        "inProgress": "Esperando a un hilo de YHcode",
+        "other": "Esperando a un hilo de YHcode",
+        "stopped": "Se dejó de esperar a un hilo de YHcode"
       }
     ]
   ],
@@ -8824,17 +8824,17 @@
       }
     ]
   ],
-  "0f51af35ebc9e0b0": [
+  "ee8bafb6fd9d6219": [
     [
       "status",
       "select",
       {
-        "completed": "Solicitó interrumpir un hilo de T3",
-        "declined": "Se rechazó interrumpir un hilo de T3",
-        "failed": "No se pudo interrumpir un hilo de T3",
-        "inProgress": "Interrumpiendo un hilo de T3",
-        "other": "Interrumpiendo un hilo de T3",
-        "stopped": "Se dejó de interrumpir un hilo de T3"
+        "completed": "Solicitó interrumpir un hilo de YHcode",
+        "declined": "Se rechazó interrumpir un hilo de YHcode",
+        "failed": "No se pudo interrumpir un hilo de YHcode",
+        "inProgress": "Interrumpiendo un hilo de YHcode",
+        "other": "Interrumpiendo un hilo de YHcode",
+        "stopped": "Se dejó de interrumpir un hilo de YHcode"
       }
     ]
   ],
@@ -9482,17 +9482,17 @@
       }
     ]
   ],
-  "8b317df13b514c87": [
+  "780101188468451a": [
     [
       "status",
       "select",
       {
-        "completed": "Actualizó los metadatos del hilo de T3",
-        "declined": "Se rechazó actualizar los metadatos del hilo de T3",
-        "failed": "No se pudo actualizar los metadatos del hilo de T3",
-        "inProgress": "Actualizando los metadatos del hilo de T3",
-        "other": "Actualizando los metadatos del hilo de T3",
-        "stopped": "Se dejó de actualizar los metadatos del hilo de T3"
+        "completed": "Actualizó los metadatos del hilo de YHcode",
+        "declined": "Se rechazó actualizar los metadatos del hilo de YHcode",
+        "failed": "No se pudo actualizar los metadatos del hilo de YHcode",
+        "inProgress": "Actualizando los metadatos del hilo de YHcode",
+        "other": "Actualizando los metadatos del hilo de YHcode",
+        "stopped": "Se dejó de actualizar los metadatos del hilo de YHcode"
       }
     ]
   ],
@@ -9923,15 +9923,15 @@
   "b6696b946a92478c": [["name"], " (configuración, al resolver)"],
   "28876a1af0f91aaf": [["name"], " (configuración)"],
   "88cabe9d3d76aa3c": [["name"], " (al resolver)"],
-  "1d532ae8b2574e59": [
+  "6f196e8f92c69523": [
     "Este prompt tiene más de ",
     ["maxLength"],
-    " caracteres, así que T3 Code no lo abrió."
+    " caracteres, así que YHcode no lo abrió."
   ],
-  "6c259b0d84925fb1": "Este prompt solo tenía caracteres ocultos, así que puede ser malicioso. T3 Code no lo abrió.",
-  "5ce2e1997e265e92": "Este enlace apunta a una pull request que T3 Code no puede leer.",
+  "4c457612e13737bc": "Este prompt solo tenía caracteres ocultos, así que puede ser malicioso. YHcode no lo abrió.",
+  "96b21f8050dde3fb": "Este enlace apunta a una pull request que YHcode no puede leer.",
   "7e2a2a42f64ae9aa": "Este enlace no tiene prompt.",
-  "a1c2c8fb58478ef7": "Este enlace apunta a un repositorio que T3 Code no puede leer.",
+  "39e1cf4ffe46b437": "Este enlace apunta a un repositorio que YHcode no puede leer.",
   "f6dd82054d2c8b75": [
     "Cuando te detengas, ",
     ["environment"],
@@ -9980,15 +9980,15 @@
   "40c8e225eed10ca7": "Actualizar una tarea programada",
   "0e50139ae52e8574": "Eliminar una tarea programada",
   "426e688beafeafb5": "Pedir un secreto",
-  "65c6ae1b8c479bd9": "Crear hilos de T3",
-  "0bf893cf81f4d690": "Iniciar un hilo de T3",
-  "991645bf3b64de7e": "Listar hilos de T3",
-  "fd3ad10da61be23e": "Leer un hilo de T3",
-  "a4ec28193a956093": "Enviar a un hilo de T3",
-  "aff5dac41c1f2c66": "Esperar a un hilo de T3",
+  "7c0f246628ba7375": "Crear hilos de YHcode",
+  "6f5bf6dd31ec103b": "Iniciar un hilo de YHcode",
+  "c7dcaf9443cd0c6a": "Listar hilos de YHcode",
+  "c90d9f638454436a": "Leer un hilo de YHcode",
+  "51cb1cc41a964832": "Enviar a un hilo de YHcode",
+  "0b8d545c2d12f0ed": "Esperar a un hilo de YHcode",
   "6c0f36e93d8e8707": "Detener un flujo de trabajo",
   "ad9eee7524568002": "Actualizar esperas en segundo plano",
-  "19b48fcc52328f1a": "Interrumpir un hilo de T3",
+  "87ea99c4bf24fa32": "Interrumpir un hilo de YHcode",
   "c2df5bdda884d8bc": "Traspasar el hilo a un worktree de git",
   "d27ed5407327d529": "Obtener el estado del worktree del hilo",
   "fc504215ae399b8d": "Obtener el estado del navegador de vista previa",
@@ -10035,7 +10035,7 @@
   "b8f026420851a65e": "Buscar en el contenido de los hilos",
   "5f92fd5ae0997594": "Leer las transferencias de hilos",
   "51dba0dc3fafe4af": "Organizar un hilo",
-  "aabc7679b1936396": "Actualizar los metadatos del hilo de T3",
+  "f050ba2722c26df8": "Actualizar los metadatos del hilo de YHcode",
   "bfe15d7f26aa7012": "Listar ramas del espacio de trabajo",
   "509b376752a0aaac": "Listar pestañas de vista previa",
   "289a225a6b746ff3": "Cerrar una pestaña de vista previa",
