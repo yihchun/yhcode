@@ -3081,6 +3081,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     while (true) {
       const action: DrainProcessEventAction = yield* Effect.sync(() => {
+        // The queue and drain flag now belong to the next shell's drain.
+        if (session.generation !== generation) return { type: "idle" } as const;
         if (session.pid !== expectedPid || !session.process || session.status !== "running") {
           session.pendingProcessEvents = [];
           session.pendingProcessEventIndex = 0;

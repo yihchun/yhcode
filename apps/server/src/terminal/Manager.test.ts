@@ -1153,6 +1153,56 @@ it.layer(
     }),
   );
 
+  it.effect("keeps a restarted shell's output that arrives while an older drain finishes", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const isOutput = (data: string) => (event: TerminalEvent) =>
+        event.type === "output" && event.data === data;
+      const held = (data: string) =>
+        Effect.all([Deferred.make<void>(), Deferred.make<void>()]).pipe(
+          Effect.tap(([publishing, resume]) =>
+            manager.subscribe((event) =>
+              isOutput(data)(event)
+                ? Deferred.succeed(publishing, undefined).pipe(
+                    Effect.andThen(Deferred.await(resume)),
+                  )
+                : Effect.void,
+            ),
+          ),
+        );
+      const published: Array<TerminalEvent> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => published.push(event)));
+      const [oldPublishing, oldResume] = yield* held("old\n");
+      const [newPublishing, newResume] = yield* held("new\n");
+      const exited = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "exited"
+          ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+
+      yield* manager.open(openInput({ env: { RUN: "1" } }));
+      ptyAdapter.processes[0]!.emitData("old\n");
+      yield* Deferred.await(oldPublishing);
+      // Same session, next generation, while the first shell's drain is still publishing.
+      yield* manager.open(openInput({ env: { RUN: "2" } }));
+      const restarted = ptyAdapter.processes[1]!;
+      restarted.emitData("new\n");
+      yield* Deferred.await(newPublishing);
+      restarted.emitData("more\n");
+
+      yield* Deferred.succeed(oldResume, undefined);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(newResume, undefined);
+      restarted.emitExit({ exitCode: 0, signal: 0 });
+      yield* Deferred.await(exited);
+
+      expect(published.flatMap((event) => (event.type === "output" ? [event.data] : []))).toContain(
+        "more\n",
+      );
+    }),
+  );
+
   it.effect("ends a refused attach stream and gives its viewer's grid back", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
