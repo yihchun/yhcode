@@ -563,7 +563,7 @@ export const make = Effect.gen(function* () {
                   relativePath: directoryPath,
                 })
                 .pipe(Effect.mapError(toError));
-        const { entries, throughSymlink, nestedGitRoots, root, rootUsed, listed } =
+        const { entries, throughSymlink, nestedGitRoots, root, rootUsed, directory, listed } =
           yield* Effect.tryPromise({
             try: async () => {
               const root = await NodeFSP.realpath(normalizedCwd);
@@ -596,10 +596,15 @@ export const make = Effect.gen(function* () {
               }
               const listed = confineTo === undefined ? undefined : await NodeFSP.lstat(directory);
               const children = await NodeFSP.readdir(directory, { withFileTypes: true });
+              // As asked for and at the real path read, which a link following the folder elsewhere
+              // no longer leads to.
               if (
                 confineTo !== undefined &&
                 listed !== undefined &&
-                !(await stillConfinedTo(confineTo, target.absolutePath, listed))
+                !(
+                  (await stillConfinedTo(confineTo, target.absolutePath, listed)) &&
+                  (await stillConfinedTo(confineTo, directory, listed))
+                )
               ) {
                 throw new Error("Directory moved outside a shared folder while it was listed.");
               }
@@ -673,6 +678,7 @@ export const make = Effect.gen(function* () {
               return {
                 root,
                 rootUsed,
+                directory,
                 listed,
                 nestedGitRoots,
                 entries: children.flatMap((child, index): ProjectEntry[] => {
@@ -696,8 +702,8 @@ export const make = Effect.gen(function* () {
         let gitRoot = "";
         let gitPrefix = "";
         const adoptedGitRoots: Array<(typeof nestedGitRoots)[number]> = [];
-        // Git runs on pathnames after the last check, so a confined listing checks its root (as
-        // asked for and at the real path git ran in), the folder and every repository again.
+        // Git runs on pathnames after the last check, so a confined listing checks its root and the
+        // folder (each as asked for and at its real path) and every repository again.
         const confinedAfterGit = <A>(result: A) =>
           confineTo === undefined || rootUsed === undefined || listed === undefined
             ? Effect.succeed(result)
@@ -705,6 +711,7 @@ export const make = Effect.gen(function* () {
                 if (!(await stillConfinedTo(confineTo, normalizedCwd, rootUsed))) return false;
                 if (!(await stillConfinedTo(confineTo, root, rootUsed))) return false;
                 if (!(await stillConfinedTo(confineTo, target.absolutePath, listed))) return false;
+                if (!(await stillConfinedTo(confineTo, directory, listed))) return false;
                 for (const { candidate, used } of adoptedGitRoots) {
                   if (used === undefined) continue;
                   if (!(await stillConfinedTo(confineTo, path.join(root, candidate), used))) {

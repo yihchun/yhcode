@@ -640,6 +640,88 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("refuses a confined listing whose link's real folder was swapped while read", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+        );
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const outside = yield* fileSystem.realPath(yield* makeTempDir());
+        yield* writeTextFile(outside, "secret.txt");
+        // The folder moves, its link follows it, and its old real path, which the listing reads,
+        // becomes a link outside.
+        const swap = async (dir: string, alias: string) => {
+          await native.rename(dir, `${dir}-moved`);
+          await native.unlink(alias);
+          await native.symlink(`${dir}-moved`, alias);
+          await native.symlink(outside, dir);
+        };
+        const unswap = async (dir: string, alias: string) => {
+          await native.unlink(dir);
+          await native.rename(`${dir}-moved`, dir);
+          await native.unlink(alias);
+          await native.symlink(dir, alias);
+        };
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => vi.mocked(NodeFSP.readdir).mockImplementation(native.readdir)),
+        );
+        const vcs = yield* VcsProcess.VcsProcess;
+        let swapOnNextGit: (() => Promise<void>) | undefined;
+        const swapping = VcsProcess.VcsProcess.of({
+          ...vcs,
+          run: (input) =>
+            Effect.suspend(() => {
+              const pending = swapOnNextGit;
+              if (pending === undefined || input.operation !== "WorkspaceEntries.list") {
+                return vcs.run(input);
+              }
+              swapOnNextGit = undefined;
+              return Effect.promise(pending).pipe(Effect.andThen(vcs.run(input)));
+            }),
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries.pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+              Layer.provide(Layer.succeed(VcsProcess.VcsProcess, swapping)),
+            ),
+          ),
+        );
+
+        for (const when of ["readdir", "git"] as const) {
+          const dir = path.join(sharedRoot, `${when}-dir`);
+          const alias = path.join(sharedRoot, `${when}-alias`);
+          yield* writeTextFile(dir, "inside.txt");
+          yield* fileSystem.symlink(dir, alias);
+          if (when === "git") {
+            swapOnNextGit = () => swap(dir, alias);
+          } else {
+            // Put back once read, so only a check made right after reading sees the swap.
+            swapOnNextGit = () => unswap(dir, alias);
+            vi.mocked(NodeFSP.readdir).mockImplementation((async (
+              listed: string,
+              options: { withFileTypes: true },
+            ) => {
+              if (listed === dir) {
+                vi.mocked(NodeFSP.readdir).mockImplementation(native.readdir);
+                await swap(dir, alias);
+              }
+              return native.readdir(listed, options);
+            }) as typeof NodeFSP.readdir);
+          }
+          const swapped = yield* workspaceEntries
+            .list({ cwd: sharedRoot, directoryPath: `${when}-alias` }, sharedRoot)
+            .pipe(Effect.flip);
+          expect(swapped._tag, when).toBe("WorkspaceEntriesReadDirectoryError");
+          if (when === "git") expect(swapOnNextGit).toBeUndefined();
+          swapOnNextGit = undefined;
+        }
+      }),
+    );
+
     it.effect("refuses a confined index read whose link's real root was swapped while read", () =>
       Effect.gen(function* () {
         if ((yield* HostProcess.Platform) === "win32") return;
