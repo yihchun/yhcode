@@ -4376,12 +4376,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // feeds the owner; a refusal ends the stream.
     let acceptedLaunch: LaunchLocation | null = null;
     let locatedAt = 0n;
+    // The newest shell start a close was heard for; its start may still be being authorized.
+    let closedThrough: number | null = null;
     // An older shell's close can arrive after a reopen's start when a slow subscriber delays it.
+    // A newer one's is not stale even when its start was never heard.
     const staleClose = (event: TerminalEvent, generation: number | null) =>
-      event.type === "closed" &&
-      accepted !== null &&
-      generation !== null &&
-      generation !== accepted;
+      event.type === "closed" && accepted !== null && generation !== null && generation < accepted;
     const forward = Effect.fnUntraced(function* (
       event: TerminalEvent,
       generation: number | null,
@@ -4401,12 +4401,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (!allowed) return yield* refuse;
       }
       if (starts) {
+        // Closed or superseded while it was authorized: never shown as running after that.
+        if (
+          refused ||
+          (generation !== null &&
+            ((closedThrough !== null && generation <= closedThrough) ||
+              (accepted !== null && generation < accepted)))
+        ) {
+          return;
+        }
         accepted = generation;
         if (launch !== undefined) acceptedLaunch = launch;
         locatedAt = clock.monotonicTimeNanosUnsafe();
       } else if (event.type === "closed") {
         // Output still being checked again belongs to the shell that closed.
         accepted = null;
+        if (generation !== null) closedThrough = Math.max(closedThrough ?? generation, generation);
       } else if (authorize !== undefined) {
         const now = clock.monotonicTimeNanosUnsafe();
         if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_NANOS) {
