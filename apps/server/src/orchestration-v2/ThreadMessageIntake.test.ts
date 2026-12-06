@@ -386,15 +386,15 @@ it.effect("forgets an answer's upload rows once the answer is recorded", () =>
         },
       }).pipe(
         Effect.provide(
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadRecords: noPendingRuntimeRequests,
-            dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
-          }),
-        ),
-        Effect.provide(
-          Layer.mock(AttachmentUploadRepository)({
-            removeMany: (ids) => Effect.sync(() => void removed.push(...ids)),
-          }),
+          Layer.mergeAll(
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadRecords: noPendingRuntimeRequests,
+              dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
+            }),
+            Layer.mock(AttachmentUploadRepository)({
+              removeMany: (ids) => Effect.sync(() => void removed.push(...ids)),
+            }),
+          ),
         ),
       );
     // Without the answered item delivery is unknown, so a retry may still need the upload.
@@ -682,19 +682,19 @@ it.effect("a collaborator's replayed launch answers only while the thread is sti
       creationSource: "web",
     } as never).pipe(
       Effect.provide(
-        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-          launch: () =>
-            Effect.succeed({
-              threadId: launched,
-              projection: { thread: { id: launched } } as never,
-              resumed: true,
-            }),
-        }),
-      ),
-      Effect.provide(
-        Layer.mock(ThreadAccessService)({
-          allows: (_actor, threadId) => Effect.succeed(shared && threadId === launched),
-        }),
+        Layer.mergeAll(
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            launch: () =>
+              Effect.succeed({
+                threadId: launched,
+                projection: { thread: { id: launched } } as never,
+                resumed: true,
+              }),
+          }),
+          Layer.mock(ThreadAccessService)({
+            allows: (_actor, threadId) => Effect.succeed(shared && threadId === launched),
+          }),
+        ),
       ),
     );
     const refused = yield* launch.pipe(
