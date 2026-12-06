@@ -4185,24 +4185,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const open: TerminalManager["Service"]["open"] = (input, options) =>
-    withThreadLock(
+  const open: TerminalManager["Service"]["open"] = (input, options) => {
+    const opening = resolveLaunchInputEnvironment(input).pipe(
+      Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
+    );
+    if (!options?.closeOnInterrupt) return withThreadLock(input.threadId, opening);
+    const generation = getSession(input.threadId, input.terminalId).pipe(
+      Effect.map((session) => (Option.isSome(session) ? session.value.generation : null)),
+    );
+    return withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
-        options?.closeOnInterrupt
-          ? Effect.onInterrupt(() =>
-              // Not awaited: a stalled subscriber must not hold up the interrupted open.
-              closeSessionUnannounced(input.threadId, input.terminalId, false).pipe(
-                Effect.flatMap((closed) =>
-                  closed === null ? Effect.void : startCloseAnnouncements([closed]),
-                ),
-                Effect.ignore,
-              ),
-            )
-          : (effect) => effect,
+      Effect.flatMap(generation, (before) =>
+        opening.pipe(
+          // Only a shell this open started: under the lock, no other open can start one.
+          Effect.onInterrupt(() =>
+            Effect.flatMap(generation, (current) =>
+              current === null || current === before
+                ? Effect.void
+                : // Not awaited: a stalled subscriber must not hold up the interrupted open.
+                  closeSessionUnannounced(input.threadId, input.terminalId, false).pipe(
+                    Effect.flatMap((closed) =>
+                      closed === null ? Effect.void : startCloseAnnouncements([closed]),
+                    ),
+                  ),
+            ).pipe(Effect.ignore),
+          ),
+        ),
       ),
     );
+  };
 
   const getShell = Effect.fn("terminal.getShell")(function* (input: TerminalObserveInput) {
     const session = yield* requireSession(input.threadId, input.terminalId);

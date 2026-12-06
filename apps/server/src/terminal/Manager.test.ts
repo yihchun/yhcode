@@ -1764,6 +1764,26 @@ it.layer(
     }),
   );
 
+  it.effect("a cancelled open leaves a terminal it did not start running", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      yield* manager.open(openInput());
+      const authorizing = yield* Deferred.make<void>();
+      const cancelled = yield* manager
+        .open(openInput(), {
+          closeOnInterrupt: true,
+          authorize: () =>
+            Deferred.succeed(authorizing, undefined).pipe(Effect.andThen(Effect.never)),
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(authorizing);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([false]);
+      expect((yield* manager.listMetadata).map(({ status }) => status)).toEqual(["running"]);
+    }),
+  );
+
   it.effect("closes an idle terminal on its own check, not after another terminal's", () =>
     Effect.gen(function* () {
       const ptyAdapter = new FakePtyAdapter();
