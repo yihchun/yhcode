@@ -2213,6 +2213,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     launch?: LaunchLocation | null,
   ) => Effect.Effect<void>;
   const terminalEventListeners = new Set<LocatedListener>();
+  // Done once the listener unsubscribes, so a callback it left stalled holds up no later event.
+  const listenerRemoved = new WeakMap<LocatedListener, Deferred.Deferred<void>>();
   const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
@@ -2328,7 +2330,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // reopen, as iterating the live set would.
       for (const listener of Array.from(terminalEventListeners)) {
         if (!terminalEventListeners.has(listener) || current?.() === false) continue;
-        yield* listener(event, generation, launch).pipe(Effect.ignoreCause({ log: true }));
+        const delivered = listener(event, generation, launch).pipe(
+          Effect.ignoreCause({ log: true }),
+        );
+        const removed = listenerRemoved.get(listener);
+        // Output is frequent and its listeners return at once, so it is awaited in place.
+        if (event.type === "output" || removed === undefined) {
+          yield* delivered;
+          continue;
+        }
+        // Not interrupted once its listener leaves, which a callback may do itself before it
+        // finishes; only no longer waited for.
+        const delivering = yield* Effect.forkIn(delivered, workerScope, { startImmediately: true });
+        yield* Effect.raceFirst(Fiber.await(delivering), Deferred.await(removed));
       }
     });
 
@@ -4334,8 +4348,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const subscribe = (listener: LocatedListener, registerCleanup?: (stop: () => void) => void) =>
     Effect.sync(() => {
       terminalEventListeners.add(listener);
+      const removed = Deferred.makeUnsafe<void>();
+      listenerRemoved.set(listener, removed);
       const stop = () => {
         terminalEventListeners.delete(listener);
+        Deferred.doneUnsafe(removed, Effect.void);
       };
       // Transfer ownership before an interrupt can discard the returned handle.
       registerCleanup?.(stop);

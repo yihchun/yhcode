@@ -1824,6 +1824,31 @@ it.layer(
     }),
   );
 
+  it.effect("drains a surviving shell past a subscriber that left while stalled on its start", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const leave = yield* manager.subscribe((event) =>
+        event.type === "started"
+          ? Deferred.succeed(starting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      );
+      const output = yield* Deferred.make<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "output"
+          ? Deferred.succeed(output, event.data).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      const opening = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      yield* Fiber.interrupt(opening);
+      leave();
+
+      ptyAdapter.processes[0]!.emitData("still here\n");
+      expect(yield* Deferred.await(output)).toBe("still here\n");
+    }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>
