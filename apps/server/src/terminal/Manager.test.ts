@@ -1018,6 +1018,48 @@ it.layer(
     }),
   );
 
+  it.effect("keeps another's folder record when an unrecorded terminal's folder is replaced", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const ptyAdapter = new (class extends FakePtyAdapter {
+        beforeSpawn: Effect.Effect<void> | null = null;
+        override spawn(input: PtyAdapter.PtySpawnInput) {
+          const before = this.beforeSpawn ?? Effect.void;
+          this.beforeSpawn = null;
+          return before.pipe(Effect.andThen(super.spawn(input)));
+        }
+      })();
+      const { manager, logsDir } = yield* createManager(5, { ptyAdapter });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-terminal-drift-" });
+      const link = path.join(baseDir, "link");
+      yield* fs.makeDirectory(path.join(baseDir, "shared"));
+      yield* fs.makeDirectory(path.join(baseDir, "outside"));
+      const pointLinkAt = (folder: string) =>
+        fs
+          .remove(link, { force: true })
+          .pipe(Effect.andThen(fs.symlink(path.join(baseDir, folder), link)), Effect.orDie);
+      yield* pointLinkAt("shared");
+      const record = (yield* historyLogPath(logsDir)).replace(/\.log$/, ".cwd");
+      yield* fs.writeFileString(
+        path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}.log`),
+        "older\n",
+      );
+      // Allows everything; once the history files are listed, another's record moves in.
+      let recordMovesIn = true;
+      const thenWriteRecord = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) => {
+        if (!recordMovesIn || terminals.some((terminal) => terminal !== null)) return Effect.void;
+        recordMovesIn = false;
+        return fs.writeFileString(record, "another's\n").pipe(Effect.orDie);
+      };
+
+      ptyAdapter.beforeSpawn = pointLinkAt("outside");
+      yield* manager.open(openInput({ cwd: link }), { authorize: thenWriteRecord });
+      expect(recordMovesIn).toBe(false);
+      expect(yield* fs.readFileString(record)).toBe("another's\n");
+    }),
+  );
+
   it.effect("looks a relative shell up in the folder its launch resolved, where it starts", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

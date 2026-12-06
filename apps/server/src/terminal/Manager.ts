@@ -3519,10 +3519,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 launchRecord(session.launch)
             ) {
               session.launch = null;
+              // An unrecorded history's folder record, if any, was left there as another's.
+              const wasRecorded = !unrecordedHistories.has(session.history);
               unrecordedHistories.add(session.history);
-              yield* fileSystem
-                .remove(workspaceRecordPath(session.threadId, session.terminalId), { force: true })
-                .pipe(Effect.ignore);
+              if (wasRecorded) {
+                yield* fileSystem
+                  .remove(workspaceRecordPath(session.threadId, session.terminalId), {
+                    force: true,
+                  })
+                  .pipe(Effect.ignore);
+              }
             }
 
             yield* publishEvent(
