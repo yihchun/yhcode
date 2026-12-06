@@ -1909,6 +1909,29 @@ it.layer(
     }),
   );
 
+  it.effect("stops waiting for one of a listener's two subscriptions once it leaves", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const starts = { count: 0 };
+      const listener = (event: TerminalEvent) =>
+        event.type === "started" && ++starts.count === 1
+          ? Deferred.succeed(starting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void;
+      const leave = yield* manager.subscribe(listener);
+      yield* manager.subscribe(listener);
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const opening = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      leave();
+      yield* Fiber.join(opening);
+
+      expect(heard).toContain("started");
+      expect(starts.count).toBe(2);
+    }),
+  );
+
   it.effect("closes a cancelled open's failed start past a subscriber stalled on its error", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();

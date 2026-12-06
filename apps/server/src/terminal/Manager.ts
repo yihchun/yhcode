@@ -4366,11 +4366,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const subscribe = (listener: LocatedListener, registerCleanup?: (stop: () => void) => void) =>
     Effect.sync(() => {
-      terminalEventListeners.add(listener);
+      // Its own entry, so the same function subscribed twice is two subscriptions.
+      const subscription: LocatedListener = (...args) => listener(...args);
+      terminalEventListeners.add(subscription);
       const removed = Deferred.makeUnsafe<void>();
-      listenerRemoved.set(listener, removed);
+      listenerRemoved.set(subscription, removed);
       const stop = () => {
-        terminalEventListeners.delete(listener);
+        terminalEventListeners.delete(subscription);
         Deferred.doneUnsafe(removed, Effect.void);
       };
       // Transfer ownership before an interrupt can discard the returned handle.
