@@ -1,6 +1,8 @@
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthSettingsWriteScope,
   type Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
@@ -40,10 +42,13 @@ export class CollaboratorServerNotRunningError extends Schema.TaggedError<Collab
 
 const encodeJson = Schema.encodeSync(fromJsonStringPretty(Schema.Unknown));
 
+export const SHARING_TURNED_ON_NOTE = "Collaborator sharing was off on this host; turned it on.";
+
 /** Runs `run` against the running server as a short-lived owner session. */
 const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(function* <A, E, R>(
   flags: CliAuthLocationFlags & { readonly json: boolean },
   run: (client: RunningServer.ServerClient) => Effect.Effect<A, E, R>,
+  extraScopes: ReadonlyArray<AuthEnvironmentScope> = [],
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
@@ -55,6 +60,7 @@ const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(functi
     const client = yield* RunningServer.serverClient(running.value.origin, [
       AuthAccessReadScope,
       AuthAccessWriteScope,
+      ...extraScopes,
     ]);
     return yield* run(client);
   }).pipe(
@@ -158,27 +164,39 @@ const createCommand = Command.make("create", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    `Add a collaborator. Pair their device with \`yhcode pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
+    `Add a collaborator, turning collaborator sharing on if it is off. Pair their device with \`yhcode pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
   ),
   Command.withHandler((flags) =>
-    withRunningServer(flags, (client) =>
-      client.collaborators
-        .create({
-          headers: {},
-          payload: {
-            name: flags.name,
-            defaultAccess: flags.access,
-            ...(Option.isSome(flags.initials) ? { initials: flags.initials.value } : {}),
-            ...(Option.isSome(flags.runtimeModeCeiling)
-              ? { runtimeModeCeiling: flags.runtimeModeCeiling.value }
-              : {}),
-          },
-        })
-        .pipe(
-          Effect.flatMap(({ collaborator }) =>
-            Console.log(flags.json ? encodeJson(collaborator) : formatCollaborator(collaborator)),
+    withRunningServer(
+      flags,
+      (client) =>
+        client.collaborators
+          .create({
+            headers: {},
+            payload: {
+              enableSharing: true,
+              name: flags.name,
+              defaultAccess: flags.access,
+              ...(Option.isSome(flags.initials) ? { initials: flags.initials.value } : {}),
+              ...(Option.isSome(flags.runtimeModeCeiling)
+                ? { runtimeModeCeiling: flags.runtimeModeCeiling.value }
+                : {}),
+            },
+          })
+          .pipe(
+            Effect.flatMap(({ collaborator, sharingTurnedOn }) =>
+              Effect.gen(function* () {
+                yield* Console.log(
+                  flags.json ? encodeJson(collaborator) : formatCollaborator(collaborator),
+                );
+                // On stderr under --json, so stdout stays the collaborator it always was.
+                if (sharingTurnedOn) {
+                  yield* (flags.json ? Console.error : Console.log)(SHARING_TURNED_ON_NOTE);
+                }
+              }),
+            ),
           ),
-        ),
+      [AuthSettingsWriteScope],
     ),
   ),
 );

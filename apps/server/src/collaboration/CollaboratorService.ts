@@ -12,6 +12,7 @@ import {
   type ThreadId,
   type ThreadMcpFence,
   type ServerSettings as ServerSettingsValue,
+  type ServerSettingsError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -113,6 +114,8 @@ export class CollaboratorService extends Context.Service<
         beforeWrite: (stored: ServerSettingsValue) => Effect.Effect<void, CollaboratorError>,
       ) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | CollaboratorError, R>;
+    /** Turns sharing on as the Labs switch does, if it is off; true when this call stored it. */
+    readonly turnOnSharing: Effect.Effect<boolean, CollaboratorError | ServerSettingsError>;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -324,6 +327,18 @@ const make = Effect.gen(function* () {
         return yield* written;
       }),
     );
+
+  const turnOnSharing = Effect.gen(function* () {
+    if (yield* sharingEnabled) return false;
+    let wasOff = false;
+    yield* setSharingEnabled(true, (beforeWrite) =>
+      serverSettings.updateSettings({ collaboratorSharingEnabled: true }, (stored) => {
+        wasOff = !stored.collaboratorSharingEnabled;
+        return beforeWrite(stored);
+      }),
+    );
+    return wasOff;
+  }).pipe(Effect.withSpan("CollaboratorService.turnOnSharing"));
 
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them. A change may be
@@ -579,6 +594,7 @@ const make = Effect.gen(function* () {
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
     setSharingEnabled,
+    turnOnSharing,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

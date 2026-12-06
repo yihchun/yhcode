@@ -4,6 +4,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   type AssetResource,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   COLLABORATOR_ACCESS_CAPABILITY,
@@ -52,7 +54,9 @@ interface Server {
 }
 
 /** Starts `t3 serve` in the caller's scope and waits for the pairing details it prints. */
-const startServer = Effect.fn("collaboratorE2e.startServer")(function* () {
+const startServer = Effect.fn("collaboratorE2e.startServer")(function* (
+  collaboratorSharingEnabled = true,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -63,7 +67,7 @@ const startServer = Effect.fn("collaboratorE2e.startServer")(function* () {
   yield* fs.writeFileString(
     path.join(home, "userdata/settings.json"),
     JSON.stringify({
-      collaboratorSharingEnabled: true,
+      collaboratorSharingEnabled,
       ownerDisplayName: "Host Owner",
       providerInstances: Object.fromEntries(
         PROVIDERS.map((driver) => [
@@ -248,6 +252,51 @@ const takeUntil = <A, E>(
   match: (item: A) => boolean,
 ): Effect.Effect<A, E | Cause.Done> =>
   Queue.take(items).pipe(Effect.filterOrElse(match, () => takeUntil(items, match)));
+
+it.live(
+  "the CLI's create turns collaborator sharing on, and only for a caller with settings:write",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { origin, ownerCode, home } = yield* startServer(false);
+      const owner = String((yield* redeem(origin, ownerCode)).body.access_token);
+      const sharingOnDisk = fs
+        .readFileString(path.join(home, "userdata/settings.json"))
+        .pipe(Effect.map((text) => JSON.parse(text).collaboratorSharingEnabled));
+      const create = (bearer: string, name: string) =>
+        http<{ readonly sharingTurnedOn: true }>(origin, "POST", "/api/collaborators", {
+          bearer,
+          json: { name, defaultAccess: "read", enableSharing: true },
+        });
+
+      // A device that may manage people but not settings cannot turn sharing on this way.
+      const narrowCode = yield* http<{ readonly credential: string }>(
+        origin,
+        "POST",
+        "/api/auth/pairing-token",
+        { bearer: owner, json: { scopes: [AuthAccessReadScope, AuthAccessWriteScope] } },
+      );
+      assert.equal(narrowCode.status, 200);
+      const narrow = yield* redeem(origin, String(narrowCode.body.credential));
+      const refused = yield* create(String(narrow.body.access_token), "Ann");
+      assert.equal(refused.status, 403);
+      assert.include(JSON.stringify(refused.body), "settings:write");
+      assert.equal(yield* sharingOnDisk, false);
+
+      const first = yield* create(owner, "Bob");
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      assert.equal(first.body.sharingTurnedOn, true);
+      assert.equal(yield* sharingOnDisk, true);
+
+      const second = yield* create(owner, "Cara");
+      assert.equal(second.status, 200, JSON.stringify(second.body));
+      assert.isUndefined(second.body.sharingTurnedOn);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer)),
+    ),
+);
 
 it.live(
   "a collaborator pairs, sees only its share, is held to its level, and loses access on unshare and revoke",

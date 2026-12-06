@@ -36,6 +36,8 @@ import * as CollaboratorService from "./CollaboratorService.ts";
 const changesUnseen = { value: false };
 /** While set, reads return it instead of what is stored, as a cache yet to reload the file. */
 const cachedSettings: { value: ServerSettingsValue | undefined } = { value: undefined };
+/** How many times settings were stored. */
+const settingsWrites = { value: 0 };
 // The test settings publish no changes; the service watches them, so this one does.
 const settingsLayer = (collaboratorSharingEnabled: boolean) =>
   Layer.effect(
@@ -52,13 +54,12 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
           patch: Parameters<typeof base.updateSettings>[0],
           beforeWrite?: (stored: ServerSettingsValue) => Effect.Effect<void, E>,
         ) =>
-          base
-            .updateSettings(patch, beforeWrite)
-            .pipe(
-              Effect.tap((next) =>
-                changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
-              ),
+          Effect.sync(() => settingsWrites.value++).pipe(
+            Effect.andThen(base.updateSettings(patch, beforeWrite)),
+            Effect.tap((next) =>
+              changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
             ),
+          ),
         streamChanges: Stream.fromPubSub(changes),
         subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
       };
@@ -215,6 +216,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           });
           expect(revoked.revokedAt).toBeDefined();
         }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect("turns sharing on as the Labs switch does, and leaves it alone once on", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const writes = settingsWrites.value;
+        expect(yield* service.admitsCollaborators).toBe(false);
+
+        expect(yield* service.turnOnSharing).toBe(true);
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+        expect(yield* service.admitsCollaborators).toBe(true);
+        expect(settingsWrites.value).toBe(writes + 1);
+        yield* service.create({ name: "Bob", defaultAccess: "read" });
+
+        expect(yield* service.turnOnSharing).toBe(false);
+        expect(settingsWrites.value).toBe(writes + 1);
+      }).pipe(Effect.provide(layerFor(false))),
     );
 
     it.effect("creates with derived initials and keeps the directory live in memory", () =>

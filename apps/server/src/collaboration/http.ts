@@ -4,6 +4,7 @@ import {
   CommandId,
   EnvironmentHttpApi,
   EnvironmentHttpBadRequestError,
+  requiredScopesForServerSettingsPatch,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -68,10 +69,37 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.collaborators.create")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
-          return yield* collaborators.create(args.payload).pipe(
-            Effect.map((collaborator) => ({ collaborator })),
-            Effect.catch(badRequest),
+          const { enableSharing, ...input } = args.payload;
+          let sharingTurnedOn = false;
+          if (enableSharing === true) {
+            for (const scope of requiredScopesForServerSettingsPatch({
+              collaboratorSharingEnabled: true,
+            })) {
+              yield* requireEnvironmentScope(scope);
+            }
+            sharingTurnedOn = yield* collaborators.turnOnSharing.pipe(
+              Effect.catch((cause) =>
+                failEnvironmentInternal(
+                  "internal_error",
+                  cause,
+                  "Could not turn collaborator sharing on, so no collaborator was created.",
+                ),
+              ),
+            );
+          }
+          const collaborator = yield* collaborators.create(input).pipe(
+            // Sharing stays on, as the request asked; the refusal says so.
+            Effect.catch((error) =>
+              badRequest(
+                sharingTurnedOn
+                  ? { message: `${error.message} Collaborator sharing was turned on.` }
+                  : error,
+              ),
+            ),
           );
+          return sharingTurnedOn
+            ? { collaborator, sharingTurnedOn: true as const }
+            : { collaborator };
         }),
       )
       .handle(

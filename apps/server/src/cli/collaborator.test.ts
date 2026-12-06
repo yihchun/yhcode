@@ -1,11 +1,35 @@
-import { CollaboratorId, ThreadId } from "@t3tools/contracts";
-import { expect, it } from "@effect/vitest";
+// @effect-diagnostics nodeBuiltinImport:off - drives the CLI against a stand-in server over Node HTTP.
+import * as NodeHttp from "node:http";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  AuthSettingsWriteScope,
+  type Collaborator,
+  CollaboratorId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as NetService from "@t3tools/shared/Net";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestConsole from "effect/testing/TestConsole";
+import { Command } from "effect/cli";
+
+import { cli } from "../binCli.ts";
+import {
+  makePersistedServerRuntimeState,
+  persistServerRuntimeState,
+} from "../serverRuntimeState.ts";
 import {
   COLLABORATOR_TRUST_NOTE,
   collaboratorCommand,
   formatCollaborator,
   formatThreadShares,
+  SHARING_TURNED_ON_NOTE,
   threadShareCommands,
 } from "./collaborator.ts";
 
@@ -56,4 +80,110 @@ it("prints collaborators and shares on one line each", () => {
       },
     }),
   ).toBe("thread:a (borrowed)\n  collab:bob  write_full");
+});
+
+const bob: Collaborator = {
+  id: CollaboratorId.make("collab:bob"),
+  name: "Bob",
+  initials: "B",
+  defaultAccess: "read",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
+/** A stand-in for the running server's create endpoint, recording what each request asked. */
+const withCreateServer = <A, E, R>(
+  sharingTurnedOn: { value: boolean },
+  requests: Array<{ readonly body: unknown; readonly scopes: unknown }>,
+  run: (baseDir: string) => Effect.Effect<A, E, R>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.callback<NodeHttp.Server>((resume) => {
+      const server = NodeHttp.createServer((request, response) => {
+        if (request.method !== "POST" || request.url !== "/api/collaborators") {
+          response.writeHead(404);
+          response.end();
+          return;
+        }
+        let body = "";
+        request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        request.on("end", () => {
+          // The CLI's session token is base64url JSON claims, then a signature.
+          const token = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
+          const claims = JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString());
+          requests.push({ body: JSON.parse(body), scopes: claims.scopes });
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              collaborator: bob,
+              ...(sharingTurnedOn.value ? { sharingTurnedOn: true } : {}),
+            }),
+          );
+        });
+      });
+      server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+    }),
+    (server) =>
+      Effect.gen(function* () {
+        const address = server.address();
+        if (address === null || typeof address === "string") {
+          return yield* Effect.die("Expected a TCP address");
+        }
+        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-collab-cli-"));
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: address.port,
+          }),
+        });
+        return yield* run(baseDir).pipe(
+          Effect.ensuring(Effect.sync(() => NodeFS.rmSync(baseDir, { recursive: true }))),
+        );
+      }),
+    (server) => Effect.sync(() => server.close()),
+  );
+
+// Quiet logs, so the console holds only what the command prints.
+const runCli = (args: ReadonlyArray<string>) =>
+  Command.runWith(cli, { version: "0.0.0" })(["--log-level", "error", ...args]).pipe(
+    Effect.andThen(Effect.all([TestConsole.logLines, TestConsole.errorLines])),
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        Layer.fresh(TestConsole.layer),
+      ),
+    ),
+  );
+
+it.effect("turns collaborator sharing on when creating, and says so only when it did", () => {
+  const sharingTurnedOn = { value: true };
+  const requests: Array<{ readonly body: unknown; readonly scopes: unknown }> = [];
+  return withCreateServer(sharingTurnedOn, requests, (baseDir) =>
+    Effect.gen(function* () {
+      const create = ["auth", "collaborator", "create", "Bob", "--access", "read"];
+      const location = ["--base-dir", baseDir];
+
+      const [turnedOn] = yield* runCli([...create, ...location]);
+      expect(turnedOn).toEqual([formatCollaborator(bob), SHARING_TURNED_ON_NOTE]);
+      expect(requests[0]?.body).toEqual({
+        enableSharing: true,
+        name: "Bob",
+        defaultAccess: "read",
+      });
+      expect(requests[0]?.scopes).toContain(AuthSettingsWriteScope);
+
+      // Under --json, stdout stays the collaborator alone.
+      const [json, jsonErrors] = yield* runCli([...create, ...location, "--json"]);
+      expect(json.map((line) => JSON.parse(String(line)))).toEqual([bob]);
+      expect(jsonErrors).toEqual([SHARING_TURNED_ON_NOTE]);
+
+      sharingTurnedOn.value = false;
+      const [alreadyOn, alreadyOnErrors] = yield* runCli([...create, ...location]);
+      expect(alreadyOn).toEqual([formatCollaborator(bob)]);
+      expect(alreadyOnErrors).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer));
 });

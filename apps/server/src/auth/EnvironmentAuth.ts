@@ -534,7 +534,7 @@ export class ServerAuthCollaboratorPairingError extends Schema.TaggedError<Serve
   override get message(): string {
     switch (this.reason) {
       case "disabled":
-        return COLLABORATOR_SHARING_OFF;
+        return `${COLLABORATOR_SHARING_OFF} Turn it on in Settings > Labs, or set "collaboratorSharingEnabled": true in this server's settings.json.`;
       case "unsupported":
         return "A collaborator gets a pairing link or a Peer Link code, not an agent approval code.";
       case "no_scopes":

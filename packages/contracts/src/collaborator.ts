@@ -209,6 +209,20 @@ export type CollaboratorRevokeInput = typeof CollaboratorRevokeInput.Type;
 export const CollaboratorMutationResult = Schema.Struct({ collaborator: Collaborator });
 export type CollaboratorMutationResult = typeof CollaboratorMutationResult.Type;
 
+/** The CLI's create. `enableSharing` first turns collaborator sharing on, as Settings > Labs does. */
+export const CollaboratorCreateHttpInput = Schema.Struct({
+  ...CollaboratorCreateInput.fields,
+  enableSharing: Schema.optionalKey(Schema.Boolean),
+});
+export type CollaboratorCreateHttpInput = typeof CollaboratorCreateHttpInput.Type;
+
+export const CollaboratorCreateHttpResult = Schema.Struct({
+  collaborator: Collaborator,
+  /** Present when this request turned collaborator sharing on. */
+  sharingTurnedOn: Schema.optionalKey(Schema.Literal(true)),
+});
+export type CollaboratorCreateHttpResult = typeof CollaboratorCreateHttpResult.Type;
+
 const COLLABORATOR_ERROR_MESSAGES = {
   disabled: "Collaborator sharing is off. Turn it on in Settings > Labs.",
   not_found: "That collaborator does not exist.",

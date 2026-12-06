@@ -73,7 +73,8 @@ import {
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
 import {
-  CollaboratorCreateInput,
+  CollaboratorCreateHttpInput,
+  CollaboratorCreateHttpResult,
   type CollaboratorId,
   CollaboratorMutationResult,
   CollaboratorRevokeInput,
@@ -1149,8 +1150,8 @@ class EnvironmentCollaboratorsHttpApi extends HttpApiGroup.make("collaborators")
   .add(
     HttpApiEndpoint.post("create", "/api/collaborators", {
       headers: OptionalBearerHeaders,
-      payload: CollaboratorCreateInput,
-      success: CollaboratorMutationResult,
+      payload: CollaboratorCreateHttpInput,
+      success: CollaboratorCreateHttpResult,
       error: EnvironmentCollaboratorErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
