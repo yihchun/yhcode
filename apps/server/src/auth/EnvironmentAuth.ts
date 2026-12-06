@@ -779,7 +779,7 @@ export class EnvironmentAuth extends Context.Service<
     readonly collaboratorSignOutPending: Effect.Effect<boolean>;
     /**
      * Records a sign-out as owed, durably, before the change that owes it: no collaborator gets
-     * in until a sign-out succeeds. Kept in memory even when storing it fails.
+     * in until a sign-out succeeds. Kept in memory only once stored: a failure changes neither.
      */
     readonly markCollaboratorSignOutPending: Effect.Effect<void, ServerAuthInternalError>;
     /**
@@ -2180,8 +2180,8 @@ export const make = Effect.gen(function* () {
     collaborators
       .setSignOutPending(pending)
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-  const markCollaboratorSignOutPending = Ref.set(signOutPending, true).pipe(
-    Effect.andThen(persistPending(true)),
+  const markCollaboratorSignOutPending = persistPending(true).pipe(
+    Effect.andThen(Ref.set(signOutPending, true)),
   );
 
   const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.fn(
@@ -2189,8 +2189,10 @@ export const make = Effect.gen(function* () {
   )(function* (collaboratorIds) {
     // Captured first: a turn-off seen once the cascade has started stays owed.
     const disablesSeen = yield* sharingDisables?.observed ?? Effect.succeed(0);
-    // Recorded before the cascade, so a crash part way through still keeps everyone out.
-    yield* markCollaboratorSignOutPending;
+    // Recorded before the cascade, so a crash part way through still keeps everyone out; in
+    // memory first, so it keeps them out even if storing it fails.
+    yield* Ref.set(signOutPending, true);
+    yield* persistPending(true);
     // Under the settings' pending lock, so a reload that found this turn-off unsettled cannot
     // store `true` again after this clears it. Takes the SQLite writer inside, never outside.
     // A turn-off seen after `disablesSeen` may already be stored as owed; it stays owed.

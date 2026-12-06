@@ -591,6 +591,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 
+    it.effect("leaves a sign-out unowed when storing it as owed fails", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* auth.signOutCollaborators([]);
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+
+        aroundNextPendingWrite.hook = () => Effect.die("store failed");
+        yield* Effect.exit(auth.markCollaboratorSignOutPending);
+        expect(yield* repository.signOutPending).toBe(false);
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        expect(yield* auth.collaboratorsAdmitted).toBe(true);
+      }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsInMemory)),
+    );
+
     it.effect("keeps collaborators out after a failed sign-out until one succeeds", () =>
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
