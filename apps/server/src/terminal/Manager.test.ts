@@ -1966,6 +1966,27 @@ it.layer(
     }),
   );
 
+  it.effect("reads the process table again for each idle terminal it checks", () =>
+    Effect.gen(function* () {
+      const ptyAdapter = new FakePtyAdapter();
+      // The second shell starts a command, without input or output, once the first has closed.
+      const { manager } = yield* createManager(5, {
+        ptyAdapter,
+        subprocessPollIntervalMs: 60_000,
+        processTable: Effect.sync(() => {
+          const [first, second] = ptyAdapter.processes;
+          return first?.killed && second ? [{ pid: 4242, ppid: second.pid, name: "node" }] : [];
+        }),
+      });
+      yield* manager.open(openInput({ terminalId: "first" }));
+      yield* manager.open(openInput({ terminalId: "second" }));
+
+      yield* manager.closeIdle({ threadId: "thread-1" });
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, false]);
+    }),
+  );
+
   it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>
     Effect.gen(function* () {
       const { manager } = yield* createManager();

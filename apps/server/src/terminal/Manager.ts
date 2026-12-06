@@ -5249,18 +5249,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const marks = new Map(
           running.map((session) => [session.terminalId, terminalActivityMark(session)]),
         );
-        // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
-        // Each closes on its own check: a command started without input or output while another
-        // terminal is checked shows only in a fresh one. Settlement waits on these closes, so a
-        // stalled subscriber must not hold them.
+        // Inspected now so commands started after the last poll still protect their terminals,
+        // and again for each terminal: a command started without input or output while another
+        // terminal is checked or closed shows only in a fresh process table.
+        const inspect = (session: TerminalSessionState & { pid: number }) =>
+          acquireSubprocessInspector(
+            platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+          ).pipe(
+            Effect.flatMap(({ inspector }) => Effect.fromResult(inspector)),
+            Effect.flatMap((inspector) => inspector(session.pid, session.shell)),
+          );
+        // Settlement waits on these closes, so a stalled subscriber must not hold them.
         yield* Effect.forEach(
           running,
           (session) =>
-            inspector(session.pid, session.shell).pipe(
+            inspect(session).pipe(
               Effect.flatMap((result) =>
                 result.hasRunningSubprocess ||
                 terminalActivityMark(session) !== marks.get(session.terminalId)
