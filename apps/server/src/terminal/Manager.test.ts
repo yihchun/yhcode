@@ -1929,6 +1929,43 @@ it.layer(
     }),
   );
 
+  it.effect("never tells a reopened terminal's subscribers a closed start's delayed error", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const failing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "error"
+          ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Deferred.await(release)))
+          : Effect.void,
+      );
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(failing);
+      yield* Fiber.interrupt(cancelled);
+      yield* manager.open(openInput());
+      yield* Deferred.succeed(release, undefined);
+
+      expect(heard.filter((type) => type !== "activity")).toEqual(["closed", "started"]);
+    }),
+  );
+
+  it.effect("tells subscribers a failed start's error though it was evicted at once", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      yield* Effect.exit(manager.open(openInput()));
+
+      expect(heard).toContain("error");
+    }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>

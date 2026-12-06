@@ -2200,6 +2200,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
   // Keep close markers in memory so unknown IDs recover after a server restart.
   const closedSessionKeys = new Set<string>();
+  // Sessions a close removed, unlike eviction, which tells listeners nothing.
+  const closedSessions = new WeakSet<TerminalSessionState>();
   // Evicted sessions whose history may still be saved, until it has been.
   const drainingEvicted = new Map<string, TerminalSessionState>();
   const reservedSessions = new Set<TerminalSessionState>();
@@ -3685,9 +3687,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cause: error,
         ...(startedShell ? { shell: startedShell } : {}),
       });
-      // On its own fiber, for the caller to await, as a start's is; not once closed or restarted.
+      // On its own fiber, for the caller to await, as a start's is; not once closed, restarted or
+      // reopened. Still once evicted: no `closed` told its listeners how it ended.
       const generation = session.generation;
       const key = toSessionKey(session.threadId, session.terminalId);
+      const current = () => {
+        const live = SynchronizedRef.getUnsafe(managerStateRef).sessions.get(key) ?? session;
+        return (
+          live === session && session.generation === generation && !closedSessions.has(session)
+        );
+      };
       return yield* Effect.forkIn(
         publishEvent(
           {
@@ -3699,7 +3708,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           },
           generation,
           session.launch,
-          () => session.generation === generation && !closedSessionKeys.has(key),
+          current,
         ),
         workerScope,
         { startImmediately: true },
@@ -3737,9 +3746,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const removed = yield* modifyManagerState((state) => {
       closedSessionKeys.add(key);
-      if (!state.sessions.has(key)) {
+      const live = state.sessions.get(key);
+      if (live === undefined) {
         return [false, state] as const;
       }
+      closedSessions.add(live);
       const sessions = new Map(state.sessions);
       sessions.delete(key);
       enqueueMetadataChange({ type: "removed", threadId, terminalId });
