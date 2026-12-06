@@ -53,7 +53,9 @@ builds on.
   The count never touches SQLite: settings load inside callers' transactions (issuing a session
   reads the switch in its write transaction), so a write there deadlocks or rolls back. Reloads
   under the settings write lock (the watcher's, startup's and each write's) store the pending row
-  after reloading, for a restart, and admission does not depend on that write. Turning sharing on decides whether to sign everyone out from the file it reloads
+  after reloading, for a restart, and admission does not depend on that write. A reload's check
+  and store of that row and a sign-out's clear and settle share one lock, taken after the settings
+  write lock and before the SQLite writer, so a stale store never lands after a clear. Turning sharing on decides whether to sign everyone out from the file it reloads
   under the settings write lock, not the cached settings. Sessions, socket calls and signed asset
   and upload URLs all ask the same gate (`EnvironmentAuth.collaboratorsAdmitted`), never the
   setting alone.

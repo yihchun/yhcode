@@ -2191,19 +2191,25 @@ export const make = Effect.gen(function* () {
     const disablesSeen = yield* sharingDisables?.observed ?? Effect.succeed(0);
     // Recorded before the cascade, so a crash part way through still keeps everyone out.
     yield* markCollaboratorSignOutPending;
-    const revoked = yield* sql
-      .withTransaction(
-        Effect.forEach(collaboratorIds, revokeByCollaboratorId).pipe(
-          Effect.tap(() => persistPending(false)),
-        ),
-      )
-      .pipe(
-        Effect.catchIf(SqlError.isSqlError, (cause) =>
-          Effect.fail(new ServerAuthSessionRevocationError({ cause })),
-        ),
-      );
-    yield* Ref.set(signOutPending, false);
-    if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
+    // Under the settings' pending lock, so a reload that found this turn-off unsettled cannot
+    // store `true` again after this clears it. Takes the SQLite writer inside, never outside.
+    const clear = Effect.gen(function* () {
+      const revoked = yield* sql
+        .withTransaction(
+          Effect.forEach(collaboratorIds, revokeByCollaboratorId).pipe(
+            Effect.tap(() => persistPending(false)),
+          ),
+        )
+        .pipe(
+          Effect.catchIf(SqlError.isSqlError, (cause) =>
+            Effect.fail(new ServerAuthSessionRevocationError({ cause })),
+          ),
+        );
+      yield* Ref.set(signOutPending, false);
+      if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
+      return revoked;
+    });
+    const revoked = yield* sharingDisables ? sharingDisables.withPendingLock(clear) : clear;
     return revoked.reduce(
       (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
       0,

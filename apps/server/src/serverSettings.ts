@@ -341,6 +341,12 @@ export interface CollaboratorSharingDisables {
   readonly observed: Effect.Effect<number>;
   readonly settle: (observed: number) => Effect.Effect<void>;
   readonly settled: Effect.Effect<boolean>;
+  /**
+   * Held while a reload checks the count and stores the pending sign-out, and while a sign-out
+   * clears that row and settles, so a stale `true` never lands after a sign-out cleared it.
+   * Taken after the settings write lock and before the SQLite writer, never the other way.
+   */
+  readonly withPendingLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
 /** `startedOff` counts no turn-off for the state a test double starts in. */
@@ -348,6 +354,7 @@ const makeCollaboratorSharingDisables = (startedOff = false) => {
   let observed = 0;
   let settled = 0;
   let seenOff = startedOff;
+  const pendingLock = Semaphore.makeUnsafe(1);
   return {
     observe: (settings: ServerSettings) => {
       if (!settings.collaboratorSharingEnabled && !seenOff) observed++;
@@ -360,6 +367,7 @@ const makeCollaboratorSharingDisables = (startedOff = false) => {
           settled = Math.max(settled, epoch);
         }),
       settled: Effect.sync(() => settled === observed),
+      withPendingLock: (effect) => pendingLock.withPermits(1)(effect),
     } satisfies CollaboratorSharingDisables,
   };
 };
@@ -961,6 +969,7 @@ const make = Effect.gen(function* () {
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
+  const providedCollaborators = yield* Effect.serviceOption(Collaborators.CollaboratorRepository);
   const {
     settings: managed,
     providers: managedProviders,
@@ -1220,7 +1229,10 @@ const make = Effect.gen(function* () {
   });
 
   const sharingDisables = makeCollaboratorSharingDisables();
-  const collaborators = yield* Collaborators.make;
+  // The provided repository when there is one, so a test can stand between it and SQLite.
+  const collaborators = Option.isSome(providedCollaborators)
+    ? providedCollaborators.value
+    : yield* Collaborators.make;
 
   const settingsCache = yield* Cache.makeWith(
     (_key: typeof cacheKey) =>
@@ -1533,22 +1545,24 @@ const make = Effect.gen(function* () {
   // out. Whichever reload saw the turn-off (startup's, the watcher's or a write's), it is stored
   // once. Callers hold `writeSemaphore`.
   let persistedDisableEpoch = 0;
-  const persistUnsettledDisables = Effect.gen(function* () {
-    const observed = yield* sharingDisables.disables.observed;
-    if (observed <= persistedDisableEpoch) return;
-    if (!(yield* sharingDisables.disables.settled)) {
-      const stored = yield* collaborators.setSignOutPending(true).pipe(
-        Effect.as(true),
-        Effect.catchCause((cause) =>
-          Effect.logError("Could not record that collaborators must be signed out.", {
-            cause,
-          }).pipe(Effect.as(false)),
-        ),
-      );
-      if (!stored) return;
-    }
-    persistedDisableEpoch = Math.max(persistedDisableEpoch, observed);
-  });
+  const persistUnsettledDisables = sharingDisables.disables.withPendingLock(
+    Effect.gen(function* () {
+      const observed = yield* sharingDisables.disables.observed;
+      if (observed <= persistedDisableEpoch) return;
+      if (!(yield* sharingDisables.disables.settled)) {
+        const stored = yield* collaborators.setSignOutPending(true).pipe(
+          Effect.as(true),
+          Effect.catchCause((cause) =>
+            Effect.logError("Could not record that collaborators must be signed out.", {
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (!stored) return;
+      }
+      persistedDisableEpoch = Math.max(persistedDisableEpoch, observed);
+    }),
+  );
 
   const updateAndPersistSettings = <E = never>(
     patch: ServerSettingsPatch,

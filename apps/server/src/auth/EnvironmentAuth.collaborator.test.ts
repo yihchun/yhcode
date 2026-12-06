@@ -124,23 +124,52 @@ const layerSettingsFileSystem = Layer.effect(
     });
   }),
 );
-// The real settings service over a database file, whose reads have their own connections.
-const layerEnvironmentAuthOverSettingsFile = Layer.effect(
-  EnvironmentAuth.EnvironmentAuth,
-  EnvironmentAuth.make,
-).pipe(
-  Layer.provideMerge(Collaborators.layer),
-  Layer.provideMerge(PairingGrantStore.layer),
-  Layer.provideMerge(SessionStore.layer),
-  Layer.provideMerge(EnvironmentAuthPolicy.layer),
-  Layer.provideMerge(ServerSettings.layer.pipe(Layer.provide(layerSettingsFileSystem))),
-  Layer.provideMerge(ManagedPolicy.layerTest()),
-  Layer.provideMerge(SqlitePersistence.layerConfig),
-  Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(ServerEnvironment.layerIdentity),
-  Layer.provideMerge(
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-collaborator-settings-test-" }),
-  ),
+/** Runs around the next write of `sign_out_pending = true`, by the settings or by a sign-out. */
+const aroundNextPendingWrite = {
+  hook: undefined as ((write: Effect.Effect<void>) => Effect.Effect<void>) | undefined,
+};
+const layerCollaboratorsWithPendingHook = Layer.effect(
+  Collaborators.CollaboratorRepository,
+  Effect.gen(function* () {
+    const repository = yield* Collaborators.make;
+    return Collaborators.CollaboratorRepository.of({
+      ...repository,
+      setSignOutPending: (pending) =>
+        Effect.suspend(() => {
+          const hook = pending ? aroundNextPendingWrite.hook : undefined;
+          if (hook === undefined) return repository.setSignOutPending(pending);
+          aroundNextPendingWrite.hook = undefined;
+          return hook(repository.setSignOutPending(pending).pipe(Effect.orDie));
+        }),
+    });
+  }),
+);
+/** The real settings service, sharing one collaborator repository with EnvironmentAuth. */
+const makeLayerEnvironmentAuthOverSettings = <E, R>(
+  database: Layer.Layer<SqlClient.SqlClient, E, R>,
+  prefix: string,
+) =>
+  Layer.effect(EnvironmentAuth.EnvironmentAuth, EnvironmentAuth.make).pipe(
+    Layer.provideMerge(PairingGrantStore.layer),
+    Layer.provideMerge(SessionStore.layer),
+    Layer.provideMerge(EnvironmentAuthPolicy.layer),
+    Layer.provideMerge(ServerSettings.layer.pipe(Layer.provide(layerSettingsFileSystem))),
+    Layer.provideMerge(layerCollaboratorsWithPendingHook),
+    Layer.provideMerge(ManagedPolicy.layerTest()),
+    Layer.provideMerge(database),
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provideMerge(ServerEnvironment.layerIdentity),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix })),
+  );
+// Over a database file, whose reads have their own connections.
+const layerEnvironmentAuthOverSettingsFile = makeLayerEnvironmentAuthOverSettings(
+  SqlitePersistence.layerConfig,
+  "t3-auth-collaborator-settings-test-",
+);
+// Over an in-memory database, where every query runs without yielding to another fiber.
+const layerEnvironmentAuthOverSettingsInMemory = makeLayerEnvironmentAuthOverSettings(
+  SqlitePersistence.layerMemory,
+  "t3-auth-collaborator-settings-memory-test-",
 );
 
 /** Reloads the settings file, as the file watcher does. */
@@ -719,6 +748,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
         ).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsFile)),
+    );
+
+    it.effect("never stores a sign-out as owed after a sign-out that settled it cleared it", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* auth.signOutCollaborators([]);
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": false }`,
+        });
+
+        // A reload finds the turn-off unsettled and is about to store it as owed...
+        const reloadStoring = yield* Deferred.make<void>();
+        const storeOwed = yield* Deferred.make<void>();
+        aroundNextPendingWrite.hook = (write) =>
+          Deferred.succeed(reloadStoring, undefined).pipe(
+            Effect.andThen(Deferred.await(storeOwed)),
+            Effect.andThen(write),
+          );
+        const reload = yield* reloadSettings.pipe(Effect.forkChild);
+        yield* Deferred.await(reloadStoring);
+        // ...when a sign-out that counts it starts, and lets the reload go on once its own
+        // marker is stored, just before it clears the row.
+        aroundNextPendingWrite.hook = (write) =>
+          write.pipe(Effect.andThen(Deferred.succeed(storeOwed, undefined)));
+        yield* auth.signOutCollaborators([]);
+        yield* Fiber.join(reload);
+
+        expect(yield* auth.collaboratorSignOutPending).toBe(false);
+        expect(yield* repository.signOutPending).toBe(false);
+      }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsInMemory)),
     );
 
     it.effect("tells only a revoked collaborator's own credential that its access ended", () =>
