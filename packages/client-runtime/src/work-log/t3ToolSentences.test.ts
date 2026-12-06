@@ -2,7 +2,7 @@ import {
   T3_MCP_TOOL_NAMES,
   resolveT3McpToolDefinition,
 } from "@t3tools/shared/t3McpToolPresentation";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { t3ToolSentence } from "./t3ToolSentences.ts";
 
