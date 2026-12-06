@@ -1,9 +1,11 @@
 import {
   AuthAccessReadScope,
+  type CollaboratorError,
   AuthAccessWriteScope,
   CommandId,
   EnvironmentHttpApi,
   EnvironmentHttpBadRequestError,
+  type EnvironmentInternalError,
   requiredScopesForServerSettingsPatch,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -24,6 +26,15 @@ import { dispatchShareCommand, readThreadShares } from "./threadShares.ts";
 /** A refusal the person can act on, such as a duplicate name or a revoked collaborator. */
 const badRequest = (error: { readonly message: string }) =>
   Effect.fail(new EnvironmentHttpBadRequestError({ message: error.message }));
+
+/** Storage failing is the server's to fix, not the person's, so it is not a bad request. */
+export const collaboratorRefusal = (
+  error: CollaboratorError,
+  detail = error.message,
+): Effect.Effect<never, EnvironmentInternalError | EnvironmentHttpBadRequestError> =>
+  error.reason === "persistence_failed"
+    ? failEnvironmentInternal("internal_error", error, detail)
+    : badRequest({ message: detail });
 
 const OWNER = { kind: "owner" } as const;
 
@@ -60,7 +71,7 @@ export const layer = HttpApiBuilder.group(
             .list({ includeRevoked: args.query.includeRevoked === "1" })
             .pipe(
               Effect.map((list) => ({ collaborators: list })),
-              Effect.catch(badRequest),
+              Effect.catch((error) => collaboratorRefusal(error)),
             );
         }),
       )
@@ -73,7 +84,7 @@ export const layer = HttpApiBuilder.group(
           if (enableSharing !== true) {
             return yield* collaborators.create(input).pipe(
               Effect.map((collaborator) => ({ collaborator })),
-              Effect.catch(badRequest),
+              Effect.catch((error) => collaboratorRefusal(error)),
             );
           }
           for (const scope of requiredScopesForServerSettingsPatch({
@@ -85,11 +96,12 @@ export const layer = HttpApiBuilder.group(
             .createTurningSharingOn(input)
             .pipe(
               Effect.catchTags({
-                CollaboratorError: badRequest,
+                CollaboratorError: (error) => collaboratorRefusal(error),
                 CollaboratorRefusedAfterSharingOnError: (error) =>
-                  badRequest({
-                    message: `${error.cause.message} Collaborator sharing was turned on.`,
-                  }),
+                  collaboratorRefusal(
+                    error.cause,
+                    `${error.cause.message} Collaborator sharing was turned on.`,
+                  ),
                 // The owner's settings file is managed, unreadable or unwritable: theirs to fix.
                 CollaboratorSharingTurnOnError: (error) =>
                   error.cause._tag === "ServerSettingsError"
@@ -109,7 +121,7 @@ export const layer = HttpApiBuilder.group(
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* collaborators.update(args.payload).pipe(
             Effect.map((collaborator) => ({ collaborator })),
-            Effect.catch(badRequest),
+            Effect.catch((error) => collaboratorRefusal(error)),
           );
         }),
       )
@@ -127,7 +139,7 @@ export const layer = HttpApiBuilder.group(
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* collaborators.revoke(args.payload).pipe(
             Effect.map((collaborator) => ({ collaborator })),
-            Effect.catch(badRequest),
+            Effect.catch((error) => collaboratorRefusal(error)),
           );
         }),
       )
