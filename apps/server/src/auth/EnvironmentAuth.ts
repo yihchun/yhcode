@@ -2193,19 +2193,26 @@ export const make = Effect.gen(function* () {
     yield* markCollaboratorSignOutPending;
     // Under the settings' pending lock, so a reload that found this turn-off unsettled cannot
     // store `true` again after this clears it. Takes the SQLite writer inside, never outside.
+    // A turn-off seen after `disablesSeen` may already be stored as owed; it stays owed.
+    const unchangedSinceStart = sharingDisables
+      ? Effect.map(sharingDisables.observed, (observed) => observed === disablesSeen)
+      : Effect.succeed(true);
     const clear = Effect.gen(function* () {
-      const revoked = yield* sql
+      const { revoked, cleared } = yield* sql
         .withTransaction(
-          Effect.forEach(collaboratorIds, revokeByCollaboratorId).pipe(
-            Effect.tap(() => persistPending(false)),
-          ),
+          Effect.gen(function* () {
+            const revoked = yield* Effect.forEach(collaboratorIds, revokeByCollaboratorId);
+            const cleared = yield* unchangedSinceStart;
+            if (cleared) yield* persistPending(false);
+            return { revoked, cleared };
+          }),
         )
         .pipe(
           Effect.catchIf(SqlError.isSqlError, (cause) =>
             Effect.fail(new ServerAuthSessionRevocationError({ cause })),
           ),
         );
-      yield* Ref.set(signOutPending, false);
+      if (cleared) yield* Ref.set(signOutPending, false);
       if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
       return revoked;
     });

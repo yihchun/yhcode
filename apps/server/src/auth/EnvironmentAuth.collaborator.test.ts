@@ -785,6 +785,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsInMemory)),
     );
 
+    it.effect("keeps a turn-off stored as owed while a sign-out that started before it ran", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* auth.signOutCollaborators([]);
+
+        // Once the sign-out has stored its own marker, a reload sees a newer turn-off and stores it.
+        yield* writeFileStringAtomically({
+          filePath: config.settingsPath,
+          contents: `{ "collaboratorSharingEnabled": false }`,
+        });
+        const reload = Effect.flip(
+          settings.updateSettings({}, () => Effect.fail("reload only" as const)),
+        ).pipe(Effect.orDie, Effect.asVoid);
+        aroundNextPendingWrite.hook = (write) => write.pipe(Effect.andThen(reload));
+        yield* auth.signOutCollaborators([]);
+
+        expect(yield* repository.signOutPending).toBe(true);
+        expect(yield* auth.collaboratorSignOutPending).toBe(true);
+        yield* auth.signOutCollaborators([]);
+        expect(yield* repository.signOutPending).toBe(false);
+      }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsInMemory)),
+    );
+
     it.effect("tells only a revoked collaborator's own credential that its access ended", () =>
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
