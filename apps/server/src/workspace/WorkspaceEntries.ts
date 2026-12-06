@@ -615,14 +615,29 @@ export const make = Effect.gen(function* () {
                   )),
                 );
               }
-              const nestedGitRoots: Array<string> = [];
+              // A confined listing runs git only in a folder inside the shared folder, and records
+              // which folder that is, so a link on the way cannot lead git elsewhere.
+              type Identity = { readonly dev: number; readonly ino: number };
+              const nestedGitRoots: Array<{
+                readonly candidate: string;
+                readonly used: Identity | undefined;
+              }> = [];
               const segments = target.relativePath.split("/").filter(Boolean);
               for (let index = 1; index <= segments.length; index += 1) {
                 const candidate = segments.slice(0, index).join("/");
-                const dotGit = await NodeFSP.lstat(
-                  path.join(normalizedCwd, candidate, ".git"),
-                ).catch(() => null);
-                if (dotGit) nestedGitRoots.push(candidate);
+                let candidatePath = path.join(root, candidate);
+                let used: Identity | undefined;
+                if (confineTo !== undefined) {
+                  const real = await NodeFSP.realpath(candidatePath).catch(() => undefined);
+                  if (real === undefined || !isSameOrInside(confineTo, real)) continue;
+                  used = await NodeFSP.lstat(real).catch(() => undefined);
+                  if (used === undefined) continue;
+                  candidatePath = real;
+                }
+                const dotGit = await NodeFSP.lstat(path.join(candidatePath, ".git")).catch(
+                  () => null,
+                );
+                if (dotGit) nestedGitRoots.push({ candidate, used });
               }
               return {
                 root,
@@ -647,14 +662,20 @@ export const make = Effect.gen(function* () {
             },
             catch: toError,
           });
-        // Git runs on pathnames after the last check, so a confined listing checks both again.
+        let gitRoot = "";
+        let gitPrefix = "";
+        let gitRootUsed: (typeof nestedGitRoots)[number]["used"];
+        // Git runs on pathnames after the last check, so a confined listing checks its root, the
+        // folder and the repository it ran git in again.
         const confinedAfterGit = <A>(result: A) =>
           confineTo === undefined || rootUsed === undefined || listed === undefined
             ? Effect.succeed(result)
             : Effect.promise(
                 async () =>
                   (await stillConfinedTo(confineTo, normalizedCwd, rootUsed)) &&
-                  (await stillConfinedTo(confineTo, target.absolutePath, listed)),
+                  (await stillConfinedTo(confineTo, target.absolutePath, listed)) &&
+                  (gitRootUsed === undefined ||
+                    (await stillConfinedTo(confineTo, path.join(root, gitRoot), gitRootUsed))),
               ).pipe(
                 Effect.flatMap((confined) =>
                   confined
@@ -664,8 +685,6 @@ export const make = Effect.gen(function* () {
                       ),
                 ),
               );
-        let gitRoot = "";
-        let gitPrefix = "";
         // stdin avoids argument limits; ignore classification is optional without git/repositories.
         // ./ avoids leading : pathspec magic; check-ignore rejects --literal-pathspecs.
         const checkIgnore = (paths: ReadonlyArray<string>) =>
@@ -683,9 +702,10 @@ export const make = Effect.gen(function* () {
             .pipe(Effect.orElseSucceed(() => undefined));
         // Git refuses paths inside a submodule (128) but still answers for nested clones.
         for (const nestedGitRoot of nestedGitRoots) {
-          if ((yield* checkIgnore([`${nestedGitRoot}/.git`]))?.exitCode !== 128) continue;
-          gitRoot = nestedGitRoot;
+          if ((yield* checkIgnore([`${nestedGitRoot.candidate}/.git`]))?.exitCode !== 128) continue;
+          gitRoot = nestedGitRoot.candidate;
           gitPrefix = `${gitRoot}/`;
+          gitRootUsed = nestedGitRoot.used;
         }
         const directoryGitPath = target.relativePath.slice(gitPrefix.length);
         // Check ignored folders once to avoid child index lookups; exit 0 guarantees no tracked descendants.
