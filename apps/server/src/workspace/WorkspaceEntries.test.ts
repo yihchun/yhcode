@@ -382,6 +382,104 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("never runs a confined listing's git in a root outside the shared folder", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        yield* writeTextFile(sharedRoot, "inside/inside.txt");
+        yield* fileSystem.symlink(path.join(sharedRoot, "inside"), path.join(outside, "link"));
+        const vcs = yield* VcsProcess.VcsProcess;
+        const gitFolders: Array<string> = [];
+        const recording = VcsProcess.VcsProcess.of({
+          ...vcs,
+          run: (input) =>
+            Effect.suspend(() => {
+              if (input.operation === "WorkspaceEntries.list" && input.cwd !== undefined) {
+                gitFolders.push(input.cwd);
+              }
+              return vcs.run(input);
+            }),
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries.pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+              Layer.provide(Layer.succeed(VcsProcess.VcsProcess, recording)),
+            ),
+          ),
+        );
+
+        const refused = yield* workspaceEntries
+          .list({ cwd: outside, directoryPath: "link" }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("WorkspaceEntriesReadDirectoryError");
+        expect(gitFolders).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a confined listing whose outer nested repository was swapped for git", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const repo = path.join(sharedRoot, "repo");
+        const inner = path.join(repo, "inner");
+        // Submodules within submodules, so git adopts each as the repository for what is below.
+        const commit = (cwd: string, added: string) =>
+          git(cwd, ["add", added]).pipe(
+            Effect.andThen(
+              git(cwd, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"]),
+            ),
+          );
+        yield* writeTextFile(inner, "a.ts", "export {};");
+        yield* git(inner, ["init"]);
+        yield* commit(inner, "a.ts");
+        yield* git(repo, ["init"]);
+        yield* commit(repo, "inner");
+        yield* git(sharedRoot, ["add", "repo"]);
+        yield* writeTextFile(sharedRoot, "elsewhere/inside.txt");
+        yield* fileSystem.symlink(path.join(sharedRoot, "elsewhere"), path.join(inner, "link"));
+        const vcs = yield* VcsProcess.VcsProcess;
+        let swapped = false;
+        // When git is about to run in the outer repository, it is swapped for one outside that
+        // links back to the real inner one, so every later path still resolves where it did.
+        const swapping = VcsProcess.VcsProcess.of({
+          ...vcs,
+          run: (input) =>
+            Effect.suspend(() => {
+              if (swapped || input.operation !== "WorkspaceEntries.list" || input.cwd !== repo) {
+                return vcs.run(input);
+              }
+              swapped = true;
+              return Effect.promise(async () => {
+                await NodeFSP.rename(repo, `${repo}-moved`);
+                await NodeFSP.symlink(outside, repo);
+                await NodeFSP.symlink(`${repo}-moved/inner`, path.join(outside, "inner"));
+              }).pipe(Effect.andThen(vcs.run(input)));
+            }),
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries.pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+              Layer.provide(Layer.succeed(VcsProcess.VcsProcess, swapping)),
+            ),
+          ),
+        );
+
+        const refused = yield* workspaceEntries
+          .list({ cwd: sharedRoot, directoryPath: "repo/inner/link" }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(swapped).toBe(true);
+        expect(refused._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
     it.effect("refuses a confined listing whose root was swapped while git labelled it", () =>
       Effect.gen(function* () {
         if ((yield* HostProcess.Platform) === "win32") return;

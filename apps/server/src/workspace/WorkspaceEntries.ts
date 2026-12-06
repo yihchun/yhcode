@@ -561,7 +561,6 @@ export const make = Effect.gen(function* () {
           yield* Effect.tryPromise({
             try: async () => {
               const root = await NodeFSP.realpath(normalizedCwd);
-              const rootUsed = confineTo === undefined ? undefined : await NodeFSP.lstat(root);
               const isSameOrInside = (parent: string, child: string) => {
                 const relativeChild = path.relative(parent, child);
                 return (
@@ -570,6 +569,11 @@ export const make = Effect.gen(function* () {
                   !path.isAbsolute(relativeChild)
                 );
               };
+              // Git runs in the root, so a confined listing's root must be in the shared folder.
+              if (confineTo !== undefined && !isSameOrInside(confineTo, root)) {
+                throw new Error("Workspace root is outside a shared folder.");
+              }
+              const rootUsed = confineTo === undefined ? undefined : await NodeFSP.lstat(root);
               // `filesystem:read` covers the whole OS account, so links may lead out of the
               // root, but not onto a share: Windows signs in to it with the user's credentials.
               const isListable = (resolved: string) =>
@@ -685,19 +689,23 @@ export const make = Effect.gen(function* () {
           });
         let gitRoot = "";
         let gitPrefix = "";
-        let gitRootUsed: (typeof nestedGitRoots)[number]["used"];
+        const adoptedGitRoots: Array<(typeof nestedGitRoots)[number]> = [];
         // Git runs on pathnames after the last check, so a confined listing checks its root, the
-        // folder and the repository it ran git in again.
+        // folder and every repository it ran git in again.
         const confinedAfterGit = <A>(result: A) =>
           confineTo === undefined || rootUsed === undefined || listed === undefined
             ? Effect.succeed(result)
-            : Effect.promise(
-                async () =>
-                  (await stillConfinedTo(confineTo, normalizedCwd, rootUsed)) &&
-                  (await stillConfinedTo(confineTo, target.absolutePath, listed)) &&
-                  (gitRootUsed === undefined ||
-                    (await stillConfinedTo(confineTo, path.join(root, gitRoot), gitRootUsed))),
-              ).pipe(
+            : Effect.promise(async () => {
+                if (!(await stillConfinedTo(confineTo, normalizedCwd, rootUsed))) return false;
+                if (!(await stillConfinedTo(confineTo, target.absolutePath, listed))) return false;
+                for (const { candidate, used } of adoptedGitRoots) {
+                  if (used === undefined) continue;
+                  if (!(await stillConfinedTo(confineTo, path.join(root, candidate), used))) {
+                    return false;
+                  }
+                }
+                return true;
+              }).pipe(
                 Effect.flatMap((confined) =>
                   confined
                     ? Effect.succeed(result)
@@ -726,7 +734,7 @@ export const make = Effect.gen(function* () {
           if ((yield* checkIgnore([`${nestedGitRoot.candidate}/.git`]))?.exitCode !== 128) continue;
           gitRoot = nestedGitRoot.candidate;
           gitPrefix = `${gitRoot}/`;
-          gitRootUsed = nestedGitRoot.used;
+          adoptedGitRoots.push(nestedGitRoot);
         }
         const directoryGitPath = target.relativePath.slice(gitPrefix.length);
         // Check ignored folders once to avoid child index lookups; exit 0 guarantees no tracked descendants.
