@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -399,6 +400,7 @@ const PAIRING_TOKEN_REJECTION_LIMIT =
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
+  const sql = yield* SqlClient.SqlClient;
   const config = yield* ServerConfig.ServerConfig;
   const pairingLinks = yield* AuthPairingLinks.AuthPairingLinkRepository;
   const connectDevices = yield* AuthConnectDevices.AuthConnectDeviceRepository;
@@ -960,7 +962,8 @@ const make = Effect.gen(function* () {
     const ids = yield* pairingLinks
       .revokeUnspentByCollaborator({ collaboratorId, revokedAt })
       .pipe(Effect.mapError((cause) => new PairingLinkRevokeError({ pairingLinkId: "*", cause })));
-    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    // Inside a sign-out's transaction: announced once it commits, never for a rollback.
+    yield* sql.afterCommit(Effect.forEach(ids, emitRemoved, { discard: true }));
     return ids.length;
   });
 

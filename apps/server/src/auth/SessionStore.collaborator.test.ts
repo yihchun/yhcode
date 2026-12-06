@@ -6,6 +6,9 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -183,6 +186,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         );
         yield* sessions.verify(carols.token);
         yield* sessions.verify(owner.token);
+      }).pipe(Effect.provide(layerSessionStore)),
+    );
+
+    it.effect("announces a collaborator's revoked sessions only once the revoke commits", () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        yield* addCollaborator(bob, "Bob");
+        const bobs = yield* sessions.issue({ principal: asBob });
+        const owner = yield* sessions.issue({ principal: SessionStore.OWNER_PRINCIPAL });
+        yield* sessions.markConnected(bobs.sessionId);
+        const changes = yield* Queue.unbounded<SessionStore.SessionCredentialChange>();
+        // Started at once, so it is subscribed before anything below publishes.
+        yield* Stream.runForEach(sessions.streamChanges, (change) =>
+          Queue.offer(changes, change),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        const nextRemoved = Effect.gen(function* () {
+          while (true) {
+            const change = yield* Queue.take(changes);
+            if (change.type === "clientRemoved") return change.sessionId;
+          }
+        });
+        const bobConnected = sessions
+          .listActive()
+          .pipe(
+            Effect.map(
+              (active) => active.find((session) => session.sessionId === bobs.sessionId)?.connected,
+            ),
+          );
+
+        // Rolled back: nothing was revoked, so no socket hears it was and Bob stays connected.
+        yield* sql
+          .withTransaction(
+            sessions.revokeByCollaborator(bob).pipe(Effect.andThen(Effect.fail("rolled back"))),
+          )
+          .pipe(Effect.flip);
+        expect(yield* bobConnected).toBe(true);
+        yield* sessions.revoke(owner.sessionId);
+        expect(yield* nextRemoved).toBe(owner.sessionId);
+
+        // Committed: the removal is published after the commit, when a reader sees the revoke.
+        yield* sql.withTransaction(sessions.revokeByCollaborator(bob));
+        expect(yield* nextRemoved).toBe(bobs.sessionId);
+        expect(yield* sessions.isActive(bobs.sessionId)).toBe(false);
       }).pipe(Effect.provide(layerSessionStore)),
     );
 
