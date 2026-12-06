@@ -234,6 +234,17 @@ const make = Effect.gen(function* () {
       return { ...current, collaborators, version: Math.max(current.version, version) };
     });
 
+  // Runs uninterruptibly with its commit, so the directory never misses a stored change.
+  const rememberChange = (result: { collaborator: Collaborator; directoryVersion: number }) =>
+    remember(result.collaborator, result.directoryVersion).pipe(
+      Effect.andThen(
+        PubSub.publish(changesPubSub, {
+          type: "directory.updated",
+          directoryVersion: result.directoryVersion,
+        }),
+      ),
+    );
+
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.collaboratorSharingEnabled),
     Effect.orElseSucceed(() => false),
@@ -243,15 +254,7 @@ const make = Effect.gen(function* () {
    * turning sharing back on means pairing devices again, not adding people again. Until it
    * succeeds, EnvironmentAuth keeps every collaborator out.
    */
-  const signOutAll = Ref.get(directory).pipe(
-    Effect.flatMap((current) =>
-      environmentAuth.signOutCollaborators(
-        [...current.collaborators.values()]
-          .filter((collaborator) => collaborator.revokedAt === undefined)
-          .map((collaborator) => collaborator.id),
-      ),
-    ),
-  );
+  const signOutAll = environmentAuth.signOutCollaborators;
 
   // Owed for a failed sign-out and for every turn-off the settings saw, even one a later hand
   // edit hid, until a sign-out that started after it succeeds.
@@ -431,46 +434,48 @@ const make = Effect.gen(function* () {
         return yield* new CollaboratorError({ reason: "invalid_initials" });
       }
       const id = CollaboratorId.make(`collab:${yield* random.uuidV4()}`);
-      const result = yield* repository
-        .create({
-          id,
-          name: input.name,
-          initials,
-          defaultAccess: input.defaultAccess,
-          runtimeModeCeiling: input.runtimeModeCeiling,
-          createdAt: DateTime.formatIso(yield* DateTime.now),
-        })
-        .pipe(Effect.catch(persistenceFailed));
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      const result = yield* Effect.uninterruptible(
+        repository
+          .create({
+            id,
+            name: input.name,
+            initials,
+            defaultAccess: input.defaultAccess,
+            runtimeModeCeiling: input.runtimeModeCeiling,
+            createdAt,
+          })
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? rememberChange(result) : Effect.void)),
+          ),
+      );
       if (result.kind === "duplicate_name") {
         return yield* new CollaboratorError({ reason: "duplicate_name" });
       }
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* PubSub.publish(changesPubSub, {
-        type: "directory.updated",
-        directoryVersion: result.directoryVersion,
-      });
       return result.collaborator;
     },
   );
 
   const update: CollaboratorService["Service"]["update"] = Effect.fn("CollaboratorService.update")(
     function* (input) {
-      const result = yield* repository
-        .update({
-          id: input.collaboratorId,
-          name: input.name,
-          initials: input.initials,
-          defaultAccess: input.defaultAccess,
-          runtimeModeCeiling: input.runtimeModeCeiling,
-          updatedAt: DateTime.formatIso(yield* DateTime.now),
-        })
-        .pipe(Effect.catch(persistenceFailed));
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const result = yield* Effect.uninterruptible(
+        repository
+          .update({
+            id: input.collaboratorId,
+            name: input.name,
+            initials: input.initials,
+            defaultAccess: input.defaultAccess,
+            runtimeModeCeiling: input.runtimeModeCeiling,
+            updatedAt,
+          })
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? rememberChange(result) : Effect.void)),
+          ),
+      );
       if (result.kind !== "ok") return yield* new CollaboratorError({ reason: result.kind });
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* PubSub.publish(changesPubSub, {
-        type: "directory.updated",
-        directoryVersion: result.directoryVersion,
-      });
       return result.collaborator;
     },
   );
@@ -478,32 +483,43 @@ const make = Effect.gen(function* () {
   const revoke: CollaboratorService["Service"]["revoke"] = Effect.fn("CollaboratorService.revoke")(
     function* (input) {
       const revokedAt = DateTime.formatIso(yield* DateTime.now);
-      const result = yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const revoked = yield* repository.revoke({ id: input.collaboratorId, revokedAt });
-            if (revoked.kind === "ok") {
-              yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
-            }
-            return revoked;
-          }),
-        )
-        .pipe(Effect.catch(persistenceFailed));
+      const forget = (result: { collaborator: Collaborator; directoryVersion: number }) =>
+        remember(result.collaborator, result.directoryVersion).pipe(
+          Effect.andThen(
+            Ref.update(directory, (current) => {
+              const sharesByCollaborator = new Map(current.sharesByCollaborator);
+              sharesByCollaborator.delete(input.collaboratorId);
+              return { ...current, sharesByCollaborator };
+            }),
+          ),
+          Effect.andThen(
+            PubSub.publishAll(changesPubSub, [
+              {
+                type: "collaborator.revoked",
+                collaboratorId: input.collaboratorId,
+                directoryVersion: result.directoryVersion,
+              },
+              { type: "directory.updated", directoryVersion: result.directoryVersion },
+            ]),
+          ),
+        );
+      const result = yield* Effect.uninterruptible(
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const revoked = yield* repository.revoke({ id: input.collaboratorId, revokedAt });
+              if (revoked.kind === "ok") {
+                yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
+              }
+              return revoked;
+            }),
+          )
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? forget(result) : Effect.void)),
+          ),
+      );
       if (result.kind === "not_found") return yield* new CollaboratorError({ reason: "not_found" });
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* Ref.update(directory, (current) => {
-        const sharesByCollaborator = new Map(current.sharesByCollaborator);
-        sharesByCollaborator.delete(input.collaboratorId);
-        return { ...current, sharesByCollaborator };
-      });
-      yield* PubSub.publishAll(changesPubSub, [
-        {
-          type: "collaborator.revoked",
-          collaboratorId: input.collaboratorId,
-          directoryVersion: result.directoryVersion,
-        },
-        { type: "directory.updated", directoryVersion: result.directoryVersion },
-      ]);
       return result.collaborator;
     },
   );

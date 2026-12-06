@@ -766,12 +766,11 @@ export class EnvironmentAuth extends Context.Service<
       ServerAuthInternalError
     >;
     /**
-     * Runs these collaborators' revoke cascades in one transaction. Until one succeeds, no
-     * collaborator signs in, keeps a session, or gets a new code, whatever the sharing setting.
+     * Runs every active collaborator's revoke cascade in one transaction, listing them inside it.
+     * Until one succeeds, no collaborator signs in, keeps a session, or gets a new code, whatever
+     * the sharing setting.
      */
-    readonly signOutCollaborators: (
-      collaboratorIds: ReadonlyArray<CollaboratorId>,
-    ) => Effect.Effect<number, ServerAuthInternalError>;
+    readonly signOutCollaborators: Effect.Effect<number, ServerAuthInternalError>;
     /**
      * Whether a sign-out is owed: the last one failed and none has succeeded since (restarts
      * included), or the settings were seen with sharing off since the last one started.
@@ -2184,46 +2183,53 @@ export const make = Effect.gen(function* () {
     Effect.andThen(Ref.set(signOutPending, true)),
   );
 
-  const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.fn(
-    "EnvironmentAuth.signOutCollaborators",
-  )(function* (collaboratorIds) {
-    // Captured first: a turn-off seen once the cascade has started stays owed.
-    const disablesSeen = yield* sharingDisables?.observed ?? Effect.succeed(0);
-    // Recorded before the cascade, so a crash part way through still keeps everyone out; in
-    // memory first, so it keeps them out even if storing it fails.
-    yield* Ref.set(signOutPending, true);
-    yield* persistPending(true);
-    // Under the settings' pending lock, so a reload that found this turn-off unsettled cannot
-    // store `true` again after this clears it. Takes the SQLite writer inside, never outside.
-    // A turn-off seen after `disablesSeen` may already be stored as owed; it stays owed.
-    const unchangedSinceStart = sharingDisables
-      ? Effect.map(sharingDisables.observed, (observed) => observed === disablesSeen)
-      : Effect.succeed(true);
-    const clear = Effect.gen(function* () {
-      const { revoked, cleared } = yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const revoked = yield* Effect.forEach(collaboratorIds, revokeByCollaboratorId);
-            const cleared = yield* unchangedSinceStart;
-            if (cleared) yield* persistPending(false);
-            return { revoked, cleared };
-          }),
-        )
-        .pipe(
-          Effect.catchIf(SqlError.isSqlError, (cause) =>
-            Effect.fail(new ServerAuthSessionRevocationError({ cause })),
-          ),
-        );
-      if (cleared) yield* Ref.set(signOutPending, false);
-      if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
-      return revoked;
-    });
-    const revoked = yield* sharingDisables ? sharingDisables.withPendingLock(clear) : clear;
-    return revoked.reduce(
-      (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
-      0,
-    );
-  });
+  const signOutCollaborators: EnvironmentAuth["Service"]["signOutCollaborators"] = Effect.gen(
+    function* () {
+      // Captured first: a turn-off seen once the cascade has started stays owed.
+      const disablesSeen = yield* sharingDisables?.observed ?? Effect.succeed(0);
+      // Recorded before the cascade, so a crash part way through still keeps everyone out; in
+      // memory first, so it keeps them out even if storing it fails.
+      yield* Ref.set(signOutPending, true);
+      yield* persistPending(true);
+      // Under the settings' pending lock, so a reload that found this turn-off unsettled cannot
+      // store `true` again after this clears it. Takes the SQLite writer inside, never outside.
+      // A turn-off seen after `disablesSeen` may already be stored as owed; it stays owed.
+      const unchangedSinceStart = sharingDisables
+        ? Effect.map(sharingDisables.observed, (observed) => observed === disablesSeen)
+        : Effect.succeed(true);
+      const clear = Effect.gen(function* () {
+        const { revoked, cleared } = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // From the table, not a cache: a collaborator created moments ago is signed out too.
+              const active = yield* collaborators
+                .list({ includeRevoked: false })
+                .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+              const revoked = yield* Effect.forEach(
+                active.map((collaborator) => collaborator.id),
+                revokeByCollaboratorId,
+              );
+              const cleared = yield* unchangedSinceStart;
+              if (cleared) yield* persistPending(false);
+              return { revoked, cleared };
+            }),
+          )
+          .pipe(
+            Effect.catchIf(SqlError.isSqlError, (cause) =>
+              Effect.fail(new ServerAuthSessionRevocationError({ cause })),
+            ),
+          );
+        if (cleared) yield* Ref.set(signOutPending, false);
+        if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
+        return revoked;
+      });
+      const revoked = yield* sharingDisables ? sharingDisables.withPendingLock(clear) : clear;
+      return revoked.reduce(
+        (total, { sessions, pairingLinks }) => total + sessions + pairingLinks,
+        0,
+      );
+    },
+  ).pipe(Effect.withSpan("EnvironmentAuth.signOutCollaborators"));
 
   yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
     sessions,

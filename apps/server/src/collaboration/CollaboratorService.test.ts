@@ -126,6 +126,40 @@ const layerFlakySignOut = CollaboratorService.layer.pipe(
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
 );
 
+/** Runs once, after the next collaborator row is stored and before `create` returns. */
+const afterNextCreate: { current: Effect.Effect<void> | undefined } = { current: undefined };
+const layerHookedCreate = CollaboratorService.layer.pipe(
+  Layer.provideMerge(Layer.effect(EnvironmentAuth.EnvironmentAuth, EnvironmentAuth.make)),
+  Layer.provideMerge(PairingGrantStore.layer),
+  Layer.provideMerge(SessionStore.layer),
+  Layer.provideMerge(EnvironmentAuthPolicy.layer),
+  Layer.provideMerge(
+    Layer.effect(
+      Collaborators.CollaboratorRepository,
+      Effect.gen(function* () {
+        const repository = yield* Collaborators.make;
+        return Collaborators.CollaboratorRepository.of({
+          ...repository,
+          create: (input) =>
+            repository.create(input).pipe(
+              Effect.tap(() => {
+                const hook = afterNextCreate.current ?? Effect.void;
+                afterNextCreate.current = undefined;
+                return hook;
+              }),
+            ),
+        });
+      }),
+    ),
+  ),
+  Layer.provideMerge(settingsLayer(true)),
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" })),
+);
+
 /**
  * Settings whose first read is followed at once by sharing being turned off, before anything that
  * subscribes only after reading could see it. `pulled` completes once the watcher has handled
@@ -375,6 +409,58 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const fresh = yield* auth.issuePairingCredential({ collaboratorId: bob.id });
         expect(fresh.credential).toBeTruthy();
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect(
+      "keeps a collaborator in the directory when its create is interrupted once stored",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* CollaboratorService.CollaboratorService;
+          const repository = yield* Collaborators.CollaboratorRepository;
+          const stored = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          afterNextCreate.current = Deferred.succeed(stored, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+          );
+          const creating = yield* service
+            .create({ name: "Bob", defaultAccess: "read" })
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Deferred.await(stored);
+          const interrupting = yield* Fiber.interrupt(creating).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(interrupting);
+
+          const [bob] = yield* repository.list({ includeRevoked: false });
+          expect(bob).toBeDefined();
+          expect(Option.isSome(yield* service.get(bob!.id))).toBe(true);
+        }).pipe(Effect.provide(layerHookedCreate)),
+    );
+
+    it.effect("turning sharing off signs out a collaborator the directory has not seen", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        // Stored without the service hearing of it, as a create cut off after its commit was.
+        const bob = CollaboratorId.make("collab:bob");
+        yield* repository.create({
+          id: bob,
+          name: "Bob",
+          initials: "B",
+          defaultAccess: "read",
+          createdAt: "2026-12-01T00:00:00.000Z",
+        });
+        expect(Option.isNone(yield* service.get(bob))).toBe(true);
+        yield* auth.issuePairingCredential({ collaboratorId: bob });
+
+        yield* service.setSharingEnabled(false, (beforeWrite) =>
+          settings.updateSettings({ collaboratorSharingEnabled: false }, beforeWrite),
+        );
+        expect(yield* auth.listPairingLinks()).toEqual([]);
+      }).pipe(Effect.provide(layerFor(true))),
     );
 
     it.effect("keeps sharing off when a failed sign-out fails again as it comes back on", () =>
