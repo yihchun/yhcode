@@ -12,6 +12,7 @@ import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,8 +24,8 @@ const ReleaseIndex = Schema.Array(
 const decodeReleaseIndex = Schema.decodeUnknownOption(Schema.fromJsonString(ReleaseIndex));
 const decodeInput = Schema.decodeUnknownEffect(ServerNpmReleaseInput);
 
-// Nightlies are newest-first, so the first pages hold any release a track would offer.
-const RELEASE_INDEX_MAX_PAGES = 3;
+// Matches `yhcode update`, so both find a stable release behind many nightlies.
+const RELEASE_INDEX_MAX_PAGES = 10;
 
 /**
  * Newest release on a track, or whether an exact version is published. This fork publishes to its
@@ -45,28 +46,25 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
     reason: "GitHub Releases could not be reached.",
   });
   const fetchJson = Effect.fn("NpmRelease.fetch")(function* (url: string) {
-    const response = yield* http
-      .execute(
+    return yield* Effect.gen(function* () {
+      const response = yield* http.execute(
         HttpClientRequest.get(url).pipe(
           HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
         ),
-      )
-      .pipe(
-        Effect.timeout(Duration.seconds(15)),
-        Effect.mapError(() => unreachable),
       );
-    if (response.status === 404) return Option.none<string>();
-    if (response.status < 200 || response.status >= 300) {
-      yield* Effect.logInfo("release lookup failed", { status: response.status });
-      return yield* unreachable;
-    }
-    return Option.some(yield* response.text.pipe(Effect.mapError(() => unreachable)));
+      if (response.status === 404) return Option.none<string>();
+      if (response.status < 200 || response.status >= 300) {
+        yield* Effect.logInfo("release lookup failed", { status: response.status });
+        return yield* unreachable;
+      }
+      return Option.some(yield* response.text);
+    }).pipe(
+      Effect.timeout(Duration.seconds(15)),
+      Effect.mapError(() => unreachable),
+    );
   });
-  const cache = yield* Cache.make({
-    capacity: 32,
-    // Unauthenticated GitHub API calls are rate limited per IP.
-    timeToLive: Duration.minutes(5),
-    lookup: Effect.fn("NpmRelease.lookup")(function* (spec: string) {
+  const cache = yield* Cache.makeWith(
+    Effect.fn("NpmRelease.lookup")(function* (spec: string) {
       if (spec !== "latest" && spec !== "nightly") {
         const found = yield* fetchJson(cliReleaseByTagUrl(spec));
         return Option.isSome(found) ? { version: spec } : null;
@@ -87,7 +85,12 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
       }
       return null;
     }),
-  });
+    {
+      capacity: 32,
+      // Unauthenticated GitHub API calls are rate limited per IP; a failure retries sooner.
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.seconds(30)),
+    },
+  );
   return NpmRelease.of({
     get: Effect.fn("NpmRelease.get")(function* (input) {
       const { spec } = yield* decodeInput(input).pipe(

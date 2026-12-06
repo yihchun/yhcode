@@ -95,3 +95,18 @@ it.effect.each(["--registry=https://example.com", "../other", "other-package@lat
       expect(Result.isFailure(yield* service.get({ spec }).pipe(Effect.result))).toBe(true);
     }),
 );
+
+it.effect("retries a failed lookup sooner than a successful one", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const service = yield* makeService(() =>
+      ++calls === 1 ? new Response("{}", { status: 403 }) : new Response(index),
+    );
+    expect(Result.isFailure(yield* service.get({ spec: "latest" }).pipe(Effect.result))).toBe(true);
+    yield* TestClock.adjust("30 seconds");
+    expect(yield* service.get({ spec: "latest" })).toEqual({ version: stable });
+    yield* TestClock.adjust("4 minutes");
+    yield* service.get({ spec: "latest" });
+    expect(calls).toBe(2);
+  }),
+);
