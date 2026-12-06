@@ -4841,14 +4841,7 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
     const terminalManager = yield* TerminalManager.TerminalManager;
-    const storedTerminal: StoredTerminalLookup = (threadId, terminalId) =>
-      terminalId === undefined
-        ? terminalManager.listMetadata.pipe(
-            Effect.map((terminals) =>
-              terminals.filter((terminal) => terminal.threadId === threadId),
-            ),
-          )
-        : terminalManager.getSessionMetadata(threadId, terminalId).pipe(Effect.map(Option.toArray));
+    const storedTerminal: StoredTerminalLookup = terminalManager.sessionLaunches;
     const terminalChanges: TerminalChangeSubscription = Effect.fn("ws.terminalChanges")(
       function* (threadId, terminalId) {
         const changed = yield* Queue.sliding<void>(1);

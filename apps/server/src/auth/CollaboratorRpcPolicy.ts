@@ -479,11 +479,14 @@ export const collaboratorAccessEnded = (
 
 type StoredTerminalLocation = { readonly cwd: string; readonly worktreePath: string | null };
 
-/** Where a thread's terminal by that id runs, if it has one; with no id, all of its terminals. */
+/**
+ * Where a thread's terminal by that id started, if it has one; with no id, all of its terminals.
+ * None for one whose start could not be located, or whose folder there is no longer the same.
+ */
 export type StoredTerminalLookup = (
   threadId: string,
   terminalId: string | undefined,
-) => Effect.Effect<ReadonlyArray<StoredTerminalLocation>>;
+) => Effect.Effect<ReadonlyArray<StoredTerminalLocation | null>>;
 
 /**
  * Subscribes at once to changes of a thread's terminal by that id (all of them with none): a

@@ -192,10 +192,16 @@ export class TerminalCwdRecovery extends Context.Reference<
 
 /**
  * Refuses a call that reaches these sessions; omitted by callers who may reach any terminal. Each
- * is where its shell really started, after symlinks; none when that could not be resolved.
+ * is where its shell really started, after symlinks; none when that could not be resolved or a
+ * folder at that path is no longer the one it started in.
  */
 export type TerminalAuthorization<E> = (
   terminals: ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null } | null>,
+) => Effect.Effect<void, E>;
+
+/** Sees launches as they are still located; see `located`. */
+type LaunchAuthorization<E> = (
+  launches: ReadonlyArray<LaunchLocation | null>,
 ) => Effect.Effect<void, E>;
 
 /** `final` marks the last event of a stream that refused its terminal; the stream then ends. */
@@ -320,6 +326,17 @@ export class TerminalManager extends Context.Service<
       threadId: string,
       terminalId: string,
     ) => Effect.Effect<Option.Option<TerminalSummary>>;
+
+    /**
+     * Where a thread's terminal by that id (all of them with none) started, as an authorization
+     * sees it.
+     */
+    readonly sessionLaunches: (
+      threadId: string,
+      terminalId: string | undefined,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null } | null>
+    >;
 
     readonly subscribeMetadata: (
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
@@ -1793,8 +1810,6 @@ function joinHistoryFileName(threadPart: string, terminalPart: string | null): s
   return terminalPart === null ? `${threadPart}.log` : `${threadPart}_${terminalPart}.log`;
 }
 
-const launchOf = (session: TerminalSessionState) => session.launch;
-
 // Both ids may contain any character, so a separator alone could make two pairs share a key.
 function toSessionKey(threadId: string, terminalId: string): string {
   return JSON.stringify([threadId, terminalId]);
@@ -2359,13 +2374,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   // Resolved once at launch, so a link retargeted or a folder replaced later neither moves the
   // session's history nor what a collaborator's check sees. None when it cannot be resolved: that
   // session is never replayed and no collaborator reaches it.
+  const identityOf = (target: string) =>
+    Effect.map(
+      fileSystem.stat(target),
+      (info) => `${info.dev}:${Option.getOrElse(info.ino, () => "")}`,
+    );
   const resolveLaunch = (cwd: string, worktreePath: string | null) => {
     const locate = (target: string) =>
       Effect.flatMap(fileSystem.realPath(target), (real) =>
-        Effect.map(fileSystem.stat(real), (info) => ({
-          real,
-          identity: `${info.dev}:${Option.getOrElse(info.ino, () => "")}`,
-        })),
+        Effect.map(identityOf(real), (identity) => ({ real, identity })),
       );
     return Effect.all([
       locate(cwd),
@@ -2381,6 +2398,36 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   };
   const launchRecord = (launch: LaunchLocation | null) =>
     launch === null ? null : JSON.stringify(launch);
+  const decodeLaunchRecord = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Struct({
+        cwd: Schema.String,
+        worktreePath: Schema.NullOr(Schema.String),
+        identity: Schema.String,
+      }),
+    ),
+  );
+
+  // A launch folder moved away and another made at its path keeps the path, not the shell.
+  const stillThere = (launch: LaunchLocation | null) =>
+    launch === null
+      ? Effect.succeed(null)
+      : Effect.all([
+          identityOf(launch.cwd),
+          launch.worktreePath === null ? Effect.succeed("") : identityOf(launch.worktreePath),
+        ]).pipe(
+          Effect.map(([folder, checkout]) =>
+            `${folder}/${checkout}` === launch.identity ? launch : null,
+          ),
+          Effect.orElseSucceed(() => null),
+        );
+  /** `authorize`, seeing a launch only while its folders are still the ones it started in. */
+  const located = <E>(authorize: TerminalAuthorization<E> | undefined) =>
+    authorize &&
+    ((launches: ReadonlyArray<LaunchLocation | null>) =>
+      Effect.flatMap(Effect.forEach(launches, stillThere), authorize));
+  const locatedLaunches = (sessions: ReadonlyArray<TerminalSessionState>) =>
+    Effect.forEach(sessions, (session) => stillThere(session.launch));
 
   const historyExists = (filePath: string) => {
     const name = path.basename(filePath);
@@ -2871,9 +2918,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     else unrecordedHistories.add(history);
   });
 
-  const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
-    threadId: string,
-  ) {
+  const threadHistoryFiles = Effect.fnUntraced(function* (threadId: string) {
     const threadParts = [
       `terminal_.${historyNameHash(threadId)}`,
       encodedHistoryThreadPart(threadId),
@@ -2882,17 +2927,40 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const entries = yield* fileSystem
       .readDirectory(logsDir, { recursive: false })
       .pipe(Effect.orElseSucceed(() => [] as Array<string>));
-    yield* Effect.forEach(
-      entries.filter(
+    return entries
+      .filter(
         (name) =>
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
           threadParts.some(
             (part) =>
               name === `${part}.log` || name === `${part}.cwd` || name.startsWith(`${part}_`),
           ),
-      ),
-      (name) =>
-        fileSystem.remove(path.join(logsDir, name), { force: true }).pipe(
+      )
+      .map((name) => path.join(logsDir, name));
+  });
+
+  /** Where each of these history files was written; none for a history with no record of it. */
+  const recordedLaunches = (files: ReadonlyArray<string>) => {
+    const present = new Set(files);
+    return Effect.forEach(
+      files.filter((file) => file.endsWith(".cwd") || !present.has(file.replace(/\.log$/, ".cwd"))),
+      (file) =>
+        file.endsWith(".cwd")
+          ? fileSystem.readFileString(file).pipe(
+              Effect.map((text) => Option.getOrNull(decodeLaunchRecord(text))),
+              Effect.orElseSucceed(() => null),
+            )
+          : Effect.succeed(null),
+    );
+  };
+
+  const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
+    threadId: string,
+  ) {
+    yield* Effect.forEach(
+      yield* threadHistoryFiles(threadId),
+      (file) =>
+        fileSystem.remove(file, { force: true }).pipe(
           Effect.catch((error) =>
             Effect.logWarning("failed to delete terminal histories for thread", {
               threadId,
@@ -3728,7 +3796,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* <E = never>(
     requestedInput: TerminalOpenInput,
-    authorize?: TerminalAuthorization<E>,
+    authorize?: LaunchAuthorization<E>,
   ) {
     const terminalId = requestedInput.terminalId;
     yield* assertValidCwd(requestedInput.cwd);
@@ -3910,7 +3978,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const openLocked = <E = never>(
     input: TerminalOpenInput,
     supportsSnapshotSequenceState?: boolean,
-    authorize?: TerminalAuthorization<E>,
+    authorize?: LaunchAuthorization<E>,
   ) =>
     withWorkspaceLease(
       path.resolve(input.worktreePath ?? input.cwd),
@@ -3924,7 +3992,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     withThreadLock(
       input.threadId,
       resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap((resolved) => openLocked(resolved, undefined, options?.authorize)),
+        Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
               closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
@@ -3943,7 +4011,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const openOrAttachForStream = Effect.fnUntraced(function* <E = never>(
     requestedInput: TerminalAttachInput,
-    authorize?: TerminalAuthorization<E>,
+    authorize?: LaunchAuthorization<E>,
   ) {
     const terminalId = requestedInput.terminalId;
     const input = withSharedGrid(toSessionKey(requestedInput.threadId, terminalId), requestedInput);
@@ -4027,6 +4095,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
+  const sessionLaunches: TerminalManager["Service"]["sessionLaunches"] = (threadId, terminalId) =>
+    (terminalId === undefined
+      ? sessionsForThread(threadId)
+      : Effect.map(getSession(threadId, terminalId), Option.toArray)
+    ).pipe(Effect.flatMap(locatedLaunches));
+
   const subscribe = (listener: LocatedListener, registerCleanup?: (stop: () => void) => void) =>
     Effect.sync(() => {
       terminalEventListeners.add(listener);
@@ -4047,7 +4121,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError | E>,
     listener: TerminalStreamListener,
     registerCleanup?: (stop: () => void) => void,
-    authorize?: TerminalAuthorization<E>,
+    authorize?: LaunchAuthorization<E>,
   ) {
     let unsubscribe: (() => void) | null = null;
     const stop = () => {
@@ -4184,18 +4258,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     listener,
     registerCleanup,
     viewerId,
-    authorize,
+    unlocated,
   ) => {
+    const authorize = located(unlocated);
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
     // Checked before the viewer counts toward the terminal's size.
-    const authorizeExisting =
+    const initial = (
       authorize === undefined
         ? Effect.void
         : Effect.flatMap(getSession(input.threadId, input.terminalId), (found) =>
             Option.isSome(found) ? authorize([found.value.launch]) : Effect.void,
-          );
-    const initial = authorizeExisting.pipe(
+          )
+    ).pipe(
       Effect.andThen(
         Effect.suspend(() => {
           detach = retainViewerOnce(
@@ -4233,9 +4308,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input,
     listener,
     registerCleanup,
-    authorize,
-  ) =>
-    streamSession(
+    unlocated,
+  ) => {
+    const authorize = located(unlocated);
+    return streamSession(
       input,
       requireSession(input.threadId, input.terminalId).pipe(
         Effect.tap((session) => authorize?.([session.launch]) ?? Effect.void),
@@ -4245,14 +4321,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       registerCleanup,
       authorize,
     );
+  };
 
   const resyncStream: TerminalManager["Service"]["resyncStream"] = (
     input,
     listener,
     registerCleanup,
-    authorize,
-  ) =>
-    streamSession(
+    unlocated,
+  ) => {
+    const authorize = located(unlocated);
+    return streamSession(
       input,
       getSession(input.threadId, input.terminalId).pipe(
         Effect.flatMap((session) =>
@@ -4267,6 +4345,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       registerCleanup,
       authorize,
     );
+  };
 
   const attachOutputStream: TerminalManager["Service"]["attachOutputStream"] = (
     input,
@@ -4622,9 +4701,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ? writeAuthorized(input, viewerId)
       : Effect.flatMap(getSession(input.threadId, input.terminalId), (found) => {
           const session = Option.getOrUndefined(found);
-          const terminals = session === undefined ? [] : [session.launch];
           const process = session?.process ?? null;
-          return authorize(terminals).pipe(
+          return locatedLaunches(Option.toArray(found)).pipe(
+            Effect.flatMap(authorize),
             Effect.andThen(writeAuthorized(input, viewerId, process)),
           );
         });
@@ -4663,7 +4742,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       authorize === undefined
         ? resizeLocked(input, viewerId)
         : getSession(input.threadId, input.terminalId).pipe(
-            Effect.flatMap((found) => authorize(Option.toArray(found).map(launchOf))),
+            Effect.flatMap((found) => locatedLaunches(Option.toArray(found))),
+            Effect.flatMap(authorize),
             Effect.andThen(resizeLocked(input, viewerId)),
           ),
     );
@@ -4674,7 +4754,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.gen(function* () {
         const terminalId = input.terminalId;
         const session = yield* requireSession(input.threadId, terminalId);
-        if (authorize !== undefined) yield* authorize([session.launch]);
+        if (authorize !== undefined) yield* authorize(yield* locatedLaunches([session]));
         let queuedExit: PendingProcessEvent | undefined;
         // Discard pre-clear output while keeping the parser in sync with the PTY.
         for (const event of session.pendingProcessEvents.slice(session.pendingProcessEventIndex)) {
@@ -4729,18 +4809,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
+        const deleted = (files: Effect.Effect<ReadonlyArray<string>>) =>
+          input.deleteHistory === true
+            ? files.pipe(
+                Effect.flatMap(recordedLaunches),
+                Effect.flatMap((launches) => Effect.forEach(launches, stillThere)),
+              )
+            : Effect.succeed([]);
         if (input.terminalId) {
+          const found = Option.toArray(yield* getSession(input.threadId, input.terminalId));
           if (authorize !== undefined) {
-            yield* authorize(
-              Option.toArray(yield* getSession(input.threadId, input.terminalId)).map(launchOf),
-            );
+            // A history outlives its session, and is only as visible as where it was written.
+            yield* authorize([
+              ...(yield* locatedLaunches(found)),
+              ...(found.length > 0
+                ? []
+                : yield* deleted(
+                    Effect.filter(historyPaths(input.threadId, input.terminalId), (file) =>
+                      historyExists(file).pipe(Effect.orElseSucceed(() => true)),
+                    ),
+                  )),
+            ]);
           }
           yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
           return;
         }
 
         const threadSessions = yield* sessionsForThread(input.threadId);
-        if (authorize !== undefined) yield* authorize(threadSessions.map(launchOf));
+        if (authorize !== undefined) {
+          yield* authorize([
+            ...(yield* locatedLaunches(threadSessions)),
+            ...(yield* deleted(threadHistoryFiles(input.threadId))),
+          ]);
+        }
         yield* Effect.forEach(
           threadSessions,
           (session) => closeSession(input.threadId, session.terminalId, false),
@@ -4852,6 +4953,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     subscribe,
     listMetadata,
     getSessionMetadata,
+    sessionLaunches,
     subscribeMetadata,
   });
 });

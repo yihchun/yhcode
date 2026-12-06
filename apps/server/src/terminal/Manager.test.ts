@@ -913,6 +913,68 @@ it.layer(
     }),
   );
 
+  it.effect("refuses a terminal whose folder was moved away and made again at its path", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const shared = path.join(baseDir, "shared");
+      yield* fs.makeDirectory(shared);
+      const sharedReal = yield* fs.realPath(shared);
+      const insideShared = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === sharedReal)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: shared }));
+      yield* manager.write({ ...target, data: "pwd\r" }, undefined, insideShared);
+
+      yield* fs.rename(shared, path.join(baseDir, "moved"));
+      yield* fs.makeDirectory(shared);
+      expect(
+        yield* manager
+          .write({ ...target, data: "ls\r" }, undefined, insideShared)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+      expect(
+        yield* manager
+          .observeStream(target, () => Effect.void, undefined, insideShared)
+          .pipe(Effect.flip),
+      ).toBe("refused");
+      expect(ptyAdapter.processes[0]!.writes).toEqual(["pwd\r"]);
+      expect(yield* manager.sessionLaunches("thread-1", undefined)).toEqual([null]);
+    }),
+  );
+
+  it.effect("deletes a closed terminal's history only where its record says it was written", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { manager, ptyAdapter, baseDir, logsDir } = yield* createManager();
+      const here = yield* fs.realPath(process.cwd());
+      const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === here)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: baseDir }));
+      ptyAdapter.processes[0]!.emitData("elsewhere\n");
+      yield* manager.close({ threadId: "thread-1" });
+      const historyFiles = yield* fs.readDirectory(logsDir);
+      expect(historyFiles.length).toBeGreaterThan(0);
+
+      for (const input of [
+        { ...target, deleteHistory: true },
+        { threadId: "thread-1", deleteHistory: true },
+      ]) {
+        expect(yield* manager.close(input, onlyHere).pipe(Effect.flip)).toBe("refused");
+      }
+      expect(yield* fs.readDirectory(logsDir)).toEqual(historyFiles);
+
+      yield* manager.close({ ...target, deleteHistory: true });
+      yield* manager.close({ ...target, deleteHistory: true }, onlyHere);
+    }),
+  );
+
   it.effect("neither replays nor locates a terminal whose checkout cannot be resolved", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, baseDir } = yield* createManager();
