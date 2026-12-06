@@ -245,7 +245,8 @@ function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInpu
   };
 }
 
-const sha256Hex = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
+const sha256Hex = (value: string) =>
+  NodeCrypto.createHash("sha256").update(Buffer.from(value, "utf16le")).digest("hex");
 const historyLogPath = (logsDir: string, threadId = "thread-1") =>
   Effect.service(Path.Path).pipe(
     Effect.map(({ join }) => join(logsDir, `terminal_.${sha256Hex(threadId)}.log`)),
@@ -3083,6 +3084,23 @@ it.layer(
       yield* manager.close({ threadId, deleteHistory: true });
       expect(yield* fs.readDirectory(logsDir)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "never replays a thread's history in one whose id differs only by a lone surrogate",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        yield* manager.open(openInput({ threadId: "\uD800" }));
+        ptyAdapter.processes[0]!.emitData("surrogate\n");
+        yield* manager.close({ threadId: "\uD800" });
+
+        expect((yield* manager.open(openInput({ threadId: "�" }))).history).toBe("");
+        yield* manager.close({ threadId: "�" });
+        expect((yield* manager.open(openInput({ threadId: "\uD800" }))).history).toBe(
+          "surrogate\n",
+        );
+      }),
   );
 
   // Case-insensitive filesystems resolve "Terminal_YQ.log" to thread "a"'s "terminal_YQ.log",

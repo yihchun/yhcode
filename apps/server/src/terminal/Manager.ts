@@ -1766,8 +1766,14 @@ function encodedHistoryThreadPart(threadId: string): string {
   return `terminal_${Base64Url.encode(threadId)}`;
 }
 
-function hashId(id: string, encoding: "base64url" | "hex" = "base64url"): string {
-  return NodeCrypto.createHash("sha256").update(id).digest(encoding);
+// Older history names hash UTF-8, where every lone surrogate becomes U+FFFD; only ever deleted.
+function hashId(id: string): string {
+  return NodeCrypto.createHash("sha256").update(id).digest("base64url");
+}
+
+// UTF-16 code units, so ids differing only in lone surrogates name different files.
+function historyNameHash(id: string): string {
+  return NodeCrypto.createHash("sha256").update(Buffer.from(id, "utf16le")).digest("hex");
 }
 
 // "." is outside the base64url alphabet, so a hashed name can never collide with an encoded one.
@@ -2292,8 +2298,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const historyFileStem = (threadId: string, terminalId: string) =>
     path.join(
       logsDir,
-      `terminal_.${hashId(threadId, "hex")}${
-        terminalId === DEFAULT_TERMINAL_ID ? "" : `_${hashId(terminalId, "hex")}`
+      `terminal_.${historyNameHash(threadId)}${
+        terminalId === DEFAULT_TERMINAL_ID ? "" : `_${historyNameHash(terminalId)}`
       }`,
     );
   const historyPath = (threadId: string, terminalId: string) =>
@@ -2851,7 +2857,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
   ) {
     const threadParts = [
-      `terminal_.${hashId(threadId, "hex")}`,
+      `terminal_.${historyNameHash(threadId)}`,
       encodedHistoryThreadPart(threadId),
       hashedHistoryThreadPart(threadId),
     ];
