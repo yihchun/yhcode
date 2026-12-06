@@ -254,30 +254,20 @@ export const make = Effect.gen(function* () {
           yield* refreshIndex(cwd, indexKey, variant, mode);
         }
       }
-      // Collaborators' indexes are keyed on the real folder and which folder it is; one built for
-      // a folder since replaced is dropped rather than refilled from the new one.
+      // Collaborators' indexes are dropped rather than rescanned in place: the next confined read
+      // rebuilds one under its own checks that the folder is still the one it confines to.
       const confinedKeys = [...(yield* RcMap.keys(workspaceSearchIndexes.rcMap))].flatMap((key) => {
         const parsed = WorkspaceSearchIndex.parseWorkspaceSearchIndexKey(key);
-        return parsed.identity === undefined ? [] : [{ key, ...parsed }];
+        return parsed.identity === undefined ? [] : [{ key, cwd: parsed.cwd }];
       });
       if (confinedKeys.length === 0) return;
-      const current = yield* Effect.promise(async () => {
-        const real = await NodeFSP.realpath(normalizedCwd).catch(() => undefined);
-        const used =
-          real === undefined ? undefined : await NodeFSP.lstat(real).catch(() => undefined);
-        return real === undefined || used === undefined
-          ? undefined
-          : { real, identity: `${used.dev}:${used.ino}` };
-      });
-      if (current === undefined) return;
+      const real = yield* Effect.promise(() =>
+        NodeFSP.realpath(normalizedCwd).catch(() => normalizedCwd),
+      );
       for (const confined of confinedKeys) {
-        if (confined.cwd !== current.real) continue;
-        if (confined.identity === current.identity) {
-          yield* refreshIndex(cwd, confined.key, confined.variant, mode);
-        } else {
-          lastSearchedAt.delete(confined.key);
-          yield* workspaceSearchIndexes.invalidate(confined.key);
-        }
+        if (confined.cwd !== real && confined.cwd !== normalizedCwd) continue;
+        lastSearchedAt.delete(confined.key);
+        yield* workspaceSearchIndexes.invalidate(confined.key);
       }
     },
   );
