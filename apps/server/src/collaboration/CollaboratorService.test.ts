@@ -36,6 +36,8 @@ import * as CollaboratorService from "./CollaboratorService.ts";
 const changesUnseen = { value: false };
 /** While set, reads return it instead of what is stored, as a cache yet to reload the file. */
 const cachedSettings: { value: ServerSettingsValue | undefined } = { value: undefined };
+/** While set, writes are refused as a managed policy refuses them. */
+const settingsWriteRefused = { value: false };
 /** How many times settings were stored; a refused write stores nothing. */
 const settingsWrites = { value: 0 };
 // The test settings publish no changes; the service watches them, so this one does.
@@ -54,7 +56,17 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
           patch: Parameters<typeof base.updateSettings>[0],
           beforeWrite?: (stored: ServerSettingsValue) => Effect.Effect<void, E>,
         ) =>
-          base.updateSettings(patch, beforeWrite).pipe(
+          (settingsWriteRefused.value
+            ? Effect.fail(
+                new ServerSettingsError({
+                  settingsPath: "<memory>",
+                  operation: "write-managed-setting",
+                  managedSetting: "collaboratorSharingEnabled",
+                  managedBy: "Acme",
+                }),
+              )
+            : base.updateSettings(patch, beforeWrite)
+          ).pipe(
             Effect.tap(() => Effect.sync(() => settingsWrites.value++)),
             Effect.tap((next) =>
               changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
@@ -268,6 +280,68 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* service.turnOnSharing).toBe(false);
         expect(settingsWrites.value).toBe(writes + 1);
       }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect("creating for the CLI says whether sharing was turned on, and stays on", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const repository = yield* Collaborators.CollaboratorRepository;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sharingOn = settings.getSettings.pipe(
+          Effect.map((current) => current.collaboratorSharingEnabled),
+        );
+
+        // Refused by policy: nothing is created, and the settings error says why.
+        settingsWriteRefused.value = true;
+        const refused = yield* Effect.flip(
+          service.createTurningSharingOn({ name: "Bob", defaultAccess: "read" }),
+        ).pipe(Effect.ensuring(Effect.sync(() => (settingsWriteRefused.value = false))));
+        expect(refused._tag).toBe("CollaboratorSharingTurnOnError");
+        expect(refused._tag === "CollaboratorSharingTurnOnError" && refused.cause.message).toBe(
+          "collaboratorSharingEnabled is managed by Acme and cannot be changed.",
+        );
+        expect(yield* repository.list({ includeRevoked: true })).toEqual([]);
+        expect(yield* sharingOn).toBe(false);
+
+        // Turned on, then the create is refused: sharing stays on and the refusal says so.
+        yield* repository.create({
+          id: CollaboratorId.make("collab:bob"),
+          name: "Bob",
+          initials: "B",
+          defaultAccess: "read",
+          createdAt: "2026-12-01T00:00:00.000Z",
+        });
+        const duplicate = yield* Effect.flip(
+          service.createTurningSharingOn({ name: "Bob", defaultAccess: "read" }),
+        );
+        expect(duplicate._tag).toBe("CollaboratorRefusedAfterSharingOnError");
+        expect(
+          duplicate._tag === "CollaboratorRefusedAfterSharingOnError" && duplicate.cause.reason,
+        ).toBe("duplicate_name");
+        expect(yield* sharingOn).toBe(true);
+
+        const carol = yield* service.createTurningSharingOn({
+          name: "Carol",
+          defaultAccess: "read",
+        });
+        expect(carol.sharingTurnedOn).toBe(false);
+        expect(carol.collaborator.name).toBe("Carol");
+      }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect("does not claim sharing was turned on when it went off before the create", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        // The create still sees sharing off, as when it is turned off again meanwhile.
+        cachedSettings.value = yield* settings.getSettings;
+        yield* Effect.addFinalizer(() => Effect.sync(() => (cachedSettings.value = undefined)));
+
+        const refused = yield* Effect.flip(
+          service.createTurningSharingOn({ name: "Bob", defaultAccess: "read" }),
+        );
+        expect(refused._tag === "CollaboratorError" && refused.reason).toBe("disabled");
+      }).pipe(Effect.scoped, Effect.provide(layerFor(false))),
     );
 
     it.effect("turns sharing on when the file is off though the cache has yet to see it", () =>

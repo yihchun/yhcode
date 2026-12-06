@@ -70,33 +70,33 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           const { enableSharing, ...input } = args.payload;
-          let sharingTurnedOn = false;
-          if (enableSharing === true) {
-            for (const scope of requiredScopesForServerSettingsPatch({
-              collaboratorSharingEnabled: true,
-            })) {
-              yield* requireEnvironmentScope(scope);
-            }
-            sharingTurnedOn = yield* collaborators.turnOnSharing.pipe(
-              Effect.catch((cause) =>
-                failEnvironmentInternal(
-                  "internal_error",
-                  cause,
-                  "Could not turn collaborator sharing on, so no collaborator was created.",
-                ),
-              ),
+          if (enableSharing !== true) {
+            return yield* collaborators.create(input).pipe(
+              Effect.map((collaborator) => ({ collaborator })),
+              Effect.catch(badRequest),
             );
           }
-          const collaborator = yield* collaborators.create(input).pipe(
-            // Sharing stays on, as the request asked; the refusal says so.
-            Effect.catch((error) =>
-              badRequest(
-                sharingTurnedOn
-                  ? { message: `${error.message} Collaborator sharing was turned on.` }
-                  : error,
-              ),
-            ),
-          );
+          for (const scope of requiredScopesForServerSettingsPatch({
+            collaboratorSharingEnabled: true,
+          })) {
+            yield* requireEnvironmentScope(scope);
+          }
+          const { collaborator, sharingTurnedOn } = yield* collaborators
+            .createTurningSharingOn(input)
+            .pipe(
+              Effect.catchTags({
+                CollaboratorError: badRequest,
+                CollaboratorRefusedAfterSharingOnError: (error) =>
+                  badRequest({
+                    message: `${error.cause.message} Collaborator sharing was turned on.`,
+                  }),
+                // The owner's settings file is managed, unreadable or unwritable: theirs to fix.
+                CollaboratorSharingTurnOnError: (error) =>
+                  error.cause._tag === "ServerSettingsError"
+                    ? badRequest({ message: `${error.message} ${error.cause.message}` })
+                    : failEnvironmentInternal("internal_error", error, error.message),
+              }),
+            );
           return sharingTurnedOn
             ? { collaborator, sharingTurnedOn: true as const }
             : { collaborator };

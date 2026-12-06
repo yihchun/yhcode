@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -184,15 +185,25 @@ const createCommand = Command.make("create", {
             },
           })
           .pipe(
+            // The server's reason, such as sharing being managed, on stderr without a stack trace.
+            Effect.catchTags({
+              EnvironmentHttpBadRequestError: (error) =>
+                Effect.fail(new CliError.UserError({ cause: error, userMessage: error.message })),
+              EnvironmentInternalError: (error) =>
+                Effect.fail(
+                  new CliError.UserError({
+                    cause: error,
+                    userMessage: error.detail ?? error.message,
+                  }),
+                ),
+            }),
             Effect.flatMap(({ collaborator, sharingTurnedOn }) =>
               Effect.gen(function* () {
                 yield* Console.log(
                   flags.json ? encodeJson(collaborator) : formatCollaborator(collaborator),
                 );
-                // On stderr under --json, so stdout stays the collaborator it always was.
-                if (sharingTurnedOn) {
-                  yield* (flags.json ? Console.error : Console.log)(SHARING_TURNED_ON_NOTE);
-                }
+                // On stderr, so stdout stays one collaborator per line.
+                if (sharingTurnedOn) yield* Console.error(SHARING_TURNED_ON_NOTE);
               }),
             ),
           ),

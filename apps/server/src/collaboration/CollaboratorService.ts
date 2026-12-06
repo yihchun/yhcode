@@ -12,7 +12,7 @@ import {
   type ThreadId,
   type ThreadMcpFence,
   type ServerSettings as ServerSettingsValue,
-  type ServerSettingsError,
+  ServerSettingsError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -23,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -64,6 +65,26 @@ export const affectsCollaborator =
         return false;
     }
   };
+
+/** Turning sharing on failed, so nothing was created. */
+export class CollaboratorSharingTurnOnError extends Schema.TaggedError<CollaboratorSharingTurnOnError>()(
+  "CollaboratorSharingTurnOnError",
+  { cause: Schema.Union([ServerSettingsError, CollaboratorError]) },
+) {
+  override get message(): string {
+    return "Could not turn collaborator sharing on, so no collaborator was created.";
+  }
+}
+
+/** Sharing was turned on, as asked, and stays on; then the create itself was refused. */
+export class CollaboratorRefusedAfterSharingOnError extends Schema.TaggedError<CollaboratorRefusedAfterSharingOnError>()(
+  "CollaboratorRefusedAfterSharingOnError",
+  { cause: CollaboratorError },
+) {
+  override get message(): string {
+    return "Collaborator sharing was turned on, but the collaborator was not created.";
+  }
+}
 
 interface Directory {
   readonly collaborators: ReadonlyMap<CollaboratorId, Collaborator>;
@@ -116,6 +137,13 @@ export class CollaboratorService extends Context.Service<
     ) => Effect.Effect<A, E | CollaboratorError, R>;
     /** Turns sharing on as the Labs switch does, if it is off; true when this call stored it. */
     readonly turnOnSharing: Effect.Effect<boolean, CollaboratorError | ServerSettingsError>;
+    /** `create`, turning sharing on first; for a CLI-only host with no Labs switch. */
+    readonly createTurningSharingOn: (
+      input: CollaboratorCreateInput,
+    ) => Effect.Effect<
+      { readonly collaborator: Collaborator; readonly sharingTurnedOn: boolean },
+      CollaboratorError | CollaboratorSharingTurnOnError | CollaboratorRefusedAfterSharingOnError
+    >;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -466,6 +494,22 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const createTurningSharingOn: CollaboratorService["Service"]["createTurningSharingOn"] =
+    Effect.fn("CollaboratorService.createTurningSharingOn")(function* (input) {
+      const sharingTurnedOn = yield* turnOnSharing.pipe(
+        Effect.mapError((cause) => new CollaboratorSharingTurnOnError({ cause })),
+      );
+      const collaborator = yield* create(input).pipe(
+        // Turned off again meanwhile: what was turned on no longer is.
+        Effect.mapError((cause) =>
+          sharingTurnedOn && cause.reason !== "disabled"
+            ? new CollaboratorRefusedAfterSharingOnError({ cause })
+            : cause,
+        ),
+      );
+      return { collaborator, sharingTurnedOn };
+    });
+
   const update: CollaboratorService["Service"]["update"] = Effect.fn("CollaboratorService.update")(
     function* (input) {
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -620,6 +664,7 @@ const make = Effect.gen(function* () {
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
     setSharingEnabled,
     turnOnSharing,
+    createTurningSharingOn,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

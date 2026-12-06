@@ -15,6 +15,7 @@ import {
 import * as NetService from "@t3tools/shared/Net";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
@@ -91,9 +92,11 @@ const bob: Collaborator = {
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
+type CreateResponse = { readonly status: number; readonly body: unknown };
+
 /** A stand-in for the running server's create endpoint, recording what each request asked. */
 const withCreateServer = <A, E, R>(
-  sharingTurnedOn: { value: boolean },
+  respond: { current: CreateResponse },
   requests: Array<{ readonly body: unknown; readonly scopes: unknown }>,
   run: (baseDir: string) => Effect.Effect<A, E, R>,
 ) =>
@@ -112,13 +115,8 @@ const withCreateServer = <A, E, R>(
           const token = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
           const claims = JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString());
           requests.push({ body: JSON.parse(body), scopes: claims.scopes });
-          response.writeHead(200, { "content-type": "application/json" });
-          response.end(
-            JSON.stringify({
-              collaborator: bob,
-              ...(sharingTurnedOn.value ? { sharingTurnedOn: true } : {}),
-            }),
-          );
+          response.writeHead(respond.current.status, { "content-type": "application/json" });
+          response.end(JSON.stringify(respond.current.body));
         });
       });
       server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
@@ -129,16 +127,20 @@ const withCreateServer = <A, E, R>(
         if (address === null || typeof address === "string") {
           return yield* Effect.die("Expected a TCP address");
         }
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-collab-cli-"));
-        yield* persistServerRuntimeState({
-          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
-          state: yield* makePersistedServerRuntimeState({
-            config: { host: "127.0.0.1", devUrl: undefined },
-            port: address.port,
-          }),
-        });
-        return yield* run(baseDir).pipe(
-          Effect.ensuring(Effect.sync(() => NodeFS.rmSync(baseDir, { recursive: true }))),
+        return yield* Effect.acquireUseRelease(
+          Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-collab-cli-"))),
+          (baseDir) =>
+            Effect.gen(function* () {
+              yield* persistServerRuntimeState({
+                path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+                state: yield* makePersistedServerRuntimeState({
+                  config: { host: "127.0.0.1", devUrl: undefined },
+                  port: address.port,
+                }),
+              });
+              return yield* run(baseDir);
+            }),
+          (baseDir) => Effect.sync(() => NodeFS.rmSync(baseDir, { recursive: true })),
         );
       }),
     (server) => Effect.sync(() => server.close()),
@@ -147,7 +149,10 @@ const withCreateServer = <A, E, R>(
 // Quiet logs, so the console holds only what the command prints.
 const runCli = (args: ReadonlyArray<string>) =>
   Command.runWith(cli, { version: "0.0.0" })(["--log-level", "error", ...args]).pipe(
-    Effect.andThen(Effect.all([TestConsole.logLines, TestConsole.errorLines])),
+    Effect.exit,
+    Effect.flatMap((exit) =>
+      Effect.all([TestConsole.logLines, TestConsole.errorLines, Effect.succeed(exit)]),
+    ),
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
@@ -158,16 +163,23 @@ const runCli = (args: ReadonlyArray<string>) =>
     ),
   );
 
+const created = (sharingTurnedOn: boolean): CreateResponse => ({
+  status: 200,
+  body: { collaborator: bob, ...(sharingTurnedOn ? { sharingTurnedOn: true } : {}) },
+});
+
 it.effect("turns collaborator sharing on when creating, and says so only when it did", () => {
-  const sharingTurnedOn = { value: true };
+  const respond = { current: created(true) };
   const requests: Array<{ readonly body: unknown; readonly scopes: unknown }> = [];
-  return withCreateServer(sharingTurnedOn, requests, (baseDir) =>
+  return withCreateServer(respond, requests, (baseDir) =>
     Effect.gen(function* () {
       const create = ["auth", "collaborator", "create", "Bob", "--access", "read"];
       const location = ["--base-dir", baseDir];
 
-      const [turnedOn] = yield* runCli([...create, ...location]);
-      expect(turnedOn).toEqual([formatCollaborator(bob), SHARING_TURNED_ON_NOTE]);
+      // stdout stays one line per collaborator; the note goes to stderr.
+      const [turnedOn, turnedOnErrors] = yield* runCli([...create, ...location]);
+      expect(turnedOn).toEqual([formatCollaborator(bob)]);
+      expect(turnedOnErrors).toEqual([SHARING_TURNED_ON_NOTE]);
       expect(requests[0]?.body).toEqual({
         enableSharing: true,
         name: "Bob",
@@ -175,15 +187,62 @@ it.effect("turns collaborator sharing on when creating, and says so only when it
       });
       expect(requests[0]?.scopes).toContain(AuthSettingsWriteScope);
 
-      // Under --json, stdout stays the collaborator alone.
       const [json, jsonErrors] = yield* runCli([...create, ...location, "--json"]);
       expect(json.map((line) => JSON.parse(String(line)))).toEqual([bob]);
       expect(jsonErrors).toEqual([SHARING_TURNED_ON_NOTE]);
 
-      sharingTurnedOn.value = false;
+      respond.current = created(false);
       const [alreadyOn, alreadyOnErrors] = yield* runCli([...create, ...location]);
       expect(alreadyOn).toEqual([formatCollaborator(bob)]);
       expect(alreadyOnErrors).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer));
+});
+
+it.effect("prints why the server refused a create, without a stack trace", () => {
+  const notTurnedOn =
+    "Could not turn collaborator sharing on, so no collaborator was created. collaboratorSharingEnabled is managed by Acme and cannot be changed.";
+  const turnedOnButRefused =
+    "Another active collaborator already has that name. Collaborator sharing was turned on.";
+  const failedInternally =
+    "Could not turn collaborator sharing on, so no collaborator was created.";
+  const respond: { current: CreateResponse } = {
+    current: {
+      status: 400,
+      body: { _tag: "EnvironmentHttpBadRequestError", message: notTurnedOn },
+    },
+  };
+  return withCreateServer(respond, [], (baseDir) =>
+    Effect.gen(function* () {
+      const create = ["auth", "collaborator", "create", "Bob", "--access", "read"];
+      const location = ["--base-dir", baseDir];
+      const refusal = (stderr: ReadonlyArray<unknown>) => stderr.map(String).join("\n");
+
+      const [stdout, stderr, exit] = yield* runCli([...create, ...location]);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(stdout).toEqual([]);
+      expect(refusal(stderr)).toContain(notTurnedOn);
+      expect(refusal(stderr)).not.toContain("    at ");
+
+      respond.current = {
+        status: 400,
+        body: { _tag: "EnvironmentHttpBadRequestError", message: turnedOnButRefused },
+      };
+      const [, refusedErrors] = yield* runCli([...create, ...location]);
+      expect(refusal(refusedErrors)).toContain(turnedOnButRefused);
+
+      respond.current = {
+        status: 500,
+        body: {
+          _tag: "EnvironmentInternalError",
+          code: "internal_error",
+          reason: "internal_error",
+          detail: failedInternally,
+          traceId: "trace-1",
+        },
+      };
+      const [, internalErrors] = yield* runCli([...create, ...location]);
+      expect(refusal(internalErrors)).toContain(failedInternally);
     }),
   ).pipe(Effect.provide(NodeServices.layer));
 });
