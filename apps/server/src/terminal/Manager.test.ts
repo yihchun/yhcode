@@ -1568,6 +1568,96 @@ it.layer(
     }),
   );
 
+  it.effect("announces a close interrupted while it deletes the history", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const deleting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let manager: TerminalManager.TerminalManager["Service"] | undefined;
+      let holding = false;
+      const held = FileSystem.FileSystem.of({
+        ...fs,
+        exists: (filePath) =>
+          Effect.gen(function* () {
+            const removed =
+              manager !== undefined &&
+              Option.isNone(yield* manager.getSessionMetadata("thread-1", DEFAULT_TERMINAL_ID));
+            if (holding && removed) {
+              holding = false;
+              yield* Deferred.succeed(deleting, undefined);
+              yield* Deferred.await(release);
+            }
+            return yield* fs.exists(filePath);
+          }),
+      });
+      manager = (yield* createManager().pipe(Effect.provideService(FileSystem.FileSystem, held)))
+        .manager;
+      yield* manager.open(openInput());
+      const closed = yield* Deferred.make<void>();
+      // As a setup script waits for its terminal to finish.
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(closed, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      holding = true;
+      const closing = yield* manager
+        .close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, deleteHistory: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(deleting);
+      const interrupting = yield* Fiber.interrupt(closing).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(interrupting);
+
+      expect(yield* Deferred.isDone(closed)).toBe(true);
+    }),
+  );
+
+  it.effect("keeps a delayed close of an earlier shell from a reopened terminal's watchers", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      const announcing = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(announcing, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+          : Effect.void,
+      );
+      yield* manager.open(openInput());
+      const watched: Array<TerminalAttachStreamEvent> = [];
+      yield* manager.observeStream(target, (event) => Effect.sync(() => watched.push(event)));
+      const announced = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(announced, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      const closing = yield* manager.close(target).pipe(Effect.forkScoped);
+      yield* Deferred.await(announcing);
+      yield* Fiber.interrupt(closing);
+
+      const later: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => later.push(event.type)));
+      yield* manager.open(openInput());
+      const printed = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "output"
+          ? Deferred.succeed(printed, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Deferred.await(announced);
+      ptyAdapter.processes.at(-1)!.emitData("new\n");
+      yield* Deferred.await(printed);
+
+      expect(later).not.toContain("closed");
+      expect(watched.map((event) => event.type)).toEqual(["snapshot", "snapshot", "output"]);
+    }),
+  );
+
   it.effect("never saves a history it is about to delete", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1845,6 +1935,10 @@ it.layer(
           ? Deferred.succeed(publishing, undefined).pipe(Effect.andThen(Deferred.await(resume)))
           : Effect.void,
       );
+      const published = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        isOld(event) ? Deferred.succeed(published, undefined).pipe(Effect.asVoid) : Effect.void,
+      );
       ptyAdapter.processes[0]!.emitData("old\n");
       yield* Deferred.await(publishing);
 
@@ -1852,10 +1946,6 @@ it.layer(
       yield* manager.open(openInput({ cwd: baseDir }));
       const events: Array<TerminalAttachStreamEvent> = [];
       yield* manager.observeStream(target, (event) => Effect.sync(() => events.push(event)));
-      const published = yield* Deferred.make<void>();
-      yield* manager.subscribe((event) =>
-        isOld(event) ? Deferred.succeed(published, undefined).pipe(Effect.asVoid) : Effect.void,
-      );
       yield* Deferred.succeed(resume, undefined);
       yield* Deferred.await(published);
 
