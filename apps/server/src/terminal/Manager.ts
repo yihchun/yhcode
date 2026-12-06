@@ -3958,11 +3958,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
     const launch = yield* resolveLaunch(input.cwd, nextWorktreePath);
     if (authorize !== undefined) yield* authorize([liveSession.launch, launch]);
-    if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const folderChanged =
       liveSession.cwd !== input.cwd ||
       liveSession.worktreePath !== nextWorktreePath ||
       launchRecord(liveSession.launch) !== launchRecord(launch);
+    if (folderChanged && authorize !== undefined) {
+      // Moving deletes the history on disk, which is only as visible as where it was written.
+      const recorded = yield* recordedLaunches(
+        yield* existingHistoryPaths(input.threadId, terminalId),
+      );
+      if (recorded.length > 0) yield* authorize(recorded);
+    }
+    if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const launchContextChanged = folderChanged || runtimeEnvChanged;
 
     if (launchContextChanged) {

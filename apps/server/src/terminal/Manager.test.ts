@@ -1362,6 +1362,55 @@ it.layer(
       }),
   );
 
+  it.effect(
+    "never deletes history written elsewhere when a collaborator moves a live terminal",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { manager, ptyAdapter, baseDir, logsDir } = yield* createManager();
+        const shared = path.join(baseDir, "shared");
+        const elsewhere = path.join(baseDir, "elsewhere");
+        yield* fs.makeDirectory(path.join(shared, "a"), { recursive: true });
+        yield* fs.makeDirectory(path.join(shared, "b"));
+        yield* fs.makeDirectory(elsewhere);
+        const sharedReal = yield* fs.realPath(shared);
+        const insideShared = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+          terminals.every((terminal) => terminal?.cwd.startsWith(`${sharedReal}${path.sep}`))
+            ? Effect.void
+            : Effect.fail("refused" as const);
+
+        // A live session inside the share, beside a copy under an older name recorded elsewhere.
+        yield* manager.open(
+          openInput({ cwd: path.join(shared, "a"), terminalId: DEFAULT_TERMINAL_ID }),
+        );
+        const elsewhereReal = yield* fs.realPath(elsewhere);
+        const info = yield* fs.stat(elsewhereReal);
+        const olderCopy = path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}`);
+        yield* fs.writeFileString(`${olderCopy}.log`, "elsewhere\n");
+        yield* fs.writeFileString(
+          `${olderCopy}.cwd`,
+          JSON.stringify({
+            cwd: elsewhereReal,
+            worktreePath: null,
+            identity: `${info.dev}:${Option.getOrElse(info.ino, () => "")}/`,
+          }),
+        );
+
+        // Moving it to another folder of the share would start its history over.
+        expect(
+          yield* manager
+            .open(openInput({ cwd: path.join(shared, "b"), terminalId: DEFAULT_TERMINAL_ID }), {
+              authorize: insideShared,
+            })
+            .pipe(Effect.flip),
+        ).toBe("refused");
+        expect(yield* fs.readFileString(`${olderCopy}.log`)).toBe("elsewhere\n");
+        expect(ptyAdapter.processes).toHaveLength(1);
+        expect(ptyAdapter.processes[0]!.killed).toBe(false);
+      }),
+  );
+
   it.effect("neither replays nor locates a terminal whose checkout cannot be resolved", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, baseDir } = yield* createManager();
