@@ -3614,7 +3614,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   }, Effect.uninterruptible);
 
-  const closeSession = Effect.fn("terminal.closeSession")(function* (
+  /** Closes the session, returning the announcement of that for the caller to run. */
+  const closeSessionUnannounced = Effect.fn("terminal.closeSession")(function* (
     threadId: string,
     terminalId: string,
     /** Its history is about to be deleted, so is not saved first. */
@@ -3647,13 +3648,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return [true, { ...state, sessions }] as const;
     });
 
-    if (removed) {
-      yield* publishEvent(
-        { type: "closed", threadId, terminalId, sequence: closedEventSequence },
-        Option.isSome(session) ? session.value.generation : null,
-      );
-    }
+    return removed
+      ? publishEvent(
+          { type: "closed", threadId, terminalId, sequence: closedEventSequence },
+          Option.isSome(session) ? session.value.generation : null,
+        )
+      : Effect.void;
   });
+
+  const closeSession = (threadId: string, terminalId: string, discardHistory: boolean) =>
+    Effect.flatten(closeSessionUnannounced(threadId, terminalId, discardHistory));
 
   // Two unchanged snapshots cover children forked just after the first snapshot.
   // Process identity prevents a restarted shell from inheriting quiet state.
@@ -4965,16 +4969,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               )
             : Effect.succeed([]);
         if (input.terminalId) {
+          const terminalId = input.terminalId;
+          // Each close runs whole once allowed: stopped partway, a session it kept from being
+          // saved would stay open for a reopen to reuse. Only announcing it, which waits on
+          // subscribers, can be interrupted.
           if (authorize === undefined) {
-            yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
-            if (input.deleteHistory) yield* deleteHistory(input.threadId, input.terminalId);
+            yield* Effect.flatten(
+              Effect.uninterruptible(
+                Effect.gen(function* () {
+                  const announce = yield* closeSessionUnannounced(
+                    input.threadId,
+                    terminalId,
+                    input.deleteHistory === true,
+                  );
+                  if (input.deleteHistory) yield* deleteHistory(input.threadId, terminalId);
+                  return announce;
+                }),
+              ),
+            );
             return;
           }
-          const found = Option.toArray(yield* getSession(input.threadId, input.terminalId));
+          const found = Option.toArray(yield* getSession(input.threadId, terminalId));
           // Listed once: only what was authorized is deleted, never what appears after.
           const historyFiles =
             input.deleteHistory === true
-              ? yield* existingHistoryPaths(input.threadId, input.terminalId)
+              ? yield* existingHistoryPaths(input.threadId, terminalId)
               : [];
           // A history outlives its session, and is only as visible as where it was written.
           yield* authorize([
@@ -4983,12 +5002,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ]);
           // With its own history, when saved; taken before closing keeps it from being saved.
           const ownFiles = recordedHistoryFiles(found);
-          yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
-          if (input.deleteHistory) {
-            yield* deleteHistory(input.threadId, input.terminalId, [
-              ...new Set([...historyFiles, ...ownFiles]),
-            ]);
-          }
+          yield* Effect.flatten(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                const announce = yield* closeSessionUnannounced(
+                  input.threadId,
+                  terminalId,
+                  input.deleteHistory === true,
+                );
+                if (input.deleteHistory) {
+                  yield* deleteHistory(input.threadId, terminalId, [
+                    ...new Set([...historyFiles, ...ownFiles]),
+                  ]);
+                }
+                return announce;
+              }),
+            ),
+          );
           return;
         }
 
@@ -5010,19 +5040,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 workspaceRecordPath(input.threadId, session.terminalId),
               ])
             : recordedHistoryFiles(threadSessions);
-        yield* Effect.forEach(
-          threadSessions,
-          (session) =>
-            closeSession(input.threadId, session.terminalId, input.deleteHistory === true),
-          { discard: true },
+        const announcements = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const announcements = yield* Effect.forEach(threadSessions, (session) =>
+              closeSessionUnannounced(
+                input.threadId,
+                session.terminalId,
+                input.deleteHistory === true,
+              ),
+            );
+            if (input.deleteHistory) {
+              yield* deleteHistoryFilesForThread(input.threadId, [
+                ...(historyFiles ?? []),
+                ...ownFiles,
+              ]);
+            }
+            return announcements;
+          }),
         );
-
-        if (input.deleteHistory) {
-          yield* deleteHistoryFilesForThread(input.threadId, [
-            ...(historyFiles ?? []),
-            ...ownFiles,
-          ]);
-        }
+        yield* Effect.all(announcements, { discard: true });
       }),
     );
 

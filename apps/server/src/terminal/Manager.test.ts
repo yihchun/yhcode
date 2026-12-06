@@ -285,6 +285,7 @@ interface CreateManagerOptions {
   registerTerminalProcesses?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["registerTerminalProcesses"];
+  unregisterTerminal?: Parameters<typeof TerminalManager.makeWithOptions>[0]["unregisterTerminal"];
   maxRetainedInactiveSessions?: number;
   historyByteLimit?: number;
   ptyAdapter?: FakePtyAdapter;
@@ -340,6 +341,9 @@ const createManager = (
         processKillGraceMs: options.processKillGraceMs ?? 1,
         ...(options.registerTerminalProcesses !== undefined
           ? { registerTerminalProcesses: options.registerTerminalProcesses }
+          : {}),
+        ...(options.unregisterTerminal !== undefined
+          ? { unregisterTerminal: options.unregisterTerminal }
           : {}),
         ...(options.maxRetainedInactiveSessions !== undefined
           ? { maxRetainedInactiveSessions: options.maxRetainedInactiveSessions }
@@ -1491,6 +1495,50 @@ it.layer(
         thenWriteOlderCopy,
       );
       expect(yield* fs.readDirectory(logsDir)).toEqual([path.basename(olderCopy)]);
+    }),
+  );
+
+  it.effect("finishes closing a terminal with its history once it has begun", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const saving = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const stopping = yield* Deferred.make<void>();
+      let holdNextSave = false;
+      const held = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (filePath, data, options) => {
+          if (!holdNextSave || !filePath.endsWith(".log")) {
+            return fs.writeFileString(filePath, data, options);
+          }
+          holdNextSave = false;
+          return Deferred.succeed(saving, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(fs.writeFileString(filePath, data, options)),
+          );
+        },
+      });
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        unregisterTerminal: () => Deferred.succeed(stopping, undefined).pipe(Effect.asVoid),
+      }).pipe(Effect.provideService(FileSystem.FileSystem, held));
+      const here = openInput({ cwd: process.cwd() });
+      yield* manager.open(here);
+      holdNextSave = true;
+      ptyAdapter.processes[0]!.emitData("old\n");
+      yield* Deferred.await(saving);
+      // Closing waits on that save, after keeping the history from being saved again.
+      const closing = yield* manager
+        .close({ threadId: "thread-1", deleteHistory: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(stopping);
+      const interrupting = yield* Fiber.interrupt(closing).pipe(Effect.forkScoped);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(interrupting);
+
+      yield* manager.open(here);
+      ptyAdapter.processes.at(-1)!.emitData("new\n");
+      yield* manager.close({ threadId: "thread-1" });
+      expect((yield* manager.open(here)).history).toContain("new");
     }),
   );
 
