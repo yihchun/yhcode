@@ -3720,6 +3720,15 @@ it.layer(
         );
         yield* fs.writeFileString(`${utf8HexStem}.log`, "stale copy\n");
         yield* fs.writeFileString(`${utf8HexStem}.cwd`, "stale record\n");
+        // A build between hashed UTF-16 code units under the same "terminal_.".
+        const utf16Hex = (id: string) =>
+          NodeCrypto.createHash("sha256").update(Buffer.from(id, "utf16le")).digest("hex");
+        const utf16HexStem = path.join(
+          logsDir,
+          `terminal_.${utf16Hex(threadId)}_${utf16Hex(terminalId)}`,
+        );
+        yield* fs.writeFileString(`${utf16HexStem}.log`, "stale copy\n");
+        yield* fs.writeFileString(`${utf16HexStem}.cwd`, "stale record\n");
         yield* fs.writeFileString(path.join(logsDir, "unrelated.log"), "keep\n");
         if (scope === "terminal") {
           yield* manager.close({ threadId, terminalId, deleteHistory: true });
