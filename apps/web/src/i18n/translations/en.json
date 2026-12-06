@@ -12740,6 +12740,7 @@
   "a57764994115b134": "Your saved settings could not be loaded.",
   "ea18b97c64846a15": "T3 Code could not confirm this workspace.",
   "cc423ba542c74378": "Reload",
+  "6518f79617ad7bf4": "Could not migrate from T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -12752,7 +12753,7 @@
   ],
   "e327a6651f1eb066": "Migrating from T3 Code",
   "0fe1f07b3350ba87": "YHcode is restarting to apply your T3 Code snapshot. ~/.t3 was not modified.",
-  "6518f79617ad7bf4": "Could not migrate from T3 Code",
+  "b35d111324ddbec4": "Migrating…",
   "03c393c45b7ebd71": "Migrate from T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migrate your existing T3 Code data",
@@ -12808,6 +12809,8 @@
     " from T3 Code and restart to finish the migration. Your existing ~/.t3 directory is never modified, imported threads keep using their worktree paths under ~/.t3/worktrees, and you can export back to T3 Code later from Settings → Maintenance."
   ],
   "cf9ee0b288df90b2": "Restart and migrate",
+  "64c0b35e1045523c": "Copying and preparing your T3 Code data. Large databases can take a minute or two before YHcode restarts.",
+  "d6ece89702893a7d": "Restarting YHcode to apply your migrated data…",
   "35d8ceb8971dcd15": "Stop YHcode on this machine, then run this command to migrate:",
   "32441d85d8403ba4": "Copy command",
   "d3552539c76d387a": "Scan limit reached. Some projects or conversations may be missing.",

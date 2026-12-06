@@ -168,11 +168,17 @@ function T3MigrationWelcomeContent({
   }
   if (status === null) return null;
 
+  const busyPhase: "idle" | "migrating" | "restarting" = submitting
+    ? "migrating"
+    : restartPhase !== "idle"
+      ? "restarting"
+      : "idle";
+
   return (
     <T3MigrationWelcomeCard
       environmentId={environmentId}
       status={status}
-      restarting={submitting || restartPhase !== "idle"}
+      busyPhase={busyPhase}
       onSubmitStart={() => setSubmitting(true)}
       onSubmitSuccess={(requestId) => {
         setSubmitting(false);
@@ -189,7 +195,7 @@ function T3MigrationWelcomeContent({
 function T3MigrationWelcomeCard({
   environmentId,
   status,
-  restarting,
+  busyPhase,
   onSubmitStart,
   onSubmitSuccess,
   onSubmitFailed,
@@ -197,13 +203,14 @@ function T3MigrationWelcomeCard({
 }: {
   readonly environmentId: EnvironmentId;
   readonly status: T3ImportStatus;
-  readonly restarting: boolean;
+  readonly busyPhase: "idle" | "migrating" | "restarting";
   readonly onSubmitStart: () => void;
   readonly onSubmitSuccess: (requestId: string | null) => void;
   readonly onSubmitFailed: () => void;
   readonly onDismiss: () => void;
 }) {
   const gt = useGT();
+  const busy = busyPhase !== "idle";
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
   const [confirming, setConfirming] = useState(false);
   const { copyToClipboard } = useCopyToClipboard({
@@ -292,39 +299,57 @@ function T3MigrationWelcomeCard({
           </p>
         )}
         {status.canRestart ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 pl-7">
-            <Button size="sm" disabled={restarting} onClick={() => setConfirming(true)}>
-              {restarting ? gt`Restarting…` : gt`Migrate from T3 Code`}
-            </Button>
-            <Button size="sm" variant="ghost-muted" disabled={restarting} onClick={onDismiss}>
-              <T>Skip</T>
-            </Button>
-            <AlertDialog open={confirming} onOpenChange={setConfirming}>
-              <AlertDialogPopup>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    <T>Migrate from T3 Code?</T>
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>
-                    <T>
-                      YHcode will snapshot <Var>{projectSummary}</Var> and{" "}
-                      <Var>{threadSummary}</Var> from T3 Code and restart to finish the migration.
-                      Your existing ~/.t3 directory is never modified, imported threads keep using
-                      their worktree paths under ~/.t3/worktrees, and you can export back to T3 Code
-                      later from Settings → Maintenance.
-                    </T>
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogClose render={<Button variant="outline" />}>
-                    <T>Cancel</T>
-                  </AlertDialogClose>
-                  <Button onClick={() => void startImport()}>
-                    <T>Restart and migrate</T>
-                  </Button>
-                </AlertDialogFooter>
-              </AlertDialogPopup>
-            </AlertDialog>
+          <div className="mt-3 space-y-2 pl-7">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>
+                {busyPhase === "migrating"
+                  ? gt`Migrating…`
+                  : busyPhase === "restarting"
+                    ? gt`Restarting…`
+                    : gt`Migrate from T3 Code`}
+              </Button>
+              <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onDismiss}>
+                <T>Skip</T>
+              </Button>
+              <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogPopup>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      <T>Migrate from T3 Code?</T>
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      <T>
+                        YHcode will snapshot <Var>{projectSummary}</Var> and{" "}
+                        <Var>{threadSummary}</Var> from T3 Code and restart to finish the migration.
+                        Your existing ~/.t3 directory is never modified, imported threads keep using
+                        their worktree paths under ~/.t3/worktrees, and you can export back to T3
+                        Code later from Settings → Maintenance.
+                      </T>
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      <T>Cancel</T>
+                    </AlertDialogClose>
+                    <Button onClick={() => void startImport()}>
+                      <T>Restart and migrate</T>
+                    </Button>
+                  </AlertDialogFooter>
+                </AlertDialogPopup>
+              </AlertDialog>
+            </div>
+            {busyPhase === "migrating" ? (
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Copying and preparing your T3 Code data. Large databases can take a minute or two
+                  before YHcode restarts.
+                </T>
+              </p>
+            ) : busyPhase === "restarting" ? (
+              <p className="text-xs text-muted-foreground">
+                <T>Restarting YHcode to apply your migrated data…</T>
+              </p>
+            ) : null}
           </div>
         ) : (
           <div className="mt-3 space-y-2 pl-7">

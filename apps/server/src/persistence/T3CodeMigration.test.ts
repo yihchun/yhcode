@@ -445,6 +445,22 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           ),
         );
 
+        // Verify PRAGMA secure_delete + wal_checkpoint zeroed scrubbed credentials in raw DB bytes.
+        const rawImportedDb = NodeFS.readFileSync(path.join(yhState, "statev2.sqlite"));
+        for (const scrubbedSecret of [
+          "secret-pair-cred",
+          "wh-bearer-secret",
+          "wh-hmac-secret",
+          "Bearer raw-secret",
+          "active-workflow-bearer-token",
+          "wait-tok",
+        ]) {
+          assert.isFalse(
+            rawImportedDb.includes(Buffer.from(scrubbedSecret, "utf8")),
+            `scrubbed secret ${scrubbedSecret} must not remain in raw imported SQLite bytes`,
+          );
+        }
+
         // B6: Inline secrets stripped, guestSharingEnabled removed, symlink skipped.
         const importedSettings = JSON.parse(
           yield* fs.readFileString(path.join(yhState, "settings.json")),

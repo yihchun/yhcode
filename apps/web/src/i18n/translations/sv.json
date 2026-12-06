@@ -12895,6 +12895,7 @@
   "a57764994115b134": "Dina sparade inställningar kunde inte läsas in.",
   "ea18b97c64846a15": "T3 Code kunde inte bekräfta den här arbetsytan.",
   "cc423ba542c74378": "Läs in igen",
+  "6518f79617ad7bf4": "Kunde inte migrera från T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -12907,7 +12908,7 @@
   ],
   "e327a6651f1eb066": "Migrerar från T3 Code",
   "0fe1f07b3350ba87": "YHcode startar om för att tillämpa din T3 Code-ögonblicksbild. ~/.t3 ändrades inte.",
-  "6518f79617ad7bf4": "Kunde inte migrera från T3 Code",
+  "b35d111324ddbec4": "Migrerar…",
   "03c393c45b7ebd71": "Migrera från T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migrera din befintliga T3 Code-data",
@@ -12961,6 +12962,8 @@
     " från T3 Code och startar om för att slutföra migreringen. Din befintliga ~/.t3-mapp ändras aldrig, importerade trådar fortsätter använda sina worktree-sökvägar under ~/.t3/worktrees och du kan exportera tillbaka till T3 Code senare från Inställningar → Underhåll."
   ],
   "cf9ee0b288df90b2": "Starta om och migrera",
+  "64c0b35e1045523c": "Kopierar och förbereder dina T3 Code-data. Stora databaser kan ta en eller två minuter innan YHcode startar om.",
+  "d6ece89702893a7d": "Startar om YHcode för att tillämpa dina migrerade data…",
   "35d8ceb8971dcd15": "Stoppa YHcode på den här datorn och kör sedan det här kommandot för att migrera:",
   "32441d85d8403ba4": "Kopiera kommando",
   "d3552539c76d387a": "Sökgränsen nåddes. Vissa projekt eller konversationer kan saknas.",

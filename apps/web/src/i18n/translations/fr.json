@@ -13028,6 +13028,7 @@
   "a57764994115b134": "Impossible de charger vos paramètres enregistrés.",
   "ea18b97c64846a15": "T3 Code n’a pas pu confirmer cet espace de travail.",
   "cc423ba542c74378": "Recharger",
+  "6518f79617ad7bf4": "Impossible de migrer depuis T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -13040,7 +13041,7 @@
   ],
   "e327a6651f1eb066": "Migration depuis T3 Code",
   "0fe1f07b3350ba87": "YHcode redémarre pour appliquer votre instantané T3 Code. ~/.t3 n’a pas été modifié.",
-  "6518f79617ad7bf4": "Impossible de migrer depuis T3 Code",
+  "b35d111324ddbec4": "Migration…",
   "03c393c45b7ebd71": "Migrer depuis T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migrer vos données T3 Code existantes",
@@ -13093,6 +13094,8 @@
     " depuis T3 Code puis redémarrer pour terminer la migration. Votre répertoire ~/.t3 existant n’est jamais modifié, les fils importés continuent d’utiliser leurs chemins de worktree dans ~/.t3/worktrees et vous pourrez exporter à nouveau vers T3 Code plus tard depuis Paramètres → Maintenance."
   ],
   "cf9ee0b288df90b2": "Redémarrer et migrer",
+  "64c0b35e1045523c": "Copie et préparation de vos données T3 Code. Les bases de données volumineuses peuvent prendre une à deux minutes avant le redémarrage de YHcode.",
+  "d6ece89702893a7d": "Redémarrage de YHcode pour appliquer vos données migrées…",
   "35d8ceb8971dcd15": "Arrêtez YHcode sur cette machine, puis exécutez cette commande pour migrer :",
   "32441d85d8403ba4": "Copier la commande",
   "d3552539c76d387a": "Limite d’analyse atteinte. Certains projets ou certaines conversations peuvent manquer.",

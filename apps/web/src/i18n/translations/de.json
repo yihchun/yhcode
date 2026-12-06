@@ -13089,6 +13089,7 @@
   "a57764994115b134": "Deine gespeicherten Einstellungen konnten nicht geladen werden.",
   "ea18b97c64846a15": "T3 Code konnte diesen Arbeitsbereich nicht bestätigen.",
   "cc423ba542c74378": "Neu laden",
+  "6518f79617ad7bf4": "Migration von T3 Code fehlgeschlagen",
   "d95855c349d15cb6": [
     [
       "count",
@@ -13101,7 +13102,7 @@
   ],
   "e327a6651f1eb066": "Migration von T3 Code läuft",
   "0fe1f07b3350ba87": "YHcode startet neu, um deinen T3 Code-Snapshot anzuwenden. ~/.t3 wurde nicht verändert.",
-  "6518f79617ad7bf4": "Migration von T3 Code fehlgeschlagen",
+  "b35d111324ddbec4": "Wird migriert…",
   "03c393c45b7ebd71": "Von T3 Code migrieren",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Vorhandene T3 Code-Daten migrieren",
@@ -13154,6 +13155,8 @@
     " aus T3 Code und startet neu, um die Migration abzuschließen. Dein bestehendes ~/.t3-Verzeichnis wird niemals verändert, importierte Threads verwenden weiterhin ihre Worktree-Pfade unter ~/.t3/worktrees, und du kannst später unter Einstellungen → Wartung zurück zu T3 Code exportieren."
   ],
   "cf9ee0b288df90b2": "Neu starten und migrieren",
+  "64c0b35e1045523c": "Ihre T3 Code-Daten werden kopiert und vorbereitet. Bei großen Datenbanken kann es ein bis zwei Minuten dauern, bis YHcode neu startet.",
+  "d6ece89702893a7d": "YHcode wird neu gestartet, um Ihre migrierten Daten anzuwenden…",
   "35d8ceb8971dcd15": "Beende YHcode auf diesem Rechner und führe dann diesen Befehl zur Migration aus:",
   "32441d85d8403ba4": "Befehl kopieren",
   "d3552539c76d387a": "Suchlimit erreicht. Einige Projekte oder Unterhaltungen fehlen möglicherweise.",

@@ -14022,6 +14022,7 @@
   "a57764994115b134": "Nie udało się wczytać zapisanych ustawień.",
   "ea18b97c64846a15": "T3 Code nie mógł potwierdzić tego obszaru roboczego.",
   "cc423ba542c74378": "Przeładuj",
+  "6518f79617ad7bf4": "Nie udało się przeprowadzić migracji z T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -14036,7 +14037,7 @@
   ],
   "e327a6651f1eb066": "Migracja z T3 Code",
   "0fe1f07b3350ba87": "YHcode uruchamia się ponownie, aby zastosować migawkę T3 Code. Katalog ~/.t3 nie został zmodyfikowany.",
-  "6518f79617ad7bf4": "Nie udało się przeprowadzić migracji z T3 Code",
+  "b35d111324ddbec4": "Migracja…",
   "03c393c45b7ebd71": "Migruj z T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migruj istniejące dane T3 Code",
@@ -14090,6 +14091,8 @@
     " z T3 Code oraz uruchomi się ponownie, aby zakończyć migrację. Istniejący katalog ~/.t3 nigdy nie jest modyfikowany, zaimportowane wątki nadal używają swoich ścieżek worktree w ~/.t3/worktrees, a później możesz wyeksportować dane z powrotem do T3 Code w Ustawienia → Konserwacja."
   ],
   "cf9ee0b288df90b2": "Uruchom ponownie i migruj",
+  "64c0b35e1045523c": "Kopiowanie i przygotowywanie danych T3 Code. W przypadku dużych baz danych może to potrwać minutę lub dwie przed ponownym uruchomieniem YHcode.",
+  "d6ece89702893a7d": "Ponowne uruchamianie YHcode w celu zastosowania zmigrowanych danych…",
   "35d8ceb8971dcd15": "Zatrzymaj YHcode na tej maszynie, a następnie uruchom to polecenie, aby przeprowadzić migrację:",
   "32441d85d8403ba4": "Skopiuj polecenie",
   "d3552539c76d387a": "Osiągnięto limit skanowania. Niektóre projekty lub rozmowy mogą nie zostać uwzględnione.",

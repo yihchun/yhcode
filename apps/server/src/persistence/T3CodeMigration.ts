@@ -1156,6 +1156,9 @@ const sanitizeImportedDatabase = Effect.fn("T3CodeMigration.sanitizeImportedData
     );
     const tables = yield* existingTableSet;
     const nowIso = DateTime.formatIso(yield* DateTime.now);
+    // Zero deleted credential/session cells in place; VACUUM INTO already compacted this file,
+    // so avoiding a second full VACUUM prevents multi-GB imports from stalling for tens of seconds.
+    yield* sql`PRAGMA secure_delete = ON`;
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* scrubSharedCredentials(tables, { disableScheduledTasks: true, nowIso });
@@ -1166,8 +1169,10 @@ const sanitizeImportedDatabase = Effect.fn("T3CodeMigration.sanitizeImportedData
       }),
     );
     const counts = yield* readDatabaseCounts;
-    yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
-    yield* sql`VACUUM`;
+    const autoVacuumRows = yield* sql<{ readonly auto_vacuum: number }>`PRAGMA auto_vacuum`;
+    if (autoVacuumRows[0]?.auto_vacuum === 2) {
+      yield* sql`PRAGMA incremental_vacuum`;
+    }
     yield* rebuildMessageSearch(sql);
     yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
     return counts;

@@ -319,6 +319,9 @@ it("offers first-run T3 Code migration with overwrite: false and completes onboa
   await expect.element(page.getByText("Migrate from T3 Code?")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Restart and migrate" }));
 
+  await expect.element(page.getByRole("button", { name: "Migrating…" })).toBeDisabled();
+  await expect.element(page.getByText(/Copying and preparing your T3 Code data/)).toBeVisible();
+
   // Transient disconnect while staging RPC is still in flight must NOT trigger onMigrated or completeOnboarding.
   await act(() => {
     registry.set(connectedAtom, []);
@@ -340,6 +343,11 @@ it("offers first-run T3 Code migration with overwrite: false and completes onboa
       },
     });
   });
+
+  await expect.element(page.getByRole("button", { name: "Restarting…" })).toBeDisabled();
+  await expect
+    .element(page.getByText(/Restarting YHcode to apply your migrated data/))
+    .toBeVisible();
 
   expect(state.importFromT3).toHaveBeenCalledWith({
     environmentId: envId,

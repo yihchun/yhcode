@@ -12948,6 +12948,7 @@
   "a57764994115b134": "No se pudieron cargar tus ajustes guardados.",
   "ea18b97c64846a15": "T3 Code no pudo confirmar este espacio de trabajo.",
   "cc423ba542c74378": "Recargar",
+  "6518f79617ad7bf4": "No se pudo migrar desde T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -12960,7 +12961,7 @@
   ],
   "e327a6651f1eb066": "Migrando desde T3 Code",
   "0fe1f07b3350ba87": "YHcode se está reiniciando para aplicar tu instantánea de T3 Code. ~/.t3 no se modificó.",
-  "6518f79617ad7bf4": "No se pudo migrar desde T3 Code",
+  "b35d111324ddbec4": "Migrando…",
   "03c393c45b7ebd71": "Migrar desde T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migrar tus datos existentes de T3 Code",
@@ -13014,6 +13015,8 @@
     " desde T3 Code y se reiniciará para completar la migración. Tu directorio ~/.t3 existente nunca se modifica, los hilos importados siguen usando sus rutas de worktree en ~/.t3/worktrees y puedes exportar de vuelta a T3 Code más tarde en Ajustes → Mantenimiento."
   ],
   "cf9ee0b288df90b2": "Reiniciar y migrar",
+  "64c0b35e1045523c": "Copiando y preparando tus datos de T3 Code. Las bases de datos grandes pueden tardar uno o dos minutos antes de que YHcode se reinicie.",
+  "d6ece89702893a7d": "Reiniciando YHcode para aplicar los datos migrados…",
   "35d8ceb8971dcd15": "Detén YHcode en esta máquina y luego ejecuta este comando para migrar:",
   "32441d85d8403ba4": "Copiar comando",
   "d3552539c76d387a": "Se alcanzó el límite de escaneo. Puede que falten algunos proyectos o conversaciones.",

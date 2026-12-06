@@ -12986,6 +12986,7 @@
   "a57764994115b134": "Não foi possível carregar suas configurações salvas.",
   "ea18b97c64846a15": "O T3 Code não conseguiu confirmar este workspace.",
   "cc423ba542c74378": "Recarregar",
+  "6518f79617ad7bf4": "Não foi possível migrar do T3 Code",
   "d95855c349d15cb6": [
     [
       "count",
@@ -12998,7 +12999,7 @@
   ],
   "e327a6651f1eb066": "Migrando do T3 Code",
   "0fe1f07b3350ba87": "O YHcode está reiniciando para aplicar seu snapshot do T3 Code. ~/.t3 não foi modificado.",
-  "6518f79617ad7bf4": "Não foi possível migrar do T3 Code",
+  "b35d111324ddbec4": "Migrando…",
   "03c393c45b7ebd71": "Migrar do T3 Code",
   "7289d048b7794cb3": "T3 Code",
   "b0406d73fe82c0c3": "Migre seus dados existentes do T3 Code",
@@ -13052,6 +13053,8 @@
     " do T3 Code e reiniciará para concluir a migração. Seu diretório ~/.t3 existente nunca é modificado, as threads importadas continuam usando seus caminhos de worktree em ~/.t3/worktrees e você pode exportar de volta para o T3 Code depois em Configurações → Manutenção."
   ],
   "cf9ee0b288df90b2": "Reiniciar e migrar",
+  "64c0b35e1045523c": "Copiando e preparando seus dados do T3 Code. Bancos de dados grandes podem levar um ou dois minutos antes de o YHcode reiniciar.",
+  "d6ece89702893a7d": "Reiniciando o YHcode para aplicar seus dados migrados…",
   "35d8ceb8971dcd15": "Pare o YHcode nesta máquina e execute este comando para migrar:",
   "32441d85d8403ba4": "Copiar comando",
   "d3552539c76d387a": "Limite de varredura atingido. Alguns projetos ou conversas podem estar faltando.",

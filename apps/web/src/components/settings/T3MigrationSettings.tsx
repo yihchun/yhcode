@@ -348,8 +348,12 @@ function T3ImportAvailableRow({
     },
   });
 
-  const restarting =
-    submitting || restartPhase === "waiting-disconnect" || restartPhase === "reconnecting";
+  const busyPhase: "idle" | "migrating" | "restarting" = submitting
+    ? "migrating"
+    : restartPhase === "waiting-disconnect" || restartPhase === "reconnecting"
+      ? "restarting"
+      : "idle";
+  const busy = busyPhase !== "idle";
 
   const projectSummary = gt`${plural(
     { count: status.projectCount },
@@ -441,13 +445,12 @@ function T3ImportAvailableRow({
       control={
         status.canRestart ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={restarting}
-              onClick={() => setConfirming(true)}
-            >
-              {restarting ? gt`Restarting…` : gt`Migrate from T3 Code`}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(true)}>
+              {busyPhase === "migrating"
+                ? gt`Migrating…`
+                : busyPhase === "restarting"
+                  ? gt`Restarting…`
+                  : gt`Migrate from T3 Code`}
             </Button>
             <AlertDialog open={confirming} onOpenChange={setConfirming}>
               <AlertDialogPopup>
@@ -488,7 +491,20 @@ function T3ImportAvailableRow({
         )
       }
     >
-      {status.canRestart ? null : (
+      {status.canRestart ? (
+        busyPhase === "migrating" ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            <T>
+              Copying and preparing your T3 Code data. Large databases can take a minute or two
+              before YHcode restarts.
+            </T>
+          </p>
+        ) : busyPhase === "restarting" ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            <T>Restarting YHcode to apply your migrated data…</T>
+          </p>
+        ) : null
+      ) : (
         <code className="mt-2 block font-mono text-xs text-muted-foreground select-text break-all">
           {status.importCommand}
         </code>
