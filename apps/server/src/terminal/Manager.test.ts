@@ -1011,6 +1011,37 @@ it.layer(
     }),
   );
 
+  it.effect("never shows a stream output its terminal printed before it closed and restarted", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      const isOld = (event: TerminalEvent) => event.type === "output" && event.data === "old\n";
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const publishing = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        isOld(event)
+          ? Deferred.succeed(publishing, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+          : Effect.void,
+      );
+      ptyAdapter.processes[0]!.emitData("old\n");
+      yield* Deferred.await(publishing);
+
+      yield* manager.close({ threadId: "thread-1" });
+      yield* manager.open(openInput({ cwd: baseDir }));
+      const events: Array<TerminalAttachStreamEvent> = [];
+      yield* manager.observeStream(target, (event) => Effect.sync(() => events.push(event)));
+      const published = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        isOld(event) ? Deferred.succeed(published, undefined).pipe(Effect.asVoid) : Effect.void,
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Deferred.await(published);
+
+      expect(events.map((event) => event.type)).toEqual(["snapshot"]);
+    }),
+  );
+
   it.effect("ends a refused attach stream and gives its viewer's grid back", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

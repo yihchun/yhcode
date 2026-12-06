@@ -400,6 +400,8 @@ interface TerminalSessionState {
   stopOnSettle: boolean;
   startupError: string | null;
   launch: LaunchLocation | null;
+  /** Unique to each start of a shell, so its events never pass for a later one's. */
+  generation: number;
 }
 
 interface TerminalGrid {
@@ -2174,9 +2176,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const closedSessionKeys = new Set<string>();
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
-  // Lifecycle events carry where their session launched, which eviction cannot take away.
+  let lastGeneration = 0;
+  // Events carry the start of the shell they came from; lifecycle events also carry where it
+  // launched, which eviction cannot take away.
   type LocatedListener = (
     event: TerminalEvent,
+    generation: number | null,
     launch?: LaunchLocation | null,
   ) => Effect.Effect<void>;
   const terminalEventListeners = new Set<LocatedListener>();
@@ -2277,7 +2282,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const publishEvent =
     /* Provider events include streaming deltas; avoid a span for each update. */
-    Effect.fnUntraced(function* (event: TerminalEvent, launch?: LaunchLocation | null) {
+    Effect.fnUntraced(function* (
+      event: TerminalEvent,
+      generation: number | null,
+      launch?: LaunchLocation | null,
+    ) {
       if (shouldPublishTerminalMetadataEvent(event)) {
         enqueueMetadataChange({
           type: "changed",
@@ -2286,7 +2295,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         });
       }
       for (const listener of terminalEventListeners) {
-        yield* listener(event, launch).pipe(Effect.ignoreCause({ log: true }));
+        yield* listener(event, generation, launch).pipe(Effect.ignoreCause({ log: true }));
       }
     });
 
@@ -2477,16 +2486,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     session.rows = rows;
     session.updatedAt = yield* nowIso;
     const eventStamp = advanceEventSequence(session);
-    yield* publishEvent({
-      type: "activity",
-      threadId: session.threadId,
-      terminalId: session.terminalId,
-      sequence: eventStamp.sequence,
-      hasRunningSubprocess: session.hasRunningSubprocess,
-      label: terminalWireLabel(session),
-      cols,
-      rows,
-    });
+    yield* publishEvent(
+      {
+        type: "activity",
+        threadId: session.threadId,
+        terminalId: session.terminalId,
+        sequence: eventStamp.sequence,
+        hasRunningSubprocess: session.hasRunningSubprocess,
+        label: terminalWireLabel(session),
+        cols,
+        rows,
+      },
+      session.generation,
+    );
   });
 
   const applySharedGrid = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
@@ -2977,7 +2989,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const drainProcessEvents = Effect.fnUntraced(function* (
     session: TerminalSessionState,
     expectedPid: number,
+    generation: number,
   ) {
+    // Persisting yields, and the session may close and its id start again meanwhile.
+    const isCurrent = Effect.map(
+      readManagerState,
+      (state) =>
+        session.generation === generation &&
+        state.sessions.get(toSessionKey(session.threadId, session.terminalId)) === session,
+    );
     while (true) {
       const action: DrainProcessEventAction = yield* Effect.sync(() => {
         if (session.pid !== expectedPid || !session.process || session.status !== "running") {
@@ -3064,14 +3084,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (action.history !== null) {
           yield* queuePersist(action.threadId, action.terminalId, action.history);
         }
+        if (!(yield* isCurrent)) return;
 
-        yield* publishEvent({
-          type: "output",
-          threadId: action.threadId,
-          terminalId: action.terminalId,
-          sequence: action.sequence,
-          data: action.data,
-        });
+        yield* publishEvent(
+          {
+            type: "output",
+            threadId: action.threadId,
+            terminalId: action.terminalId,
+            sequence: action.sequence,
+            data: action.data,
+          },
+          generation,
+        );
         continue;
       }
 
@@ -3080,14 +3104,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         threadId: action.threadId,
         terminalId: action.terminalId,
       });
-      yield* publishEvent({
-        type: "exited",
-        threadId: action.threadId,
-        terminalId: action.terminalId,
-        sequence: action.sequence,
-        exitCode: action.exitCode,
-        exitSignal: action.exitSignal,
-      });
+      if (yield* isCurrent) {
+        yield* publishEvent(
+          {
+            type: "exited",
+            threadId: action.threadId,
+            terminalId: action.terminalId,
+            sequence: action.sequence,
+            exitCode: action.exitCode,
+            exitSignal: action.exitSignal,
+          },
+          generation,
+        );
+      }
       yield* evictInactiveSessionsIfNeeded();
       return;
     }
@@ -3246,6 +3275,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const startingAt = yield* nowIso;
     yield* modifyManagerState((state) => {
+      session.generation = ++lastGeneration;
       session.status = "starting";
       session.startupError = null;
       session.shell = null;
@@ -3326,6 +3356,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             startedShell = spawnResult.shellLabel;
 
             const processPid = ptyProcess.pid;
+            const generation = session.generation;
             let eventsActivated = false;
 
             let eventStamp: ReturnType<typeof advanceEventSequence> = {
@@ -3342,13 +3373,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
                   return;
                 }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
+                if (eventsActivated) runFork(drainProcessEvents(session, processPid, generation));
               });
               session.unsubscribeExit = spawnResult.process.onExit((event) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "exit", event })) {
                   return;
                 }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
+                if (eventsActivated) runFork(drainProcessEvents(session, processPid, generation));
               });
               eventStamp = advanceEventSequence(session);
               return [undefined, state] as const;
@@ -3362,11 +3393,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 sequence: eventStamp.sequence,
                 snapshot: snapshot(session),
               },
+              generation,
               session.launch,
             );
             // Publish startup before draining any events replayed during subscription.
             eventsActivated = true;
-            if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
+            if (session.processEventDrainRunning)
+              runFork(drainProcessEvents(session, processPid, generation));
           }),
         ),
       ),
@@ -3412,6 +3445,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           sequence: session.eventSequence,
           message,
         },
+        session.generation,
         session.launch,
       );
       yield* Effect.logError("failed to start terminal", {
@@ -3452,12 +3486,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
 
     if (removed) {
-      yield* publishEvent({
-        type: "closed",
-        threadId,
-        terminalId,
-        sequence: closedEventSequence,
-      });
+      yield* publishEvent(
+        { type: "closed", threadId, terminalId, sequence: closedEventSequence },
+        Option.isSome(session) ? session.value.generation : null,
+      );
     }
 
     if (deleteHistoryOnClose) {
@@ -3557,6 +3589,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         processIds: next.processIds,
       });
       const nextChildLabel = next.hasRunningSubprocess ? next.childCommand : null;
+      const generation = session.generation;
       const event = yield* modifyManagerState((state) => {
         const liveSession: Option.Option<TerminalSessionState> = Option.fromNullishOr(
           state.sessions.get(toSessionKey(session.threadId, session.terminalId)),
@@ -3564,6 +3597,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (
           Option.isNone(liveSession) ||
           liveSession.value !== session ||
+          liveSession.value.generation !== generation ||
           liveSession.value.status !== "running" ||
           liveSession.value.pid !== terminalPid ||
           liveSession.value.process !== process ||
@@ -3593,7 +3627,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
 
       if (Option.isSome(event)) {
-        yield* publishEvent(event.value);
+        yield* publishEvent(event.value, generation);
       }
 
       const processKey = next.hasRunningSubprocess
@@ -3770,6 +3804,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
         launch,
+        generation: ++lastGeneration,
       };
 
       const createdSession = session;
@@ -4007,52 +4042,65 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   // Snapshot listeners run under that lock and must not block. With `authorize`, which also
   // checks the initial snapshot's session (callers do, under the same lock), a session started or
   // failing where it refuses ends the stream as closed instead of reaching the listener.
-  const streamSession = <E = never>(
+  const streamSession = Effect.fnUntraced(function* <E = never>(
     input: TerminalObserveInput,
     initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError | E>,
     listener: TerminalStreamListener,
     registerCleanup?: (stop: () => void) => void,
     authorize?: TerminalAuthorization<E>,
-  ) => {
+  ) {
     let unsubscribe: (() => void) | null = null;
     const stop = () => {
       unsubscribe?.();
       unsubscribe = null;
     };
     let refused = false;
-    const forward = (event: TerminalEvent, launch: LaunchLocation | null | undefined) => {
-      if (refused) return Effect.void;
-      const forwarded = Effect.suspend(() => listener(terminalEventToAttachEvent(event)));
-      if (authorize === undefined || launch === undefined) return forwarded;
-      return authorize([launch]).pipe(
-        Effect.matchEffect({
-          onSuccess: () => forwarded,
-          onFailure: () =>
-            Effect.suspend(() => {
-              refused = true;
-              stop();
-              return listener(
-                { type: "closed", threadId: input.threadId, terminalId: input.terminalId },
-                true,
-              );
-            }),
-        }),
-      );
-    };
+    // The shell start this stream accepted: its initial snapshot's, or a later started one.
+    let accepted: number | null = null;
+    const forward = Effect.fnUntraced(function* (
+      event: TerminalEvent,
+      generation: number | null,
+      launch: LaunchLocation | null | undefined,
+    ) {
+      if (refused) return;
+      const starts =
+        event.type === "started" || event.type === "restarted" || event.type === "error";
+      if (!starts && event.type !== "closed" && (generation === null || generation !== accepted)) {
+        return;
+      }
+      if (authorize !== undefined && launch !== undefined) {
+        const allowed = yield* authorize([launch]).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (!allowed) {
+          refused = true;
+          stop();
+          return yield* listener(
+            { type: "closed", threadId: input.threadId, terminalId: input.terminalId },
+            true,
+          );
+        }
+      }
+      if (starts) accepted = generation;
+      yield* listener(terminalEventToAttachEvent(event));
+    });
 
-    return Effect.gen(function* () {
-      const bufferedEvents: Array<readonly [TerminalEvent, LaunchLocation | null | undefined]> = [];
+    return yield* Effect.gen(function* () {
+      const bufferedEvents: Array<
+        readonly [TerminalEvent, number | null, LaunchLocation | null | undefined]
+      > = [];
       let deliverLive = false;
       let snapshotFloor: number | null = null;
 
       yield* subscribe(
-        (event, launch) => {
+        (event, generation, launch) => {
           if (event.threadId !== input.threadId || event.terminalId !== input.terminalId) {
             return Effect.void;
           }
 
           if (!deliverLive) {
-            bufferedEvents.push([event, launch]);
+            bufferedEvents.push([event, generation, launch]);
             return Effect.void;
           }
 
@@ -4071,7 +4119,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
           }
 
-          return forward(event, launch);
+          return forward(event, generation, launch);
         },
         (cleanup) => {
           unsubscribe = cleanup;
@@ -4080,6 +4128,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       );
 
       const initialSnapshot = yield* initial;
+      if (initialSnapshot !== null) {
+        accepted = Option.getOrNull(
+          Option.map(
+            yield* getSession(input.threadId, input.terminalId),
+            (session) => session.generation,
+          ),
+        );
+      }
 
       yield* listener(
         initialSnapshot === null
@@ -4087,11 +4143,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : { type: "snapshot", snapshot: initialSnapshot },
       );
 
-      for (const [event, launch] of bufferedEvents) {
+      for (const [event, generation, launch] of bufferedEvents) {
         if (initialSnapshot !== null && isDuplicateAttachSnapshotEvent(event, initialSnapshot)) {
           continue;
         }
-        yield* forward(event, launch);
+        yield* forward(event, generation, launch);
       }
       // The live listener keeps this closure, so release replayed output.
       bufferedEvents.length = 0;
@@ -4103,7 +4159,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       (effect) => withThreadLock(input.threadId, effect),
       Effect.onError(() => Effect.sync(stop)),
     );
-  };
+  });
 
   /** Retains `viewer` and returns its release, which runs at most once. */
   const retainViewerOnce = (
@@ -4656,13 +4712,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           history: session.history,
           immediate: true,
         });
-        yield* publishEvent({
-          type: "cleared",
-          threadId: input.threadId,
-          terminalId,
-          sequence: eventStamp.sequence,
-          ...(pendingControlSequence === "" ? {} : { pendingControlSequence }),
-        });
+        yield* publishEvent(
+          {
+            type: "cleared",
+            threadId: input.threadId,
+            terminalId,
+            sequence: eventStamp.sequence,
+            ...(pendingControlSequence === "" ? {} : { pendingControlSequence }),
+          },
+          session.generation,
+        );
       }),
     );
 
