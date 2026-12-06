@@ -401,6 +401,38 @@ describe("terminal output stream", () => {
     }),
   );
 
+  it.effect("delivers a final closed even when it crosses the queue budget", () =>
+    Effect.gen(function* () {
+      let emit:
+        | ((event: TerminalAttachStreamEvent, final?: boolean) => Effect.Effect<void>)
+        | null = null;
+      const events = terminalOutputStream<TerminalAttachStreamEvent, never>(
+        (listener, registerCleanup) =>
+          Effect.sync(() => {
+            emit = listener;
+            registerCleanup(() => {});
+            return () => {};
+          }).pipe(Effect.tap(() => listener(snapshot("")))),
+        undefined,
+        1024,
+      );
+      const pull = yield* Stream.toPull(events);
+      assert.deepEqual(yield* pull, [snapshot("")]);
+      const closed: TerminalAttachStreamEvent = {
+        type: "closed",
+        threadId: "thread-1",
+        terminalId: "default",
+      };
+      // Charged 128 bytes each plus their ids and data, the queue behind the first event is
+      // exactly at budget, so only the closed crosses it.
+      const filling = output("x".repeat(1024 - 128 - 15));
+      yield* emit!(output("a"));
+      yield* emit!(filling);
+      yield* emit!(closed, true);
+      assert.deepEqual(yield* pull, [output("a"), filling, closed]);
+    }),
+  );
+
   it.effect("charges snapshot history but never overflows on one snapshot", () =>
     Effect.gen(function* () {
       const publisher = makePublisher();

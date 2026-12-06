@@ -199,8 +199,9 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
                 sizes.push(size);
                 queued += size;
                 if (event.type !== "output") lifecycle += 1;
-                // A single snapshot must fit even when history fills the budget.
-                if (queued - sizes[head]! > maxQueued) {
+                // A single snapshot must fit even when history fills the budget. A final event
+                // is never dropped: it is small, and the stream ends once it is delivered.
+                if (final !== true && queued - sizes[head]! > maxQueued) {
                   release();
                   overflowed = true;
                 }
