@@ -4321,3 +4321,68 @@ it.effect("publishes edits made before the restored settings watch is registered
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it.effect("stores and announces a turn-off made before the settings watch is registered", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    let settingsDirectory: string | undefined;
+    let turnOffWhileRegistering: string | undefined;
+    const settingsLayer = layerServerSettings().pipe(
+      Layer.provide(
+        Layer.succeed(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...fs,
+            watch: (directory, options) =>
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  if (directory === settingsDirectory && turnOffWhileRegistering) {
+                    yield* fs.writeFileString(
+                      turnOffWhileRegistering,
+                      `{ "collaboratorSharingEnabled": false }`,
+                    );
+                  }
+                  options?.onReady?.();
+                  return Stream.never;
+                }),
+              ),
+          }),
+        ),
+      ),
+    );
+
+    // Startup with an unchanged file announces nothing; the first change is the later write.
+    yield* Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      settingsDirectory = path.dirname(config.settingsPath);
+      yield* fs.writeFileString(config.settingsPath, `{ "collaboratorSharingEnabled": false }`);
+      yield* service.getSettings;
+      const changes = yield* service.subscribeChanges;
+      yield* service.start;
+      yield* service.updateSettings({ responseStreamingMode: "turn" });
+      const first = yield* changes.pipe(Stream.runHead);
+      assert.equal(Option.getOrThrow(first).responseStreamingMode, "turn");
+    }).pipe(Effect.scoped, Effect.provide(settingsLayer));
+
+    yield* Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const collaborators = yield* Collaborators.make;
+      settingsDirectory = path.dirname(config.settingsPath);
+      yield* fs.writeFileString(config.settingsPath, `{ "collaboratorSharingEnabled": true }`);
+      assert.isTrue((yield* service.getSettings).collaboratorSharingEnabled);
+      yield* collaborators.setSignOutPending(false);
+      const changes = yield* service.subscribeChanges;
+      turnOffWhileRegistering = config.settingsPath;
+
+      yield* service.start;
+      assert.isTrue(yield* collaborators.signOutPending);
+      yield* service.updateSettings({ responseStreamingMode: "turn" });
+      const first = Option.getOrThrow(yield* changes.pipe(Stream.runHead));
+      assert.isFalse(first.collaboratorSharingEnabled);
+      assert.notEqual(first.responseStreamingMode, "turn");
+    }).pipe(Effect.scoped, Effect.provide(settingsLayer));
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

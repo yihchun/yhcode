@@ -51,9 +51,9 @@ builds on.
   load or write that sees `false` (`collaboratorSharingDisables`), and a sign-out settles the count
   it read before starting. Collaborators are admitted only while every counted turn-off is settled.
   The count never touches SQLite: settings load inside callers' transactions (issuing a session
-  reads the switch in its write transaction), so a write there deadlocks or rolls back. The file
-  watcher stores the pending row after its reload, for a restart, and admission does not depend
-  on that write. Turning sharing on decides whether to sign everyone out from the file it reloads
+  reads the switch in its write transaction), so a write there deadlocks or rolls back. Reloads
+  under the settings write lock (the watcher's, startup's and each write's) store the pending row
+  after reloading, for a restart, and admission does not depend on that write. Turning sharing on decides whether to sign everyone out from the file it reloads
   under the settings write lock, not the cached settings. Sessions, socket calls and signed asset
   and upload URLs all ask the same gate (`EnvironmentAuth.collaboratorsAdmitted`), never the
   setting alone.

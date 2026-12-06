@@ -1530,7 +1530,8 @@ const make = Effect.gen(function* () {
 
   // A reload that saw sharing turned off by hand stores the sign-out it owes, so a restart retries
   // it even if the file is turned back on first; the in-memory count already keeps collaborators
-  // out. Whichever reload saw the turn-off, it is stored once. Callers hold `writeSemaphore`.
+  // out. Whichever reload saw the turn-off (startup's, the watcher's or a write's), it is stored
+  // once. Callers hold `writeSemaphore`.
   let persistedDisableEpoch = 0;
   const persistUnsettledDisables = Effect.gen(function* () {
     const observed = yield* sharingDisables.disables.observed;
@@ -1773,9 +1774,22 @@ const make = Effect.gen(function* () {
       return yield* Deferred.await(startedDeferred);
     }
 
+    // A turn-off made before the watch registered is seen only here, so it is stored and
+    // announced like the watcher's; an unchanged file stays silent.
     const startup = Effect.gen(function* () {
       yield* startWatcher;
-      yield* reloadSettings;
+      yield* writeSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const disablesBefore = yield* sharingDisables.disables.observed;
+          const { settings } = yield* reloadSettings;
+          yield* persistUnsettledDisables;
+          if ((yield* sharingDisables.disables.observed) === disablesBefore) return;
+          const value = yield* getMaterializedSettings.pipe(
+            Effect.orElseSucceed(() => toEffective(settings)),
+          );
+          yield* emitChange(value);
+        }),
+      );
     });
 
     const startupExit = yield* Effect.exit(startup);
