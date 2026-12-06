@@ -2029,6 +2029,63 @@ it.layer(
       }),
   );
 
+  it.effect.each([
+    { verdict: "allowed", close: "closed" },
+    { verdict: "allowed", close: "deleted with authorization" },
+    { verdict: "refused", close: "closed" },
+    { verdict: "refused", close: "deleted with authorization" },
+  ] as const)(
+    "keeps an evicted failed start's error $verdict late from a stream once its thread is $close",
+    ({ verdict, close }) =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+        const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+        const held = { armed: false };
+        const authorizing = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        // Whatever the stream hears next ends the test: the reopened shell, or the stale start.
+        const heardNext = yield* Deferred.make<void>();
+        const events: Array<readonly [TerminalAttachStreamEvent["type"], boolean]> = [];
+        yield* manager.open(openInput());
+        yield* manager.observeStream(
+          target,
+          (event, final) =>
+            Effect.sync(() => events.push([event.type, final === true])).pipe(
+              Effect.andThen(() =>
+                events.length > 2 ? Deferred.succeed(heardNext, undefined) : Effect.void,
+              ),
+            ),
+          undefined,
+          () => {
+            if (!held.armed) return Effect.void;
+            held.armed = false;
+            return Deferred.succeed(authorizing, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(verdict === "allowed" ? Effect.void : Effect.fail("refused" as const)),
+            );
+          },
+        );
+        yield* manager.close(target);
+        ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+        held.armed = true;
+        const failed = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+        yield* Deferred.await(authorizing);
+        yield* Fiber.interrupt(failed);
+        expect(yield* manager.listMetadata).toEqual([]);
+        yield* close === "closed"
+          ? manager.close({ threadId: "thread-1" })
+          : manager.close({ threadId: "thread-1", deleteHistory: true }, () => Effect.void);
+        yield* Deferred.succeed(release, undefined);
+        yield* manager.open(openInput());
+        yield* Deferred.await(heardNext);
+        expect(events).toEqual([
+          ["snapshot", false],
+          ["closed", false],
+          ["snapshot", false],
+        ]);
+      }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>

@@ -2217,6 +2217,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     event: TerminalEvent,
     generation: number | null,
     launch?: LaunchLocation | null,
+    current?: () => boolean,
   ) => Effect.Effect<void>;
   const terminalEventListeners = new Set<LocatedListener>();
   // Done once the listener unsubscribes, so a callback it left stalled holds up no later event.
@@ -2336,7 +2337,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // reopen, as iterating the live set would.
       for (const listener of Array.from(terminalEventListeners)) {
         if (!terminalEventListeners.has(listener) || current?.() === false) continue;
-        const delivered = listener(event, generation, launch).pipe(
+        const delivered = listener(event, generation, launch, current).pipe(
           Effect.ignoreCause({ log: true }),
         );
         const removed = listenerRemoved.get(listener);
@@ -4436,6 +4437,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       event: TerminalEvent,
       generation: number | null,
       launch: LaunchLocation | null | undefined,
+      current: (() => boolean) | undefined,
     ) {
       if (refused || staleClose(event, generation)) return;
       const starts =
@@ -4444,10 +4446,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         return;
       }
       // Closed or superseded, possibly while it was authorized: never shown as running after
-      // that, and its refusal is not the newer shell's to end.
+      // that, and its refusal is not the newer shell's to end. A start withdrawn without a
+      // `closed` this stream could hear, e.g. an evicted one's error, says so through `current`.
       const superseded = () =>
         starts &&
         (refused ||
+          current?.() === false ||
           (generation !== null &&
             ((closedThrough !== null && generation <= closedThrough) ||
               (accepted !== null && generation < accepted))));
@@ -4487,19 +4491,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     return yield* Effect.gen(function* () {
       const bufferedEvents: Array<
-        readonly [TerminalEvent, number | null, LaunchLocation | null | undefined]
+        readonly [
+          TerminalEvent,
+          number | null,
+          LaunchLocation | null | undefined,
+          (() => boolean) | undefined,
+        ]
       > = [];
       let deliverLive = false;
       let snapshotFloor: number | null = null;
 
       yield* subscribe(
-        (event, generation, launch) => {
+        (event, generation, launch, current) => {
           if (event.threadId !== input.threadId || event.terminalId !== input.terminalId) {
             return Effect.void;
           }
 
           if (!deliverLive) {
-            bufferedEvents.push([event, generation, launch]);
+            bufferedEvents.push([event, generation, launch, current]);
             return Effect.void;
           }
 
@@ -4519,7 +4528,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
           }
 
-          return forward(event, generation, launch);
+          return forward(event, generation, launch, current);
         },
         (cleanup) => {
           unsubscribe = cleanup;
@@ -4541,11 +4550,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : { type: "snapshot", snapshot: initialSnapshot },
       );
 
-      for (const [event, generation, launch] of bufferedEvents) {
+      for (const [event, generation, launch, current] of bufferedEvents) {
         if (initialSnapshot !== null && isDuplicateAttachSnapshotEvent(event, initialSnapshot)) {
           continue;
         }
-        yield* forward(event, generation, launch);
+        yield* forward(event, generation, launch, current);
       }
       // The live listener keeps this closure, so release replayed output.
       bufferedEvents.length = 0;
