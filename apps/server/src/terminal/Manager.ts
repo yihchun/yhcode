@@ -129,7 +129,7 @@ const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;
 const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
 const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
 // How stale an authorized stream's check of its terminal's folder may be before it forwards more.
-const STREAM_RELOCATE_INTERVAL_MS = 100;
+const STREAM_RELOCATE_INTERVAL_NANOS = 100_000_000n;
 const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 128;
 const MAX_PENDING_TERMINAL_METADATA_CHANGES = 256;
 const DEFAULT_OPEN_COLS = 120;
@@ -4188,11 +4188,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
     // The shell start this stream accepted: its initial snapshot's, or a later started one.
     let accepted: number | null = null;
-    // With `authorize`: where that shell started, and when it was last found still there. A folder
-    // replaced while the shell runs changes no metadata, so output rechecks it, at most once per
-    // interval to keep stats off the drain that also feeds the owner; a mismatch ends the stream.
+    // With `authorize`: where that shell started, and when it was last authorized (monotonic). A
+    // folder replaced or a share's link retargeted while the shell runs changes no metadata, so
+    // output authorizes it again, at most once per interval to keep stats off the drain that also
+    // feeds the owner; a refusal ends the stream.
     let acceptedLaunch: LaunchLocation | null = null;
-    let locatedAt = 0;
+    let locatedAt = 0n;
     const forward = Effect.fnUntraced(function* (
       event: TerminalEvent,
       generation: number | null,
@@ -4214,11 +4215,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (starts) {
         accepted = generation;
         if (launch !== undefined) acceptedLaunch = launch;
-        locatedAt = clock.currentTimeMillisUnsafe();
+        locatedAt = clock.monotonicTimeNanosUnsafe();
       } else if (authorize !== undefined && event.type !== "closed") {
-        const now = clock.currentTimeMillisUnsafe();
-        if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_MS) {
-          if ((yield* stillThere(acceptedLaunch)) === null) return yield* refuse;
+        const now = clock.monotonicTimeNanosUnsafe();
+        if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_NANOS) {
+          const allowed = yield* authorize([acceptedLaunch]).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+          if (!allowed) return yield* refuse;
           locatedAt = now;
         }
       }
@@ -4272,7 +4277,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const session = Option.getOrNull(yield* getSession(input.threadId, input.terminalId));
         accepted = session?.generation ?? null;
         acceptedLaunch = session?.launch ?? null;
-        locatedAt = clock.currentTimeMillisUnsafe();
+        locatedAt = clock.monotonicTimeNanosUnsafe();
       }
 
       yield* listener(
