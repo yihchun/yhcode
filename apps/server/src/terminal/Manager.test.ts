@@ -1090,6 +1090,57 @@ it.layer(
     }),
   );
 
+  it.effect("ends a collaborator's stream once its terminal's folder is replaced at its path", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const shared = path.join(baseDir, "shared");
+      yield* fs.makeDirectory(shared);
+      const sharedReal = yield* fs.realPath(shared);
+      const insideShared = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === sharedReal)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: shared }));
+      const shell = ptyAdapter.processes[0]!;
+      shell.onKill = () => shell.emitExit({ exitCode: 0, signal: 0 });
+      const events: Array<TerminalAttachStreamEvent> = [];
+      yield* manager.observeStream(
+        target,
+        (event) => Effect.sync(() => events.push(event)),
+        undefined,
+        insideShared,
+      );
+      const emitPublished = (data: string) =>
+        Effect.gen(function* () {
+          const published = yield* Deferred.make<void>();
+          const unsubscribe = yield* manager.subscribe((event) =>
+            event.type === "output" && event.data === data
+              ? Deferred.succeed(published, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+          );
+          shell.emitData(data);
+          yield* Deferred.await(published);
+          unsubscribe();
+        });
+
+      yield* emitPublished("before\n");
+      yield* fs.rename(shared, path.join(baseDir, "moved"));
+      yield* fs.makeDirectory(shared);
+      yield* TestClock.adjust(Duration.millis(100));
+      yield* emitPublished("after\n");
+      yield* emitPublished("later\n");
+
+      expect(events.map((event) => (event.type === "output" ? event.data : event.type))).toEqual([
+        "snapshot",
+        "before\n",
+        "closed",
+      ]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("deletes a closed terminal's history only where its record says it was written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

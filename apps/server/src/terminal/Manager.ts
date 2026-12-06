@@ -128,6 +128,8 @@ const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;
 // Bounds how late a steady command's silent exit or new child is seen.
 const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
 const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
+// How stale an authorized stream's check of its terminal's folder may be before it forwards more.
+const STREAM_RELOCATE_INTERVAL_MS = 100;
 const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 128;
 const MAX_PENDING_TERMINAL_METADATA_CHANGES = 256;
 const DEFAULT_OPEN_COLS = 120;
@@ -4174,8 +4176,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       unsubscribe = null;
     };
     let refused = false;
+    const refuse = Effect.suspend(() => {
+      refused = true;
+      stop();
+      return listener(
+        { type: "closed", threadId: input.threadId, terminalId: input.terminalId },
+        true,
+      );
+    });
     // The shell start this stream accepted: its initial snapshot's, or a later started one.
     let accepted: number | null = null;
+    // With `authorize`: where that shell started, and when it was last found still there. A folder
+    // replaced while the shell runs changes no metadata, so output rechecks it, at most once per
+    // interval to keep stats off the drain that also feeds the owner; a mismatch ends the stream.
+    let acceptedLaunch: LaunchLocation | null = null;
+    let locatedAt = 0;
     const forward = Effect.fnUntraced(function* (
       event: TerminalEvent,
       generation: number | null,
@@ -4192,16 +4207,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
-        if (!allowed) {
-          refused = true;
-          stop();
-          return yield* listener(
-            { type: "closed", threadId: input.threadId, terminalId: input.terminalId },
-            true,
-          );
+        if (!allowed) return yield* refuse;
+      }
+      if (starts) {
+        accepted = generation;
+        if (launch !== undefined) acceptedLaunch = launch;
+        locatedAt = clock.currentTimeMillisUnsafe();
+      } else if (authorize !== undefined && event.type !== "closed") {
+        const now = clock.currentTimeMillisUnsafe();
+        if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_MS) {
+          if ((yield* stillThere(acceptedLaunch)) === null) return yield* refuse;
+          locatedAt = now;
         }
       }
-      if (starts) accepted = generation;
+      if (refused) return;
       yield* listener(terminalEventToAttachEvent(event));
     });
 
@@ -4248,12 +4267,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       const initialSnapshot = yield* initial;
       if (initialSnapshot !== null) {
-        accepted = Option.getOrNull(
-          Option.map(
-            yield* getSession(input.threadId, input.terminalId),
-            (session) => session.generation,
-          ),
-        );
+        const session = Option.getOrNull(yield* getSession(input.threadId, input.terminalId));
+        accepted = session?.generation ?? null;
+        acceptedLaunch = session?.launch ?? null;
+        locatedAt = clock.currentTimeMillisUnsafe();
       }
 
       yield* listener(
