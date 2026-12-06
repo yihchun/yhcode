@@ -1829,6 +1829,17 @@ it.layer(
     }),
   );
 
+  it.effect("keeps terminals apart whose ids join to the same text", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      yield* manager.open(openInput({ threadId: "a\u0000b", terminalId: "c" }));
+      const second = yield* manager.open(openInput({ threadId: "a", terminalId: "b\u0000c" }));
+
+      expect(second.threadId).toBe("a");
+      expect(ptyAdapter.spawnInputs).toHaveLength(2);
+    }),
+  );
+
   it.effect(
     "closes idle shells and opted-in actions on settlement without stopping other commands",
     () =>

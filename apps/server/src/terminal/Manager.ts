@@ -1781,8 +1781,9 @@ function joinHistoryFileName(threadPart: string, terminalPart: string | null): s
 
 const launchOf = (session: TerminalSessionState) => session.launch;
 
+// Both ids may contain any character, so a separator alone could make two pairs share a key.
 function toSessionKey(threadId: string, terminalId: string): string {
-  return `${threadId}\u0000${terminalId}`;
+  return JSON.stringify([threadId, terminalId]);
 }
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
