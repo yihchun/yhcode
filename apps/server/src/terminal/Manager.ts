@@ -2934,6 +2934,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     else unrecordedHistories.add(history);
   });
 
+  /** Undefined when the logs folder could not be read, so may hold histories from anywhere. */
   const threadHistoryFiles = Effect.fnUntraced(function* (threadId: string) {
     const threadParts = [
       `terminal_~${historyNameHash(threadId)}`,
@@ -2941,11 +2942,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       encodedHistoryThreadPart(threadId),
       hashedHistoryThreadPart(threadId),
     ];
-    const entries = yield* fileSystem
-      .readDirectory(logsDir, { recursive: false })
-      .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+    const entries = yield* fileSystem.readDirectory(logsDir, { recursive: false }).pipe(
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeed([] as Array<string>)
+          : Effect.logWarning("failed to list terminal histories for thread", {
+              threadId,
+              error,
+            }).pipe(Effect.as(undefined)),
+      ),
+    );
     return entries
-      .filter(
+      ?.filter(
         (name) =>
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
           threadParts.some(
@@ -2976,11 +2984,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       historyExists(file).pipe(Effect.orElseSucceed(() => true)),
     );
 
-  const deleteAllHistoryForThread = Effect.fn("terminal.deleteAllHistoryForThread")(function* (
+  const deleteHistoryFilesForThread = Effect.fn("terminal.deleteHistoryFilesForThread")(function* (
     threadId: string,
+    files: ReadonlyArray<string>,
   ) {
     yield* Effect.forEach(
-      yield* threadHistoryFiles(threadId),
+      new Set(files),
       (file) =>
         fileSystem.remove(file, { force: true }).pipe(
           Effect.catch((error) =>
@@ -4909,10 +4918,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         const threadSessions = yield* sessionsForThread(input.threadId);
+        // Listed once: only what was authorized is deleted, never what appears after.
+        const historyFiles =
+          input.deleteHistory === true ? yield* threadHistoryFiles(input.threadId) : [];
         if (authorize !== undefined) {
           yield* authorize([
             ...(yield* locatedLaunches(threadSessions)),
-            ...(yield* deleted(threadHistoryFiles(input.threadId))),
+            ...(historyFiles === undefined ? [null] : yield* deleted(Effect.succeed(historyFiles))),
           ]);
         }
         yield* Effect.forEach(
@@ -4922,7 +4934,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         );
 
         if (input.deleteHistory) {
-          yield* deleteAllHistoryForThread(input.threadId);
+          // A live session's own history, which closing it may have just written.
+          yield* deleteHistoryFilesForThread(input.threadId, [
+            ...(historyFiles ?? []),
+            ...threadSessions.flatMap((session) => [
+              historyPath(input.threadId, session.terminalId),
+              workspaceRecordPath(input.threadId, session.terminalId),
+            ]),
+          ]);
         }
       }),
     );

@@ -1315,6 +1315,39 @@ it.layer(
   );
 
   it.effect(
+    "deletes only the thread's histories it listed and authorized on closing them all",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { manager, ptyAdapter, logsDir } = yield* createManager();
+        const here = yield* fs.realPath(process.cwd());
+        const olderCopy = path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}`);
+        // Written once the histories were authorized, as a history from elsewhere moving in.
+        const thenWriteOlderCopy = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+          terminals.every((terminal) => terminal?.cwd === here)
+            ? fs.writeFileString(`${olderCopy}.log`, "elsewhere\n").pipe(Effect.orDie)
+            : Effect.fail("refused" as const);
+        yield* manager.open(openInput({ cwd: process.cwd() }));
+        ptyAdapter.processes[0]!.emitData("here\n");
+
+        yield* manager.close({ threadId: "thread-1", deleteHistory: true }, thenWriteOlderCopy);
+        expect(yield* fs.readDirectory(logsDir)).toEqual([`${path.basename(olderCopy)}.log`]);
+
+        // A logs folder that cannot be read may hold histories from anywhere.
+        yield* fs.chmod(logsDir, 0o000);
+        yield* Effect.addFinalizer(() => fs.chmod(logsDir, 0o755).pipe(Effect.ignore));
+        // Windows and root read it anyway.
+        if (Exit.isSuccess(yield* Effect.exit(fs.readDirectory(logsDir)))) return;
+        expect(
+          yield* manager
+            .close({ threadId: "thread-1", deleteHistory: true }, thenWriteOlderCopy)
+            .pipe(Effect.flip),
+        ).toBe("refused");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "never deletes history written elsewhere for a collaborator, live or starting over",
     () =>
       Effect.gen(function* () {
