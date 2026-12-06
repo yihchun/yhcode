@@ -573,7 +573,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const collaborators = yield* Collaborators.make;
       const disables = serverSettings.collaboratorSharingDisables!;
       yield* serverSettings.updateSettings({ collaboratorSharingEnabled: true });
       // The defaults it read first were off; turning sharing on signs out for them.
@@ -595,11 +594,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         contents: `{ "collaboratorSharingEnabled": true }`,
       });
       assert.isFalse(yield* disables.settled);
-      // Loads run inside callers' transactions, so they leave the sign-out row alone.
-      assert.isFalse(yield* collaborators.signOutPending);
 
       yield* disables.settle(yield* disables.observed);
       assert.isTrue(yield* disables.settled);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("stores the sign-out a turn-off owes whichever reload saw it", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const collaborators = yield* Collaborators.make;
+      const disables = serverSettings.collaboratorSharingDisables!;
+      yield* serverSettings.updateSettings({ collaboratorSharingEnabled: true });
+      yield* disables.settle(yield* disables.observed);
+      yield* collaborators.setSignOutPending(false);
+
+      yield* writeFileStringAtomically({
+        filePath: config.settingsPath,
+        contents: `{ "collaboratorSharingEnabled": false }`,
+      });
+      // A write that fails validation reloads first, so the file watcher's reload sees nothing new.
+      yield* Effect.flip(
+        serverSettings.updateSettings({ collaboratorSharingEnabled: true }, () =>
+          Effect.fail("refused" as const),
+        ),
+      );
+      assert.isTrue(yield* collaborators.signOutPending);
+
+      // Once stored, a sign-out that lands is not undone by a later reload.
+      yield* collaborators.setSignOutPending(false);
+      yield* disables.settle(yield* disables.observed);
+      yield* Effect.flip(
+        serverSettings.updateSettings({ collaboratorSharingEnabled: true }, () =>
+          Effect.fail("refused" as const),
+        ),
+      );
+      assert.isFalse(yield* collaborators.signOutPending);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

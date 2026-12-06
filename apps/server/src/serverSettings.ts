@@ -408,7 +408,7 @@ export class ServerSettingsService extends Context.Service<
     /** Subscribe before reading a snapshot to retain changes before lazy stream startup. */
     readonly subscribeChanges: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
 
-    /** Turn-offs of collaborator sharing this process has seen; absent from test doubles. */
+    /** Turn-offs of collaborator sharing this process has seen; optional for hand-built doubles. */
     readonly collaboratorSharingDisables?: CollaboratorSharingDisables;
   }
 >()("t3/serverSettings/ServerSettingsService") {
@@ -1528,6 +1528,27 @@ const make = Effect.gen(function* () {
     );
   };
 
+  // A reload that saw sharing turned off by hand stores the sign-out it owes, so a restart retries
+  // it even if the file is turned back on first; the in-memory count already keeps collaborators
+  // out. Whichever reload saw the turn-off, it is stored once. Callers hold `writeSemaphore`.
+  let persistedDisableEpoch = 0;
+  const persistUnsettledDisables = Effect.gen(function* () {
+    const observed = yield* sharingDisables.disables.observed;
+    if (observed <= persistedDisableEpoch) return;
+    if (!(yield* sharingDisables.disables.settled)) {
+      const stored = yield* collaborators.setSignOutPending(true).pipe(
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logError("Could not record that collaborators must be signed out.", {
+            cause,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+      if (!stored) return;
+    }
+    persistedDisableEpoch = Math.max(persistedDisableEpoch, observed);
+  });
+
   const updateAndPersistSettings = <E = never>(
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
@@ -1536,6 +1557,7 @@ const make = Effect.gen(function* () {
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
+        yield* persistUnsettledDisables;
         if (Option.isSome(parseFailure)) {
           return yield* new ServerSettingsError({
             settingsPath,
@@ -1618,19 +1640,8 @@ const make = Effect.gen(function* () {
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
-      const disablesBefore = yield* sharingDisables.disables.observed;
       const { settings } = yield* reloadSettings;
-      // A hand edit turned sharing off: store the sign-out it owes so a restart retries it, even
-      // if the file is turned back on first. The in-memory count already keeps collaborators out.
-      if ((yield* sharingDisables.disables.observed) !== disablesBefore) {
-        yield* collaborators
-          .setSignOutPending(true)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logError("Could not record that collaborators must be signed out.", { cause }),
-            ),
-          );
-      }
+      yield* persistUnsettledDisables;
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
