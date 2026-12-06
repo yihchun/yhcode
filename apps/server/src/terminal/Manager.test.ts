@@ -962,6 +962,62 @@ it.layer(
       }),
   );
 
+  it.effect("refuses an open whose folder was replaced while its shell started", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const ptyAdapter = new (class extends FakePtyAdapter {
+        beforeSpawn: Effect.Effect<void> | null = null;
+        override spawn(input: PtyAdapter.PtySpawnInput) {
+          const before = this.beforeSpawn ?? Effect.void;
+          this.beforeSpawn = null;
+          return before.pipe(Effect.andThen(super.spawn(input)));
+        }
+      })();
+      const { manager } = yield* createManager(5, { ptyAdapter });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-terminal-drift-" });
+      const link = path.join(baseDir, "link");
+      yield* fs.makeDirectory(path.join(baseDir, "shared"));
+      yield* fs.makeDirectory(path.join(baseDir, "outside"));
+      const pointLinkAt = (folder: string) =>
+        fs
+          .remove(link, { force: true })
+          .pipe(Effect.andThen(fs.symlink(path.join(baseDir, folder), link)), Effect.orDie);
+      yield* pointLinkAt("shared");
+      const sharedReal = yield* fs.realPath(path.join(baseDir, "shared"));
+      const insideShared = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === sharedReal)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+
+      ptyAdapter.beforeSpawn = pointLinkAt("outside");
+      expect(
+        yield* manager
+          .open(openInput({ cwd: link }), { authorize: insideShared })
+          .pipe(Effect.flip),
+      ).toBe("refused");
+
+      // A restart of an exited shell, the folder unchanged until it spawns.
+      yield* manager.close({ threadId: "thread-1" });
+      yield* pointLinkAt("shared");
+      yield* manager.open(openInput({ cwd: link }));
+      const exited = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "exited"
+          ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      ptyAdapter.processes.at(-1)!.emitExit({ exitCode: 0, signal: 0 });
+      yield* Deferred.await(exited);
+      ptyAdapter.beforeSpawn = pointLinkAt("outside");
+      expect(
+        yield* manager
+          .open(openInput({ cwd: link }), { authorize: insideShared })
+          .pipe(Effect.flip),
+      ).toBe("refused");
+    }),
+  );
+
   it.effect("looks a relative shell up in the folder its launch resolved, where it starts", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

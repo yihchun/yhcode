@@ -3927,6 +3927,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         Effect.uninterruptible,
       );
+      // Starting drops a launch whose folder was replaced meanwhile; the caller may not see it then.
+      if (authorize !== undefined) yield* authorize([session.launch]);
       return session;
     }
 
@@ -3995,6 +3997,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         },
         "started",
       );
+      if (authorize !== undefined) yield* authorize([liveSession.launch]);
       return liveSession;
     }
 
