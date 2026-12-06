@@ -5043,14 +5043,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   // Runs whole once allowed: stopped partway, a session kept from being saved stays for a reopen.
   // Announcements start under the lock, before an interruption can land.
+  const closeAnnounced = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
+    Effect.uninterruptible(
+      body.pipe(
+        Effect.flatMap((closed) =>
+          startCloseAnnouncements(closed.filter((entry) => entry !== null)),
+        ),
+      ),
+    );
+
   const closeWhole = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
     Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        const closed = (yield* body).filter((entry) => entry !== null);
-        const announced = yield* startCloseAnnouncements(closed);
+      closeAnnounced(body).pipe(
         // Awaited, not joined: closing the worker scope must not interrupt the caller.
-        yield* restore(Effect.forEach(announced, Fiber.await, { discard: true }));
-      }),
+        Effect.flatMap((announced) =>
+          restore(Effect.forEach(announced, Fiber.await, { discard: true })),
+        ),
+      ),
     );
 
   const close: TerminalManager["Service"]["close"] = (input, authorize) =>
@@ -5190,7 +5199,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             Effect.map((result) => !result.hasRunningSubprocess && isIdle(session)),
           ),
         );
-        yield* closeWhole(
+        // Settlement waits on idle closes, so a stalled subscriber must not hold them.
+        yield* closeAnnounced(
           Effect.forEach(idle, (session) =>
             isIdle(session)
               ? closeSessionUnannounced(input.threadId, session.terminalId, false)
@@ -5214,7 +5224,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         const sessions = yield* sessionsForThread(input.threadId);
-        yield* closeWhole(
+        // Settlement waits on this, so a stalled subscriber must not hold it.
+        yield* closeAnnounced(
           Effect.forEach(
             sessions.filter((session) => session.stopOnSettle),
             (session) => closeSessionUnannounced(input.threadId, session.terminalId, false),

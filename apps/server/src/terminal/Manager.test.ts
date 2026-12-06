@@ -1742,6 +1742,28 @@ it.layer(
       }),
   );
 
+  it.effect("settles a thread without waiting on a subscriber that never returns", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 60_000,
+        subprocessInspector: () =>
+          Effect.succeed({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+      });
+      yield* manager.open(openInput({ terminalId: "action", stopOnSettle: true }));
+      yield* manager.open(openInput({ terminalId: "idle" }));
+      yield* manager.subscribe((event) => (event.type === "closed" ? Effect.never : Effect.void));
+      const closed = new Set<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "closed" ? Effect.sync(() => closed.add(event.terminalId)) : Effect.void,
+      );
+
+      yield* manager.closeOnSettle({ threadId: "thread-1" });
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, true]);
+      expect([...closed].toSorted()).toEqual(["action", "idle"]);
+    }),
+  );
+
   it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>
     Effect.gen(function* () {
       const { manager } = yield* createManager();
