@@ -205,7 +205,7 @@ const sharingOffAndOn = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   return Effect.gen(function* () {
     yield* settings.updateSettings({ collaboratorSharingEnabled: false });
-    yield* auth.signOutCollaborators([bob]);
+    yield* auth.signOutCollaborators;
     yield* settings.updateSettings({ collaboratorSharingEnabled: true });
   }).pipe(Effect.orDie);
 });
@@ -488,17 +488,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           );
           const token = yield* Fiber.join(signingIn);
           yield* Fiber.join(cascade);
+          // The cascade caught the racing session, before any later sign-out could.
+          expect(
+            (yield* auth.listSessions()).filter((session) => session.collaboratorId === bob),
+          ).toEqual([]);
 
           // Turning sharing back on revives nothing. It settles the turn-off it saw first, as
-          // CollaboratorService does, with nobody else to sign out.
-          yield* auth.signOutCollaborators([]);
+          // CollaboratorService does.
+          yield* auth.signOutCollaborators;
           yield* settings.updateSettings({ collaboratorSharingEnabled: true });
           expect((yield* Effect.flip(auth.authenticateHttpRequest(bearer(token))))._tag).toBe(
             "ServerAuthInvalidCredentialError",
           );
-          expect(
-            (yield* auth.listSessions()).filter((session) => session.collaboratorId === bob),
-          ).toEqual([]);
         }
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
@@ -597,7 +598,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const settings = yield* ServerSettings.ServerSettingsService;
         const repository = yield* Collaborators.CollaboratorRepository;
         yield* settings.updateSettings({ collaboratorSharingEnabled: true });
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         expect(yield* auth.collaboratorSignOutPending).toBe(false);
 
         aroundNextPendingWrite.hook = () => Effect.die("store failed");
@@ -623,7 +624,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         );
 
         failNextCollaboratorRevoke.failing = true;
-        yield* Effect.exit(auth.signOutCollaborators([bob]));
+        yield* Effect.exit(auth.signOutCollaborators);
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
         // Sharing is on, yet nothing a collaborator holds or asks for gets in.
         expect(
@@ -632,12 +633,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const refused = yield* Effect.flip(auth.issuePairingCredential({ collaboratorId: bob }));
         expect(refused).toMatchObject({ _tag: "ServerAuthCollaboratorPairingError" });
 
-        yield* auth.signOutCollaborators([bob]);
+        yield* auth.signOutCollaborators;
         expect(yield* auth.collaboratorSignOutPending).toBe(false);
         expect(
           (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
         ).toBe("ServerAuthInvalidCredentialError");
         yield* auth.issuePairingCredential({ collaboratorId: bob });
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
+    it.effect("signs out a collaborator whose row this build cannot read", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        yield* auth.issuePairingCredential({ collaboratorId: bob });
+
+        yield* sql`UPDATE collaborators SET default_access = 'some_future_level' WHERE id = ${bob}`;
+        yield* auth.signOutCollaborators;
+        // As a build that reads the row again would see it.
+        yield* sql`UPDATE collaborators SET default_access = 'write_full' WHERE id = ${bob}`;
+
+        expect(yield* auth.listPairingLinks()).toEqual([]);
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 
@@ -658,7 +687,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* auth.collaboratorsAdmitted).toBe(true);
 
         failNextCollaboratorRevoke.failing = true;
-        yield* Effect.exit(auth.signOutCollaborators([bob]));
+        yield* Effect.exit(auth.signOutCollaborators);
         expect(yield* repository.signOutPending).toBe(true);
         expect(yield* auth.collaboratorsAdmitted).toBe(false);
 
@@ -671,7 +700,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             ._tag,
         ).toBe("ServerAuthInvalidCredentialError");
 
-        yield* restarted.signOutCollaborators([bob]);
+        yield* restarted.signOutCollaborators;
         expect(yield* repository.signOutPending).toBe(false);
         const restartedAgain = yield* EnvironmentAuth.make;
         expect(yield* restartedAgain.collaboratorsAdmitted).toBe(true);
@@ -688,7 +717,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         yield* settings.updateSettings({ collaboratorSharingEnabled: true });
         yield* addBob();
         // As turning sharing on does for the defaults it found off.
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         yield* writeFileStringAtomically({
           filePath: config.settingsPath,
           contents: `{ "collaboratorSharingEnabled": false }`,
@@ -726,7 +755,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const sql = yield* SqlClient.SqlClient;
         yield* settings.updateSettings({ collaboratorSharingEnabled: true });
         yield* addBob();
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
         const session = yield* auth.createBrowserSession(
           link.credential,
@@ -759,7 +788,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         ).toBe("ServerAuthInvalidCredentialError");
 
         yield* sql`DROP TRIGGER refuse_sign_out_pending`;
-        yield* auth.signOutCollaborators([bob]);
+        yield* auth.signOutCollaborators;
         expect(yield* auth.collaboratorsAdmitted).toBe(true);
         expect(
           (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
@@ -774,7 +803,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const config = yield* ServerConfig.ServerConfig;
         const repository = yield* Collaborators.CollaboratorRepository;
         yield* settings.updateSettings({ collaboratorSharingEnabled: true });
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         yield* writeFileStringAtomically({
           filePath: config.settingsPath,
           contents: `{ "collaboratorSharingEnabled": false }`,
@@ -794,7 +823,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // marker is stored, just before it clears the row.
         aroundNextPendingWrite.hook = (write) =>
           write.pipe(Effect.andThen(Deferred.succeed(storeOwed, undefined)));
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         yield* Fiber.join(reload);
 
         expect(yield* auth.collaboratorSignOutPending).toBe(false);
@@ -809,7 +838,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const config = yield* ServerConfig.ServerConfig;
         const repository = yield* Collaborators.CollaboratorRepository;
         yield* settings.updateSettings({ collaboratorSharingEnabled: true });
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
 
         // Once the sign-out has stored its own marker, a reload sees a newer turn-off and stores it.
         yield* writeFileStringAtomically({
@@ -820,11 +849,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           settings.updateSettings({}, () => Effect.fail("reload only" as const)),
         ).pipe(Effect.orDie, Effect.asVoid);
         aroundNextPendingWrite.hook = (write) => write.pipe(Effect.andThen(reload));
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
 
         expect(yield* repository.signOutPending).toBe(true);
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
-        yield* auth.signOutCollaborators([]);
+        yield* auth.signOutCollaborators;
         expect(yield* repository.signOutPending).toBe(false);
       }).pipe(Effect.provide(layerEnvironmentAuthOverSettingsInMemory)),
     );

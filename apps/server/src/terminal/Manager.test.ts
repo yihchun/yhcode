@@ -1712,6 +1712,380 @@ it.layer(
     }),
   );
 
+  it.effect("closes a cancelled open's shell past a subscriber stalled on its start", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const returned = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "started"
+          ? Deferred.succeed(starting, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(Deferred.succeed(returned, undefined)),
+            )
+          : Effect.void,
+      );
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true]);
+      // Once the stalled subscriber returns, the closed shell is not announced as started.
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(returned);
+      expect(heard).toEqual(["closed"]);
+    }),
+  );
+
+  it.effect("never shows a stream a cancelled open's shell as running after its close", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput());
+      const held = { armed: false };
+      const authorizing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const authorized = yield* Deferred.make<void>();
+      const events: Array<TerminalAttachStreamEvent["type"]> = [];
+      const reclosed = yield* Deferred.make<void>();
+      yield* manager.observeStream(
+        target,
+        (event) =>
+          Effect.sync(() => events.push(event.type)).pipe(
+            Effect.andThen(() =>
+              events.filter((type) => type === "closed").length === 2
+                ? Deferred.succeed(reclosed, undefined)
+                : Effect.void,
+            ),
+          ),
+        undefined,
+        () => {
+          if (!held.armed) return Effect.void;
+          held.armed = false;
+          return Deferred.succeed(authorizing, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.ensuring(Deferred.succeed(authorized, undefined)),
+          );
+        },
+      );
+      yield* manager.close(target);
+
+      held.armed = true;
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(authorizing);
+      yield* Fiber.interrupt(cancelled);
+      yield* Deferred.await(reclosed);
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(authorized);
+
+      expect(events).toEqual(["snapshot", "closed", "closed"]);
+    }),
+  );
+
+  it.effect("keeps a reopened shell's stream when a cancelled open's start is refused late", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput());
+      const held = { armed: false };
+      const authorizing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const authorized = yield* Deferred.make<void>();
+      const events: Array<readonly [TerminalAttachStreamEvent["type"], boolean]> = [];
+      const closes = { count: 0 };
+      const reclosed = yield* Deferred.make<void>();
+      const closedAgain = yield* Deferred.make<void>();
+      yield* manager.observeStream(
+        target,
+        (event, final) =>
+          Effect.sync(() => events.push([event.type, final === true])).pipe(
+            Effect.andThen(() => {
+              if (event.type !== "closed") return Effect.void;
+              closes.count += 1;
+              if (closes.count === 2) return Deferred.succeed(reclosed, undefined);
+              if (closes.count === 3) return Deferred.succeed(closedAgain, undefined);
+              return Effect.void;
+            }),
+          ),
+        undefined,
+        () => {
+          if (!held.armed) return Effect.void;
+          held.armed = false;
+          return Deferred.succeed(authorizing, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(Effect.fail("refused" as const)),
+            Effect.ensuring(Deferred.succeed(authorized, undefined)),
+          );
+        },
+      );
+      yield* manager.close(target);
+
+      held.armed = true;
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(authorizing);
+      yield* Fiber.interrupt(cancelled);
+      yield* Deferred.await(reclosed);
+      yield* manager.open(openInput());
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(authorized);
+
+      expect(events).toEqual([
+        ["snapshot", false],
+        ["closed", false],
+        ["closed", false],
+        ["snapshot", false],
+      ]);
+      yield* manager.close(target);
+      yield* Deferred.await(closedAgain);
+    }),
+  );
+
+  it.effect("tells a stream a restarted shell closed though it never heard that start", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ env: { RUN: "1" } }));
+      const restarting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let starts = 0;
+      yield* manager.subscribe((event) =>
+        event.type === "started" && ++starts === 1
+          ? Deferred.succeed(restarting, undefined).pipe(Effect.andThen(Deferred.await(release)))
+          : Effect.void,
+      );
+      const events: Array<TerminalAttachStreamEvent["type"]> = [];
+      const closed = yield* Deferred.make<void>();
+      yield* manager.observeStream(target, (event) =>
+        Effect.sync(() => events.push(event.type)).pipe(
+          Effect.andThen(() =>
+            event.type === "closed" ? Deferred.succeed(closed, undefined) : Effect.void,
+          ),
+        ),
+      );
+
+      const cancelled = yield* manager
+        .open(openInput({ env: { RUN: "2" } }), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(restarting);
+      yield* Fiber.interrupt(cancelled);
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(closed);
+
+      expect(events).toEqual(["snapshot", "closed"]);
+    }),
+  );
+
+  it.effect("drains a surviving shell past a subscriber that left while stalled on its start", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const leave = yield* manager.subscribe((event) =>
+        event.type === "started"
+          ? Deferred.succeed(starting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      );
+      const output = yield* Deferred.make<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "output"
+          ? Deferred.succeed(output, event.data).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      const opening = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      yield* Fiber.interrupt(opening);
+      leave();
+
+      ptyAdapter.processes[0]!.emitData("still here\n");
+      expect(yield* Deferred.await(output)).toBe("still here\n");
+    }),
+  );
+
+  it.effect("stops waiting for one of a listener's two subscriptions once it leaves", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const starting = yield* Deferred.make<void>();
+      const starts = { count: 0 };
+      const listener = (event: TerminalEvent) =>
+        event.type === "started" && ++starts.count === 1
+          ? Deferred.succeed(starting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void;
+      const leave = yield* manager.subscribe(listener);
+      yield* manager.subscribe(listener);
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const opening = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+      yield* Deferred.await(starting);
+      leave();
+      yield* Fiber.join(opening);
+
+      expect(heard).toContain("started");
+      expect(starts.count).toBe(2);
+    }),
+  );
+
+  it.effect("closes a cancelled open's failed start past a subscriber stalled on its error", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const failing = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "error"
+          ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      );
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(failing);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(yield* manager.listMetadata).toEqual([]);
+    }),
+  );
+
+  it.effect("never tells a reopened terminal's subscribers a closed start's delayed error", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const failing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "error"
+          ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Deferred.await(release)))
+          : Effect.void,
+      );
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(failing);
+      yield* Fiber.interrupt(cancelled);
+      yield* manager.open(openInput());
+      yield* Deferred.succeed(release, undefined);
+
+      expect(heard.filter((type) => type !== "activity")).toEqual(["closed", "started"]);
+    }),
+  );
+
+  it.effect("tells subscribers a failed start's error though it was evicted at once", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const heard: Array<TerminalEvent["type"]> = [];
+      yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+      yield* Effect.exit(manager.open(openInput()));
+
+      expect(heard).toContain("error");
+    }),
+  );
+
+  it.effect.each([
+    "reopened and closed",
+    "closed",
+    "closed with its thread",
+    "deleted with its thread",
+  ] as const)(
+    "never tells subscribers an evicted failed start's delayed error once its terminal is %s",
+    (sequel) =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+        ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+        const failing = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        yield* manager.subscribe((event) =>
+          event.type === "error"
+            ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void,
+        );
+        const heard: Array<TerminalEvent["type"]> = [];
+        yield* manager.subscribe((event) => Effect.sync(() => heard.push(event.type)));
+        const failed = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+        yield* Deferred.await(failing);
+        yield* Fiber.interrupt(failed);
+        expect(yield* manager.listMetadata).toEqual([]);
+        if (sequel === "reopened and closed") yield* manager.open(openInput());
+        yield* manager.close(
+          sequel === "closed with its thread"
+            ? { threadId: "thread-1" }
+            : sequel === "deleted with its thread"
+              ? { threadId: "thread-1", deleteHistory: true }
+              : { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID },
+        );
+        yield* Deferred.succeed(release, undefined);
+
+        expect(heard.filter((type) => type !== "activity")).toEqual(
+          sequel === "reopened and closed" ? ["started", "closed"] : [],
+        );
+      }),
+  );
+
+  it.effect.each([
+    { verdict: "allowed", close: "closed" },
+    { verdict: "allowed", close: "deleted with authorization" },
+    { verdict: "refused", close: "closed" },
+    { verdict: "refused", close: "deleted with authorization" },
+  ] as const)(
+    "keeps an evicted failed start's error $verdict late from a stream once its thread is $close",
+    ({ verdict, close }) =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });
+        const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+        const held = { armed: false };
+        const authorizing = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        // Whatever the stream hears next ends the test: the reopened shell, or the stale start.
+        const heardNext = yield* Deferred.make<void>();
+        const events: Array<readonly [TerminalAttachStreamEvent["type"], boolean]> = [];
+        yield* manager.open(openInput());
+        yield* manager.observeStream(
+          target,
+          (event, final) =>
+            Effect.sync(() => events.push([event.type, final === true])).pipe(
+              Effect.andThen(() =>
+                events.length > 2 ? Deferred.succeed(heardNext, undefined) : Effect.void,
+              ),
+            ),
+          undefined,
+          () => {
+            if (!held.armed) return Effect.void;
+            held.armed = false;
+            return Deferred.succeed(authorizing, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(verdict === "allowed" ? Effect.void : Effect.fail("refused" as const)),
+            );
+          },
+        );
+        yield* manager.close(target);
+        ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+        held.armed = true;
+        const failed = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+        yield* Deferred.await(authorizing);
+        yield* Fiber.interrupt(failed);
+        expect(yield* manager.listMetadata).toEqual([]);
+        yield* close === "closed"
+          ? manager.close({ threadId: "thread-1" })
+          : manager.close({ threadId: "thread-1", deleteHistory: true }, () => Effect.void);
+        yield* Deferred.succeed(release, undefined);
+        yield* manager.open(openInput());
+        yield* Deferred.await(heardNext);
+        expect(events).toEqual([
+          ["snapshot", false],
+          ["closed", false],
+          ["snapshot", false],
+        ]);
+      }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>
@@ -1740,6 +2114,94 @@ it.layer(
 
         expect(yield* Deferred.isDone(closed)).toBe(true);
       }),
+  );
+
+  it.effect("settles a thread without waiting on a subscriber that never returns", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 60_000,
+        subprocessInspector: () =>
+          Effect.succeed({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+      });
+      yield* manager.open(openInput({ terminalId: "action", stopOnSettle: true }));
+      yield* manager.open(openInput({ terminalId: "idle" }));
+      yield* manager.subscribe((event) => (event.type === "closed" ? Effect.never : Effect.void));
+      const closed = new Set<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "closed" ? Effect.sync(() => closed.add(event.terminalId)) : Effect.void,
+      );
+
+      yield* manager.closeOnSettle({ threadId: "thread-1" });
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, true]);
+      expect([...closed].toSorted()).toEqual(["action", "idle"]);
+    }),
+  );
+
+  it.effect("a cancelled open leaves a terminal it did not start running", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      yield* manager.open(openInput());
+      const authorizing = yield* Deferred.make<void>();
+      const cancelled = yield* manager
+        .open(openInput(), {
+          closeOnInterrupt: true,
+          authorize: () =>
+            Deferred.succeed(authorizing, undefined).pipe(Effect.andThen(Effect.never)),
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(authorizing);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([false]);
+      expect((yield* manager.listMetadata).map(({ status }) => status)).toEqual(["running"]);
+    }),
+  );
+
+  it.effect("closes an idle terminal on its own check, not after another terminal's", () =>
+    Effect.gen(function* () {
+      const ptyAdapter = new FakePtyAdapter();
+      // A shell can start a command without input or output, which only its own check sees: here
+      // the first starts one, if it is still open, while the second is checked.
+      let commandStarted = false;
+      const { manager } = yield* createManager(5, {
+        ptyAdapter,
+        subprocessPollIntervalMs: 60_000,
+        subprocessInspector: (pid) =>
+          Effect.sync(() => {
+            const [first, second] = ptyAdapter.processes;
+            if (pid === second!.pid && !first!.killed) commandStarted = true;
+            return { hasRunningSubprocess: false, childCommand: null, processIds: [] };
+          }),
+      });
+      yield* manager.open(openInput({ terminalId: "first" }));
+      yield* manager.open(openInput({ terminalId: "second" }));
+
+      yield* manager.closeIdle({ threadId: "thread-1" });
+
+      expect(commandStarted && ptyAdapter.processes[0]!.killed).toBe(false);
+    }),
+  );
+
+  it.effect("reads the process table again for each idle terminal it checks", () =>
+    Effect.gen(function* () {
+      const ptyAdapter = new FakePtyAdapter();
+      // The second shell starts a command, without input or output, once the first has closed.
+      const { manager } = yield* createManager(5, {
+        ptyAdapter,
+        subprocessPollIntervalMs: 60_000,
+        processTable: Effect.sync(() => {
+          const [first, second] = ptyAdapter.processes;
+          return first?.killed && second ? [{ pid: 4242, ppid: second.pid, name: "node" }] : [];
+        }),
+      });
+      yield* manager.open(openInput({ terminalId: "first" }));
+      yield* manager.open(openInput({ terminalId: "second" }));
+
+      yield* manager.closeIdle({ threadId: "thread-1" });
+
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, false]);
+    }),
   );
 
   it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>

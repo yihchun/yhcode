@@ -17,7 +17,7 @@ Share single threads with teammates who connect to your machine with their own T
 
 For agents on their machine, choose **Invite → Peer Link code…** instead. Both machines need **Settings → Labs → Linked environments**. Their agents then reach only the threads you share, at the lower of the code's level and each share's.
 
-On a CLI host: `yhcode auth collaborator create "<name>" --access read`, then `yhcode pair --collaborator <id>` (add `--read-only` for a read-only link).
+On a CLI host: `yhcode auth collaborator create "<name>" --access read`, then `yhcode pair --collaborator <id>` (add `--read-only` for a read-only link). Creating a collaborator turns collaborator sharing on if it is off, and says so. Sharing stays on even if the collaborator is then refused, for example because another one already has that name.
 
 ## Share a thread
 

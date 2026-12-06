@@ -219,5 +219,20 @@ it.layer(collaboratorRepositoryLayer.pipe(Layer.provideMerge(Sqlite.layerMemory)
         ]);
       }),
     );
+
+    it.effect("fails to list active ids when a stored id is not canonical", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const repository = yield* CollaboratorRepository;
+        yield* sql`
+          INSERT INTO collaborators (id, name, initials, default_access, created_at, updated_at)
+          VALUES (' collab:padded ', 'Padded', 'P', 'read', ${at(1)}, ${at(1)})
+        `;
+
+        const result = yield* Effect.exit(repository.activeIds);
+
+        assert.isTrue(result._tag === "Failure");
+      }),
+    );
   },
 );

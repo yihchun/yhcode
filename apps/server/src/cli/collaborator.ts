@@ -1,11 +1,15 @@
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthSettingsWriteScope,
   type Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
   CollaboratorInitials,
   CollaboratorName,
+  EnvironmentHttpBadRequestError,
+  EnvironmentInternalError,
   RuntimeMode,
   ThreadId,
   type ThreadSharesResult,
@@ -18,6 +22,7 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -40,10 +45,16 @@ export class CollaboratorServerNotRunningError extends Schema.TaggedError<Collab
 
 const encodeJson = Schema.encodeSync(fromJsonStringPretty(Schema.Unknown));
 
+const isBadRequest = Schema.is(EnvironmentHttpBadRequestError);
+const isInternalError = Schema.is(EnvironmentInternalError);
+
+export const SHARING_TURNED_ON_NOTE = "Collaborator sharing was off on this host; turned it on.";
+
 /** Runs `run` against the running server as a short-lived owner session. */
 const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(function* <A, E, R>(
   flags: CliAuthLocationFlags & { readonly json: boolean },
   run: (client: RunningServer.ServerClient) => Effect.Effect<A, E, R>,
+  extraScopes: ReadonlyArray<AuthEnvironmentScope> = [],
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
@@ -55,8 +66,21 @@ const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(functi
     const client = yield* RunningServer.serverClient(running.value.origin, [
       AuthAccessReadScope,
       AuthAccessWriteScope,
+      ...extraScopes,
     ]);
-    return yield* run(client);
+    return yield* run(client).pipe(
+      // The server's reason, such as sharing being managed, on stderr without a stack trace.
+      Effect.catchIf(
+        (error) => isBadRequest(error) || isInternalError(error),
+        (error) =>
+          Effect.fail(
+            new CliError.UserError({
+              cause: error,
+              userMessage: isInternalError(error) ? (error.detail ?? error.message) : error.message,
+            }),
+          ),
+      ),
+    );
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -158,27 +182,37 @@ const createCommand = Command.make("create", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    `Add a collaborator. Pair their device with \`yhcode pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
+    `Add a collaborator, turning collaborator sharing on if it is off. Pair their device with \`yhcode pair --collaborator <id>\`. ${COLLABORATOR_TRUST_NOTE}`,
   ),
   Command.withHandler((flags) =>
-    withRunningServer(flags, (client) =>
-      client.collaborators
-        .create({
-          headers: {},
-          payload: {
-            name: flags.name,
-            defaultAccess: flags.access,
-            ...(Option.isSome(flags.initials) ? { initials: flags.initials.value } : {}),
-            ...(Option.isSome(flags.runtimeModeCeiling)
-              ? { runtimeModeCeiling: flags.runtimeModeCeiling.value }
-              : {}),
-          },
-        })
-        .pipe(
-          Effect.flatMap(({ collaborator }) =>
-            Console.log(flags.json ? encodeJson(collaborator) : formatCollaborator(collaborator)),
+    withRunningServer(
+      flags,
+      (client) =>
+        client.collaborators
+          .create({
+            headers: {},
+            payload: {
+              enableSharing: true,
+              name: flags.name,
+              defaultAccess: flags.access,
+              ...(Option.isSome(flags.initials) ? { initials: flags.initials.value } : {}),
+              ...(Option.isSome(flags.runtimeModeCeiling)
+                ? { runtimeModeCeiling: flags.runtimeModeCeiling.value }
+                : {}),
+            },
+          })
+          .pipe(
+            Effect.flatMap(({ collaborator, sharingTurnedOn }) =>
+              Effect.gen(function* () {
+                yield* Console.log(
+                  flags.json ? encodeJson(collaborator) : formatCollaborator(collaborator),
+                );
+                // On stderr, so stdout stays one collaborator per line.
+                if (sharingTurnedOn) yield* Console.error(SHARING_TURNED_ON_NOTE);
+              }),
+            ),
           ),
-        ),
+      [AuthSettingsWriteScope],
     ),
   ),
 );

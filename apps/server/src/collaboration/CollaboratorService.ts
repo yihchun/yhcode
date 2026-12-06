@@ -12,6 +12,7 @@ import {
   type ThreadId,
   type ThreadMcpFence,
   type ServerSettings as ServerSettingsValue,
+  ServerSettingsError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -22,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -64,6 +66,26 @@ export const affectsCollaborator =
     }
   };
 
+/** Turning sharing on failed, so nothing was created. */
+export class CollaboratorSharingTurnOnError extends Schema.TaggedError<CollaboratorSharingTurnOnError>()(
+  "CollaboratorSharingTurnOnError",
+  { cause: Schema.Union([ServerSettingsError, CollaboratorError]) },
+) {
+  override get message(): string {
+    return "Could not turn collaborator sharing on, so no collaborator was created.";
+  }
+}
+
+/** Sharing was turned on, as asked, and stays on; then the create itself was refused. */
+export class CollaboratorRefusedAfterSharingOnError extends Schema.TaggedError<CollaboratorRefusedAfterSharingOnError>()(
+  "CollaboratorRefusedAfterSharingOnError",
+  { cause: CollaboratorError },
+) {
+  override get message(): string {
+    return "Collaborator sharing was turned on, but the collaborator was not created.";
+  }
+}
+
 interface Directory {
   readonly collaborators: ReadonlyMap<CollaboratorId, Collaborator>;
   readonly version: number;
@@ -105,7 +127,8 @@ export class CollaboratorService extends Context.Service<
     /**
      * Stores a change of the sharing switch with `write`, one at a time. Turning it off signs
      * everyone out before the next change; turning it on first does if a sign-out is owed or the
-     * switch on disk is off, which `write` hands `beforeWrite` under the settings write lock.
+     * switch on disk is off as the policy applies it, which `write` hands `beforeWrite` under
+     * the settings write lock. Under a policy lock, turning it off signs nobody out.
      */
     readonly setSharingEnabled: <A, E, R>(
       enabled: boolean,
@@ -113,6 +136,15 @@ export class CollaboratorService extends Context.Service<
         beforeWrite: (stored: ServerSettingsValue) => Effect.Effect<void, CollaboratorError>,
       ) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | CollaboratorError, R>;
+    /** Turns sharing on as the Labs switch does, if it is off; true when this call stored it. */
+    readonly turnOnSharing: Effect.Effect<boolean, CollaboratorError | ServerSettingsError>;
+    /** `create`, turning sharing on first; for a CLI-only host with no Labs switch. */
+    readonly createTurningSharingOn: (
+      input: CollaboratorCreateInput,
+    ) => Effect.Effect<
+      { readonly collaborator: Collaborator; readonly sharingTurnedOn: boolean },
+      CollaboratorError | CollaboratorSharingTurnOnError | CollaboratorRefusedAfterSharingOnError
+    >;
     /** The last committed sequence that changed this collaborator's visible set. */
     readonly visibilityWatermark: (
       collaboratorId: CollaboratorId,
@@ -231,6 +263,17 @@ const make = Effect.gen(function* () {
       return { ...current, collaborators, version: Math.max(current.version, version) };
     });
 
+  // Runs uninterruptibly with its commit, so the directory never misses a stored change.
+  const rememberChange = (result: { collaborator: Collaborator; directoryVersion: number }) =>
+    remember(result.collaborator, result.directoryVersion).pipe(
+      Effect.andThen(
+        PubSub.publish(changesPubSub, {
+          type: "directory.updated",
+          directoryVersion: result.directoryVersion,
+        }),
+      ),
+    );
+
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.collaboratorSharingEnabled),
     Effect.orElseSucceed(() => false),
@@ -240,15 +283,7 @@ const make = Effect.gen(function* () {
    * turning sharing back on means pairing devices again, not adding people again. Until it
    * succeeds, EnvironmentAuth keeps every collaborator out.
    */
-  const signOutAll = Ref.get(directory).pipe(
-    Effect.flatMap((current) =>
-      environmentAuth.signOutCollaborators(
-        [...current.collaborators.values()]
-          .filter((collaborator) => collaborator.revokedAt === undefined)
-          .map((collaborator) => collaborator.id),
-      ),
-    ),
-  );
+  const signOutAll = environmentAuth.signOutCollaborators;
 
   // Owed for a failed sign-out and for every turn-off the settings saw, even one a later hand
   // edit hid, until a sign-out that started after it succeeds.
@@ -299,6 +334,10 @@ const make = Effect.gen(function* () {
   // when the settings could not be read, which may have been on.
   const sharingLock = yield* Semaphore.make(1);
   let sharingSeen = previousSettings?.collaboratorSharingEnabled;
+  // Under a policy lock, turning sharing off is refused or changes nothing that applies, so it
+  // owes no sign-out.
+  const sharingLocked =
+    serverSettings.managedPolicy?.lockedSettings.includes("collaboratorSharingEnabled") === true;
   const setSharingEnabled: CollaboratorService["Service"]["setSharingEnabled"] = (enabled, write) =>
     sharingLock.withPermits(1)(
       Effect.gen(function* () {
@@ -307,6 +346,7 @@ const make = Effect.gen(function* () {
           sharingSeen = true;
           return written;
         }
+        if (sharingLocked) return yield* write(() => Effect.void);
         const written = yield* Effect.uninterruptible(
           markSignOutOwed.pipe(Effect.andThen(Effect.exit(write(() => Effect.void)))),
         );
@@ -324,6 +364,27 @@ const make = Effect.gen(function* () {
         return yield* written;
       }),
     );
+
+  // Decided from the file reloaded under the settings write lock, not the cache, which may not
+  // have seen a hand edit off yet; a sign-out still owed is settled even when it is already on.
+  // Already on, nothing is written: failing `beforeWrite` stores no patch.
+  const alreadyOn = { _tag: "SharingAlreadyOn" } as const;
+  const turnOnSharing = setSharingEnabled(true, (beforeWrite) =>
+    serverSettings
+      .updateSettings({ collaboratorSharingEnabled: true }, (stored) =>
+        beforeWrite(stored).pipe(
+          Effect.andThen(stored.collaboratorSharingEnabled ? Effect.fail(alreadyOn) : Effect.void),
+        ),
+      )
+      .pipe(
+        Effect.as(true),
+        // Widened from `NoInfer`, which `catchTags` cannot narrow.
+        Effect.mapError(
+          (error): CollaboratorError | ServerSettingsError | typeof alreadyOn => error,
+        ),
+        Effect.catchTags({ SharingAlreadyOn: () => Effect.succeed(false) }),
+      ),
+  ).pipe(Effect.withSpan("CollaboratorService.turnOnSharing"));
 
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them. A change may be
@@ -416,46 +477,64 @@ const make = Effect.gen(function* () {
         return yield* new CollaboratorError({ reason: "invalid_initials" });
       }
       const id = CollaboratorId.make(`collab:${yield* random.uuidV4()}`);
-      const result = yield* repository
-        .create({
-          id,
-          name: input.name,
-          initials,
-          defaultAccess: input.defaultAccess,
-          runtimeModeCeiling: input.runtimeModeCeiling,
-          createdAt: DateTime.formatIso(yield* DateTime.now),
-        })
-        .pipe(Effect.catch(persistenceFailed));
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      const result = yield* Effect.uninterruptible(
+        repository
+          .create({
+            id,
+            name: input.name,
+            initials,
+            defaultAccess: input.defaultAccess,
+            runtimeModeCeiling: input.runtimeModeCeiling,
+            createdAt,
+          })
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? rememberChange(result) : Effect.void)),
+          ),
+      );
       if (result.kind === "duplicate_name") {
         return yield* new CollaboratorError({ reason: "duplicate_name" });
       }
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* PubSub.publish(changesPubSub, {
-        type: "directory.updated",
-        directoryVersion: result.directoryVersion,
-      });
       return result.collaborator;
     },
   );
 
+  const createTurningSharingOn: CollaboratorService["Service"]["createTurningSharingOn"] =
+    Effect.fn("CollaboratorService.createTurningSharingOn")(function* (input) {
+      const sharingTurnedOn = yield* turnOnSharing.pipe(
+        Effect.mapError((cause) => new CollaboratorSharingTurnOnError({ cause })),
+      );
+      const collaborator = yield* create(input).pipe(
+        // Turned off again meanwhile: what was turned on no longer is.
+        Effect.mapError((cause) =>
+          sharingTurnedOn && cause.reason !== "disabled"
+            ? new CollaboratorRefusedAfterSharingOnError({ cause })
+            : cause,
+        ),
+      );
+      return { collaborator, sharingTurnedOn };
+    });
+
   const update: CollaboratorService["Service"]["update"] = Effect.fn("CollaboratorService.update")(
     function* (input) {
-      const result = yield* repository
-        .update({
-          id: input.collaboratorId,
-          name: input.name,
-          initials: input.initials,
-          defaultAccess: input.defaultAccess,
-          runtimeModeCeiling: input.runtimeModeCeiling,
-          updatedAt: DateTime.formatIso(yield* DateTime.now),
-        })
-        .pipe(Effect.catch(persistenceFailed));
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const result = yield* Effect.uninterruptible(
+        repository
+          .update({
+            id: input.collaboratorId,
+            name: input.name,
+            initials: input.initials,
+            defaultAccess: input.defaultAccess,
+            runtimeModeCeiling: input.runtimeModeCeiling,
+            updatedAt,
+          })
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? rememberChange(result) : Effect.void)),
+          ),
+      );
       if (result.kind !== "ok") return yield* new CollaboratorError({ reason: result.kind });
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* PubSub.publish(changesPubSub, {
-        type: "directory.updated",
-        directoryVersion: result.directoryVersion,
-      });
       return result.collaborator;
     },
   );
@@ -463,32 +542,43 @@ const make = Effect.gen(function* () {
   const revoke: CollaboratorService["Service"]["revoke"] = Effect.fn("CollaboratorService.revoke")(
     function* (input) {
       const revokedAt = DateTime.formatIso(yield* DateTime.now);
-      const result = yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const revoked = yield* repository.revoke({ id: input.collaboratorId, revokedAt });
-            if (revoked.kind === "ok") {
-              yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
-            }
-            return revoked;
-          }),
-        )
-        .pipe(Effect.catch(persistenceFailed));
+      const forget = (result: { collaborator: Collaborator; directoryVersion: number }) =>
+        remember(result.collaborator, result.directoryVersion).pipe(
+          Effect.andThen(
+            Ref.update(directory, (current) => {
+              const sharesByCollaborator = new Map(current.sharesByCollaborator);
+              sharesByCollaborator.delete(input.collaboratorId);
+              return { ...current, sharesByCollaborator };
+            }),
+          ),
+          Effect.andThen(
+            PubSub.publishAll(changesPubSub, [
+              {
+                type: "collaborator.revoked",
+                collaboratorId: input.collaboratorId,
+                directoryVersion: result.directoryVersion,
+              },
+              { type: "directory.updated", directoryVersion: result.directoryVersion },
+            ]),
+          ),
+        );
+      const result = yield* Effect.uninterruptible(
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const revoked = yield* repository.revoke({ id: input.collaboratorId, revokedAt });
+              if (revoked.kind === "ok") {
+                yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
+              }
+              return revoked;
+            }),
+          )
+          .pipe(
+            Effect.catch(persistenceFailed),
+            Effect.tap((result) => (result.kind === "ok" ? forget(result) : Effect.void)),
+          ),
+      );
       if (result.kind === "not_found") return yield* new CollaboratorError({ reason: "not_found" });
-      yield* remember(result.collaborator, result.directoryVersion);
-      yield* Ref.update(directory, (current) => {
-        const sharesByCollaborator = new Map(current.sharesByCollaborator);
-        sharesByCollaborator.delete(input.collaboratorId);
-        return { ...current, sharesByCollaborator };
-      });
-      yield* PubSub.publishAll(changesPubSub, [
-        {
-          type: "collaborator.revoked",
-          collaboratorId: input.collaboratorId,
-          directoryVersion: result.directoryVersion,
-        },
-        { type: "directory.updated", directoryVersion: result.directoryVersion },
-      ]);
       return result.collaborator;
     },
   );
@@ -579,6 +669,8 @@ const make = Effect.gen(function* () {
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
     admitsCollaborators: environmentAuth.collaboratorsAdmitted,
     setSharingEnabled,
+    turnOnSharing,
+    createTurningSharingOn,
     visibilityWatermark: Effect.fn("CollaboratorService.visibilityWatermark")(
       (collaboratorId: CollaboratorId) =>
         repository.visibilityWatermark(collaboratorId).pipe(Effect.catch(persistenceFailed)),

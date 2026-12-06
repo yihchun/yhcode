@@ -385,9 +385,9 @@ export class ServerSettingsService extends Context.Service<
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /**
-     * `beforeWrite` runs under the write lock on the settings just read from disk, before the
-     * patch applies; if it fails, the patch is not stored (reading may already have saved a
-     * migration of a legacy file).
+     * `beforeWrite` runs under the write lock on the settings just read from disk, with managed
+     * policy locks applied, before the patch applies; if it fails, the patch is not stored
+     * (reading may already have saved a migration of a legacy file).
      */
     readonly updateSettings: <E = never>(
       patch: ServerSettingsPatch,
@@ -1237,7 +1237,10 @@ const make = Effect.gen(function* () {
   const settingsCache = yield* Cache.makeWith(
     (_key: typeof cacheKey) =>
       loadSettingsFromDisk.pipe(
-        Effect.tap(({ settings }) => Effect.sync(() => sharingDisables.observe(settings))),
+        // As the policy lets it take effect: a stored `false` under a lock on is not a turn-off.
+        Effect.tap(({ settings }) =>
+          Effect.sync(() => sharingDisables.observe(managed.applyLocks(settings))),
+        ),
       ),
     {
       capacity: 1,
@@ -1580,7 +1583,7 @@ const make = Effect.gen(function* () {
             cause: parseFailure.value,
           });
         }
-        if (beforeWrite) yield* beforeWrite(current);
+        if (beforeWrite) yield* beforeWrite(managed.applyLocks(current));
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(
@@ -1639,7 +1642,7 @@ const make = Effect.gen(function* () {
               settings: next,
               parseFailure: Option.none(),
             });
-            sharingDisables.observe(next);
+            sharingDisables.observe(managed.applyLocks(next));
             materialized = { source: next, value: toEffective(materializedExit.value) };
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),

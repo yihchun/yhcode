@@ -2200,6 +2200,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
   // Keep close markers in memory so unknown IDs recover after a server restart.
   const closedSessionKeys = new Set<string>();
+  // Per terminal, the failed start whose error may still be told, held only while it is: a close
+  // or a new session there withdraws it; eviction, which tells listeners nothing, does not.
+  const pendingStartErrors = new Map<
+    string,
+    { readonly threadId: string; readonly generation: number }
+  >();
   // Evicted sessions whose history may still be saved, until it has been.
   const drainingEvicted = new Map<string, TerminalSessionState>();
   const reservedSessions = new Set<TerminalSessionState>();
@@ -2211,8 +2217,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     event: TerminalEvent,
     generation: number | null,
     launch?: LaunchLocation | null,
+    current?: () => boolean,
   ) => Effect.Effect<void>;
   const terminalEventListeners = new Set<LocatedListener>();
+  // Done once the listener unsubscribes, so a callback it left stalled holds up no later event.
+  const listenerRemoved = new WeakMap<LocatedListener, Deferred.Deferred<void>>();
   const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
@@ -2314,6 +2323,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       event: TerminalEvent,
       generation: number | null,
       launch?: LaunchLocation | null,
+      /** Checked before each listener: an event a slow listener held up is dropped once stale. */
+      current?: () => boolean,
     ) {
       if (shouldPublishTerminalMetadataEvent(event)) {
         enqueueMetadataChange({
@@ -2325,8 +2336,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // A copy: a slow listener ahead must not hand this event to one added meanwhile, e.g. by a
       // reopen, as iterating the live set would.
       for (const listener of Array.from(terminalEventListeners)) {
-        if (!terminalEventListeners.has(listener)) continue;
-        yield* listener(event, generation, launch).pipe(Effect.ignoreCause({ log: true }));
+        if (!terminalEventListeners.has(listener) || current?.() === false) continue;
+        const delivered = listener(event, generation, launch, current).pipe(
+          Effect.ignoreCause({ log: true }),
+        );
+        const removed = listenerRemoved.get(listener);
+        // Output is frequent and its listeners return at once, so it is awaited in place.
+        if (event.type === "output" || removed === undefined) {
+          yield* delivered;
+          continue;
+        }
+        // Not interrupted once its listener leaves, which a callback may do itself before it
+        // finishes; only no longer waited for.
+        const delivering = yield* Effect.forkIn(delivered, workerScope, { startImmediately: true });
+        yield* Effect.raceFirst(Fiber.await(delivering), Deferred.await(removed));
       }
     });
 
@@ -3600,28 +3623,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               }
             }
 
-            yield* publishEvent(
-              {
-                type: eventType,
-                threadId: session.threadId,
-                terminalId: session.terminalId,
-                sequence: eventStamp.sequence,
-                snapshot: snapshot(session),
-              },
-              generation,
-              session.launch,
+            const started: TerminalEvent = {
+              type: eventType,
+              threadId: session.threadId,
+              terminalId: session.terminalId,
+              sequence: eventStamp.sequence,
+              snapshot: snapshot(session),
+            };
+            // On its own fiber, for the caller to await: a stalled subscriber must not keep a
+            // cancelled open from closing this shell, and a shell closed meanwhile is not
+            // announced as started to subscribers still waiting to hear it.
+            return yield* Effect.forkIn(
+              Effect.gen(function* () {
+                yield* publishEvent(
+                  started,
+                  generation,
+                  session.launch,
+                  () => session.process === spawnResult.process,
+                );
+                // Publish startup before draining any events replayed during subscription.
+                eventsActivated = true;
+                if (session.processEventDrainRunning)
+                  runFork(drainProcessEvents(session, processPid, generation));
+              }),
+              workerScope,
+              { startImmediately: true },
             );
-            // Publish startup before draining any events replayed during subscription.
-            eventsActivated = true;
-            if (session.processEventDrainRunning)
-              runFork(drainProcessEvents(session, processPid, generation));
           }),
         ),
       ),
     );
 
     if (startResult._tag === "Success") {
-      return;
+      return startResult.success;
     }
 
     {
@@ -3631,7 +3665,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* startKillEscalation(ptyProcess, session.threadId, session.terminalId);
       }
 
+      const generation = session.generation;
+      const key = toSessionKey(session.threadId, session.terminalId);
       yield* modifyManagerState((state) => {
+        if (state.sessions.get(key) === session) {
+          pendingStartErrors.set(key, { threadId: session.threadId, generation });
+        }
         cleanupProcessHandles(session);
         session.status = "error";
         session.startupError = message;
@@ -3652,23 +3691,40 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       yield* evictInactiveSessionsIfNeeded();
 
-      yield* publishEvent(
-        {
-          type: "error",
-          threadId: session.threadId,
-          terminalId: session.terminalId,
-          sequence: session.eventSequence,
-          message,
-        },
-        session.generation,
-        session.launch,
-      );
       yield* Effect.logError("failed to start terminal", {
         threadId: session.threadId,
         terminalId: session.terminalId,
         cause: error,
         ...(startedShell ? { shell: startedShell } : {}),
       });
+      // On its own fiber, for the caller to await, as a start's is; not once closed, restarted or
+      // reopened. Still once evicted: no `closed` told its listeners how it ended.
+      const current = () =>
+        pendingStartErrors.get(key)?.generation === generation && session.generation === generation;
+      return yield* Effect.forkIn(
+        publishEvent(
+          {
+            type: "error",
+            threadId: session.threadId,
+            terminalId: session.terminalId,
+            sequence: session.eventSequence,
+            message,
+          },
+          generation,
+          session.launch,
+          current,
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (pendingStartErrors.get(key)?.generation === generation) {
+                pendingStartErrors.delete(key);
+              }
+            }),
+          ),
+        ),
+        workerScope,
+        { startImmediately: true },
+      );
     }
   }, Effect.uninterruptible);
 
@@ -3702,7 +3758,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const removed = yield* modifyManagerState((state) => {
       closedSessionKeys.add(key);
-      if (!state.sessions.has(key)) {
+      pendingStartErrors.delete(key);
+      const live = state.sessions.get(key);
+      if (live === undefined) {
         return [false, state] as const;
       }
       const sessions = new Map(state.sessions);
@@ -4054,10 +4112,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
-      yield* modifyManagerState((state) => {
+      const announcing = yield* modifyManagerState((state) => {
         const sessions = new Map(state.sessions);
         sessions.set(sessionKey, createdSession);
         closedSessionKeys.delete(sessionKey);
+        pendingStartErrors.delete(sessionKey);
         return [undefined, { ...state, sessions }] as const;
       }).pipe(
         Effect.andThen(() =>
@@ -4074,6 +4133,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         Effect.uninterruptible,
       );
+      // Awaited, not joined: closing the worker scope must not interrupt the caller.
+      if (announcing) yield* Fiber.await(announcing);
       // Starting drops a launch whose folder was replaced meanwhile; the caller may not see it then.
       if (authorize !== undefined) yield* authorize([session.launch]);
       return session;
@@ -4151,7 +4212,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     if (!liveSession.process) {
-      yield* startSession(
+      const announcing = yield* startSession(
         liveSession,
         {
           cwd: input.cwd,
@@ -4161,6 +4222,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         },
         "started",
       );
+      if (announcing) yield* Fiber.await(announcing);
       if (authorize !== undefined) yield* authorize([liveSession.launch]);
       return liveSession;
     }
@@ -4185,24 +4247,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const open: TerminalManager["Service"]["open"] = (input, options) =>
-    withThreadLock(
+  const open: TerminalManager["Service"]["open"] = (input, options) => {
+    const opening = resolveLaunchInputEnvironment(input).pipe(
+      Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
+    );
+    if (!options?.closeOnInterrupt) return withThreadLock(input.threadId, opening);
+    const generation = getSession(input.threadId, input.terminalId).pipe(
+      Effect.map((session) => (Option.isSome(session) ? session.value.generation : null)),
+    );
+    return withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
-        options?.closeOnInterrupt
-          ? Effect.onInterrupt(() =>
-              // Not awaited: a stalled subscriber must not hold up the interrupted open.
-              closeSessionUnannounced(input.threadId, input.terminalId, false).pipe(
-                Effect.flatMap((closed) =>
-                  closed === null ? Effect.void : startCloseAnnouncements([closed]),
-                ),
-                Effect.ignore,
-              ),
-            )
-          : (effect) => effect,
+      Effect.flatMap(generation, (before) =>
+        opening.pipe(
+          // Only a shell this open started: under the lock, no other open can start one.
+          Effect.onInterrupt(() =>
+            Effect.flatMap(generation, (current) =>
+              current === null || current === before
+                ? Effect.void
+                : // Not awaited: a stalled subscriber must not hold up the interrupted open.
+                  closeSessionUnannounced(input.threadId, input.terminalId, false).pipe(
+                    Effect.flatMap((closed) =>
+                      closed === null ? Effect.void : startCloseAnnouncements([closed]),
+                    ),
+                  ),
+            ).pipe(Effect.ignore),
+          ),
+        ),
       ),
     );
+  };
 
   const getShell = Effect.fn("terminal.getShell")(function* (input: TerminalObserveInput) {
     const session = yield* requireSession(input.threadId, input.terminalId);
@@ -4306,9 +4379,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const subscribe = (listener: LocatedListener, registerCleanup?: (stop: () => void) => void) =>
     Effect.sync(() => {
-      terminalEventListeners.add(listener);
+      // Its own entry, so the same function subscribed twice is two subscriptions.
+      const subscription: LocatedListener = (...args) => listener(...args);
+      terminalEventListeners.add(subscription);
+      const removed = Deferred.makeUnsafe<void>();
+      listenerRemoved.set(subscription, removed);
       const stop = () => {
-        terminalEventListeners.delete(listener);
+        terminalEventListeners.delete(subscription);
+        Deferred.doneUnsafe(removed, Effect.void);
       };
       // Transfer ownership before an interrupt can discard the returned handle.
       registerCleanup?.(stop);
@@ -4349,16 +4427,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // feeds the owner; a refusal ends the stream.
     let acceptedLaunch: LaunchLocation | null = null;
     let locatedAt = 0n;
+    // The newest shell start a close was heard for; its start may still be being authorized.
+    let closedThrough: number | null = null;
     // An older shell's close can arrive after a reopen's start when a slow subscriber delays it.
+    // A newer one's is not stale even when its start was never heard.
     const staleClose = (event: TerminalEvent, generation: number | null) =>
-      event.type === "closed" &&
-      accepted !== null &&
-      generation !== null &&
-      generation !== accepted;
+      event.type === "closed" && accepted !== null && generation !== null && generation < accepted;
     const forward = Effect.fnUntraced(function* (
       event: TerminalEvent,
       generation: number | null,
       launch: LaunchLocation | null | undefined,
+      current: (() => boolean) | undefined,
     ) {
       if (refused || staleClose(event, generation)) return;
       const starts =
@@ -4366,11 +4445,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (!starts && event.type !== "closed" && (generation === null || generation !== accepted)) {
         return;
       }
+      // Closed or superseded, possibly while it was authorized: never shown as running after
+      // that, and its refusal is not the newer shell's to end. A start withdrawn without a
+      // `closed` this stream could hear, e.g. an evicted one's error, says so through `current`.
+      const superseded = () =>
+        starts &&
+        (refused ||
+          current?.() === false ||
+          (generation !== null &&
+            ((closedThrough !== null && generation <= closedThrough) ||
+              (accepted !== null && generation < accepted))));
+      if (superseded()) return;
       if (authorize !== undefined && launch !== undefined) {
         const allowed = yield* authorize([launch]).pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
+        if (superseded()) return;
         if (!allowed) return yield* refuse;
       }
       if (starts) {
@@ -4380,6 +4471,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       } else if (event.type === "closed") {
         // Output still being checked again belongs to the shell that closed.
         accepted = null;
+        if (generation !== null) closedThrough = Math.max(closedThrough ?? generation, generation);
       } else if (authorize !== undefined) {
         const now = clock.monotonicTimeNanosUnsafe();
         if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_NANOS) {
@@ -4399,19 +4491,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     return yield* Effect.gen(function* () {
       const bufferedEvents: Array<
-        readonly [TerminalEvent, number | null, LaunchLocation | null | undefined]
+        readonly [
+          TerminalEvent,
+          number | null,
+          LaunchLocation | null | undefined,
+          (() => boolean) | undefined,
+        ]
       > = [];
       let deliverLive = false;
       let snapshotFloor: number | null = null;
 
       yield* subscribe(
-        (event, generation, launch) => {
+        (event, generation, launch, current) => {
           if (event.threadId !== input.threadId || event.terminalId !== input.terminalId) {
             return Effect.void;
           }
 
           if (!deliverLive) {
-            bufferedEvents.push([event, generation, launch]);
+            bufferedEvents.push([event, generation, launch, current]);
             return Effect.void;
           }
 
@@ -4431,7 +4528,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
           }
 
-          return forward(event, generation, launch);
+          return forward(event, generation, launch, current);
         },
         (cleanup) => {
           unsubscribe = cleanup;
@@ -4453,11 +4550,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : { type: "snapshot", snapshot: initialSnapshot },
       );
 
-      for (const [event, generation, launch] of bufferedEvents) {
+      for (const [event, generation, launch, current] of bufferedEvents) {
         if (initialSnapshot !== null && isDuplicateAttachSnapshotEvent(event, initialSnapshot)) {
           continue;
         }
-        yield* forward(event, generation, launch);
+        yield* forward(event, generation, launch, current);
       }
       // The live listener keeps this closure, so release replayed output.
       bufferedEvents.length = 0;
@@ -5043,14 +5140,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   // Runs whole once allowed: stopped partway, a session kept from being saved stays for a reopen.
   // Announcements start under the lock, before an interruption can land.
+  const closeAnnounced = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
+    Effect.uninterruptible(
+      body.pipe(
+        Effect.flatMap((closed) =>
+          startCloseAnnouncements(closed.filter((entry) => entry !== null)),
+        ),
+      ),
+    );
+
   const closeWhole = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
     Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        const closed = (yield* body).filter((entry) => entry !== null);
-        const announced = yield* startCloseAnnouncements(closed);
+      closeAnnounced(body).pipe(
         // Awaited, not joined: closing the worker scope must not interrupt the caller.
-        yield* restore(Effect.forEach(announced, Fiber.await, { discard: true }));
-      }),
+        Effect.flatMap((announced) =>
+          restore(Effect.forEach(announced, Fiber.await, { discard: true })),
+        ),
+      ),
     );
 
   const close: TerminalManager["Service"]["close"] = (input, authorize) =>
@@ -5145,6 +5251,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* closeWhole(
           Effect.gen(function* () {
             yield* discardEvicted;
+            // Including terminals already evicted, which no live session below closes.
+            for (const [key, pending] of pendingStartErrors) {
+              if (pending.threadId === input.threadId) pendingStartErrors.delete(key);
+            }
             const closed = yield* Effect.forEach(live, (session) =>
               closeSessionUnannounced(
                 input.threadId,
@@ -5178,24 +5288,33 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const marks = new Map(
           running.map((session) => [session.terminalId, terminalActivityMark(session)]),
         );
-        // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
-        const isIdle = (session: (typeof running)[number]) =>
-          terminalActivityMark(session) === marks.get(session.terminalId);
-        const idle = yield* Effect.filter(running, (session) =>
-          inspector(session.pid, session.shell).pipe(
-            Effect.map((result) => !result.hasRunningSubprocess && isIdle(session)),
-          ),
-        );
-        yield* closeWhole(
-          Effect.forEach(idle, (session) =>
-            isIdle(session)
-              ? closeSessionUnannounced(input.threadId, session.terminalId, false)
-              : Effect.succeed(null),
-          ),
+        // Inspected now so commands started after the last poll still protect their terminals,
+        // and again for each terminal: a command started without input or output while another
+        // terminal is checked or closed shows only in a fresh process table.
+        const inspect = (session: TerminalSessionState & { pid: number }) =>
+          acquireSubprocessInspector(
+            platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+          ).pipe(
+            Effect.flatMap(({ inspector }) => Effect.fromResult(inspector)),
+            Effect.flatMap((inspector) => inspector(session.pid, session.shell)),
+          );
+        // Settlement waits on these closes, so a stalled subscriber must not hold them.
+        yield* Effect.forEach(
+          running,
+          (session) =>
+            inspect(session).pipe(
+              Effect.flatMap((result) =>
+                result.hasRunningSubprocess ||
+                terminalActivityMark(session) !== marks.get(session.terminalId)
+                  ? Effect.void
+                  : closeAnnounced(
+                      closeSessionUnannounced(input.threadId, session.terminalId, false).pipe(
+                        Effect.map((closed) => [closed]),
+                      ),
+                    ),
+              ),
+            ),
+          { discard: true },
         );
       }),
     ).pipe(
@@ -5214,7 +5333,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         const sessions = yield* sessionsForThread(input.threadId);
-        yield* closeWhole(
+        // Settlement waits on this, so a stalled subscriber must not hold it.
+        yield* closeAnnounced(
           Effect.forEach(
             sessions.filter((session) => session.stopOnSettle),
             (session) => closeSessionUnannounced(input.threadId, session.terminalId, false),

@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
@@ -623,6 +624,7 @@ const collaboratorField = (row: { readonly collaboratorId: CollaboratorId | null
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
+  const sql = yield* SqlClient.SqlClient;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -1317,12 +1319,16 @@ const make = Effect.gen(function* () {
     const revokedSessionIds = yield* authSessions
       .revokeByCollaborator({ collaboratorId, revokedAt })
       .pipe(Effect.mapError((cause) => new CollaboratorSessionsRevocationError({ cause })));
-    yield* Ref.update(connectedSessionsRef, (current) => {
-      const next = new Map(current);
-      for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
-      return next;
-    });
-    yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
+    // Callers run this inside a sign-out's transaction. A socket woken before the commit would
+    // read the row on another connection, find it live and sleep until expiry; a rollback must
+    // leave the sessions connected.
+    yield* sql.afterCommit(
+      Ref.update(connectedSessionsRef, (current) => {
+        const next = new Map(current);
+        for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
+        return next;
+      }).pipe(Effect.andThen(Effect.forEach(revokedSessionIds, emitRemoved, { discard: true }))),
+    );
     return revokedSessionIds.length;
   });
 
