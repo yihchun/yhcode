@@ -3679,23 +3679,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       yield* evictInactiveSessionsIfNeeded();
 
-      yield* publishEvent(
-        {
-          type: "error",
-          threadId: session.threadId,
-          terminalId: session.terminalId,
-          sequence: session.eventSequence,
-          message,
-        },
-        session.generation,
-        session.launch,
-      );
       yield* Effect.logError("failed to start terminal", {
         threadId: session.threadId,
         terminalId: session.terminalId,
         cause: error,
         ...(startedShell ? { shell: startedShell } : {}),
       });
+      // On its own fiber, for the caller to await, as a start's is; not once closed or restarted.
+      const generation = session.generation;
+      const key = toSessionKey(session.threadId, session.terminalId);
+      return yield* Effect.forkIn(
+        publishEvent(
+          {
+            type: "error",
+            threadId: session.threadId,
+            terminalId: session.terminalId,
+            sequence: session.eventSequence,
+            message,
+          },
+          generation,
+          session.launch,
+          () => session.generation === generation && !closedSessionKeys.has(key),
+        ),
+        workerScope,
+        { startImmediately: true },
+      );
     }
   }, Effect.uninterruptible);
 

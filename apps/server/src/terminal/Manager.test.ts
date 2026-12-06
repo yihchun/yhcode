@@ -1849,6 +1849,26 @@ it.layer(
     }),
   );
 
+  it.effect("closes a cancelled open's failed start past a subscriber stalled on its error", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      ptyAdapter.spawnFailures.push(new Error("forkpty(3) failed."));
+      const failing = yield* Deferred.make<void>();
+      yield* manager.subscribe((event) =>
+        event.type === "error"
+          ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      );
+      const cancelled = yield* manager
+        .open(openInput(), { closeOnInterrupt: true })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(failing);
+      yield* Fiber.interrupt(cancelled);
+
+      expect(yield* manager.listMetadata).toEqual([]);
+    }),
+  );
+
   it.effect.each(["closeOnSettle", "closeIdle"] as const)(
     "%s announces past a subscriber that never returns",
     (method) =>
