@@ -94,7 +94,7 @@ const bob: Collaborator = {
 
 type CreateResponse = { readonly status: number; readonly body: unknown };
 
-/** A stand-in for the running server's create endpoint, recording what each request asked. */
+/** A stand-in for the running server's collaborator endpoints, recording what each request asked. */
 const withCreateServer = <A, E, R>(
   respond: { current: CreateResponse },
   requests: Array<{ readonly body: unknown; readonly scopes: unknown }>,
@@ -103,7 +103,7 @@ const withCreateServer = <A, E, R>(
   Effect.acquireUseRelease(
     Effect.callback<NodeHttp.Server>((resume) => {
       const server = NodeHttp.createServer((request, response) => {
-        if (request.method !== "POST" || request.url !== "/api/collaborators") {
+        if (request.method !== "POST" || !request.url?.startsWith("/api/collaborators")) {
           response.writeHead(404);
           response.end();
           return;
@@ -243,6 +243,10 @@ it.effect("prints why the server refused a create, without a stack trace", () =>
       };
       const [, internalErrors] = yield* runCli([...create, ...location]);
       expect(refusal(internalErrors)).toContain(failedInternally);
+      const revoke = ["auth", "collaborator", "revoke", "collab:bob", ...location];
+      const [, revokeErrors] = yield* runCli(revoke);
+      expect(refusal(revokeErrors)).toContain(failedInternally);
+      expect(refusal(revokeErrors)).not.toContain("    at ");
     }),
   ).pipe(Effect.provide(NodeServices.layer));
 });

@@ -8,6 +8,8 @@ import {
   CollaboratorId,
   CollaboratorInitials,
   CollaboratorName,
+  EnvironmentHttpBadRequestError,
+  EnvironmentInternalError,
   RuntimeMode,
   ThreadId,
   type ThreadSharesResult,
@@ -43,6 +45,9 @@ export class CollaboratorServerNotRunningError extends Schema.TaggedError<Collab
 
 const encodeJson = Schema.encodeSync(fromJsonStringPretty(Schema.Unknown));
 
+const isBadRequest = Schema.is(EnvironmentHttpBadRequestError);
+const isInternalError = Schema.is(EnvironmentInternalError);
+
 export const SHARING_TURNED_ON_NOTE = "Collaborator sharing was off on this host; turned it on.";
 
 /** Runs `run` against the running server as a short-lived owner session. */
@@ -63,7 +68,19 @@ const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(functi
       AuthAccessWriteScope,
       ...extraScopes,
     ]);
-    return yield* run(client);
+    return yield* run(client).pipe(
+      // The server's reason, such as sharing being managed, on stderr without a stack trace.
+      Effect.catchIf(
+        (error) => isBadRequest(error) || isInternalError(error),
+        (error) =>
+          Effect.fail(
+            new CliError.UserError({
+              cause: error,
+              userMessage: isInternalError(error) ? (error.detail ?? error.message) : error.message,
+            }),
+          ),
+      ),
+    );
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -185,18 +202,6 @@ const createCommand = Command.make("create", {
             },
           })
           .pipe(
-            // The server's reason, such as sharing being managed, on stderr without a stack trace.
-            Effect.catchTags({
-              EnvironmentHttpBadRequestError: (error) =>
-                Effect.fail(new CliError.UserError({ cause: error, userMessage: error.message })),
-              EnvironmentInternalError: (error) =>
-                Effect.fail(
-                  new CliError.UserError({
-                    cause: error,
-                    userMessage: error.detail ?? error.message,
-                  }),
-                ),
-            }),
             Effect.flatMap(({ collaborator, sharingTurnedOn }) =>
               Effect.gen(function* () {
                 yield* Console.log(
