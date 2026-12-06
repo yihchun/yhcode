@@ -3570,6 +3570,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         ),
     );
 
+    it.effect(
+      "counts a turn-off of collaborator sharing only as the policy lets it take effect",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const collaborators = yield* Collaborators.make;
+          const disables = service.collaboratorSharingDisables!;
+          yield* fs.writeFileString(config.settingsPath, `{ "collaboratorSharingEnabled": false }`);
+
+          assert.isTrue((yield* service.getSettings).collaboratorSharingEnabled);
+          yield* service.updateSettings({ defaultAutoPull: true });
+          assert.isTrue(yield* disables.settled);
+          assert.isFalse(yield* collaborators.signOutPending);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              settings: { collaboratorSharingEnabled: { value: true, locked: true } },
+            }),
+          ),
+        ),
+    );
+
     it.effect("lays locks over the user's own and per-project values without persisting them", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;

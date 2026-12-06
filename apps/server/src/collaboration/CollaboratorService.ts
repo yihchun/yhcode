@@ -127,7 +127,8 @@ export class CollaboratorService extends Context.Service<
     /**
      * Stores a change of the sharing switch with `write`, one at a time. Turning it off signs
      * everyone out before the next change; turning it on first does if a sign-out is owed or the
-     * switch on disk is off, which `write` hands `beforeWrite` under the settings write lock.
+     * switch on disk is off as the policy applies it, which `write` hands `beforeWrite` under
+     * the settings write lock. Under a policy lock, turning it off signs nobody out.
      */
     readonly setSharingEnabled: <A, E, R>(
       enabled: boolean,
@@ -333,6 +334,10 @@ const make = Effect.gen(function* () {
   // when the settings could not be read, which may have been on.
   const sharingLock = yield* Semaphore.make(1);
   let sharingSeen = previousSettings?.collaboratorSharingEnabled;
+  // Under a policy lock, turning sharing off is refused or changes nothing that applies, so it
+  // owes no sign-out.
+  const sharingLocked =
+    serverSettings.managedPolicy?.lockedSettings.includes("collaboratorSharingEnabled") === true;
   const setSharingEnabled: CollaboratorService["Service"]["setSharingEnabled"] = (enabled, write) =>
     sharingLock.withPermits(1)(
       Effect.gen(function* () {
@@ -341,6 +346,7 @@ const make = Effect.gen(function* () {
           sharingSeen = true;
           return written;
         }
+        if (sharingLocked) return yield* write(() => Effect.void);
         const written = yield* Effect.uninterruptible(
           markSignOutOwed.pipe(Effect.andThen(Effect.exit(write(() => Effect.void)))),
         );

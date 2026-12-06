@@ -13,6 +13,7 @@ import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -232,6 +233,39 @@ const unreadableAtStartLayer = Layer.effect(
   }),
 ).pipe(Layer.provide(settingsLayer(true)));
 
+/** Real settings under a policy locking the sharing switch at `locked`, over a file storing `stored`. */
+const layerSharingLocked = (locked: boolean, stored: boolean) =>
+  CollaboratorService.layer.pipe(
+    Layer.provideMerge(EnvironmentAuth.layer),
+    Layer.provideMerge(ServerSettings.layer),
+    Layer.provide(
+      ManagedPolicy.layerTest({
+        schemaVersion: 1,
+        organization: "Acme",
+        settings: { collaboratorSharingEnabled: { value: locked, locked: true } },
+      }),
+    ),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          const { settingsPath } = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.writeFileString(
+            settingsPath,
+            JSON.stringify({ collaboratorSharingEnabled: stored }),
+          );
+        }),
+      ).pipe(
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-service-" }),
+        ),
+      ),
+    ),
+  );
+
 const metadata = { deviceType: "desktop" as const };
 const thread = ThreadId.make("thread:shared");
 
@@ -280,6 +314,55 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* service.turnOnSharing).toBe(false);
         expect(settingsWrites.value).toBe(writes + 1);
       }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect(
+      "a policy locking sharing on keeps collaborators signed in whatever the file says",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* CollaboratorService.CollaboratorService;
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const labsSwitch = (enabled: boolean) =>
+            service.setSharingEnabled(enabled, (beforeWrite) =>
+              settings.updateSettings({ collaboratorSharingEnabled: enabled }, beforeWrite),
+            );
+          expect(yield* service.admitsCollaborators).toBe(true);
+          const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+          yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+
+          const carol = yield* service.createTurningSharingOn({
+            name: "Carol",
+            defaultAccess: "read",
+          });
+          expect(carol.sharingTurnedOn).toBe(false);
+          yield* labsSwitch(true);
+          const refused = yield* Effect.flip(labsSwitch(false));
+          expect(refused).toMatchObject({ operation: "write-managed-setting" });
+
+          expect(yield* auth.listPairingLinks()).toHaveLength(1);
+          expect(yield* service.admitsCollaborators).toBe(true);
+        }).pipe(Effect.provide(layerSharingLocked(true, false))),
+    );
+
+    it.effect("a policy locking sharing off refuses turning it on, whatever the file says", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const refused = yield* Effect.flip(
+          service.createTurningSharingOn({ name: "Bob", defaultAccess: "read" }),
+        );
+        expect(refused._tag === "CollaboratorSharingTurnOnError" && refused.cause.message).toBe(
+          "collaboratorSharingEnabled is managed by Acme and cannot be changed.",
+        );
+        const labsRefused = yield* Effect.flip(
+          service.setSharingEnabled(true, (beforeWrite) =>
+            settings.updateSettings({ collaboratorSharingEnabled: true }, beforeWrite),
+          ),
+        );
+        expect(labsRefused).toMatchObject({ operation: "write-managed-setting" });
+        expect(yield* service.admitsCollaborators).toBe(false);
+      }).pipe(Effect.provide(layerSharingLocked(false, true))),
     );
 
     it.effect("creating for the CLI says whether sharing was turned on, and stays on", () =>

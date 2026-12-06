@@ -58,7 +58,8 @@ builds on.
   write lock and before the SQLite writer, so a stale store never lands after a clear; a sign-out
   clears the row only if no turn-off was seen since it started. Turning sharing on decides whether
   to sign everyone out from the file it reloads under the settings write lock, not the cached
-  settings. Sessions, socket calls and signed asset and upload URLs all ask the same gate
+  settings. Every one of these decisions reads the switch with managed policy locks applied: a
+  stored `false` under a lock on is not a turn-off. Sessions, socket calls and signed asset and upload URLs all ask the same gate
   (`EnvironmentAuth.collaboratorsAdmitted`), never the setting alone.
 - **Only a revoked collaborator's own credential learns why.** A token whose signature verifies,
   for a collaborator who was revoked or signed out by turning sharing off, is answered with
