@@ -1408,6 +1408,61 @@ it.layer(
       }).pipe(Effect.scoped),
   );
 
+  it.effect("deletes only the closed terminal's histories it listed and authorized", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { manager, ptyAdapter, logsDir } = yield* createManager();
+      const here = yield* fs.realPath(process.cwd());
+      const olderCopy = path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}.log`);
+      // Written once the histories were authorized, as a history from elsewhere moving in.
+      const thenWriteOlderCopy = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === here)
+          ? fs.writeFileString(olderCopy, "elsewhere\n").pipe(Effect.orDie)
+          : Effect.fail("refused" as const);
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      ptyAdapter.processes[0]!.emitData("here\n");
+
+      yield* manager.close(
+        { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, deleteHistory: true },
+        thenWriteOlderCopy,
+      );
+      expect(yield* fs.readDirectory(logsDir)).toEqual([path.basename(olderCopy)]);
+    }),
+  );
+
+  it.effect(
+    "never deletes or records over a history that appears once its reset was authorized",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { manager, ptyAdapter, baseDir, logsDir } = yield* createManager();
+        const here = yield* fs.realPath(process.cwd());
+        const olderCopy = path.join(logsDir, `terminal_${Base64Url.encode("thread-1")}.log`);
+        // Allows everything; once it has seen only the histories here, one from elsewhere moves in.
+        const thenWriteOlderCopy = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+          terminals.every((terminal) => terminal?.cwd === here)
+            ? fs.writeFileString(olderCopy, "elsewhere\n").pipe(Effect.orDie)
+            : Effect.void;
+
+        // Starting over elsewhere.
+        yield* manager.open(openInput({ cwd: process.cwd() }));
+        ptyAdapter.processes[0]!.emitData("here\n");
+        yield* manager.close({ threadId: "thread-1" });
+        yield* manager.open(openInput({ cwd: baseDir }), { authorize: thenWriteOlderCopy });
+        expect(yield* fs.readDirectory(logsDir)).toEqual([path.basename(olderCopy)]);
+        yield* manager.close({ threadId: "thread-1" });
+
+        // Moving a live terminal elsewhere.
+        yield* manager.open(openInput({ cwd: process.cwd() }));
+        ptyAdapter.processes.at(-1)!.emitData("here\n");
+        expect(yield* fs.exists(olderCopy)).toBe(false);
+        yield* manager.open(openInput({ cwd: baseDir }), { authorize: thenWriteOlderCopy });
+        expect(yield* fs.readDirectory(logsDir)).toEqual([path.basename(olderCopy)]);
+      }),
+  );
+
   it.effect(
     "never deletes history written elsewhere for a collaborator, live or starting over",
     () =>

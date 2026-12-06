@@ -2882,12 +2882,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return history;
   });
 
-  /** Whether every copy of the history, and the record of its folder, is gone. */
+  /** Whether every one of these copies of the history, by default all of them, is gone. */
   const deleteHistory = Effect.fn("terminal.deleteHistory")(function* (
     threadId: string,
     terminalId: string,
+    files: ReadonlyArray<string> = historyPaths(threadId, terminalId),
   ) {
-    const removed = yield* Effect.forEach(historyPaths(threadId, terminalId), (filePath) =>
+    const removed = yield* Effect.forEach(files, (filePath) =>
       Effect.gen(function* () {
         if (yield* historyExists(filePath)) {
           yield* fileSystem.remove(filePath, { force: true });
@@ -2909,16 +2910,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   /**
    * Starts `history` over in this folder. The folder is recorded only once every copy of the old
    * history is gone, so a failure leaves that history under its own folder or none, and keeps
-   * this one from being saved until a later restart records its folder.
+   * this one from being saved until a later restart records its folder. Given what a collaborator
+   * may delete, deletes only that, and records nothing while any other copy remains.
    */
   const restartHistoryIn = Effect.fn("terminal.restartHistoryIn")(function* (
     threadId: string,
     terminalId: string,
     record: string | null,
     history: BoundedTerminalHistory,
+    authorized?: ReadonlyArray<string>,
   ) {
+    const cleared =
+      authorized === undefined
+        ? yield* deleteHistory(threadId, terminalId)
+        : (yield* deleteHistory(threadId, terminalId, authorized)) &&
+          (yield* Effect.forEach(historyPaths(threadId, terminalId), (file) =>
+            historyExists(file).pipe(Effect.orElseSucceed(() => true)),
+          )).every((exists) => !exists);
     const recorded =
-      (yield* deleteHistory(threadId, terminalId)) &&
+      cleared &&
       record !== null &&
       (yield* fileSystem.writeFileString(workspaceRecordPath(threadId, terminalId), record).pipe(
         Effect.as(true),
@@ -2982,6 +2992,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const existingHistoryPaths = (threadId: string, terminalId: string) =>
     Effect.filter(historyPaths(threadId, terminalId), (file) =>
       historyExists(file).pipe(Effect.orElseSucceed(() => true)),
+    );
+
+  /** A session's own history files, unless its history is kept from being saved. */
+  const recordedHistoryFiles = (sessions: ReadonlyArray<TerminalSessionState>) =>
+    sessions.flatMap((session) =>
+      unrecordedHistories.has(session.history)
+        ? []
+        : [
+            historyPath(session.threadId, session.terminalId),
+            workspaceRecordPath(session.threadId, session.terminalId),
+          ],
     );
 
   const deleteHistoryFilesForThread = Effect.fn("terminal.deleteHistoryFilesForThread")(function* (
@@ -3851,6 +3872,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
+    // Starting over deletes the history there, which is only as visible as where it was written.
+    // Listed once: only what was authorized is deleted, never what appears after.
+    const authorizeHistoryReset = Effect.fnUntraced(function* (allow: LaunchAuthorization<E>) {
+      const files = yield* existingHistoryPaths(input.threadId, terminalId);
+      const recorded = yield* recordedLaunches(files);
+      if (recorded.length > 0) yield* allow(recorded);
+      return files;
+    });
     // A reopen can await history writes while its session still appears inactive.
     const existing = yield* Effect.acquireRelease(
       modifyManagerState((state) => {
@@ -3888,14 +3917,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         historyByteLimit,
       );
-      if (!replay && authorize !== undefined) {
-        // Starting over deletes the history there, which is only as visible as where it was written.
-        const recordedElsewhere = yield* recordedLaunches(
-          yield* existingHistoryPaths(input.threadId, terminalId),
-        );
-        if (recordedElsewhere.length > 0) yield* authorize(recordedElsewhere);
+      if (!replay) {
+        const authorized =
+          authorize === undefined ? undefined : yield* authorizeHistoryReset(authorize);
+        yield* restartHistoryIn(input.threadId, terminalId, record, history, authorized);
       }
-      if (!replay) yield* restartHistoryIn(input.threadId, terminalId, record, history);
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
       const session: TerminalSessionState = {
@@ -3971,13 +3997,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.cwd !== input.cwd ||
       liveSession.worktreePath !== nextWorktreePath ||
       launchRecord(liveSession.launch) !== launchRecord(launch);
-    if (folderChanged && authorize !== undefined) {
-      // Moving deletes the history on disk, which is only as visible as where it was written.
-      const recorded = yield* recordedLaunches(
-        yield* existingHistoryPaths(input.threadId, terminalId),
-      );
-      if (recorded.length > 0) yield* authorize(recorded);
-    }
+    const authorized =
+      folderChanged && authorize !== undefined
+        ? yield* authorizeHistoryReset(authorize)
+        : undefined;
     if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const launchContextChanged = folderChanged || runtimeEnvChanged;
 
@@ -4000,6 +4023,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               liveSession.terminalId,
               launchRecord(launch),
               liveSession.history,
+              // With its own history, which was just saved there.
+              authorized && [...authorized, ...recordedHistoryFiles([liveSession])],
             );
           }
           liveSession.cwd = input.cwd;
@@ -4908,15 +4933,28 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               )
             : Effect.succeed([]);
         if (input.terminalId) {
+          if (authorize === undefined) {
+            yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
+            return;
+          }
           const found = Option.toArray(yield* getSession(input.threadId, input.terminalId));
-          if (authorize !== undefined) {
-            // A history outlives its session, and is only as visible as where it was written.
-            yield* authorize([
-              ...(yield* locatedLaunches(found)),
-              ...(yield* deleted(existingHistoryPaths(input.threadId, input.terminalId))),
+          // Listed once: only what was authorized is deleted, never what appears after.
+          const historyFiles =
+            input.deleteHistory === true
+              ? yield* existingHistoryPaths(input.threadId, input.terminalId)
+              : [];
+          // A history outlives its session, and is only as visible as where it was written.
+          yield* authorize([
+            ...(yield* locatedLaunches(found)),
+            ...(yield* deleted(Effect.succeed(historyFiles))),
+          ]);
+          yield* closeSession(input.threadId, input.terminalId, false);
+          if (input.deleteHistory) {
+            // With its own history, which closing it may have just saved.
+            yield* deleteHistory(input.threadId, input.terminalId, [
+              ...new Set([...historyFiles, ...recordedHistoryFiles(found)]),
             ]);
           }
-          yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
           return;
         }
 
@@ -4940,10 +4978,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           // A live session's own history, which closing it may have just written.
           yield* deleteHistoryFilesForThread(input.threadId, [
             ...(historyFiles ?? []),
-            ...threadSessions.flatMap((session) => [
-              historyPath(input.threadId, session.terminalId),
-              workspaceRecordPath(input.threadId, session.terminalId),
-            ]),
+            ...(authorize === undefined
+              ? threadSessions.flatMap((session) => [
+                  historyPath(input.threadId, session.terminalId),
+                  workspaceRecordPath(input.threadId, session.terminalId),
+                ])
+              : recordedHistoryFiles(threadSessions)),
           ]);
         }
       }),
