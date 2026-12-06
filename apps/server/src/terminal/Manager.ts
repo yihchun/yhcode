@@ -3299,7 +3299,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       options.ptyAdapter.spawn({
         shell: launch.command,
         ...(launch.args.length > 0 ? { args: [...launch.args] } : {}),
-        cwd: session.cwd,
+        // Where the launch resolved, so a link retargeted since cannot move the shell elsewhere.
+        cwd: session.launch?.cwd ?? session.cwd,
         cols: session.cols,
         rows: session.rows,
         env: spawnEnv,
@@ -3452,6 +3453,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               eventStamp = advanceEventSequence(session);
               return [undefined, state] as const;
             });
+            // Its folder was replaced while the shell was prepared: where it runs is unknown.
+            if (
+              session.launch !== null &&
+              launchRecord(yield* resolveLaunch(session.cwd, session.worktreePath)) !==
+                launchRecord(session.launch)
+            ) {
+              session.launch = null;
+              unrecordedHistories.add(session.history);
+              yield* fileSystem
+                .remove(workspaceRecordPath(session.threadId, session.terminalId), { force: true })
+                .pipe(Effect.ignore);
+            }
 
             yield* publishEvent(
               {

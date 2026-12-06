@@ -197,6 +197,8 @@ it.layer(services, { excludeTestServices: true })("terminal startup retention", 
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-terminal-reopen-" });
+        // Shells start where their folder resolves.
+        const realCwd = yield* fs.realPath(cwd);
         const writing = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const processes: PtyProcess[] = [];
@@ -207,7 +209,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup retention", 
           maxRetainedInactiveSessions: 1,
           ptyAdapter: {
             spawn: ({ shell, cwd: spawnCwd }) =>
-              spawnCwd !== cwd
+              spawnCwd !== realCwd
                 ? Effect.fail(
                     new PtySpawnError({
                       adapter: "fake",
