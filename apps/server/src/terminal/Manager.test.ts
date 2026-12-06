@@ -1712,6 +1712,36 @@ it.layer(
     }),
   );
 
+  it.effect.each(["closeOnSettle", "closeIdle"] as const)(
+    "%s announces past a subscriber that never returns",
+    (method) =>
+      Effect.gen(function* () {
+        const { manager } = yield* createManager(5, {
+          subprocessPollIntervalMs: 60_000,
+          subprocessInspector: () =>
+            Effect.succeed({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+        });
+        yield* manager.open(openInput({ stopOnSettle: true }));
+        const stalled = yield* Deferred.make<void>();
+        yield* manager.subscribe((event) =>
+          event.type === "closed"
+            ? Deferred.succeed(stalled, undefined).pipe(Effect.andThen(Effect.never))
+            : Effect.void,
+        );
+        const closed = yield* Deferred.make<void>();
+        yield* manager.subscribe((event) =>
+          event.type === "closed"
+            ? Deferred.succeed(closed, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        );
+        const closing = yield* manager[method]({ threadId: "thread-1" }).pipe(Effect.forkScoped);
+        yield* Deferred.await(stalled);
+        yield* Fiber.interrupt(closing);
+
+        expect(yield* Deferred.isDone(closed)).toBe(true);
+      }),
+  );
+
   it.effect("keeps a delayed thread close from a reopened terminal's new subscribers", () =>
     Effect.gen(function* () {
       const { manager } = yield* createManager();

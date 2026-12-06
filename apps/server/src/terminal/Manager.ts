@@ -3719,12 +3719,27 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return closed;
   }, Effect.scoped);
 
-  const closeSession = (threadId: string, terminalId: string, discardHistory: boolean) =>
-    closeSessionUnannounced(threadId, terminalId, discardHistory).pipe(
-      Effect.flatMap((closed) =>
-        closed === null ? Effect.void : publishEvent(closed.event, closed.generation),
-      ),
-    );
+  // Each listener present now hears `closed` on its own fiber, so a stalled one delays no other
+  // and one added later, e.g. by a reopen, never hears it.
+  const startCloseAnnouncements = (closed: ReadonlyArray<ClosedEvent>) =>
+    closed.length === 0
+      ? Effect.succeed([])
+      : Effect.forEach(Array.from(terminalEventListeners), (listener) =>
+          Effect.forkIn(
+            Effect.forEach(
+              closed,
+              ({ event, generation }) =>
+                Effect.suspend(() =>
+                  terminalEventListeners.has(listener)
+                    ? listener(event, generation).pipe(Effect.ignoreCause({ log: true }))
+                    : Effect.void,
+                ),
+              { discard: true },
+            ),
+            workerScope,
+            { startImmediately: true },
+          ),
+        );
 
   // Two unchanged snapshots cover children forked just after the first snapshot.
   // Process identity prevents a restarted shell from inheriting quiet state.
@@ -4177,7 +4192,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.flatMap((resolved) => openLocked(resolved, undefined, located(options?.authorize))),
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
-              closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
+              // Not awaited: a stalled subscriber must not hold up the interrupted open.
+              closeSessionUnannounced(input.threadId, input.terminalId, false).pipe(
+                Effect.flatMap((closed) =>
+                  closed === null ? Effect.void : startCloseAnnouncements([closed]),
+                ),
+                Effect.ignore,
+              ),
             )
           : (effect) => effect,
       ),
@@ -5021,29 +5042,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
 
   // Runs whole once allowed: stopped partway, a session kept from being saved stays for a reopen.
-  // Each listener present under the lock hears `closed` on its own fiber, started before an
-  // interruption can land, so a stalled one delays no other and a reopen's never hear it.
+  // Announcements start under the lock, before an interruption can land.
   const closeWhole = (body: Effect.Effect<ReadonlyArray<ClosedEvent | null>>) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const closed = (yield* body).filter((entry) => entry !== null);
-        if (closed.length === 0) return;
-        const announced = yield* Effect.forEach(Array.from(terminalEventListeners), (listener) =>
-          Effect.forkIn(
-            Effect.forEach(
-              closed,
-              ({ event, generation }) =>
-                Effect.suspend(() =>
-                  terminalEventListeners.has(listener)
-                    ? listener(event, generation).pipe(Effect.ignoreCause({ log: true }))
-                    : Effect.void,
-                ),
-              { discard: true },
-            ),
-            workerScope,
-            { startImmediately: true },
-          ),
-        );
+        const announced = yield* startCloseAnnouncements(closed);
         // Awaited, not joined: closing the worker scope must not interrupt the caller.
         yield* restore(Effect.forEach(announced, Fiber.await, { discard: true }));
       }),
@@ -5179,18 +5183,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
         );
         const inspector = yield* Effect.fromResult(inspectorResult);
-        yield* Effect.forEach(
-          running,
-          (session) =>
-            inspector(session.pid, session.shell).pipe(
-              Effect.flatMap((result) =>
-                result.hasRunningSubprocess ||
-                terminalActivityMark(session) !== marks.get(session.terminalId)
-                  ? Effect.void
-                  : closeSession(input.threadId, session.terminalId, false),
-              ),
-            ),
-          { discard: true },
+        const isIdle = (session: (typeof running)[number]) =>
+          terminalActivityMark(session) === marks.get(session.terminalId);
+        const idle = yield* Effect.filter(running, (session) =>
+          inspector(session.pid, session.shell).pipe(
+            Effect.map((result) => !result.hasRunningSubprocess && isIdle(session)),
+          ),
+        );
+        yield* closeWhole(
+          Effect.forEach(idle, (session) =>
+            isIdle(session)
+              ? closeSessionUnannounced(input.threadId, session.terminalId, false)
+              : Effect.succeed(null),
+          ),
         );
       }),
     ).pipe(
@@ -5209,10 +5214,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         const sessions = yield* sessionsForThread(input.threadId);
-        yield* Effect.forEach(
-          sessions.filter((session) => session.stopOnSettle),
-          (session) => closeSession(input.threadId, session.terminalId, false),
-          { discard: true },
+        yield* closeWhole(
+          Effect.forEach(
+            sessions.filter((session) => session.stopOnSettle),
+            (session) => closeSessionUnannounced(input.threadId, session.terminalId, false),
+          ),
         );
       }),
     );

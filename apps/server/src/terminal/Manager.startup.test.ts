@@ -329,4 +329,46 @@ it.layer(services, { excludeTestServices: true })("terminal startup cancellation
       ).toEqual([{ terminalId: "setup-setup", status: "running" }]);
     }).pipe(Effect.provide(TestClock.layer())),
   );
+
+  it.effect("announces a cancelled open's close past a subscriber that never returns", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-terminal-cancel-" });
+      const spawning = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
+      const manager = yield* makeWithOptions({
+        logsDir: path.join(cwd, "logs"),
+        shellResolver: () => "local-shell",
+        ptyAdapter: {
+          spawn: () =>
+            Deferred.succeed(spawning, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as(fakePtyProcess()),
+            ),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      yield* manager.subscribe((event) => (event.type === "closed" ? Effect.never : Effect.void));
+      const closed = yield* Deferred.make<void>();
+      // As a setup script waits for its terminal to finish.
+      yield* manager.subscribe((event) =>
+        event.type === "closed"
+          ? Deferred.succeed(closed, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+
+      const cancelled = yield* manager
+        .open({ threadId: "first", terminalId: "setup-setup", cwd }, { closeOnInterrupt: true })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(spawning);
+      const interrupting = yield* Fiber.interrupt(cancelled).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(interrupting);
+
+      expect(yield* Deferred.isDone(closed)).toBe(true);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
 });
