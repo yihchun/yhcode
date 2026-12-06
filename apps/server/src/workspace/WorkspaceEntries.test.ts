@@ -589,6 +589,121 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("refuses a confined listing whose link's real root was swapped while git ran", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        const repo = path.join(sharedRoot, "repo");
+        const alias = path.join(sharedRoot, "alias");
+        yield* fileSystem.makeDirectory(repo);
+        yield* git(repo, ["init"]);
+        yield* writeTextFile(repo, "sub/inside.txt");
+        yield* writeTextFile(outside, "sub/inside.txt");
+        yield* fileSystem.symlink(repo, alias);
+        const vcs = yield* VcsProcess.VcsProcess;
+        let swapOnNextGit = true;
+        // The link follows its folder, so the path asked for still leads to the same folder,
+        // while git runs at the folder's old real path, now a link outside.
+        const swapping = VcsProcess.VcsProcess.of({
+          ...vcs,
+          run: (input) =>
+            Effect.suspend(() => {
+              if (!swapOnNextGit || input.operation !== "WorkspaceEntries.list") {
+                return vcs.run(input);
+              }
+              swapOnNextGit = false;
+              return Effect.promise(async () => {
+                await NodeFSP.rename(repo, `${repo}-moved`);
+                await NodeFSP.unlink(alias);
+                await NodeFSP.symlink(`${repo}-moved`, alias);
+                await NodeFSP.symlink(outside, repo);
+              }).pipe(Effect.andThen(vcs.run(input)));
+            }),
+        });
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries.pipe(
+          Effect.provide(
+            Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+              Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+              Layer.provide(Layer.succeed(VcsProcess.VcsProcess, swapping)),
+            ),
+          ),
+        );
+
+        const swapped = yield* workspaceEntries
+          .list({ cwd: alias, directoryPath: "sub" }, sharedRoot)
+          .pipe(Effect.flip);
+        expect(swapOnNextGit).toBe(false);
+        expect(swapped._tag).toBe("WorkspaceEntriesReadDirectoryError");
+      }),
+    );
+
+    it.effect("refuses a confined index read whose link's real root was swapped while read", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+        );
+        const sharedRoot = yield* fileSystem.realPath(yield* makeTempDir());
+        const outside = yield* fileSystem.realPath(yield* makeTempDir({ git: true }));
+        yield* writeTextFile(outside, ".gitignore", "secret.txt\n");
+        yield* writeTextFile(outside, "secret.txt", "needle");
+        yield* writeTextFile(outside, "tracked.txt", "needle");
+        yield* git(outside, ["add", "tracked.txt", ".gitignore"]);
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => vi.mocked(NodeFSP.lstat).mockImplementation(native.lstat)),
+        );
+
+        const reads = {
+          search: (cwd: string) =>
+            workspaceEntries.search({ cwd, query: "", limit: 100 }, sharedRoot).pipe(Effect.asVoid),
+          searchContents: (cwd: string) =>
+            workspaceEntries
+              .searchContents(
+                {
+                  cwd,
+                  query: "needle",
+                  limit: 100,
+                  caseSensitive: false,
+                  wholeWord: false,
+                  useRegex: false,
+                },
+                sharedRoot,
+              )
+              .pipe(Effect.asVoid),
+          listIgnoredFiles: (cwd: string) =>
+            workspaceEntries.listIgnoredFiles({ cwd }, sharedRoot).pipe(Effect.asVoid),
+        };
+        for (const [name, read] of Object.entries(reads)) {
+          const dirA = path.join(sharedRoot, `${name}-dirA`);
+          const alias = path.join(sharedRoot, `${name}-alias`);
+          yield* fileSystem.makeDirectory(dirA);
+          yield* fileSystem.symlink(dirA, alias);
+          // After the root was checked: the folder moves, its link follows it, and its old real
+          // path, which the index reads, becomes a link outside.
+          vi.mocked(NodeFSP.lstat).mockImplementation((async (target: string) => {
+            const stat = await native.lstat(target);
+            if (target === dirA) {
+              vi.mocked(NodeFSP.lstat).mockImplementation(native.lstat);
+              await native.rename(dirA, `${dirA}-moved`);
+              await native.unlink(alias);
+              await native.symlink(`${dirA}-moved`, alias);
+              await native.symlink(outside, dirA);
+            }
+            return stat;
+          }) as typeof NodeFSP.lstat);
+          expect((yield* Effect.flip(read(alias)))._tag, name).toBe(
+            "WorkspaceEntriesReadDirectoryError",
+          );
+        }
+      }),
+    );
+
     it.effect("builds a confined index anew for a folder replaced at the same path", () =>
       Effect.gen(function* () {
         if ((yield* HostProcess.Platform) === "win32") return;

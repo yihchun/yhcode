@@ -385,7 +385,13 @@ export const make = Effect.gen(function* () {
         return read(realRoot, indexKey).pipe(
           Effect.flatMap((result) =>
             Effect.flatMap(
-              Effect.promise(() => stillConfinedTo(confineTo, normalizedCwd, used)),
+              // The real root too: the index read it by that path, which a link to the folder
+              // following it elsewhere no longer leads to.
+              Effect.promise(
+                async () =>
+                  (await stillConfinedTo(confineTo, normalizedCwd, used)) &&
+                  (await stillConfinedTo(confineTo, realRoot, used)),
+              ),
               (confined) =>
                 confined
                   ? Effect.succeed(result)
@@ -690,13 +696,14 @@ export const make = Effect.gen(function* () {
         let gitRoot = "";
         let gitPrefix = "";
         const adoptedGitRoots: Array<(typeof nestedGitRoots)[number]> = [];
-        // Git runs on pathnames after the last check, so a confined listing checks its root, the
-        // folder and every repository it ran git in again.
+        // Git runs on pathnames after the last check, so a confined listing checks its root (as
+        // asked for and at the real path git ran in), the folder and every repository again.
         const confinedAfterGit = <A>(result: A) =>
           confineTo === undefined || rootUsed === undefined || listed === undefined
             ? Effect.succeed(result)
             : Effect.promise(async () => {
                 if (!(await stillConfinedTo(confineTo, normalizedCwd, rootUsed))) return false;
+                if (!(await stillConfinedTo(confineTo, root, rootUsed))) return false;
                 if (!(await stillConfinedTo(confineTo, target.absolutePath, listed))) return false;
                 for (const { candidate, used } of adoptedGitRoots) {
                   if (used === undefined) continue;
