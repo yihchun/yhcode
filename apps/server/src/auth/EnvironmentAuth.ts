@@ -2202,13 +2202,10 @@ export const make = Effect.gen(function* () {
           .withTransaction(
             Effect.gen(function* () {
               // From the table, not a cache: a collaborator created moments ago is signed out too.
-              const active = yield* collaborators
-                .list({ includeRevoked: false })
-                .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-              const revoked = yield* Effect.forEach(
-                active.map((collaborator) => collaborator.id),
-                revokeByCollaboratorId,
+              const active = yield* collaborators.activeIds.pipe(
+                Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
               );
+              const revoked = yield* Effect.forEach(active, revokeByCollaboratorId);
               const cleared = yield* unchangedSinceStart;
               if (cleared) yield* persistPending(false);
               return { revoked, cleared };

@@ -642,6 +642,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
     );
 
+    it.effect("signs out a collaborator whose row this build cannot read", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* settings.updateSettings({ collaboratorSharingEnabled: true });
+        yield* addBob();
+        const link = yield* auth.issuePairingCredential({ collaboratorId: bob });
+        const session = yield* auth.createBrowserSession(
+          link.credential,
+          requestMetadata,
+          undefined,
+          COLLABORATOR_ACCESS_CAPABILITY,
+        );
+        yield* auth.issuePairingCredential({ collaboratorId: bob });
+
+        yield* sql`UPDATE collaborators SET default_access = 'some_future_level' WHERE id = ${bob}`;
+        yield* auth.signOutCollaborators;
+        // As a build that reads the row again would see it.
+        yield* sql`UPDATE collaborators SET default_access = 'write_full' WHERE id = ${bob}`;
+
+        expect(yield* auth.listPairingLinks()).toEqual([]);
+        expect(
+          (yield* Effect.flip(auth.authenticateHttpRequest(bearer(session.sessionToken))))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuthWithSettings)),
+    );
+
     it.effect("keeps a failed sign-out pending across a restart until one succeeds", () =>
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;

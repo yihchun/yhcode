@@ -97,6 +97,11 @@ export class CollaboratorRepository extends Context.Service<
     readonly getById: (
       id: CollaboratorId,
     ) => Effect.Effect<Option.Option<Collaborator>, CollaboratorRepositoryError>;
+    /**
+     * Every collaborator not revoked, including rows `list` leaves out as unreadable, so a
+     * sign-out skips no one. An id this build cannot read fails it rather than skipping it.
+     */
+    readonly activeIds: Effect.Effect<ReadonlyArray<CollaboratorId>, CollaboratorRepositoryError>;
     readonly create: (input: {
       readonly id: CollaboratorId;
       readonly name: string;
@@ -202,6 +207,11 @@ export const make = Effect.gen(function* () {
           ${selectCollaborators} WHERE revoked_at IS NULL ORDER BY created_at, id
         `
     ).pipe(Effect.flatMap(keepReadable("collaborator", decodeCollaboratorRow)));
+  const findActiveIds = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: Schema.Struct({ id: CollaboratorId }),
+    execute: () => sql`SELECT id AS "id" FROM collaborators WHERE revoked_at IS NULL`,
+  });
   const findRow = SqlSchema.findOneOption({
     Request: CollaboratorId,
     Result: CollaboratorRow,
@@ -286,6 +296,11 @@ export const make = Effect.gen(function* () {
         return (yield* listRows(includeRevoked)).map(toCollaborator);
       },
       Effect.mapError(toRepositoryError("listCollaborators")),
+    ),
+    activeIds: findActiveIds(undefined).pipe(
+      Effect.map((rows) => rows.map((row) => row.id)),
+      Effect.mapError(toRepositoryError("listActiveCollaboratorIds")),
+      Effect.withSpan("CollaboratorRepository.activeIds"),
     ),
     getById: Effect.fn("CollaboratorRepository.getById")(
       function* (id) {
