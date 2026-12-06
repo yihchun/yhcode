@@ -8924,8 +8924,8 @@
   "1b97c33e42a717f1": "The draft's environment is unavailable for transcript cleanup.",
   "1db011556ef33d67": "The original transcript was added.",
   "6efe47ed9a984825": "Transcript cleanup failed",
-  "148bdf408bc16284": "The t3 command is unavailable.",
-  "1fd1fd941607f813": "Failed to load the t3 command state.",
+  "4f324701a8ea2184": "The yhcode command is unavailable.",
+  "d25824e4bb41f364": "Failed to load the yhcode command state.",
   "9b0bc9933df21dd0": "Desktop network access is unavailable.",
   "cd762e21e23327b2": "Failed to load desktop server exposure state.",
   "fdc822182cb2f080": "Failed to load advertised desktop endpoints.",
@@ -15941,9 +15941,9 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Could not install t3",
-  "53d25c6a8148e181": "Could not remove t3",
-  "c5e4d388ae5d901d": "Could not add t3 to PATH",
+  "0be9d66816e7d162": "Could not install yhcode",
+  "908335567260dc34": "Could not remove yhcode",
+  "9f855cb555b2b69b": "Could not add yhcode to PATH",
   "ac3fbcf410faf30c": [
     "Another yhcode at ",
     ["path"],
@@ -15959,10 +15959,10 @@
     ". Open a new terminal to use it."
   ],
   "0f4950bf5da43e32": ["Installed at ", ["path"], ", which is not on your PATH yet."],
-  "06d1d1d6663b2bf2": [
+  "8d6be4eaed06c18b": [
     "Installed at ",
     ["path"],
-    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
+    ", which is not on your PATH yet. Add its folder to your PATH to run `yhcode`."
   ],
   "fc8ce51ba62c94db": "Remove",
   "4c0d825e5ea01620": "Install",
@@ -17450,8 +17450,8 @@
     " ends too if it answers."
   ],
   "0c2beb684fd0c722": [["label"], " did not answer"],
-  "d7280ac04a880e31": [
-    "Revoke \"YHcode · …\" in ",
+  "17acf807aa38a29a": [
+    "Revoke \"T3 Code · …\" in ",
     ["label"],
     "'s Sharing & access to end the session there too."
   ],
@@ -19322,7 +19322,7 @@
   "2d192f49e02b8859": "Access",
   "17c269657b2c23a1": "Shortcut",
   "1815b62081d354ef": "Install the extension",
-  "50520a95b5f1f510": "The YHcode GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing.",
+  "80452102465975a2": "The T3 Code SnapShots GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing.",
   "08a52827eb121ee5": "Extension installed",
   "82803d4b15897dd5": "Save your work, then sign out and back in. Your setup will be waiting here.",
   "7fa9827113b721e0": "Update the extension",
@@ -20899,7 +20899,7 @@
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
-  "57e546f4a6e5972e": "t3 command",
+  "3239676ff934d27f": "yhcode command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
   "91b2507cf21becbe": "Mobile app",
   "9fd00997254ee3c0": "phone tablet iPhone iPad iOS Android App Store Google Play QR",

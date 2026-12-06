@@ -9107,8 +9107,8 @@
   "1b97c33e42a717f1": "O ambiente do rascunho não está disponível para limpar a transcrição.",
   "1db011556ef33d67": "A transcrição original foi adicionada.",
   "6efe47ed9a984825": "Falha ao limpar a transcrição",
-  "148bdf408bc16284": "O comando t3 não está disponível.",
-  "1fd1fd941607f813": "Falha ao carregar o estado do comando t3.",
+  "4f324701a8ea2184": "O comando yhcode não está disponível.",
+  "d25824e4bb41f364": "Falha ao carregar o estado do comando yhcode.",
   "9b0bc9933df21dd0": "O acesso à rede do desktop não está disponível.",
   "cd762e21e23327b2": "Falha ao carregar o estado de exposição do servidor do desktop.",
   "fdc822182cb2f080": "Falha ao carregar os endpoints anunciados do desktop.",
@@ -16165,9 +16165,9 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Não foi possível instalar o t3",
-  "53d25c6a8148e181": "Não foi possível remover o t3",
-  "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
+  "0be9d66816e7d162": "Não foi possível instalar o yhcode",
+  "908335567260dc34": "Não foi possível remover o yhcode",
+  "9f855cb555b2b69b": "Não foi possível adicionar o yhcode ao PATH",
   "ac3fbcf410faf30c": [
     "Outro yhcode em ",
     ["path"],
@@ -16183,10 +16183,10 @@
     ". Abra um novo terminal para usá-lo."
   ],
   "0f4950bf5da43e32": ["Instalado em ", ["path"], ", que ainda não está no seu PATH."],
-  "06d1d1d6663b2bf2": [
+  "8d6be4eaed06c18b": [
     "Instalado em ",
     ["path"],
-    ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `t3`."
+    ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `yhcode`."
   ],
   "fc8ce51ba62c94db": "Remover",
   "4c0d825e5ea01620": "Instalar",
@@ -17693,8 +17693,8 @@
     " também termina se ele responder."
   ],
   "0c2beb684fd0c722": [["label"], " não respondeu"],
-  "d7280ac04a880e31": [
-    "Revogue \"YHcode · …\" em Compartilhamento e acesso de ",
+  "17acf807aa38a29a": [
+    "Revogue \"T3 Code · …\" em Compartilhamento e acesso de ",
     ["label"],
     " para encerrar a sessão lá também."
   ],
@@ -19570,7 +19570,7 @@
   "2d192f49e02b8859": "Acesso",
   "17c269657b2c23a1": "Atalho",
   "1815b62081d354ef": "Instalar a extensão",
-  "50520a95b5f1f510": "A extensão YHcode para GNOME permite capturar outras janelas e trazê-las para o seu rascunho. Saia da sessão uma vez após instalar.",
+  "80452102465975a2": "A extensão T3 Code SnapShots para GNOME permite capturar outras janelas e trazê-las para o seu rascunho. Saia da sessão uma vez após instalar.",
   "08a52827eb121ee5": "Extensão instalada",
   "82803d4b15897dd5": "Salve seu trabalho e depois saia e entre novamente na sessão. Sua configuração estará esperando aqui.",
   "7fa9827113b721e0": "Atualizar a extensão",
@@ -21179,7 +21179,7 @@
   "d503b7b5c884e329": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
-  "57e546f4a6e5972e": "Comando t3",
+  "3239676ff934d27f": "Comando yhcode",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
   "91b2507cf21becbe": "App móvel",
   "9fd00997254ee3c0": "celular tablet iPhone iPad iOS Android App Store Google Play QR",

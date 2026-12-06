@@ -9027,8 +9027,8 @@
   "1b97c33e42a717f1": "Utkastets miljö är inte tillgänglig för att städa transkriptionen.",
   "1db011556ef33d67": "Den ursprungliga transkriptionen lades till.",
   "6efe47ed9a984825": "Det gick inte att städa transkriptionen",
-  "148bdf408bc16284": "Kommandot t3 är inte tillgängligt.",
-  "1fd1fd941607f813": "Det gick inte att läsa in statusen för kommandot t3.",
+  "4f324701a8ea2184": "Kommandot yhcode är inte tillgängligt.",
+  "d25824e4bb41f364": "Det gick inte att läsa in statusen för kommandot yhcode.",
   "9b0bc9933df21dd0": "Skrivbordsappens nätverksåtkomst är inte tillgänglig.",
   "cd762e21e23327b2": "Det gick inte att läsa in skrivbordsserverns exponeringsstatus.",
   "fdc822182cb2f080": "Det gick inte att läsa in skrivbordsappens annonserade slutpunkter.",
@@ -16059,9 +16059,9 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Kunde inte installera t3",
-  "53d25c6a8148e181": "Kunde inte ta bort t3",
-  "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
+  "0be9d66816e7d162": "Kunde inte installera yhcode",
+  "908335567260dc34": "Kunde inte ta bort yhcode",
+  "9f855cb555b2b69b": "Kunde inte lägga till yhcode i PATH",
   "ac3fbcf410faf30c": [
     "En annan yhcode i ",
     ["path"],
@@ -16077,10 +16077,10 @@
     ". Öppna en ny terminal för att använda den."
   ],
   "0f4950bf5da43e32": ["Installerad i ", ["path"], ", som inte finns i din PATH än."],
-  "06d1d1d6663b2bf2": [
+  "8d6be4eaed06c18b": [
     "Installerad i ",
     ["path"],
-    ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `t3`."
+    ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `yhcode`."
   ],
   "fc8ce51ba62c94db": "Ta bort",
   "4c0d825e5ea01620": "Installera",
@@ -17572,8 +17572,8 @@
     " avslutas också om den svarar."
   ],
   "0c2beb684fd0c722": [["label"], " svarade inte"],
-  "d7280ac04a880e31": [
-    "Återkalla ”YHcode · …” under Delning och åtkomst på ",
+  "17acf807aa38a29a": [
+    "Återkalla ”T3 Code · …” under Delning och åtkomst på ",
     ["label"],
     " för att avsluta sessionen där också."
   ],
@@ -19447,7 +19447,7 @@
   "2d192f49e02b8859": "Åtkomst",
   "17c269657b2c23a1": "Kortkommando",
   "1815b62081d354ef": "Installera tillägget",
-  "50520a95b5f1f510": "Med GNOME-tillägget för YHcode kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
+  "80452102465975a2": "Med GNOME-tillägget för T3 Code SnapShots kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
   "08a52827eb121ee5": "Tillägget är installerat",
   "82803d4b15897dd5": "Spara ditt arbete och logga sedan ut och in igen. Din konfiguration väntar här.",
   "7fa9827113b721e0": "Uppdatera tillägget",
@@ -21058,7 +21058,7 @@
   "d503b7b5c884e329": "genererade trådtitlar prompt anpassad stil namngivning byt namn generera om",
   "4a586e2689f2d497": "om sök efter uppdateringar ladda ner installera uppgradera version",
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
-  "57e546f4a6e5972e": "Kommandot t3",
+  "3239676ff934d27f": "Kommandot yhcode",
   "53950e7deed2d40e": "cli terminal skal sökväg installera kommandorad",
   "91b2507cf21becbe": "Mobilapp",
   "9fd00997254ee3c0": "telefon surfplatta iPhone iPad iOS Android App Store Google Play QR",

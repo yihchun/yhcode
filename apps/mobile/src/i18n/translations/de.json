@@ -6987,7 +6987,7 @@
   "061db4286660c980": "Dieses Gerät ist offline",
   "7ada273df5553bca": "Dieses Gerät lädt noch seine T3-Connect-Anmeldung",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
-  "097c082484566ac9": [["host"], " verwendet eine ältere T3-Code-Version"],
+  "097c082484566ac9": [["host"], " verwendet eine ältere YHcode-Version"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "7f1fbbeca06af652": [["host"], " ist nicht mit deinem T3-Connect-Konto verknüpft"],
   "a74cb03733de05dd": "T3 Connect hat einen Fehler zurückgegeben",
@@ -7149,10 +7149,7 @@
     ["host"],
     " manuell; es kann sich nicht selbst aktualisieren."
   ],
-  "ef62a58572011c75": [
-    ["host"],
-    " ist nicht mit einer kompatiblen T3-Code-Version zurückgekommen."
-  ],
+  "ef62a58572011c75": [["host"], " ist nicht mit einer kompatiblen YHcode-Version zurückgekommen."],
   "967e098b5f1cd486": "Verfügbar",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Verbinde...",

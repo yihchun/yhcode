@@ -2685,7 +2685,7 @@
   "061db4286660c980": "Dieses Gerät ist offline",
   "7ada273df5553bca": "Dieses Gerät lädt noch seine T3-Connect-Anmeldung",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
-  "097c082484566ac9": [["host"], " verwendet eine ältere T3-Code-Version"],
+  "097c082484566ac9": [["host"], " verwendet eine ältere YHcode-Version"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "7f1fbbeca06af652": [["host"], " ist nicht mit deinem T3-Connect-Konto verknüpft"],
   "a74cb03733de05dd": "T3 Connect hat einen Fehler zurückgegeben",
@@ -2848,10 +2848,7 @@
     ["host"],
     " manuell; es kann sich nicht selbst aktualisieren."
   ],
-  "ef62a58572011c75": [
-    ["host"],
-    " ist nicht mit einer kompatiblen T3-Code-Version zurückgekommen."
-  ],
+  "ef62a58572011c75": [["host"], " ist nicht mit einer kompatiblen YHcode-Version zurückgekommen."],
   "967e098b5f1cd486": "Verfügbar",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Verbinde...",
@@ -6198,7 +6195,7 @@
   "6d29eb163aa86dc7": ["Läuft in ", ["duration"], " ab"],
   "33097b99f6ffff3b": "Die Datei ist auf diesem Computer nicht verfügbar.",
   "5e082ee6394012c0": "Datei kann nicht gezogen werden",
-  "dafb823a72011c1b": "Versionskonflikt. Bringe Client und Server auf dieselbe T3-Code-Version.",
+  "dafb823a72011c1b": "Versionskonflikt. Bringe Client und Server auf dieselbe YHcode-Version.",
   "5a9071da109c45cb": "Diese Design-Datei ist kein gültiges JSON.",
   "891e0ec4c7b45484": "VS-Code-Design",
   "a7bcc4ed3e4e3383": "Dieses VS-Code-Design hat keine Farbe „editor.background“, daher lässt sich keine Palette daraus erstellen.",
@@ -6594,7 +6591,7 @@
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
   "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
   "2bf8fbd744403f7e": "Nebenchats sind noch nicht bereit. Versuche es gleich noch einmal.",
-  "3f415b1c0ce06a3f": "Aktualisiere den T3-Code-Server dieser Umgebung, um Nebenchats zu nutzen.",
+  "3f415b1c0ce06a3f": "Aktualisiere den YHcode-Server dieser Umgebung, um Nebenchats zu nutzen.",
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
@@ -6981,7 +6978,7 @@
   "2c7dd1701c1e4878": "Der Anbieter hat Dateiinhalt ohne Diff aufgezeichnet.",
   "7af7238975f15a8f": "Code wird geladen...",
   "0b9f7b7a24d4faf3": ["Rechner, ", ["label"]],
-  "066d60aa2875d282": "T3-Code-Umgebung",
+  "066d60aa2875d282": "YHcode-Umgebung",
   "6f06b922ea9c03e7": "Rechner nicht in dieser App",
   "ad68fc61081a248e": "Cloud-VM",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -7665,7 +7662,7 @@
   "d71dae2d1974f886": ["Drücke ", ["shortcut"], " erneut zum Beenden"],
   "95edd468c7119d8f": "Ansicht konnte nicht wieder geöffnet werden",
   "158a785cabe10dda": "Arbeitsbereichspanel",
-  "92adb9e9afc471b4": "Browservorschauen sind nur in der T3-Code-Desktop-App verfügbar.",
+  "92adb9e9afc471b4": "Browservorschauen sind nur in der YHcode-Desktop-App verfügbar.",
   "0391227db64b87f9": "Terminals sind nur aus einem Projekt-Thread verfügbar.",
   "102c7f0fb471514a": "Dateien sind nur verfügbar, wenn ein Projekt geöffnet ist.",
   "f50dec606ae09c8d": "Diffs sind nur für Server-Threads in Git-Repositorys verfügbar.",
@@ -7781,7 +7778,7 @@
   "d301890d58e8e79d": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
   "2bf4d5fc40e2f0fa": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "a97cd5e6e7af05b1": [
-    "Die T3-Code-Desktop-Apps auf ",
+    "Die YHcode-Desktop-Apps auf ",
     ["servers"],
     " aktualisieren? Sie werden auf diesen Rechnern geschlossen und neu gestartet."
   ],
@@ -7804,7 +7801,7 @@
   ],
   "bb3c0629dd10fa7b": "Update-Befehl konnte nicht kopiert werden",
   "437ec6e36791bd16": [
-    "Die T3-Code-Desktop-App aktualisieren, auf der ",
+    "Die YHcode-Desktop-App aktualisieren, auf der ",
     ["serverLabel"],
     " läuft? Sie wird auf diesem Rechner geschlossen und neu gestartet."
   ],
@@ -8638,8 +8635,8 @@
   "60eaa942035a3ab7": "Key-Pinning wurde abgelehnt, da TLS nicht direkt auf dem Zielserver terminiert wurde.",
   "b4bd3626db473a1d": ["Kopplung wurde abgelehnt: ", ["message"]],
   "c297114964218efd": "Zu viele Key-Pin-Versuche. Warte einen Moment und versuche es erneut.",
-  "2ec214a3ce304be1": "Die gespeicherte Datei für gepinnte TLS-Schlüssel ist beschädigt. Lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple deine Umgebungen erneut.",
-  "9ce3167739b5cdae": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar. Falls dein System-Schlüsselbund zurückgesetzt wurde, lösche pinned-tls-pins.json aus deinem T3-Code-Datenordner und kopple erneut.",
+  "2ec214a3ce304be1": "Die gespeicherte Datei für gepinnte TLS-Schlüssel ist beschädigt. Lösche pinned-tls-pins.json aus deinem YHcode-Datenordner und kopple deine Umgebungen erneut.",
+  "9ce3167739b5cdae": "Der sichere Systemspeicher ist für gepinnte TLS-Zugangsdaten vorübergehend nicht verfügbar. Falls dein System-Schlüsselbund zurückgesetzt wurde, lösche pinned-tls-pins.json aus deinem YHcode-Datenordner und kopple erneut.",
   "aaf7a6c34cd0edf1": [
     "Die Umgebung konnte über gepinntes TLS nicht erreicht werden: ",
     ["message"]
@@ -9163,8 +9160,8 @@
   "1b97c33e42a717f1": "Die Umgebung des Entwurfs ist für die Transkriptbereinigung nicht verfügbar.",
   "1db011556ef33d67": "Das ursprüngliche Transkript wurde eingefügt.",
   "6efe47ed9a984825": "Transkriptbereinigung fehlgeschlagen",
-  "148bdf408bc16284": "Der t3-Befehl ist nicht verfügbar.",
-  "1fd1fd941607f813": "Der Status des t3-Befehls konnte nicht geladen werden.",
+  "4f324701a8ea2184": "Der yhcode-Befehl ist nicht verfügbar.",
+  "d25824e4bb41f364": "Der Status des yhcode-Befehls konnte nicht geladen werden.",
   "9b0bc9933df21dd0": "Netzwerkzugriff des Desktops ist nicht verfügbar.",
   "cd762e21e23327b2": "Der Freigabestatus des Desktop-Servers konnte nicht geladen werden.",
   "fdc822182cb2f080": "Die angebotenen Desktop-Endpunkte konnten nicht geladen werden.",
@@ -10366,9 +10363,9 @@
   "ded43a280aed9f20": "Thread öffnen",
   "7635dd64bbbe10ec": "Automatisierung öffnen",
   "6f0e108a57a89d78": "Pull Requests nicht verfügbar",
-  "58a0899150eb9dde": "Aktualisiere den T3-Code-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
+  "58a0899150eb9dde": "Aktualisiere den YHcode-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
-  "77b7ea6bc7eab5d0": "Aktualisiere den T3-Code-Server dieser Umgebung, um Issues zu durchsuchen.",
+  "77b7ea6bc7eab5d0": "Aktualisiere den YHcode-Server dieser Umgebung, um Issues zu durchsuchen.",
   "d11234c744676a1e": [["label"], " anzeigen"],
   "993dcd04611f9571": "Sicher speichern",
   "c4e024a0269050de": ["Nebenchat „", ["title"], "“ löschen?"],
@@ -13474,7 +13471,7 @@
   ],
   "ea8745cfdf25286d": "Cookies löschen",
   "2f7b5572591cd41e": "Cache leeren",
-  "dd06a44754a10d09": "Die Vorschau ist nur in der T3-Code-Desktop-App verfügbar.",
+  "dd06a44754a10d09": "Die Vorschau ist nur in der YHcode-Desktop-App verfügbar.",
   "4c3c081c81a78125": "Kopple diesen Client erneut mit Vorschauzugriff, um Browservorschauen zu steuern.",
   "62b5ae473fdf126c": [["url"], " aus dem Verlauf entfernen"],
   "88520f583bd9918c": "Details ausblenden",
@@ -13543,7 +13540,7 @@
   "b0a1af4e89b4e8f3": "Das ausgewählte Element konnte nicht erfasst werden",
   "41ac21fdaa637d6d": "Die Anmerkung wurde ohne Screenshot behalten.",
   "9549a160004549ab": "Die Seite wurde nicht geladen. Auswählen ist erst möglich, wenn die Seite gerendert ist",
-  "da98f4b915a57285": "Dieser Tab ist in der T3-Code-Desktop-App geöffnet.",
+  "da98f4b915a57285": "Dieser Tab ist in der YHcode-Desktop-App geöffnet.",
   "f106196e1bc1a00a": "Vorschau kann nicht ausgelagert werden",
   "0e3e43dd1a4b9723": "Schwebende Browservorschau",
   "8e68e7854bab1b9f": "Ausgelagerte Vorschau schließen",
@@ -15218,7 +15215,7 @@
   "a29603c0eaad2794": "Pull Requests durchsuchen oder label:bug",
   "15ee8bc75c1646fe": "Wähle zuerst einen Pull Request",
   "73b5306b70c02abc": "Pull Requests werden geladen…",
-  "3f46e38a2b5c7c88": "Aktualisiere deine T3-Code-Server, um Pull Requests zu durchsuchen.",
+  "3f46e38a2b5c7c88": "Aktualisiere deine YHcode-Server, um Pull Requests zu durchsuchen.",
   "afacf4f25b6a2a2a": [["error"], " Die zuletzt geladenen Pull Requests werden angezeigt."],
   "0dbb6316a2cd3f42": "Pull Requests werden aktualisiert",
   "46980a32845968e2": "Weitere werden geladen",
@@ -16200,9 +16197,9 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "t3 konnte nicht installiert werden",
-  "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
-  "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
+  "0be9d66816e7d162": "yhcode konnte nicht installiert werden",
+  "908335567260dc34": "yhcode konnte nicht entfernt werden",
+  "9f855cb555b2b69b": "yhcode konnte nicht zu PATH hinzugefügt werden",
   "ac3fbcf410faf30c": [
     "Ein anderes yhcode unter ",
     ["path"],
@@ -16222,10 +16219,10 @@
     " zu PATH hinzugefügt. Öffne ein neues Terminal, um es zu verwenden."
   ],
   "0f4950bf5da43e32": ["Installiert unter ", ["path"], ", das noch nicht in deinem PATH ist."],
-  "06d1d1d6663b2bf2": [
+  "8d6be4eaed06c18b": [
     "Installiert unter ",
     ["path"],
-    ", das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `t3` auszuführen."
+    ", das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `yhcode` auszuführen."
   ],
   "fc8ce51ba62c94db": "Entfernen",
   "4c0d825e5ea01620": "Installieren",
@@ -17741,8 +17738,8 @@
     " endet ebenfalls, wenn es antwortet."
   ],
   "0c2beb684fd0c722": [["label"], " hat nicht geantwortet"],
-  "d7280ac04a880e31": [
-    "Widerrufe „YHcode · …“ unter „Freigabe & Zugriff“ auf ",
+  "17acf807aa38a29a": [
+    "Widerrufe „T3 Code · …“ unter „Freigabe & Zugriff“ auf ",
     ["label"],
     ", um die Sitzung auch dort zu beenden."
   ],
@@ -19611,7 +19608,7 @@
   "2d192f49e02b8859": "Zugriff",
   "17c269657b2c23a1": "Tastenkürzel",
   "1815b62081d354ef": "Erweiterung installieren",
-  "50520a95b5f1f510": "Mit der GNOME-Erweiterung von YHcode kannst du andere Fenster aufnehmen und in deinen Entwurf übernehmen. Melde dich nach der Installation einmal ab.",
+  "80452102465975a2": "Mit der GNOME-Erweiterung von T3 Code SnapShots kannst du andere Fenster aufnehmen und in deinen Entwurf übernehmen. Melde dich nach der Installation einmal ab.",
   "08a52827eb121ee5": "Erweiterung installiert",
   "82803d4b15897dd5": "Speichere deine Arbeit und melde dich dann ab und wieder an. Deine Einrichtung wartet hier auf dich.",
   "7fa9827113b721e0": "Erweiterung aktualisieren",
@@ -21228,7 +21225,7 @@
   "d503b7b5c884e329": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "4a586e2689f2d497": "info nach updates suchen herunterladen installieren upgrade version",
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",
-  "57e546f4a6e5972e": "t3-Befehl",
+  "3239676ff934d27f": "yhcode-Befehl",
   "53950e7deed2d40e": "cli terminal shell pfad installieren kommandozeile",
   "91b2507cf21becbe": "Mobile App",
   "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
@@ -21388,7 +21385,7 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "9cda43836dac9696": "T3-Code-Startseite",
+  "9cda43836dac9696": "YHcode-Startseite",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
