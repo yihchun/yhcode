@@ -1285,6 +1285,67 @@ it.layer(
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("never forwards a collaborator's rechecked activity after its terminal closed", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 1_000,
+        processKillGraceMs: 0,
+        subprocessInspector: () =>
+          Effect.succeed({ hasRunningSubprocess: true, childCommand: "node", processIds: [200] }),
+      });
+      let recheck:
+        | {
+            readonly checking: Deferred.Deferred<void>;
+            readonly verdict: Deferred.Deferred<void>;
+            readonly decided: Deferred.Deferred<void>;
+          }
+        | undefined;
+      // The first check, of the snapshot, passes; the next, a recheck, waits for its verdict.
+      const allowAfterVerdict = () =>
+        Effect.suspend(() => {
+          const hold = recheck;
+          recheck = undefined;
+          return hold === undefined
+            ? Effect.void
+            : Deferred.succeed(hold.checking, undefined).pipe(
+                Effect.andThen(Deferred.await(hold.verdict)),
+                Effect.ensuring(Deferred.succeed(hold.decided, undefined)),
+              );
+        });
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const shell = ptyAdapter.processes[0]!;
+      shell.onKill = () => shell.emitExit({ exitCode: 0, signal: 0 });
+      const events: Array<TerminalAttachStreamEvent> = [];
+      const closedSeen = yield* Deferred.make<void>();
+      yield* manager.observeStream(
+        target,
+        (event) =>
+          Effect.suspend(() => {
+            events.push(event);
+            return event.type === "closed" ? Deferred.succeed(closedSeen, undefined) : Effect.void;
+          }),
+        undefined,
+        allowAfterVerdict,
+      );
+
+      const hold = {
+        checking: yield* Deferred.make<void>(),
+        verdict: yield* Deferred.make<void>(),
+        decided: yield* Deferred.make<void>(),
+      };
+      recheck = hold;
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.await(hold.checking);
+      yield* manager.close(target);
+      yield* Deferred.await(closedSeen);
+      yield* Deferred.succeed(hold.verdict, undefined);
+      yield* Deferred.await(hold.decided);
+
+      expect(events.map((event) => event.type).slice(-1)).toEqual(["closed"]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("deletes a closed terminal's history only where its record says it was written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -4233,7 +4233,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         accepted = generation;
         if (launch !== undefined) acceptedLaunch = launch;
         locatedAt = clock.monotonicTimeNanosUnsafe();
-      } else if (authorize !== undefined && event.type !== "closed") {
+      } else if (event.type === "closed") {
+        // Output still being checked again belongs to the shell that closed.
+        accepted = null;
+      } else if (authorize !== undefined) {
         const now = clock.monotonicTimeNanosUnsafe();
         if (now - locatedAt >= STREAM_RELOCATE_INTERVAL_NANOS) {
           const allowed = yield* authorize([acceptedLaunch]).pipe(
