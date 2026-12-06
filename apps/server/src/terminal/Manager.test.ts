@@ -1011,6 +1011,40 @@ it.layer(
     }),
   );
 
+  it.effect("ends a refused attach stream and gives its viewer's grid back", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      const here = yield* fs.realPath(process.cwd());
+      const onlyHere = (terminals: ReadonlyArray<{ readonly cwd: string } | null>) =>
+        terminals.every((terminal) => terminal?.cwd === here)
+          ? Effect.void
+          : Effect.fail("refused" as const);
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* manager.open(openInput({ cwd: process.cwd() }));
+      const attached = yield* Deferred.make<void>();
+      const collecting = yield* manager
+        .attachOutputStream(
+          { ...target, cwd: process.cwd(), cols: 40, rows: 10 },
+          "viewer",
+          onlyHere,
+        )
+        .pipe(
+          Stream.tap(() => Deferred.succeed(attached, undefined)),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+      yield* Deferred.await(attached);
+
+      yield* manager.open(openInput({ cwd: baseDir }));
+      const events = Array.from(yield* Fiber.join(collecting));
+      expect(events.at(-1)).toEqual({ type: "closed", ...target });
+
+      yield* manager.open(openInput({ cwd: baseDir, cols: 120, rows: 30 }));
+      expect(ptyAdapter.processes.at(-1)!.resizeCalls.at(-1)).toEqual({ cols: 120, rows: 30 });
+    }),
+  );
+
   it.effect("writes, resizes and clears only once its authorization accepts the session", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter, getEvents } = yield* createManager();

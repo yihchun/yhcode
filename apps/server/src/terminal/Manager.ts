@@ -198,6 +198,12 @@ export type TerminalAuthorization<E> = (
   terminals: ReadonlyArray<{ readonly cwd: string; readonly worktreePath: string | null } | null>,
 ) => Effect.Effect<void, E>;
 
+/** `final` marks the last event of a stream that refused its terminal; the stream then ends. */
+type TerminalStreamListener = (
+  event: TerminalAttachStreamEvent,
+  final?: boolean,
+) => Effect.Effect<void>;
+
 /** Where a shell started, after symlinks, and which directories those were. */
 interface LaunchLocation {
   readonly cwd: string;
@@ -230,7 +236,7 @@ export class TerminalManager extends Context.Service<
      */
     readonly attachStream: <E = never>(
       input: TerminalAttachInput,
-      listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+      listener: TerminalStreamListener,
       registerCleanup?: (stop: () => void) => void,
       viewerId?: string,
       authorize?: TerminalAuthorization<E>,
@@ -250,14 +256,14 @@ export class TerminalManager extends Context.Service<
 
     readonly observeStream: <E = never>(
       input: TerminalObserveInput,
-      listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+      listener: TerminalStreamListener,
       registerCleanup?: (stop: () => void) => void,
       authorize?: TerminalAuthorization<E>,
     ) => Effect.Effect<() => void, TerminalError | NoInfer<E>>;
 
     readonly resyncStream: <E = never>(
       input: TerminalObserveInput,
-      listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+      listener: TerminalStreamListener,
       registerCleanup?: (stop: () => void) => void,
       authorize?: TerminalAuthorization<E>,
     ) => Effect.Effect<() => void, TerminalError | NoInfer<E>>;
@@ -4004,7 +4010,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const streamSession = <E = never>(
     input: TerminalObserveInput,
     initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError | E>,
-    listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+    listener: TerminalStreamListener,
     registerCleanup?: (stop: () => void) => void,
     authorize?: TerminalAuthorization<E>,
   ) => {
@@ -4025,11 +4031,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             Effect.suspend(() => {
               refused = true;
               stop();
-              return listener({
-                type: "closed",
-                threadId: input.threadId,
-                terminalId: input.terminalId,
-              });
+              return listener(
+                { type: "closed", threadId: input.threadId, terminalId: input.terminalId },
+                true,
+              );
             }),
         }),
       );
@@ -4213,11 +4218,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     authorize,
   ) => {
     const { maxHistoryBytes, supportsSnapshotSequenceState } = input;
-    const retained = (listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>) =>
+    const retained = (listener: TerminalStreamListener) =>
       maxHistoryBytes === undefined
         ? listener
-        : (event: TerminalAttachStreamEvent) => {
-            if (!("snapshot" in event)) return listener(event);
+        : (event: TerminalAttachStreamEvent, final?: boolean) => {
+            if (!("snapshot" in event)) return listener(event, final);
             const retained = retainTerminalSnapshotHistory(event.snapshot.history, maxHistoryBytes);
             return listener({
               ...event,

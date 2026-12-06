@@ -145,7 +145,8 @@ const MAX_QUEUED_OUTPUT = 8 * 1024 * 1024;
 // so a PTY that delivers one line per callback (ConPTY) is not sent one frame per line.
 const OUTPUT_WINDOW_NANOS = 2_000_000n;
 
-type Listener<A> = (event: A) => Effect.Effect<void>;
+// `final` ends the stream once that event is delivered.
+type Listener<A> = (event: A, final?: boolean) => Effect.Effect<void>;
 // Acquisition must register cleanup synchronously with installing the listener.
 type Subscribe<A, E> = (
   listener: Listener<A>,
@@ -169,6 +170,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
       let lifecycle = 0;
       let deadline = 0n;
       let overflowed = false;
+      let ending = false;
       let subscription = 0;
       let unsubscribe: (() => void) | null = null;
       const release = () => {
@@ -188,7 +190,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
         Effect.suspend(() => {
           const id = ++subscription;
           return from(
-            (event) =>
+            (event, final) =>
               Effect.sync(() => {
                 if (id !== subscription) return;
                 const wasEmpty = head === pending.length;
@@ -202,8 +204,14 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
                   release();
                   overflowed = true;
                 }
+                if (final === true) {
+                  ending = true;
+                  subscription += 1;
+                  unsubscribe?.();
+                  unsubscribe = null;
+                }
                 // The current or next pull handles the pending output deadline.
-                if (wasEmpty || overflowed || urgent()) ready.openUnsafe();
+                if (wasEmpty || overflowed || ending || urgent()) ready.openUnsafe();
               }),
             (stop) => {
               // Overflow or cancellation may invalidate acquisition before registration.
@@ -243,10 +251,12 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
         () => {
           if (overflowed) {
             overflowed = false;
-            return resync ? listen(resync).pipe(Effect.andThen(pull)) : Cause.done();
+            return resync && !ending ? listen(resync).pipe(Effect.andThen(pull)) : Cause.done();
           }
           ready.closeUnsafe();
-          if (head === pending.length) return ready.await.pipe(Effect.andThen(pull));
+          if (head === pending.length) {
+            return ending ? Cause.done() : ready.await.pipe(Effect.andThen(pull));
+          }
           const now = clock.monotonicTimeNanosUnsafe();
           if (now >= deadline || urgent()) {
             deadline = now + OUTPUT_WINDOW_NANOS;
