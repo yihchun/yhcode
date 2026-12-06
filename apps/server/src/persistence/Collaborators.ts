@@ -209,7 +209,8 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.flatMap(keepReadable("collaborator", decodeCollaboratorRow)));
   const findActiveIds = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: Schema.Struct({ id: CollaboratorId }),
+    // Not trimmed: a padded stored id must fail the sign-out, not revoke the trimmed key.
+    Result: Schema.Struct({ id: Schema.toType(CollaboratorId) }),
     execute: () => sql`SELECT id AS "id" FROM collaborators WHERE revoked_at IS NULL`,
   });
   const findRow = SqlSchema.findOneOption({
