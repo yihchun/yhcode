@@ -2202,7 +2202,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const closedSessionKeys = new Set<string>();
   // Per terminal, the failed start whose error may still be told, held only while it is: a close
   // or a new session there withdraws it; eviction, which tells listeners nothing, does not.
-  const pendingStartErrors = new Map<string, number>();
+  const pendingStartErrors = new Map<
+    string,
+    { readonly threadId: string; readonly generation: number }
+  >();
   // Evicted sessions whose history may still be saved, until it has been.
   const drainingEvicted = new Map<string, TerminalSessionState>();
   const reservedSessions = new Set<TerminalSessionState>();
@@ -3664,7 +3667,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       const generation = session.generation;
       const key = toSessionKey(session.threadId, session.terminalId);
       yield* modifyManagerState((state) => {
-        if (state.sessions.get(key) === session) pendingStartErrors.set(key, generation);
+        if (state.sessions.get(key) === session) {
+          pendingStartErrors.set(key, { threadId: session.threadId, generation });
+        }
         cleanupProcessHandles(session);
         session.status = "error";
         session.startupError = message;
@@ -3694,7 +3699,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // On its own fiber, for the caller to await, as a start's is; not once closed, restarted or
       // reopened. Still once evicted: no `closed` told its listeners how it ended.
       const current = () =>
-        pendingStartErrors.get(key) === generation && session.generation === generation;
+        pendingStartErrors.get(key)?.generation === generation && session.generation === generation;
       return yield* Effect.forkIn(
         publishEvent(
           {
@@ -3710,7 +3715,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              if (pendingStartErrors.get(key) === generation) pendingStartErrors.delete(key);
+              if (pendingStartErrors.get(key)?.generation === generation) {
+                pendingStartErrors.delete(key);
+              }
             }),
           ),
         ),
@@ -5235,6 +5242,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         yield* closeWhole(
           Effect.gen(function* () {
             yield* discardEvicted;
+            // Including terminals already evicted, which no live session below closes.
+            for (const [key, pending] of pendingStartErrors) {
+              if (pending.threadId === input.threadId) pendingStartErrors.delete(key);
+            }
             const closed = yield* Effect.forEach(live, (session) =>
               closeSessionUnannounced(
                 input.threadId,

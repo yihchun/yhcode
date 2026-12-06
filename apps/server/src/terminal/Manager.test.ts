@@ -1989,7 +1989,12 @@ it.layer(
     }),
   );
 
-  it.effect.each(["reopened and closed", "closed"] as const)(
+  it.effect.each([
+    "reopened and closed",
+    "closed",
+    "closed with its thread",
+    "deleted with its thread",
+  ] as const)(
     "never tells subscribers an evicted failed start's delayed error once its terminal is %s",
     (sequel) =>
       Effect.gen(function* () {
@@ -2009,11 +2014,17 @@ it.layer(
         yield* Fiber.interrupt(failed);
         expect(yield* manager.listMetadata).toEqual([]);
         if (sequel === "reopened and closed") yield* manager.open(openInput());
-        yield* manager.close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID });
+        yield* manager.close(
+          sequel === "closed with its thread"
+            ? { threadId: "thread-1" }
+            : sequel === "deleted with its thread"
+              ? { threadId: "thread-1", deleteHistory: true }
+              : { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID },
+        );
         yield* Deferred.succeed(release, undefined);
 
         expect(heard.filter((type) => type !== "activity")).toEqual(
-          sequel === "closed" ? [] : ["started", "closed"],
+          sequel === "reopened and closed" ? ["started", "closed"] : [],
         );
       }),
   );
