@@ -291,9 +291,7 @@ const make = Effect.gen(function* () {
   // The debt is stored before `false` is, and both or neither happen, so an interruption
   // before the sign-out still keeps everyone out until one succeeds.
   const markSignOutOwed = environmentAuth.markCollaboratorSignOutPending.pipe(
-    Effect.catchCause((cause) =>
-      Effect.logError("Could not record that collaborators must be signed out.", { cause }),
-    ),
+    Effect.catchCause(persistenceFailed),
   );
 
   // Every change of the switch runs under this lock, so an enable can never be stored while a

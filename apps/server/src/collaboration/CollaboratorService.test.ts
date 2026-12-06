@@ -16,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -686,6 +687,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* auth.collaboratorSignOutPending).toBe(true);
         expect(yield* repository.signOutPending).toBe(true);
         expect(yield* service.admitsCollaborators).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect("leaves sharing on when the sign-out owed by turning it off cannot be stored", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* service.create({ name: "Bob", defaultAccess: "read" });
+        yield* sql`
+          CREATE TRIGGER refuse_sign_out_pending
+          BEFORE UPDATE OF sign_out_pending ON collaborator_directory_state
+          WHEN NEW.sign_out_pending = 1
+          BEGIN SELECT RAISE(ABORT, 'disk full'); END
+        `;
+
+        const error = yield* Effect.flip(
+          service.setSharingEnabled(false, (beforeWrite) =>
+            settings.updateSettings({ collaboratorSharingEnabled: false }, beforeWrite),
+          ),
+        );
+        expect(error).toMatchObject({ reason: "persistence_failed" });
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
 
