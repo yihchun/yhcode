@@ -36,7 +36,7 @@ import * as CollaboratorService from "./CollaboratorService.ts";
 const changesUnseen = { value: false };
 /** While set, reads return it instead of what is stored, as a cache yet to reload the file. */
 const cachedSettings: { value: ServerSettingsValue | undefined } = { value: undefined };
-/** How many times settings were stored. */
+/** How many times settings were stored; a refused write stores nothing. */
 const settingsWrites = { value: 0 };
 // The test settings publish no changes; the service watches them, so this one does.
 const settingsLayer = (collaboratorSharingEnabled: boolean) =>
@@ -54,8 +54,8 @@ const settingsLayer = (collaboratorSharingEnabled: boolean) =>
           patch: Parameters<typeof base.updateSettings>[0],
           beforeWrite?: (stored: ServerSettingsValue) => Effect.Effect<void, E>,
         ) =>
-          Effect.sync(() => settingsWrites.value++).pipe(
-            Effect.andThen(base.updateSettings(patch, beforeWrite)),
+          base.updateSettings(patch, beforeWrite).pipe(
+            Effect.tap(() => Effect.sync(() => settingsWrites.value++)),
             Effect.tap((next) =>
               changesUnseen.value ? Effect.void : PubSub.publish(changes, next),
             ),
@@ -268,6 +268,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* service.turnOnSharing).toBe(false);
         expect(settingsWrites.value).toBe(writes + 1);
       }).pipe(Effect.provide(layerFor(false))),
+    );
+
+    it.effect("turns sharing on when the file is off though the cache has yet to see it", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        cachedSettings.value = {
+          ...(yield* settings.getSettings),
+          collaboratorSharingEnabled: true,
+        };
+        yield* Effect.addFinalizer(() => Effect.sync(() => (cachedSettings.value = undefined)));
+
+        expect(yield* service.turnOnSharing).toBe(true);
+        cachedSettings.value = undefined;
+        expect((yield* settings.getSettings).collaboratorSharingEnabled).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(layerFor(false))),
+    );
+
+    it.effect("settles a sign-out still owed when sharing is already on, without a write", () =>
+      Effect.gen(function* () {
+        const service = yield* CollaboratorService.CollaboratorService;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+        yield* auth.issuePairingCredential({ collaboratorId: bob.id });
+        yield* auth.markCollaboratorSignOutPending;
+        expect(yield* service.admitsCollaborators).toBe(false);
+        const writes = settingsWrites.value;
+
+        expect(yield* service.turnOnSharing).toBe(false);
+        expect(yield* service.admitsCollaborators).toBe(true);
+        expect(yield* auth.listPairingLinks()).toEqual([]);
+        expect(settingsWrites.value).toBe(writes);
+      }).pipe(Effect.provide(layerFor(true))),
     );
 
     it.effect("creates with derived initials and keeps the directory live in memory", () =>

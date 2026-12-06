@@ -331,17 +331,26 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const turnOnSharing = Effect.gen(function* () {
-    if (yield* sharingEnabled) return false;
-    let wasOff = false;
-    yield* setSharingEnabled(true, (beforeWrite) =>
-      serverSettings.updateSettings({ collaboratorSharingEnabled: true }, (stored) => {
-        wasOff = !stored.collaboratorSharingEnabled;
-        return beforeWrite(stored);
-      }),
-    );
-    return wasOff;
-  }).pipe(Effect.withSpan("CollaboratorService.turnOnSharing"));
+  // Decided from the file reloaded under the settings write lock, not the cache, which may not
+  // have seen a hand edit off yet; a sign-out still owed is settled even when it is already on.
+  // Already on, nothing is written: failing `beforeWrite` stores no patch.
+  const alreadyOn = { _tag: "SharingAlreadyOn" } as const;
+  const turnOnSharing = setSharingEnabled(true, (beforeWrite) =>
+    serverSettings
+      .updateSettings({ collaboratorSharingEnabled: true }, (stored) =>
+        beforeWrite(stored).pipe(
+          Effect.andThen(stored.collaboratorSharingEnabled ? Effect.fail(alreadyOn) : Effect.void),
+        ),
+      )
+      .pipe(
+        Effect.as(true),
+        // Widened from `NoInfer`, which `catchTags` cannot narrow.
+        Effect.mapError(
+          (error): CollaboratorError | ServerSettingsError | typeof alreadyOn => error,
+        ),
+        Effect.catchTags({ SharingAlreadyOn: () => Effect.succeed(false) }),
+      ),
+  ).pipe(Effect.withSpan("CollaboratorService.turnOnSharing"));
 
   // Settings change outside the collaborators table, so the owner's name and the sharing switch
   // reach co-viewers and live streams from here, whichever client changed them. A change may be
