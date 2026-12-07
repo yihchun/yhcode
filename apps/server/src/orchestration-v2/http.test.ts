@@ -1897,7 +1897,8 @@ it.effect(
           | "unshare-during-load"
           | "session-revoked-during-load"
           | "revoked-after-200-before-first-pull"
-          | "unshare-during-session-check",
+          | "unshare-during-session-check"
+          | "unshare-pending-before-chunk-1",
       ) =>
         Effect.gen(function* () {
           let readable = true;
@@ -2003,7 +2004,10 @@ it.effect(
                   Effect.gen(function* () {
                     if (!readable) {
                       yield* Deferred.succeed(recheckObserved, undefined);
-                      if (mode === "unshare-during-session-check") {
+                      if (
+                        mode === "unshare-during-session-check" ||
+                        mode === "unshare-pending-before-chunk-1"
+                      ) {
                         yield* Deferred.await(releaseRecheck);
                       }
                     }
@@ -2096,6 +2100,37 @@ it.effect(
           const reader = response.body!.getReader();
           const first = yield* Effect.promise(() => reader.read());
           expect(first.done).toBe(false);
+          if (mode === "unshare-pending-before-chunk-1") {
+            yield* Deferred.await(subscribed);
+            readable = false;
+            yield* PubSub.publish(changes, {
+              type: "shares.updated",
+              threadId: thread.id,
+              collaboratorIds: [collaboratorId],
+            });
+            // Watcher has seen the unshare and its async `holds` recheck is still pending.
+            yield* Deferred.await(recheckObserved);
+            let chunk1Settled = false;
+            const chunk1Promise = reader
+              .read()
+              .then((res) => {
+                chunk1Settled = true;
+                return res;
+              })
+              .catch(() => {
+                chunk1Settled = true;
+                return { done: true as const, value: undefined };
+              });
+            for (let i = 0; i < 4; i += 1) {
+              yield* Effect.yieldNow;
+            }
+            yield* Effect.promise(() => Promise.resolve());
+            expect(chunk1Settled).toBe(false);
+            yield* Deferred.succeed(releaseRecheck, undefined);
+            const second = yield* Effect.promise(() => chunk1Promise);
+            expect(second.done).toBe(true);
+            return;
+          }
           const decoder = new TextDecoder();
           let received = decoder.decode(first.value, { stream: true });
 
@@ -2138,5 +2173,6 @@ it.effect(
       yield* runScenario("session-revoked-during-load");
       yield* runScenario("revoked-after-200-before-first-pull");
       yield* runScenario("unshare-during-session-check");
+      yield* runScenario("unshare-pending-before-chunk-1");
     }),
 );

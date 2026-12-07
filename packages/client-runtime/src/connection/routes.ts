@@ -280,13 +280,21 @@ export function connectionRouteAddress(route: ConnectionRoute): string | null {
   return routeHttpBaseUrl(route);
 }
 
+/** First non-learned saved bearer or pinned-TLS route, which owns a persisted credential and editable URL. */
+export function savedEditableBearerRoute(
+  entry: ConnectionCatalogEntry,
+): ConnectionRoute | undefined {
+  return connectionRoutes(entry).find(
+    (route) =>
+      !isLearned(route) &&
+      (route.target._tag === "BearerConnectionTarget" ||
+        route.target._tag === "PinnedTlsConnectionTarget"),
+  );
+}
+
 /** Learned routes alone must not make relay environments manually retryable. */
 export const hasSavedBearerRoute = (entry: ConnectionCatalogEntry) =>
-  connectionRoutes(entry).some(
-    (r) =>
-      !isLearned(r) &&
-      (r.target._tag === "BearerConnectionTarget" || r.target._tag === "PinnedTlsConnectionTarget"),
-  );
+  savedEditableBearerRoute(entry) !== undefined;
 
 export function hasRelayRoute(
   entry: Pick<ConnectionCatalogEntry, "target" | "alternateRoutes">,

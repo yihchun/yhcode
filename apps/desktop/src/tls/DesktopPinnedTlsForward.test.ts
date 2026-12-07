@@ -1862,8 +1862,8 @@ describe("DesktopPinnedTlsForward", () => {
             ),
           );
 
-          // 3b. Live context ratchets pqKem: true during retirePinKeyAndReplacePin's async write:
-          // replacement context, posture, and store all promote pqKem: true and reject classical ECDHE.
+          // 3b. Pre-write live-context PQ KEM ratchet aborts a pqKem: false replacement and keeps
+          // pqKem: true on disk and in memory without calling retirePinKeyAndReplacePin.
           const envLiveRatchet = EnvironmentId.make("env-live-pq-ratchet");
           const boxOldLive = yield* Effect.acquireRelease(
             Effect.promise(() =>
@@ -1893,6 +1893,9 @@ describe("DesktopPinnedTlsForward", () => {
             });
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
           let liveForwardUrl = "";
+          let liveGetPinCalls = 0;
+          let liveMarkPqCalls = 0;
+          let liveRetireCalls = 0;
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
@@ -1915,29 +1918,22 @@ describe("DesktopPinnedTlsForward", () => {
               remoteHttpBaseUrls: [boxNewClassical.origin],
               viaTrustedHttps: true,
             });
+            expect(liveRetireCalls).toBe(0);
             expect(posture).toEqual({
               mode: "pinned",
               alg: "p256",
               pqKem: true,
-              pin: computeCertPin(p256_2.certDer),
+              pin: pin1Classical.pin,
             });
             expect(Option.getOrThrow(yield* store.getPin(envLiveRatchet)).pin).toMatchObject({
-              pin: computeCertPin(p256_2.certDer),
+              pin: pin1Classical.pin,
               pqKem: true,
             });
 
-            // Replacement context enforces pqKem: true and rejects classical-only ECDHE to boxNewClassical.
-            const newForward = yield* forward.ensureForward({
-              environmentId: envLiveRatchet,
-              remoteHttpBaseUrl: boxNewClassical.origin,
-              bearerToken: makeSignedToken(AuthSessionId.make("sess-live-ratchet-2")),
-            });
-            expect(newForward.posture).toMatchObject({
-              pin: computeCertPin(p256_2.certDer),
-              pqKem: true,
-            });
+            // Live context still enforces pqKem: true and rejects classical-only ECDHE.
+            boxOldLive.replaceIdentities([p256_1], CLASSICAL_ECDH_CURVE);
             const classicalRejected = yield* Effect.promise(() =>
-              rawHttpGet(newForward.localHttpBaseUrl, "/.well-known/t3/environment").then(
+              rawHttpGet(liveForwardUrl, "/.well-known/t3/environment").then(
                 () => false,
                 () => true,
               ),
@@ -1949,17 +1945,129 @@ describe("DesktopPinnedTlsForward", () => {
                 supportedAlgorithms: ["p256"],
                 wrapStore: (real) => ({
                   ...real,
+                  markPqKemRatcheted: (arg) => {
+                    liveMarkPqCalls += 1;
+                    // Drop the first background fire-and-forget ratchet write so disk still holds
+                    // pqKem: false when syncReportedPins enters opLock, proving the live-context check.
+                    if (liveMarkPqCalls === 1) return Effect.void;
+                    return real.markPqKemRatcheted(arg);
+                  },
+                  getPin: (envId) =>
+                    Effect.gen(function* () {
+                      const res = yield* real.getPin(envId);
+                      if (envId === envLiveRatchet) {
+                        liveGetPinCalls += 1;
+                        // Call #1 is ensureForward, call #2 is initial opLock in syncReportedPins,
+                        // call #3 is the post-probe opLock read before retirePinKeyAndReplacePin.
+                        if (liveGetPinCalls === 3) {
+                          yield* Effect.promise(async () => {
+                            boxOldLive.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+                            await rawHttpGet(liveForwardUrl, "/.well-known/t3/environment");
+                          });
+                        }
+                      }
+                      return res;
+                    }),
+                  retirePinKeyAndReplacePin: (arg) => {
+                    liveRetireCalls += 1;
+                    return real.retirePinKeyAndReplacePin(arg);
+                  },
+                }),
+              }),
+            ),
+          );
+
+          // 3c. Once the durable pin write begins for a pqKem: false candidate, the old live context
+          // is already destroyed so a concurrent handshake on the old forwarder cannot silently
+          // ratchet past the single durable write.
+          const envQuiesce = EnvironmentId.make("env-quiesce-before-write");
+          const boxQuiesceOld = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envQuiesce,
+                identities: [p256_1],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxQuiesceNew = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envQuiesce,
+                identities: [p256_2],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envQuiesce,
+              entry: { pin: pin1Classical },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          let quiesceForwardUrl = "";
+          let midWriteHandshakeRejected = false;
+          let quiesceMarkPqCalls = 0;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envQuiesce,
+              remoteHttpBaseUrl: boxQuiesceOld.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-quiesce")),
+            });
+            quiesceForwardUrl = ensured.localHttpBaseUrl;
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(quiesceForwardUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+
+            const posture = yield* forward.syncReportedPins({
+              environmentId: envQuiesce,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+              remoteHttpBaseUrls: [boxQuiesceNew.origin],
+              viaTrustedHttps: true,
+            });
+            expect(midWriteHandshakeRejected).toBe(true);
+            expect(quiesceMarkPqCalls).toBe(0);
+            expect(posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: false,
+              pin: computeCertPin(p256_2.certDer),
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envQuiesce)).pin).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: false,
+            });
+            expect(yield* forward.getPosture(envQuiesce)).toEqual(posture);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  markPqKemRatcheted: (arg) => {
+                    quiesceMarkPqCalls += 1;
+                    return real.markPqKemRatcheted(arg);
+                  },
                   retirePinKeyAndReplacePin: (arg) =>
-                    real.retirePinKeyAndReplacePin(arg).pipe(
-                      Effect.tap(() =>
-                        Effect.promise(async () => {
-                          // Flip the old box to hybrid PQ KEM and complete one handshake through the old
-                          // live context right after disk write completes, ratcheting old ctx.pin.pqKem = true.
-                          boxOldLive.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
-                          await rawHttpGet(liveForwardUrl, "/.well-known/t3/environment");
-                        }),
-                      ),
-                    ),
+                    Effect.promise(async () => {
+                      // Flip old box to hybrid PQ KEM once the write begins; the old live context
+                      // must already be destroyed so this handshake fails and cannot ratchet.
+                      boxQuiesceOld.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+                      midWriteHandshakeRejected = await rawHttpGet(
+                        quiesceForwardUrl,
+                        "/.well-known/t3/environment",
+                      ).then(
+                        () => false,
+                        () => true,
+                      );
+                    }).pipe(Effect.andThen(real.retirePinKeyAndReplacePin(arg))),
                 }),
               }),
             ),

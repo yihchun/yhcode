@@ -470,7 +470,31 @@ export const layer = HttpApiBuilder.group(
                 }
                 if (seenChanges === changesBefore) break;
               }
-              return body.pipe(Stream.interruptWhen(revoked));
+              const awaitSafeToEmit = Effect.gen(function* () {
+                while (true) {
+                  if (
+                    accessFiber.pollUnsafe() !== undefined ||
+                    sessionFiber.pollUnsafe() !== undefined
+                  ) {
+                    return false;
+                  }
+                  if (pendingChecks === 0) {
+                    yield* Effect.yieldNow;
+                    if (
+                      accessFiber.pollUnsafe() !== undefined ||
+                      sessionFiber.pollUnsafe() !== undefined
+                    ) {
+                      return false;
+                    }
+                    if (pendingChecks === 0) return true;
+                  }
+                  yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
+                }
+              });
+              return body.pipe(
+                Stream.takeWhileEffect(() => awaitSafeToEmit),
+                Stream.interruptWhen(revoked),
+              );
             }),
           );
           return HttpServerResponse.stream(gatedBody, { contentType: "application/json" });

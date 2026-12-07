@@ -1,11 +1,9 @@
 import {
-  connectionCatalogDisplayUrl,
-  connectionRoutes,
   type EnvironmentPresentation,
   hasRelayRoute,
-  hasSavedBearerRoute,
+  routeHttpBaseUrl,
+  savedEditableBearerRoute,
 } from "@t3tools/client-runtime/connection";
-import * as Option from "effect/Option";
 
 /**
  * Splits environments into pinned, local, and cloud sections. When T3 Connect is disabled, saved
@@ -59,24 +57,9 @@ export function environmentRowUrlState(
   if (cloudEnabled && hasRelayRoute(entry)) {
     return { mode: "cloud-managed", displayUrl: "" };
   }
-  if (!hasRelayRoute(entry)) {
-    return { mode: "editable", displayUrl: connectionCatalogDisplayUrl(entry) ?? "" };
-  }
-  if (!hasSavedBearerRoute(entry)) {
+  const editable = savedEditableBearerRoute(entry);
+  if (editable === undefined) {
     return { mode: "none", displayUrl: "" };
   }
-  const directUrl =
-    connectionCatalogDisplayUrl(entry) ??
-    connectionRoutes(entry)
-      .map((route) => {
-        if (Option.isNone(route.profile)) return null;
-        const profile = route.profile.value;
-        return profile._tag === "BearerConnectionProfile" ||
-          profile._tag === "PinnedTlsConnectionProfile"
-          ? profile.httpBaseUrl
-          : null;
-      })
-      .find((url): url is string => url !== null) ??
-    "";
-  return { mode: "editable", displayUrl: directUrl };
+  return { mode: "editable", displayUrl: routeHttpBaseUrl(editable) ?? "" };
 }

@@ -375,19 +375,25 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               const live = envContexts.get(environmentId);
               return live !== undefined && live.pin.pin === repinned.value.pin.pin ? live : null;
             }
-            const liveBeforeSave = envContexts.get(environmentId);
-            if (
-              liveBeforeSave !== undefined &&
-              liveBeforeSave.pin.pqKem &&
-              !repinned.value.pin.pqKem
-            ) {
-              yield* store
-                .markPqKemRatcheted({
+            const prevCtx = envContexts.get(environmentId);
+            const quiesced = !repinned.value.pin.pqKem && prevCtx !== undefined;
+            if (quiesced) {
+              // Destroy the old live context before the single durable write so an in-flight
+              // handshake cannot ratchet PQ KEM past a classical pin replacement.
+              replaceContextForEnvironment(environmentId, null);
+              if (prevCtx.pin.pqKem) {
+                replaceContextForEnvironment(
                   environmentId,
-                  expectedPin: liveBeforeSave.pin.pin,
-                })
-                .pipe(Effect.ignore);
-              return null;
+                  buildContextForPin(environmentId, prevCtx.pin),
+                );
+                yield* store
+                  .markPqKemRatcheted({
+                    environmentId,
+                    expectedPin: prevCtx.pin.pin,
+                  })
+                  .pipe(Effect.ignore);
+                return null;
+              }
             }
             const applied = yield* store
               .savePin({
@@ -402,25 +408,26 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 expectedSessionId: sessionId,
               })
               .pipe(Effect.orElseSucceed(() => false));
-            if (!applied) return null;
-
-            const liveBeforeSwap = envContexts.get(environmentId);
-            const committedPin: StoredTlsPin =
-              !repinned.value.pin.pqKem && liveBeforeSwap?.pin.pqKem === true
-                ? { ...repinned.value.pin, pqKem: true }
-                : repinned.value.pin;
-            if (committedPin.pqKem && !repinned.value.pin.pqKem) {
-              yield* store
-                .markPqKemRatcheted({
+            if (!applied) {
+              if (quiesced) {
+                const currentStored = yield* store
+                  .getPin(environmentId)
+                  .pipe(Effect.orElseSucceed(Option.none));
+                const restorePin = Option.isSome(currentStored)
+                  ? currentStored.value.pin
+                  : prevCtx.pin;
+                replaceContextForEnvironment(
                   environmentId,
-                  expectedPin: committedPin.pin,
-                })
-                .pipe(Effect.ignore);
+                  buildContextForPin(environmentId, restorePin),
+                );
+              }
+              return null;
             }
+
             bumpEpoch(environmentId);
             retainedEntryBaseline.delete(environmentId);
             lastRollbackEpoch.delete(environmentId);
-            const nextContext = buildContextForPin(environmentId, committedPin);
+            const nextContext = buildContextForPin(environmentId, repinned.value.pin);
             replaceContextForEnvironment(environmentId, nextContext);
             return nextContext;
           }),
@@ -1206,18 +1213,19 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             return null;
           }
           const latest = latestResult.success;
-          const liveCtx = envContexts.get(input.environmentId);
+          const prevCtx = envContexts.get(input.environmentId);
           // Abort if the environment was forgotten, re-paired, or rotated while probing.
           if (currentEpoch(input.environmentId) !== startEpoch) {
             return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
           }
-          const syncLiveContextWithStored = (storedPin: StoredTlsPin) => {
+          const syncLiveContextWithStored = (storedPin: StoredTlsPin, forceRestore = false) => {
             const currentLive = envContexts.get(input.environmentId);
             if (
-              currentLive !== undefined &&
-              (currentLive.pin.pin !== storedPin.pin ||
-                currentLive.pin.alg !== storedPin.alg ||
-                (storedPin.pqKem && !currentLive.pin.pqKem))
+              (forceRestore && currentLive === undefined) ||
+              (currentLive !== undefined &&
+                (currentLive.pin.pin !== storedPin.pin ||
+                  currentLive.pin.alg !== storedPin.alg ||
+                  (storedPin.pqKem && !currentLive.pin.pqKem)))
             ) {
               replaceContextForEnvironment(
                 input.environmentId,
@@ -1226,14 +1234,14 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             }
           };
           // Never regress a PQ KEM ratchet (on disk or live context) or signature algorithm that engaged concurrently.
-          if (liveCtx !== undefined && liveCtx.pin.pqKem && !verified.value.pqKem) {
+          if (prevCtx !== undefined && prevCtx.pin.pqKem && !verified.value.pqKem) {
             yield* store
               .markPqKemRatcheted({
                 environmentId: input.environmentId,
-                expectedPin: liveCtx.pin.pin,
+                expectedPin: prevCtx.pin.pin,
               })
               .pipe(Effect.ignore);
-            return postureOf(liveCtx.pin);
+            return postureOf(prevCtx.pin);
           }
           if (
             Option.isSome(latest) &&
@@ -1243,6 +1251,25 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             syncLiveContextWithStored(latest.value.pin);
             return effectivePostureOf(latest.value.pin);
           }
+          // Destroy the old live context before writing a classical pin so an in-flight handshake
+          // cannot silently ratchet PQ KEM past the single durable write.
+          const quiesced = !verified.value.pqKem && prevCtx !== undefined;
+          if (quiesced) {
+            replaceContextForEnvironment(input.environmentId, null);
+            if (prevCtx.pin.pqKem) {
+              replaceContextForEnvironment(
+                input.environmentId,
+                buildContextForPin(input.environmentId, prevCtx.pin),
+              );
+              yield* store
+                .markPqKemRatcheted({
+                  environmentId: input.environmentId,
+                  expectedPin: prevCtx.pin.pin,
+                })
+                .pipe(Effect.ignore);
+              return postureOf(prevCtx.pin);
+            }
+          }
           const replacement = yield* Effect.result(
             store.retirePinKeyAndReplacePin({
               environmentId: input.environmentId,
@@ -1250,33 +1277,26 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             }),
           );
           if (Result.isFailure(replacement)) {
+            if (quiesced) {
+              const restorePin = Option.isSome(latest) ? latest.value.pin : prevCtx.pin;
+              replaceContextForEnvironment(
+                input.environmentId,
+                buildContextForPin(input.environmentId, restorePin),
+              );
+            }
             return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
           }
           const { replaced, pin: storedPin } = replacement.success;
           if (!replaced) {
-            syncLiveContextWithStored(storedPin);
+            syncLiveContextWithStored(storedPin, quiesced);
             return effectivePostureOf(storedPin);
-          }
-          // Re-check whether the old live context ratcheted PQ KEM while the async store write ran.
-          const liveBeforeSwap = envContexts.get(input.environmentId);
-          const committedPin: StoredTlsPin =
-            !storedPin.pqKem && liveBeforeSwap?.pin.pqKem === true
-              ? { ...storedPin, pqKem: true }
-              : storedPin;
-          if (committedPin.pqKem && !storedPin.pqKem) {
-            yield* store
-              .markPqKemRatcheted({
-                environmentId: input.environmentId,
-                expectedPin: committedPin.pin,
-              })
-              .pipe(Effect.ignore);
           }
           bumpEpoch(input.environmentId);
           retainedEntryBaseline.delete(input.environmentId);
           lastRollbackEpoch.delete(input.environmentId);
-          const nextContext = buildContextForPin(input.environmentId, committedPin);
+          const nextContext = buildContextForPin(input.environmentId, storedPin);
           replaceContextForEnvironment(input.environmentId, nextContext);
-          return postureOf(committedPin);
+          return postureOf(storedPin);
         }),
       );
     }

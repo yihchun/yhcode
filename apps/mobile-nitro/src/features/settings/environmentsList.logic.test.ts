@@ -1,7 +1,12 @@
 import {
   BearerConnectionProfile,
   BearerConnectionTarget,
+  connectionRoutes,
+  entryWithRoutes,
+  isLearned,
+  mergeLearnedRoutes,
   RelayConnectionTarget,
+  routeHttpBaseUrl,
   type ConnectionCatalogEntry,
   type EnvironmentPresentation,
 } from "@t3tools/client-runtime/connection";
@@ -172,6 +177,48 @@ describe("environmentsList.logic", () => {
     });
     expect(environmentRowUrlState(relayOnlyEntry, true)).toEqual({
       mode: "cloud-managed",
+      displayUrl: "",
+    });
+  });
+
+  it("displays the saved HTTPS bearer URL instead of a higher-priority learned LAN route", () => {
+    const savedRoute = {
+      target: mixedDirectPrimaryEntry.target,
+      profile: mixedDirectPrimaryEntry.profile,
+    };
+    const mergedMixed = mergeLearnedRoutes({
+      entry: mixedDirectPrimaryEntry,
+      activeRoute: savedRoute,
+      reported: [{ httpBaseUrl: "https://192.168.1.42:3773/" }],
+      allowInsecure: true,
+    });
+    expect(mergedMixed).not.toBeNull();
+    const mixedWithLearnedLan = entryWithRoutes(mixedDirectPrimaryEntry, mergedMixed!);
+    expect(isLearned(connectionRoutes(mixedWithLearnedLan)[0]!)).toBe(true);
+    expect(routeHttpBaseUrl(connectionRoutes(mixedWithLearnedLan)[0]!)).toBe(
+      "https://192.168.1.42:3773/",
+    );
+    expect(environmentRowUrlState(mixedWithLearnedLan, false)).toEqual({
+      mode: "editable",
+      displayUrl: "https://box.tail.ts.net",
+    });
+    expect(environmentRowUrlState(mixedWithLearnedLan, true)).toEqual({
+      mode: "cloud-managed",
+      displayUrl: "",
+    });
+
+    // A relay-only entry with a learned LAN route still has no saved editable bearer route.
+    const mergedRelay = mergeLearnedRoutes({
+      entry: relayOnlyEntry,
+      activeRoute: { target: relayOnlyEntry.target, profile: Option.none() },
+      reported: [{ httpBaseUrl: "https://192.168.1.42:3773/" }],
+      allowInsecure: true,
+    });
+    expect(mergedRelay).not.toBeNull();
+    const relayWithLearnedLan = entryWithRoutes(relayOnlyEntry, mergedRelay!);
+    expect(isLearned(connectionRoutes(relayWithLearnedLan)[0]!)).toBe(true);
+    expect(environmentRowUrlState(relayWithLearnedLan, false)).toEqual({
+      mode: "none",
       displayUrl: "",
     });
   });
