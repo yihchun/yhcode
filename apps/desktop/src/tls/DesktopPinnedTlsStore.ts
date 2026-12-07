@@ -39,13 +39,35 @@ const StoredDesktopTlsPinEntrySchema = Schema.Struct({
   pin: StoredPinSchema,
   sessionId: Schema.optionalKey(AuthSessionId),
   pinKey: Schema.optionalKey(TrimmedNonEmptyString),
+  knownOrigins: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 
 export interface StoredDesktopTlsPinEntry {
   readonly pin: StoredTlsPin;
   readonly sessionId?: AuthSessionId;
   readonly pinKey?: string;
+  readonly knownOrigins?: ReadonlyArray<string>;
 }
+
+const mergeKnownOrigins = (
+  existing: ReadonlyArray<string> | undefined,
+  incoming: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> | undefined => {
+  const merged = new Set<string>();
+  if (existing !== undefined) {
+    for (const origin of existing) {
+      const trimmed = origin.trim();
+      if (trimmed.length > 0) merged.add(trimmed);
+    }
+  }
+  if (incoming !== undefined) {
+    for (const origin of incoming) {
+      const trimmed = origin.trim();
+      if (trimmed.length > 0) merged.add(trimmed);
+    }
+  }
+  return merged.size > 0 ? [...merged] : undefined;
+};
 
 const PinnedTlsStorePayloadSchema = Schema.Struct({
   version: Schema.Literal(1),
@@ -119,6 +141,13 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly environmentId: EnvironmentId;
       readonly expectedPin: string;
     }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly recordKnownOrigin: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly origin: string;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly listEnvironmentIdsForOrigin: (
+      origin: string,
+    ) => Effect.Effect<ReadonlyArray<EnvironmentId>, DesktopPinnedTlsStoreError>;
     readonly deletePin: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
@@ -314,13 +343,18 @@ const make = Effect.gen(function* () {
           // A concurrent PQ KEM ratchet engaged mid re-pin; never downgrade back to classical.
           return false;
         }
-        const entry: StoredDesktopTlsPinEntry =
-          input.preservePqKemRatchet !== false && existing?.pin.pqKem === true
-            ? {
-                ...input.entry,
-                pin: { ...input.entry.pin, pqKem: true },
-              }
-            : input.entry;
+        const mergedOrigins =
+          input.preservePqKemRatchet !== false
+            ? mergeKnownOrigins(existing?.knownOrigins, input.entry.knownOrigins)
+            : mergeKnownOrigins(undefined, input.entry.knownOrigins);
+        const entry: StoredDesktopTlsPinEntry = {
+          ...input.entry,
+          pin:
+            input.preservePqKemRatchet !== false && existing?.pin.pqKem === true
+              ? { ...input.entry.pin, pqKem: true }
+              : input.entry.pin,
+          ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
+        };
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
           version: 1,
@@ -350,10 +384,17 @@ const make = Effect.gen(function* () {
         }
         const nextPin: StoredTlsPin =
           existing?.pin.pqKem === true ? { ...input.pin, pqKem: true } : input.pin;
+        const retainedOrigins = mergeKnownOrigins(existing?.knownOrigins, undefined);
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
           version: 1,
-          pins: { ...current.pins, [input.environmentId]: { pin: nextPin } },
+          pins: {
+            ...current.pins,
+            [input.environmentId]: {
+              pin: nextPin,
+              ...(retainedOrigins !== undefined ? { knownOrigins: retainedOrigins } : {}),
+            },
+          },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });
         return { replaced: true, pin: nextPin };
@@ -386,6 +427,47 @@ const make = Effect.gen(function* () {
         });
       }),
     );
+
+  const recordKnownOrigin: DesktopPinnedTlsStore["Service"]["recordKnownOrigin"] = (input) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const origin = input.origin.trim();
+        if (origin.length === 0) return;
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        if (existing === undefined || existing.knownOrigins?.includes(origin) === true) return;
+        const knownOrigins = mergeKnownOrigins(existing.knownOrigins, [origin]);
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: {
+            ...current.pins,
+            [input.environmentId]: {
+              ...existing,
+              ...(knownOrigins !== undefined ? { knownOrigins } : {}),
+            },
+          },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
+
+  const listEnvironmentIdsForOrigin: DesktopPinnedTlsStore["Service"]["listEnvironmentIdsForOrigin"] =
+    (origin) =>
+      lock.withPermits(1)(
+        Effect.gen(function* () {
+          const trimmed = origin.trim();
+          if (trimmed.length === 0) return [];
+          const current = yield* loadUnlocked;
+          const ids: Array<EnvironmentId> = [];
+          for (const [envId, entry] of Object.entries(current.pins)) {
+            if (entry.knownOrigins?.includes(trimmed) === true) {
+              ids.push(envId as EnvironmentId);
+            }
+          }
+          return ids;
+        }),
+      );
 
   const deletePin: DesktopPinnedTlsStore["Service"]["deletePin"] = (environmentId) =>
     lock.withPermits(1)(
@@ -454,6 +536,8 @@ const make = Effect.gen(function* () {
     savePin,
     retirePinKeyAndReplacePin,
     markPqKemRatcheted,
+    recordKnownOrigin,
+    listEnvironmentIdsForOrigin,
     deletePin,
     checkAndStartCodeDeadline,
     assertWithinCodeDeadline,

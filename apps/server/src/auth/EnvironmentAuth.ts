@@ -1028,6 +1028,11 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const withSessionRevocationGate = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    sessions.withRevocationGate ? sessions.withRevocationGate(effect) : effect;
+
   /**
    * Checks a collaborator and issues their session in one write transaction. Revoking one and
    * turning sharing off advance its sign-out generation and write their cascades in one too, so a
@@ -1054,13 +1059,15 @@ export const make = Effect.gen(function* () {
     ]).pipe(
       Effect.flatMap(([collaborator]) => Effect.map(issue, (a) => [collaborator, a] as const)),
     );
-    return sql
-      .withTransaction(checked)
-      .pipe(
-        Effect.catchIf(SqlError.isSqlError, (cause) =>
-          Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
+    return withSessionRevocationGate(
+      sql
+        .withTransaction(checked)
+        .pipe(
+          Effect.catchIf(SqlError.isSqlError, (cause) =>
+            Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
+          ),
         ),
-      );
+    );
   };
 
   const authenticateToken = (
@@ -2198,24 +2205,26 @@ export const make = Effect.gen(function* () {
         ? Effect.map(sharingDisables.observed, (observed) => observed === disablesSeen)
         : Effect.succeed(true);
       const clear = Effect.gen(function* () {
-        const { revoked, cleared } = yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              // From the table, not a cache: a collaborator created moments ago is signed out too.
-              const active = yield* collaborators.activeIds.pipe(
-                Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
-              );
-              const revoked = yield* Effect.forEach(active, revokeByCollaboratorId);
-              const cleared = yield* unchangedSinceStart;
-              if (cleared) yield* persistPending(false);
-              return { revoked, cleared };
-            }),
-          )
-          .pipe(
-            Effect.catchIf(SqlError.isSqlError, (cause) =>
-              Effect.fail(new ServerAuthSessionRevocationError({ cause })),
+        const { revoked, cleared } = yield* withSessionRevocationGate(
+          sql
+            .withTransaction(
+              Effect.gen(function* () {
+                // From the table, not a cache: a collaborator created moments ago is signed out too.
+                const active = yield* collaborators.activeIds.pipe(
+                  Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+                );
+                const revoked = yield* Effect.forEach(active, revokeByCollaboratorId);
+                const cleared = yield* unchangedSinceStart;
+                if (cleared) yield* persistPending(false);
+                return { revoked, cleared };
+              }),
+            )
+            .pipe(
+              Effect.catchIf(SqlError.isSqlError, (cause) =>
+                Effect.fail(new ServerAuthSessionRevocationError({ cause })),
+              ),
             ),
-          );
+        );
         if (cleared) yield* Ref.set(signOutPending, false);
         if (sharingDisables) yield* sharingDisables.settle(disablesSeen);
         return revoked;

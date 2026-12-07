@@ -529,6 +529,10 @@ export class SessionStore extends Context.Service<
     readonly revokeByCollaborator: (
       collaboratorId: CollaboratorId,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
+    /** Holds `isActive` reads until an enclosing transactional revocation commits or rolls back. */
+    readonly withRevocationGate?: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     /** Derives the 256-bit base64url pin key for a session just issued on a direct TLS socket. */
@@ -888,55 +892,57 @@ export const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(collaboratorId === undefined ? {} : { collaboratorId }),
       } satisfies AuthSessions.CreateAuthSessionInput;
-      const replacedSessionIds = yield* (
-        input.replaceSessionId !== undefined || input.replaceActiveForSubjectAndMethod
-          ? withRevocationGate(
-              authSessions
-                .createReplacingActive({
-                  session: sessionRecord,
-                  revokedAt: issuedAt,
-                  ...(input.replaceSessionId !== undefined
-                    ? { replaceSessionId: input.replaceSessionId }
-                    : {}),
-                })
-                .pipe(
-                  Effect.tap((replaced) =>
-                    Effect.sync(() => {
-                      markRevokedSessions(replaced);
-                    }),
-                  ),
-                ),
-            )
-          : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
-      ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
-      if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
-      if (replacedSessionIds.length > 0) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          for (const replacedSessionId of replacedSessionIds) {
-            next.delete(replacedSessionId);
-          }
-          return next;
-        });
-        yield* Effect.forEach(replacedSessionIds, emitRemoved, {
-          concurrency: "unbounded",
-          discard: true,
-        });
-      }
-      yield* emitUpsert(
-        toAuthClientSession({
-          sessionId,
-          subject: claims.sub,
-          scopes: claims.scopes,
-          method: claims.method,
-          client,
-          issuedAt,
-          expiresAt: sessionExpiresAt,
-          lastConnectedAt: null,
-          connected: false,
-          ...(collaboratorId === undefined ? {} : { collaboratorId }),
-        }),
-      );
+      const isReplacing =
+        input.replaceSessionId !== undefined || input.replaceActiveForSubjectAndMethod;
+      const runIssueWrite = Effect.gen(function* () {
+        const replacedSessionIds = yield* (
+          isReplacing
+            ? authSessions.createReplacingActive({
+                session: sessionRecord,
+                revokedAt: issuedAt,
+                ...(input.replaceSessionId !== undefined
+                  ? { replaceSessionId: input.replaceSessionId }
+                  : {}),
+              })
+            : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
+        ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+        yield* sql.afterCommit(
+          Effect.gen(function* () {
+            if (replacedSessionIds.length > 0) {
+              markRevokedSessions(replacedSessionIds);
+            }
+            if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
+            if (replacedSessionIds.length > 0) {
+              yield* Ref.update(connectedSessionsRef, (current) => {
+                const next = new Map(current);
+                for (const replacedSessionId of replacedSessionIds) {
+                  next.delete(replacedSessionId);
+                }
+                return next;
+              });
+              yield* Effect.forEach(replacedSessionIds, emitRemoved, {
+                concurrency: "unbounded",
+                discard: true,
+              });
+            }
+            yield* emitUpsert(
+              toAuthClientSession({
+                sessionId,
+                subject: claims.sub,
+                scopes: claims.scopes,
+                method: claims.method,
+                client,
+                issuedAt,
+                expiresAt: sessionExpiresAt,
+                lastConnectedAt: null,
+                connected: false,
+                ...(collaboratorId === undefined ? {} : { collaboratorId }),
+              }),
+            );
+          }),
+        );
+      });
+      yield* isReplacing ? withRevocationGate(runIssueWrite) : runIssueWrite;
 
       return {
         sessionId,
@@ -1668,6 +1674,7 @@ export const make = Effect.gen(function* () {
     proofKeyThumbprintOf,
     revokeByProofKey,
     revokeByCollaborator,
+    withRevocationGate,
     markConnected,
     markDisconnected,
     derivePinKeyForIssuedSession,

@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -230,6 +231,9 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repository = yield* Collaborators.CollaboratorRepository;
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const layerSessionStore = Option.getOrUndefined(
+    yield* Effect.serviceOption(SessionStore.SessionStore),
+  );
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
   const changesPubSub = yield* PubSub.unbounded<CollaboratorChange>();
@@ -568,8 +572,15 @@ const make = Effect.gen(function* () {
             ]),
           ),
         );
-      // Gate collaborator reads across the transaction and in-memory forget so a concurrent
-      // access check never reads a stale active collaborator while revocation is committing.
+      // Gate collaborator and session reads across the transaction and in-memory forget so a
+      // concurrent access check never observes a stale active collaborator or session mid-commit.
+      const activeSessionStore =
+        layerSessionStore ??
+        Option.getOrUndefined(yield* Effect.serviceOption(SessionStore.SessionStore));
+      const withSessionGate = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+        activeSessionStore?.withRevocationGate
+          ? activeSessionStore.withRevocationGate(effect)
+          : effect;
       const result = yield* Effect.acquireUseRelease(
         Effect.sync(() => {
           const existing = inFlightRevocations.get(input.collaboratorId);
@@ -582,24 +593,26 @@ const make = Effect.gen(function* () {
           return entry;
         }),
         () =>
-          Effect.uninterruptible(
-            sql
-              .withTransaction(
-                Effect.gen(function* () {
-                  const revoked = yield* repository.revoke({
-                    id: input.collaboratorId,
-                    revokedAt,
-                  });
-                  if (revoked.kind === "ok") {
-                    yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
-                  }
-                  return revoked;
-                }),
-              )
-              .pipe(
-                Effect.catch(persistenceFailed),
-                Effect.tap((revoked) => (revoked.kind === "ok" ? forget(revoked) : Effect.void)),
-              ),
+          withSessionGate(
+            Effect.uninterruptible(
+              sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    const revoked = yield* repository.revoke({
+                      id: input.collaboratorId,
+                      revokedAt,
+                    });
+                    if (revoked.kind === "ok") {
+                      yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
+                    }
+                    return revoked;
+                  }),
+                )
+                .pipe(
+                  Effect.catch(persistenceFailed),
+                  Effect.tap((revoked) => (revoked.kind === "ok" ? forget(revoked) : Effect.void)),
+                ),
+            ),
           ),
         (entry) =>
           Effect.sync(() => {

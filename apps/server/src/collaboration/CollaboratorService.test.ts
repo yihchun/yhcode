@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -1074,16 +1075,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
                   ...base,
                   revokeByCollaboratorId: (collaboratorId) =>
                     Effect.gen(function* () {
+                      const revoked = yield* base.revokeByCollaboratorId(collaboratorId);
                       if (holdNextRevoke) {
                         holdNextRevoke = false;
                         yield* Deferred.succeed(revokeInTx, undefined);
                         yield* Deferred.await(releaseRevokeTx);
                       }
-                      return yield* base.revokeByCollaboratorId(collaboratorId);
+                      return revoked;
                     }),
                 });
               }),
-            ).pipe(Layer.provide(EnvironmentAuth.layer));
+            ).pipe(Layer.provideMerge(EnvironmentAuth.layer));
 
             const testLayer = CollaboratorService.layer.pipe(
               Layer.provideMerge(Collaborators.layer),
@@ -1102,28 +1104,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
             yield* Effect.gen(function* () {
               const service = yield* CollaboratorService.CollaboratorService;
+              const sessions = yield* SessionStore.SessionStore;
               const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+              const bobSession = yield* sessions.issue({
+                principal: { kind: "collaborator", collaboratorId: bob.id },
+                subject: "bob-device",
+                method: "bearer-access-token",
+                ttl: Duration.hours(1),
+              });
 
               holdNextRevoke = true;
               const revokeFiber = yield* Effect.forkScoped(
                 service.revoke({ collaboratorId: bob.id }),
                 { startImmediately: true },
               );
+              // revokeByCollaboratorId has returned inside the open SQL transaction, before commit.
               yield* Deferred.await(revokeInTx);
 
               const getFiber = yield* Effect.forkScoped(service.get(bob.id), {
                 startImmediately: true,
               });
-              for (let i = 0; i < 4; i += 1) {
-                yield* Effect.yieldNow;
-              }
+              const activeSessionFiber = yield* Effect.forkScoped(
+                sessions.isActive(bobSession.sessionId),
+                { startImmediately: true },
+              );
+              // Both collaborator and session reads are synchronously parked on their revocation gates.
               expect(getFiber.pollUnsafe()).toBeUndefined();
+              expect(activeSessionFiber.pollUnsafe()).toBeUndefined();
 
               yield* Deferred.succeed(releaseRevokeTx, undefined);
               yield* Fiber.join(revokeFiber);
               const loaded = yield* Fiber.join(getFiber);
               expect(Option.isSome(loaded)).toBe(true);
               expect(Option.getOrThrow(loaded).revokedAt).toBeDefined();
+              expect(yield* Fiber.join(activeSessionFiber)).toBe(false);
             }).pipe(Effect.provide(testLayer));
           }),
         ),

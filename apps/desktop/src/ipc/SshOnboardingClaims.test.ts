@@ -63,4 +63,69 @@ describe("desktop SSH onboarding claims", () => {
       expect(yield* Deferred.await(settled)).toBe(stored);
     }),
   );
+
+  it.effect("preserves claim ownership on retryable save and failed rollback", () =>
+    Effect.gen(function* () {
+      const { renderer } = openRenderer();
+      const document = Claims.watchDocument(renderer);
+      let saveAttempts = 0;
+      let writeCalls = 0;
+      yield* Claims.track(renderer, document, "retry-claim", {
+        finish: () => Effect.succeed(true),
+        save: (write) =>
+          Effect.gen(function* () {
+            saveAttempts += 1;
+            if (saveAttempts === 1) {
+              return { saved: false, retryable: true };
+            }
+            const ok = yield* write;
+            return { saved: ok, retryable: false };
+          }),
+      });
+
+      const writeCatalog = Effect.sync(() => {
+        writeCalls += 1;
+        return true;
+      });
+      expect(yield* Claims.save(renderer, "retry-claim", writeCatalog)).toBe(false);
+      expect(writeCalls).toBe(0);
+      expect(yield* Claims.save(renderer, "retry-claim", writeCatalog)).toBe(true);
+      expect(writeCalls).toBe(1);
+      // Claim is deleted once finalized non-retryably.
+      expect(yield* Claims.save(renderer, "retry-claim", writeCatalog)).toBe(false);
+      expect(writeCalls).toBe(1);
+
+      let finishAttempts = 0;
+      yield* Claims.track(renderer, document, "rollback-claim", {
+        finish: () =>
+          Effect.sync(() => {
+            finishAttempts += 1;
+            return finishAttempts >= 2;
+          }),
+      });
+      expect(yield* Claims.finish(renderer, "rollback-claim")).toBe(false);
+      expect(yield* Claims.finish(renderer, "rollback-claim")).toBe(true);
+      expect(finishAttempts).toBe(2);
+      // Subsequent finish is a no-op once removed.
+      expect(yield* Claims.finish(renderer, "rollback-claim")).toBe(true);
+      expect(finishAttempts).toBe(2);
+
+      let staleWriteCalls = 0;
+      yield* Claims.track(renderer, document, "stale-claim", {
+        finish: () => Effect.succeed(true),
+        save: () => Effect.succeed({ saved: false, retryable: false }),
+      });
+      expect(
+        yield* Claims.save(
+          renderer,
+          "stale-claim",
+          Effect.sync(() => {
+            staleWriteCalls += 1;
+            return true;
+          }),
+        ),
+      ).toBe(false);
+      expect(staleWriteCalls).toBe(0);
+    }),
+  );
 });

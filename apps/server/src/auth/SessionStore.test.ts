@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import { CollaboratorId, EnvironmentId } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -18,6 +18,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import * as AuthSessions from "../persistence/AuthSessions.ts";
+import * as Collaborators from "../persistence/Collaborators.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -689,6 +690,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
           const revokeEntered = yield* Deferred.make<void>();
           const releaseRevoke = yield* Deferred.make<void>();
           let holdNextGetById = false;
+          let getByIdCalls = 0;
           let holdNextRevoke = false;
 
           const wrappedAuthSessions = Layer.effect(
@@ -699,6 +701,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
                 ...base,
                 getById: (input) =>
                   Effect.gen(function* () {
+                    getByIdCalls += 1;
                     const row = yield* base.getById(input);
                     if (holdNextGetById) {
                       holdNextGetById = false;
@@ -722,7 +725,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
 
           const testLayer = Layer.effect(SessionStore.SessionStore, SessionStore.make).pipe(
             Layer.provide(wrappedAuthSessions),
-            Layer.provide(SqlitePersistence.layerMemory),
+            Layer.provideMerge(Collaborators.layer),
+            Layer.provideMerge(SqlitePersistence.layerMemory),
             Layer.provide(ServerSecretStore.layer),
             Layer.provide(layerServerEnvironment(EnvironmentId.make("test-race-env"))),
             Layer.provide(layerServerConfig()),
@@ -730,6 +734,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
 
           yield* Effect.gen(function* () {
             const sessions = yield* SessionStore.SessionStore;
+            const sql = yield* SqlClient.SqlClient;
+            const collaborators = yield* Collaborators.CollaboratorRepository;
 
             // 1. Stale readerWorker read completes AFTER revoke commits concurrently.
             const session1 = yield* sessions.issue({
@@ -747,7 +753,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
             yield* Deferred.succeed(releaseStaleRead, undefined);
             expect(yield* Fiber.join(activeFiber1)).toBe(false);
 
-            // 2. isActive blocks while a revoke is in flight on writerWorker, then returns false.
+            // 2. isActive parks deterministically on the gate while revoke is in flight, then returns false.
             const session2 = yield* sessions.issue({
               principal: SessionStore.OWNER_PRINCIPAL,
               subject: "race-client-2",
@@ -759,16 +765,111 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
               startImmediately: true,
             });
             yield* Deferred.await(revokeEntered);
+            const callsBeforeGateWait = getByIdCalls;
             const activeFiber2 = yield* Effect.forkScoped(sessions.isActive(session2.sessionId), {
               startImmediately: true,
             });
-            for (let i = 0; i < 4; i += 1) {
-              yield* Effect.yieldNow;
-            }
+            expect(getByIdCalls).toBe(callsBeforeGateWait);
             expect(activeFiber2.pollUnsafe()).toBeUndefined();
             yield* Deferred.succeed(releaseRevoke, undefined);
             expect(yield* Fiber.join(revokeFiber)).toBe(true);
             expect(yield* Fiber.join(activeFiber2)).toBe(false);
+
+            // 3. Rolling back a transactional replacement never poisons revokedSessionIdsCache.
+            const session3 = yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "race-client-3",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            const gate = sessions.withRevocationGate;
+            expect(gate).toBeDefined();
+            const rollbackErr = yield* gate!(
+              sql.withTransaction(
+                sessions
+                  .issue({
+                    principal: SessionStore.OWNER_PRINCIPAL,
+                    subject: "race-client-3",
+                    method: "bearer-access-token",
+                    ttl: Duration.hours(1),
+                    replaceSessionId: session3.sessionId,
+                  })
+                  .pipe(Effect.andThen(Effect.fail("rollback-replace"))),
+              ),
+            ).pipe(Effect.flip);
+            expect(rollbackErr).toBe("rollback-replace");
+            expect(yield* sessions.isActive(session3.sessionId)).toBe(true);
+
+            // 4. Outer withRevocationGate holds isActive across transactional revokeByCollaborator
+            //    through commit+afterCommit (returning false) and releases cleanly on rollback (true).
+            const collaboratorId = CollaboratorId.make("collab:tx-gate");
+            yield* collaborators.create({
+              id: collaboratorId,
+              name: "Tx Gate",
+              initials: "TG",
+              defaultAccess: "read",
+              createdAt: "2026-12-01T00:00:00.000Z",
+            });
+            const collabSession = yield* sessions.issue({
+              principal: { kind: "collaborator", collaboratorId },
+              subject: "collab-tx-client",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            expect(yield* sessions.isActive(collabSession.sessionId)).toBe(true);
+
+            const rollbackTxEntered = yield* Deferred.make<void>();
+            const releaseRollbackTx = yield* Deferred.make<void>();
+            const rollbackTxFiber = yield* Effect.forkScoped(
+              gate!(
+                sql.withTransaction(
+                  sessions
+                    .revokeByCollaborator(collaboratorId)
+                    .pipe(
+                      Effect.andThen(Deferred.succeed(rollbackTxEntered, undefined)),
+                      Effect.andThen(Deferred.await(releaseRollbackTx)),
+                      Effect.andThen(Effect.fail("rollback-collab-revoke")),
+                    ),
+                ),
+              ).pipe(Effect.flip),
+              { startImmediately: true },
+            );
+            yield* Deferred.await(rollbackTxEntered);
+            const callsBeforeRollbackWait = getByIdCalls;
+            const activeDuringRollbackTx = yield* Effect.forkScoped(
+              sessions.isActive(collabSession.sessionId),
+              { startImmediately: true },
+            );
+            expect(getByIdCalls).toBe(callsBeforeRollbackWait);
+            expect(activeDuringRollbackTx.pollUnsafe()).toBeUndefined();
+            yield* Deferred.succeed(releaseRollbackTx, undefined);
+            expect(yield* Fiber.join(rollbackTxFiber)).toBe("rollback-collab-revoke");
+            expect(yield* Fiber.join(activeDuringRollbackTx)).toBe(true);
+
+            const commitTxEntered = yield* Deferred.make<void>();
+            const releaseCommitTx = yield* Deferred.make<void>();
+            const commitTxFiber = yield* Effect.forkScoped(
+              gate!(
+                sql.withTransaction(
+                  sessions.revokeByCollaborator(collaboratorId).pipe(
+                    Effect.tap(() => Deferred.succeed(commitTxEntered, undefined)),
+                    Effect.tap(() => Deferred.await(releaseCommitTx)),
+                  ),
+                ),
+              ),
+              { startImmediately: true },
+            );
+            yield* Deferred.await(commitTxEntered);
+            const callsBeforeCommitWait = getByIdCalls;
+            const activeDuringCommitTx = yield* Effect.forkScoped(
+              sessions.isActive(collabSession.sessionId),
+              { startImmediately: true },
+            );
+            expect(getByIdCalls).toBe(callsBeforeCommitWait);
+            expect(activeDuringCommitTx.pollUnsafe()).toBeUndefined();
+            yield* Deferred.succeed(releaseCommitTx, undefined);
+            expect(yield* Fiber.join(commitTxFiber)).toBe(1);
+            expect(yield* Fiber.join(activeDuringCommitTx)).toBe(false);
           }).pipe(Effect.provide(testLayer));
         }),
       ),

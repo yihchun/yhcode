@@ -38,10 +38,13 @@ export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
       Effect.tap((bootstrapped) => {
         const claim = bootstrapped.forwardClaim;
         if (claim === undefined || input.claimForward !== true) return Effect.void;
-        const finish = (retain: boolean) => pinnedTls.finishForwardClaim(claim, retain);
+        const handlers: SshOnboardingClaims.ClaimHandlers = {
+          finish: (retain) => pinnedTls.finishForwardClaim(claim, retain),
+          save: (write) => pinnedTls.finalizeForwardClaim(claim, write),
+        };
         return renderer === undefined || document === undefined
-          ? finish(false)
-          : SshOnboardingClaims.track(renderer, document, claim, finish);
+          ? handlers.finish(false).pipe(Effect.asVoid)
+          : SshOnboardingClaims.track(renderer, document, claim, handlers);
       }),
       Effect.mapError(encodeIpcPinnedTlsError),
     );
@@ -66,7 +69,8 @@ export const releasePinnedTlsForwardClaim = DesktopIpc.makeIpcMethod({
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     if (renderer !== undefined) {
-      yield* SshOnboardingClaims.finish(renderer, claim);
+      const released = yield* SshOnboardingClaims.finish(renderer, claim);
+      if (!released) return;
     }
     yield* pinnedTls.finishForwardClaim(claim, false);
   }),
