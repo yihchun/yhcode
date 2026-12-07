@@ -5,6 +5,8 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -587,6 +589,100 @@ describe("ConnectionResolver", () => {
         );
         const storeErr = yield* Effect.flip(brokerFailingRemoving.prepare(entry));
         expect(storeErr._tag).toBe("ConnectionBlockedError");
+
+        // 7. R15-B2: Removal starting mid-flight while getPosture or ensureForward (old_server) is
+        // in flight blocks BOTH prepareForUpdate and prepare before calling authorizeBearer.
+        const removingListRef = yield* Ref.make<ReadonlyArray<EnvironmentId>>([]);
+        const postureEntered = yield* Deferred.make<void>();
+        const releasePosture = yield* Deferred.make<void>();
+        let bearerAuthCalls = 0;
+        let ensureForwardCalls = 0;
+        const dynamicRemovingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Ref.get(removingListRef),
+        });
+        const layerInFlightPosture = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () =>
+            Effect.sync(() => {
+              bearerAuthCalls += 1;
+            }).pipe(Effect.andThen(Effect.die("must not authorize a removing environment"))),
+          pinnedTls: {
+            getPosture: () =>
+              Deferred.succeed(postureEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releasePosture)),
+                Effect.as(null),
+              ),
+            ensureForward: () =>
+              Effect.sync(() => {
+                ensureForwardCalls += 1;
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new ConnectionBlockedError({
+                      reason: "configuration",
+                      detail: "old server",
+                      failureCause: "pinned_tls_old_server",
+                    }),
+                  ),
+                ),
+              ),
+          },
+          targetStore: dynamicRemovingStore,
+        });
+        const brokerInFlightPosture = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerInFlightPosture),
+        );
+        const updateFiber = yield* Effect.forkChild(brokerInFlightPosture.prepareForUpdate(entry), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(postureEntered);
+        yield* Ref.set(removingListRef, [ENVIRONMENT_ID]);
+        yield* Deferred.succeed(releasePosture, undefined);
+        const updateErr = yield* Fiber.join(updateFiber).pipe(Effect.flip);
+        expect(updateErr._tag).toBe("ConnectionBlockedError");
+        expect(ensureForwardCalls).toBe(0);
+        expect(bearerAuthCalls).toBe(0);
+
+        // Also when removal starts while ensureForward is returning pinned_tls_old_server.
+        yield* Ref.set(removingListRef, []);
+        const forwardEntered = yield* Deferred.make<void>();
+        const releaseForward = yield* Deferred.make<void>();
+        const layerInFlightForward = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () =>
+            Effect.sync(() => {
+              bearerAuthCalls += 1;
+            }).pipe(Effect.andThen(Effect.die("must not fall back to plaintext HTTP"))),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () =>
+              Deferred.succeed(forwardEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseForward)),
+                Effect.andThen(
+                  Effect.fail(
+                    new ConnectionBlockedError({
+                      reason: "configuration",
+                      detail: "old server",
+                      failureCause: "pinned_tls_old_server",
+                    }),
+                  ),
+                ),
+              ),
+          },
+          targetStore: dynamicRemovingStore,
+        });
+        const brokerInFlightForward = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerInFlightForward),
+        );
+        const prepareFiber = yield* Effect.forkChild(brokerInFlightForward.prepare(entry), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(forwardEntered);
+        yield* Ref.set(removingListRef, [ENVIRONMENT_ID]);
+        yield* Deferred.succeed(releaseForward, undefined);
+        const prepareErr = yield* Fiber.join(prepareFiber).pipe(Effect.flip);
+        expect(prepareErr._tag).toBe("ConnectionBlockedError");
+        expect(bearerAuthCalls).toBe(0);
       }),
   );
 });

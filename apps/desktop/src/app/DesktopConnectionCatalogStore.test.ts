@@ -425,4 +425,61 @@ describe("DesktopConnectionCatalogStore", () => {
         }).pipe(Effect.provide(layerFor(legacyDir, true)));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "R15-B1: compareAndSet stores on matching previous value, rejects stale writers with conflict, and returns unavailable when safeStorage is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-cas-",
+        });
+        const firstCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a")],
+        });
+        const secondCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a")],
+          removingEnvironmentIds: [EnvironmentId.make("env-b")],
+        });
+        const staleCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a"), EnvironmentId.make("env-c")],
+        });
+
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.strictEqual(yield* store.compareAndSet(firstCatalog, "wrong-initial"), "conflict");
+          assert.strictEqual(yield* store.compareAndSet(firstCatalog, null), "stored");
+          assert.strictEqual(yield* store.compareAndSet(secondCatalog, firstCatalog), "stored");
+          // Overlapping stale write expecting firstCatalog fails with conflict without erasing removingEnvironmentIds.
+          assert.strictEqual(yield* store.compareAndSet(staleCatalog, firstCatalog), "conflict");
+          assert.deepStrictEqual(yield* store.get, Option.some(secondCatalog));
+        }).pipe(Effect.provide(layerFor(baseDir, true)));
+
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.strictEqual(
+            yield* store.compareAndSet(staleCatalog, secondCatalog),
+            "unavailable",
+          );
+        }).pipe(Effect.provide(layerFor(baseDir, false)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

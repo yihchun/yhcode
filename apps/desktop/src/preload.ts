@@ -195,6 +195,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  compareAndSetConnectionCatalog: (catalog, expectedPrevious, sshTunnelClaim) =>
+    ipcRenderer.invoke(IpcChannels.COMPARE_AND_SET_CONNECTION_CATALOG_CHANNEL, {
+      catalog,
+      expectedPrevious,
+      ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
+    }),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>

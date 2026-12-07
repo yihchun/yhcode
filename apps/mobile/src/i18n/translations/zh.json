@@ -12727,5 +12727,8 @@
   "fa6e4219ac948007": ["给 ", ["name"], " 的只读配对链接。仅可使用一次。"],
   "fcde04e6e8bf5b9d": "他们能看到此会话及其子智能体，永远看不到你的其他会话。“只读”不会在此设备上运行任何内容。",
   "fd847c9b3e3fcf41": "隐藏借用的",
-  "ffb271b18399280f": "协作者基于你的会话发起的会话"
+  "ffb271b18399280f": "协作者基于你的会话发起的会话",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

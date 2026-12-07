@@ -186,6 +186,11 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly expectedPin?: string;
       readonly origins?: ReadonlyArray<string>;
     }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
+    readonly ensurePqPin: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly fallbackEntry: StoredDesktopTlsPinEntry;
+      readonly origins?: ReadonlyArray<string>;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
     readonly recordKnownOrigin: (input: {
       readonly environmentId: EnvironmentId;
       readonly origin: string;
@@ -483,6 +488,39 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const mergeOriginsIntoBaseline = (
+    baseline: StoredDesktopTlsRollbackBaseline,
+    origins: ReadonlyArray<string>,
+  ): StoredDesktopTlsRollbackBaseline => {
+    const merged = mergeKnownOrigins(baseline.knownOrigins, origins);
+    const changed =
+      merged !== undefined &&
+      merged.some((origin) => baseline.knownOrigins?.includes(origin) !== true);
+    return changed ? { ...baseline, knownOrigins: merged } : baseline;
+  };
+
+  const mergeOriginsIntoPendingRollback = (
+    pending: StoredDesktopTlsPendingRollback,
+    origins: ReadonlyArray<string>,
+  ): StoredDesktopTlsPendingRollback => {
+    const nextBaseline =
+      pending.baseline === null ? null : mergeOriginsIntoBaseline(pending.baseline, origins);
+    let stagedChanged = false;
+    const nextStaged = pending.stagedBaselines?.map((item) => {
+      const updated = mergeOriginsIntoBaseline(item, origins);
+      if (updated !== item) stagedChanged = true;
+      return updated;
+    });
+    if (nextBaseline === pending.baseline && !stagedChanged) {
+      return pending;
+    }
+    return {
+      ...(pending.claimId !== undefined ? { claimId: pending.claimId } : {}),
+      baseline: nextBaseline,
+      ...(nextStaged !== undefined ? { stagedBaselines: nextStaged } : {}),
+    };
+  };
+
   const markPqKemRatcheted: DesktopPinnedTlsStore["Service"]["markPqKemRatcheted"] = (input) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
@@ -498,7 +536,12 @@ const make = Effect.gen(function* () {
         const originsChanged =
           mergedOrigins !== undefined &&
           mergedOrigins.some((origin) => existing.knownOrigins?.includes(origin) !== true);
-        if (existing.pin.pqKem && !originsChanged) {
+        const nextPendingRollback =
+          existing.pendingRollback !== undefined && input.origins !== undefined
+            ? mergeOriginsIntoPendingRollback(existing.pendingRollback, input.origins)
+            : existing.pendingRollback;
+        const pendingChanged = nextPendingRollback !== existing.pendingRollback;
+        if (existing.pin.pqKem && !originsChanged && !pendingChanged) {
           return true;
         }
         const nowMs = yield* Clock.currentTimeMillis;
@@ -510,11 +553,70 @@ const make = Effect.gen(function* () {
               ...existing,
               pin: existing.pin.pqKem ? existing.pin : { ...existing.pin, pqKem: true },
               ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
+              ...(nextPendingRollback !== undefined
+                ? { pendingRollback: nextPendingRollback }
+                : {}),
             },
           },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });
         return true;
+      }),
+    );
+
+  const ensurePqPin: DesktopPinnedTlsStore["Service"]["ensurePqPin"] = (input) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        const extraOrigins = mergeKnownOrigins(input.fallbackEntry.knownOrigins, input.origins);
+        if (existing !== undefined) {
+          const mergedOrigins = mergeKnownOrigins(existing.knownOrigins, extraOrigins);
+          const originsChanged =
+            mergedOrigins !== undefined &&
+            mergedOrigins.some((origin) => existing.knownOrigins?.includes(origin) !== true);
+          const nextPendingRollback =
+            existing.pendingRollback !== undefined && extraOrigins !== undefined
+              ? mergeOriginsIntoPendingRollback(existing.pendingRollback, extraOrigins)
+              : existing.pendingRollback;
+          const pendingChanged = nextPendingRollback !== existing.pendingRollback;
+          if (existing.pin.pqKem && !originsChanged && !pendingChanged) {
+            return;
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          yield* persistUnlocked({
+            version: 1,
+            pins: {
+              ...current.pins,
+              [input.environmentId]: {
+                ...existing,
+                pin: existing.pin.pqKem ? existing.pin : { ...existing.pin, pqKem: true },
+                ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
+                ...(nextPendingRollback !== undefined
+                  ? { pendingRollback: nextPendingRollback }
+                  : {}),
+              },
+            },
+            codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+          });
+          return;
+        }
+        const { pendingRollback: _dropped, ...fallbackBase } = input.fallbackEntry;
+        const fallbackOrigins = mergeKnownOrigins(undefined, extraOrigins);
+        const nextEntry: StoredDesktopTlsPinEntry = {
+          ...fallbackBase,
+          pin: fallbackBase.pin.pqKem ? fallbackBase.pin : { ...fallbackBase.pin, pqKem: true },
+          ...(fallbackOrigins !== undefined ? { knownOrigins: fallbackOrigins } : {}),
+        };
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: {
+            ...current.pins,
+            [input.environmentId]: nextEntry,
+          },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
       }),
     );
 
@@ -752,14 +854,26 @@ const make = Effect.gen(function* () {
             entry.pin.pqKem ||
             pending.baseline?.pin.pqKem === true ||
             (pending.stagedBaselines?.some((item) => item.pin.pqKem) ?? false);
+          const allPendingOrigins = anyPendingPq
+            ? mergeKnownOrigins(
+                mergeKnownOrigins(entry.knownOrigins, pending.baseline?.knownOrigins),
+                pending.stagedBaselines?.flatMap((item) => item.knownOrigins ?? []),
+              )
+            : undefined;
 
           // Case 1: Top entry was already committed to the connection catalog before crash -> retain it.
           if (entry.sessionId !== undefined && isCommitted?.(envId, entry.sessionId) === true) {
             const { pendingRollback: _dropped, ...retained } = entry;
-            nextPins[envIdKey] =
-              anyPendingPq && !retained.pin.pqKem
-                ? { ...retained, pin: { ...retained.pin, pqKem: true } }
-                : retained;
+            nextPins[envIdKey] = {
+              ...retained,
+              pin:
+                anyPendingPq && !retained.pin.pqKem
+                  ? { ...retained.pin, pqKem: true }
+                  : retained.pin,
+              ...(anyPendingPq && allPendingOrigins !== undefined
+                ? { knownOrigins: allPendingOrigins }
+                : {}),
+            };
             continue;
           }
 
@@ -783,7 +897,9 @@ const make = Effect.gen(function* () {
               anyPendingPq && !matchedStaged.pin.pqKem
                 ? { ...matchedStaged.pin, pqKem: true }
                 : matchedStaged.pin;
-            const restoredOrigins = mergeKnownOrigins(undefined, matchedStaged.knownOrigins);
+            const restoredOrigins = anyPendingPq
+              ? allPendingOrigins
+              : mergeKnownOrigins(undefined, matchedStaged.knownOrigins);
             nextPins[envIdKey] = {
               pin: restoredPin,
               ...(matchedStaged.sessionId !== undefined
@@ -802,7 +918,9 @@ const make = Effect.gen(function* () {
           } else {
             const restoredPin: StoredTlsPin =
               anyPendingPq && !baseline.pin.pqKem ? { ...baseline.pin, pqKem: true } : baseline.pin;
-            const restoredOrigins = mergeKnownOrigins(undefined, baseline.knownOrigins);
+            const restoredOrigins = anyPendingPq
+              ? allPendingOrigins
+              : mergeKnownOrigins(undefined, baseline.knownOrigins);
             nextPins[envIdKey] = {
               pin: restoredPin,
               ...(baseline.sessionId !== undefined ? { sessionId: baseline.sessionId } : {}),
@@ -888,6 +1006,7 @@ const make = Effect.gen(function* () {
     savePin,
     retirePinKeyAndReplacePin,
     markPqKemRatcheted,
+    ensurePqPin,
     recordKnownOrigin,
     listEnvironmentIdsForOrigin,
     hasOriginlessPqPin,

@@ -26,6 +26,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
@@ -164,6 +165,8 @@ export type DesktopConnectionCatalogReadStatus =
       readonly cause?: unknown;
     };
 
+export type DesktopConnectionCatalogCompareAndSetResult = "stored" | "conflict" | "unavailable";
+
 export class DesktopConnectionCatalogStore extends Context.Service<
   DesktopConnectionCatalogStore,
   {
@@ -187,6 +190,18 @@ export class DesktopConnectionCatalogStore extends Context.Service<
     ) => Effect.Effect<
       boolean,
       DesktopConnectionCatalogStoreWriteError | DesktopConnectionCatalogStoreProtectionError
+    >;
+    readonly compareAndSet: (
+      catalog: string,
+      expectedPrevious: string | null,
+    ) => Effect.Effect<
+      DesktopConnectionCatalogCompareAndSetResult,
+      | DesktopConnectionCatalogStoreReadError
+      | DesktopConnectionCatalogStoreDocumentDecodeError
+      | DesktopConnectionCatalogStoreDecodeError
+      | DesktopConnectionCatalogStoreMigrationError
+      | DesktopConnectionCatalogStoreProtectionError
+      | DesktopConnectionCatalogStoreWriteError
     >;
   }
 >()("@t3tools/desktop/app/DesktopConnectionCatalogStore") {}
@@ -394,6 +409,7 @@ export const make = Effect.gen(function* () {
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
   const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
+  const lock = yield* Semaphore.make(1);
   const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
   const encryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
     Effect.mapError(
@@ -659,26 +675,54 @@ export const make = Effect.gen(function* () {
     return { _tag: "ok" as const, raw: decryptedRes.success };
   }).pipe(Effect.withSpan("desktop.connectionCatalogStore.readStatus"));
 
+  const getUnlocked = Effect.gen(function* () {
+    const document = yield* readDocument(fileSystem, catalogPath);
+    if (Option.isNone(document)) {
+      return yield* migrateLegacyCatalog;
+    }
+    if (!(yield* encryptionAvailable)) {
+      return Option.none<string>();
+    }
+    return yield* decryptDocument(document.value);
+  });
+
   return DesktopConnectionCatalogStore.of({
-    get: Effect.gen(function* () {
-      const document = yield* readDocument(fileSystem, catalogPath);
-      if (Option.isNone(document)) {
-        return yield* migrateLegacyCatalog;
-      }
-      if (!(yield* encryptionAvailable)) {
-        return Option.none<string>();
-      }
-      return yield* decryptDocument(document.value);
-    }).pipe(Effect.withSpan("desktop.connectionCatalogStore.get")),
-    readStatus,
+    get: lock
+      .withPermits(1)(getUnlocked)
+      .pipe(Effect.withSpan("desktop.connectionCatalogStore.get")),
+    readStatus: lock
+      .withPermits(1)(readStatus)
+      .pipe(Effect.withSpan("desktop.connectionCatalogStore.readStatus")),
     set: Effect.fn("desktop.connectionCatalogStore.set")(function* (catalog) {
-      if (!(yield* encryptionAvailable)) {
-        return false;
-      }
-      yield* keepUnreadableCatalog;
-      yield* writeCatalog(catalog);
-      return true;
+      return yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (!(yield* encryptionAvailable)) {
+            return false;
+          }
+          yield* keepUnreadableCatalog;
+          yield* writeCatalog(catalog);
+          return true;
+        }),
+      );
     }),
+    compareAndSet: Effect.fn("desktop.connectionCatalogStore.compareAndSet")(
+      function* (catalog, expectedPrevious) {
+        return yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            if (!(yield* encryptionAvailable)) {
+              return "unavailable" as const;
+            }
+            const current = Option.getOrNull(yield* getUnlocked);
+            if (current !== expectedPrevious) {
+              return "conflict" as const;
+            }
+            yield* keepUnreadableCatalog;
+            yield* writeCatalog(catalog);
+            return "stored" as const;
+          }),
+        );
+      },
+    ),
   });
 });
 

@@ -143,8 +143,12 @@ export class DesktopPinnedTlsForward extends Context.Service<
     readonly finishForwardClaim: (claim: string, retain: boolean) => Effect.Effect<boolean>;
     readonly finalizeForwardClaim: <E, R>(
       claim: string,
-      writeCatalog: Effect.Effect<boolean, E, R>,
-    ) => Effect.Effect<{ readonly saved: boolean; readonly retryable: boolean }, E, R>;
+      writeCatalog: Effect.Effect<boolean | "stored" | "conflict" | "unavailable", E, R>,
+    ) => Effect.Effect<
+      { readonly saved: boolean; readonly retryable: boolean; readonly conflict?: boolean },
+      E,
+      R
+    >;
     readonly ensureForward: (
       input: DesktopPinnedTlsEnsureForwardInput,
     ) => Effect.Effect<DesktopPinnedTlsEnsureForwardResult, DesktopPinnedTlsError>;
@@ -304,6 +308,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   let durableRetryFiber: Fiber.Fiber<void, never> | undefined;
   let durableRetryLoopToken: object | undefined;
   let closeGeneration = 0;
+  let closingCount = 0;
+  const isClosing = () => closingCount > 0;
 
   const currentEpoch = (environmentId: EnvironmentId): number => envEpoch.get(environmentId) ?? 0;
   const bumpEpoch = (environmentId: EnvironmentId): number => {
@@ -326,22 +332,23 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const clearPqDurableTasksForEnv = (environmentId: EnvironmentId) => {
     const exactPrefix = `pq:${environmentId}:`;
     const envKey = `pq-env:${environmentId}`;
+    const initKey = `pq-init:${environmentId}`;
     for (const taskKey of Array.from(durableStoreTasks.keys())) {
-      if (taskKey === envKey || taskKey.startsWith(exactPrefix)) {
+      if (taskKey === envKey || taskKey === initKey || taskKey.startsWith(exactPrefix)) {
         durableStoreTasks.delete(taskKey);
       }
     }
   };
 
   const startDurableRetryLoop = () => {
-    if (durableRetryLoopToken !== undefined || durableStoreTasks.size === 0) return;
+    if (isClosing() || durableRetryLoopToken !== undefined || durableStoreTasks.size === 0) return;
     const token = {};
     const startCloseGen = closeGeneration;
     durableRetryLoopToken = token;
     durableRetryFiber = runForkEffect(
       Effect.gen(function* () {
         while (durableStoreTasks.size > 0) {
-          if (closeGeneration !== startCloseGen) break;
+          if (isClosing() || closeGeneration !== startCloseGen) break;
           const now = yield* Clock.currentTimeMillis;
           let earliest = Number.POSITIVE_INFINITY;
           for (const task of durableStoreTasks.values()) {
@@ -354,10 +361,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           if (delayMs > 0) {
             yield* Effect.sleep(Duration.millis(delayMs));
           }
-          if (closeGeneration !== startCloseGen) break;
+          if (isClosing() || closeGeneration !== startCloseGen) break;
           const tickNow = yield* Clock.currentTimeMillis;
           for (const [taskKey, task] of Array.from(durableStoreTasks.entries())) {
-            if (closeGeneration !== startCloseGen) break;
+            if (isClosing() || closeGeneration !== startCloseGen) break;
             if (task.nextRetryAtMs === undefined || task.nextRetryAtMs > tickNow) continue;
             if (durableStoreTasks.get(taskKey) !== task) continue;
             if ((envForgetSeq.get(task.environmentId) ?? 0) !== task.forgetSeq) {
@@ -369,6 +376,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 Effect.uninterruptible(
                   Effect.gen(function* () {
                     if (
+                      isClosing() ||
                       closeGeneration !== startCloseGen ||
                       durableStoreTasks.get(taskKey) !== task ||
                       (envForgetSeq.get(task.environmentId) ?? 0) !== task.forgetSeq
@@ -401,7 +409,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               durableRetryLoopToken = undefined;
               durableRetryFiber = undefined;
             }
-            if (closeGeneration === startCloseGen && durableStoreTasks.size > 0) {
+            if (!isClosing() && closeGeneration === startCloseGen && durableStoreTasks.size > 0) {
               startDurableRetryLoop();
             }
           }),
@@ -414,19 +422,24 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     taskKey: string,
     environmentId: EnvironmentId,
     run: () => Effect.Effect<void, DesktopPinnedTlsStore.DesktopPinnedTlsStoreError>,
-    opts?: { readonly preservesPq?: boolean },
+    opts?: { readonly preservesPq?: boolean; readonly startRetryLoop?: boolean },
   ) => {
     const capturedForgetSeq = envForgetSeq.get(environmentId) ?? 0;
     durableStoreTasks.set(taskKey, {
       environmentId,
       forgetSeq: capturedForgetSeq,
       preservesPq:
-        opts?.preservesPq === true || taskKey.startsWith("pq:") || taskKey.startsWith("pq-env:"),
+        opts?.preservesPq === true ||
+        taskKey.startsWith("pq:") ||
+        taskKey.startsWith("pq-env:") ||
+        taskKey.startsWith("pq-init:"),
       run,
       attempts: 1,
       nextRetryAtMs: undefined,
     });
-    startDurableRetryLoop();
+    if (opts?.startRetryLoop !== false && !isClosing()) {
+      startDurableRetryLoop();
+    }
   };
 
   const observedPqOriginsSnapshot = (environmentId: EnvironmentId): ReadonlyArray<string> =>
@@ -489,21 +502,57 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     );
   };
 
-  const enqueuePqEnvTask = (environmentId: EnvironmentId) => {
+  const enqueuePqEnvTask = (
+    environmentId: EnvironmentId,
+    opts?: { readonly startRetryLoop?: boolean },
+  ) => {
     const taskKey = `pq-env:${environmentId}`;
-    enqueueDurableStoreTask(taskKey, environmentId, () =>
-      markPqKemRatchetedWithOrigins(environmentId).pipe(
-        Effect.tap(({ persisted, origins }) =>
-          Effect.sync(() => {
-            if (persisted) {
-              reconcilePqTasksAfterPersist(environmentId, origins, taskKey);
-            } else {
-              durableStoreTasks.delete(taskKey);
-            }
-          }),
+    enqueueDurableStoreTask(
+      taskKey,
+      environmentId,
+      () =>
+        markPqKemRatchetedWithOrigins(environmentId).pipe(
+          Effect.tap(({ persisted, origins }) =>
+            Effect.sync(() => {
+              if (persisted) {
+                reconcilePqTasksAfterPersist(environmentId, origins, taskKey);
+              } else {
+                durableStoreTasks.delete(taskKey);
+              }
+            }),
+          ),
+          Effect.asVoid,
         ),
-        Effect.asVoid,
-      ),
+      {
+        preservesPq: true,
+        ...(opts?.startRetryLoop !== undefined ? { startRetryLoop: opts.startRetryLoop } : {}),
+      },
+    );
+  };
+
+  const enqueuePqInitTask = (
+    environmentId: EnvironmentId,
+    fallbackEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry,
+    opts?: { readonly startRetryLoop?: boolean },
+  ) => {
+    const taskKey = `pq-init:${environmentId}`;
+    enqueueDurableStoreTask(
+      taskKey,
+      environmentId,
+      () =>
+        Effect.gen(function* () {
+          const origins = observedPqOriginsSnapshot(environmentId);
+          yield* store.ensurePqPin({
+            environmentId,
+            fallbackEntry,
+            ...(origins.length > 0 ? { origins } : {}),
+          });
+          reconcilePqTasksAfterPersist(environmentId, origins, taskKey);
+        }),
+      {
+        preservesPq: true,
+        ...(opts?.startRetryLoop !== undefined ? { startRetryLoop: opts.startRetryLoop } : {}),
+      },
     );
   };
 
@@ -649,10 +698,16 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const ensureRecovered = Effect.fn("desktop.pinnedTls.ensureRecovered")(function* (
     logCatalogFailure = true,
   ) {
-    if (startupRecoveryComplete) return;
+    if (startupRecoveryComplete && !isClosing()) return;
     yield* opLock.withPermits(1)(
       Effect.uninterruptible(
         Effect.gen(function* () {
+          if (isClosing()) {
+            return yield* new DesktopPinnedTlsError({
+              reason: "connect_failed",
+              message: "Pinned TLS forward is closing.",
+            });
+          }
           if (startupRecoveryComplete) return;
           // Flush any durable tasks preserved across a failed closeAll before resuming operations.
           const { firstFlushError: firstBlockingFlushError } =
@@ -1091,6 +1146,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           Effect.gen(function* () {
             if (
               closeGeneration !== startCloseGen ||
+              isClosing() ||
+              !startupRecoveryComplete ||
               (envForgetSeq.get(environmentId) ?? 0) > startForgetSeq
             ) {
               return null;
@@ -1142,12 +1199,29 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           ),
         }).pipe(Effect.option);
         if (Option.isNone(repinned)) return null;
+        const repinObservedPq = repinned.value.pin.pqKem;
+        if (
+          repinObservedPq &&
+          (closeGeneration === startCloseGen || isClosing()) &&
+          !pendingDeletions.has(environmentId) &&
+          (envForgetSeq.get(environmentId) ?? 0) <= startForgetSeq
+        ) {
+          recordObservedPqForEnv(environmentId, {
+            origin: remoteOrigin,
+            persistLiveToDisk: false,
+          });
+          enqueuePqEnvTask(environmentId, {
+            startRetryLoop: closeGeneration === startCloseGen && !isClosing(),
+          });
+        }
 
         return yield* opLock.withPermits(1)(
           Effect.uninterruptible(
             Effect.gen(function* () {
               if (
                 closeGeneration !== startCloseGen ||
+                isClosing() ||
+                !startupRecoveryComplete ||
                 (envForgetSeq.get(environmentId) ?? 0) > startForgetSeq
               ) {
                 return null;
@@ -1156,7 +1230,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 clearPendingDeletionUnlocked(environmentId),
               );
               if (Result.isFailure(clearedPostProbe)) return null;
-              const repinObservedPq = repinned.value.pin.pqKem;
               if (repinObservedPq) {
                 recordObservedPqForEnv(environmentId, {
                   origin: remoteOrigin,
@@ -1607,7 +1680,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     const startCloseGen = closeGeneration;
     const startForgetSeq = forgetSeq;
     const wasForgottenOrClosed = (environmentId: EnvironmentId) =>
-      closeGeneration !== startCloseGen || (envForgetSeq.get(environmentId) ?? 0) > startForgetSeq;
+      closeGeneration !== startCloseGen ||
+      isClosing() ||
+      (envForgetSeq.get(environmentId) ?? 0) > startForgetSeq;
     const remote = parseRemoteHttpOrigin(input.remoteHttpBaseUrl);
     if (remote === null) {
       return yield* new DesktopPinnedTlsError({
@@ -2020,6 +2095,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     const pending = pendingClaims.get(input.forwardClaim);
     if (
       closeGeneration !== startCloseGen ||
+      isClosing() ||
+      !startupRecoveryComplete ||
       pending === undefined ||
       pending.redeemed ||
       pending.redeeming
@@ -2718,7 +2795,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const finalizeForwardClaim: DesktopPinnedTlsForward["Service"]["finalizeForwardClaim"] =
     Effect.fn("desktop.pinnedTls.finalizeForwardClaim")(function* <E, R>(
       claim: string,
-      writeCatalog: Effect.Effect<boolean, E, R>,
+      writeCatalog: Effect.Effect<boolean | "stored" | "conflict" | "unavailable", E, R>,
     ) {
       const recovered = yield* Effect.result(ensureRecovered());
       if (Result.isFailure(recovered)) {
@@ -2806,7 +2883,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 };
               }
               const writeResult = yield* Effect.result(writeCatalog);
-              if (Result.isSuccess(writeResult) && writeResult.success) {
+              if (
+                Result.isSuccess(writeResult) &&
+                (writeResult.success === true || writeResult.success === "stored")
+              ) {
                 if (isTopClaim) {
                   const expectedPin = pending.committedEntry.pin.pin;
                   const expectedClaimId = pending.claim;
@@ -2853,6 +2933,11 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                   pendingClaims.delete(claim);
                 }
                 return { saved: true, retryable: false };
+              }
+              if (Result.isSuccess(writeResult) && writeResult.success === "conflict") {
+                // CAS conflict: keep the claim and its pendingRollback marker intact so the
+                // renderer can re-read the merged catalog and retry with the same claim token.
+                return { saved: false, retryable: true, conflict: true };
               }
               const rolledBack = yield* rollbackClaimUnlocked(pending);
               if (Result.isFailure(writeResult)) {
@@ -2945,7 +3030,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 }
               }
               const writeResult = yield* Effect.result(writeCatalog);
-              if (Result.isSuccess(writeResult) && writeResult.success) {
+              if (
+                Result.isSuccess(writeResult) &&
+                (writeResult.success === true || writeResult.success === "stored")
+              ) {
                 pendingClaims.delete(claim);
                 const nextEpoch = bumpEpoch(envId);
                 lastRetainedEpoch.set(envId, nextEpoch);
@@ -2983,6 +3071,53 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 );
                 quiesce?.restoreSiblings(finalPin.pqKem);
                 return { saved: true, retryable: false };
+              }
+              if (Result.isSuccess(writeResult) && writeResult.success === "conflict") {
+                // CAS conflict after restoring the pin with pendingRollback: promote to an active
+                // unretained commit so the renderer's CAS retry enters the fast commit branch without
+                // reverting/re-writing disk, while abandonment still rolls back to preRestoreStored.
+                const conflictHasPq =
+                  persistedEntry.pin.pqKem ||
+                  quiesce?.didRatchet() === true ||
+                  anyLivePqKemForEnv(envId);
+                const conflictPin: StoredTlsPin =
+                  conflictHasPq && !persistedEntry.pin.pqKem
+                    ? { ...persistedEntry.pin, pqKem: true }
+                    : persistedEntry.pin;
+                let conflictPqPending = false;
+                if (conflictPin.pqKem && !persistedEntry.pin.pqKem) {
+                  const ratchetRes = yield* Effect.result(
+                    markPqKemRatchetedWithOrigins(envId, conflictPin.pin),
+                  );
+                  if (Result.isFailure(ratchetRes)) {
+                    conflictPqPending = true;
+                    enqueuePqPinTask(envId, conflictPin.pin);
+                  } else if (ratchetRes.success.persisted) {
+                    reconcilePqTasksAfterPersist(envId, ratchetRes.success.origins);
+                  }
+                }
+                pending.committedEntry = withPq(persistedEntry, conflictPin.pqKem);
+                pending.committedEpoch = bumpEpoch(envId);
+                pending.pqPersistPending = conflictPqPending;
+                lastRollbackEpoch.delete(envId);
+                retainedEntryBaseline.set(
+                  envId,
+                  Option.isSome(preRestoreStored)
+                    ? Option.some(withPq(preRestoreStored.value, conflictPin.pqKem))
+                    : Option.none(),
+                );
+                const conflictContext = buildContextForPin(
+                  envId,
+                  conflictPin,
+                  pending.remote.origin,
+                );
+                replaceContextForEnvironment(envId, conflictContext);
+                if (pending.contextRef.current !== conflictContext) {
+                  pending.contextRef.current.destroy();
+                  pending.contextRef.current = conflictContext;
+                }
+                quiesce?.restoreSiblings(conflictPin.pqKem);
+                return { saved: false, retryable: true, conflict: true };
               }
               // Catalog write failed after pin restore succeeded: revert disk & memory to pre-restore
               // identity/session fields while preserving any observed PQ KEM ratchet.
@@ -3138,7 +3273,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     const existingResult = yield* opLock.withPermits(1)(
       Effect.uninterruptible(
         Effect.gen(function* () {
-          if (closeGeneration !== startCloseGen) {
+          if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) {
             return yield* new DesktopPinnedTlsError({
               reason: "connect_failed",
               message: "Pinned TLS forward was closed before connecting.",
@@ -3214,10 +3349,33 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       ),
     }).pipe(Effect.result);
 
+    const upgradeObservedPq = Result.isSuccess(upgradeResult) && upgradeResult.success.pin.pqKem;
+    const upgradeFallbackEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry | undefined =
+      upgradeObservedPq
+        ? {
+            pin: upgradeResult.success.pin,
+            knownOrigins: [remote.origin],
+          }
+        : undefined;
+    if (
+      upgradeFallbackEntry !== undefined &&
+      (closeGeneration === startCloseGen || isClosing()) &&
+      !pendingDeletions.has(input.environmentId) &&
+      (envForgetSeq.get(input.environmentId) ?? 0) <= startForgetSeq
+    ) {
+      recordObservedPqForEnv(input.environmentId, {
+        origin: remote.origin,
+        persistLiveToDisk: false,
+      });
+      enqueuePqInitTask(input.environmentId, upgradeFallbackEntry, {
+        startRetryLoop: closeGeneration === startCloseGen && !isClosing(),
+      });
+    }
+
     return yield* opLock.withPermits(1)(
       Effect.uninterruptible(
         Effect.gen(function* () {
-          if (closeGeneration !== startCloseGen) {
+          if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) {
             return yield* new DesktopPinnedTlsError({
               reason: "connect_failed",
               message: "Pinned TLS forward was closed while upgrading to pinned TLS.",
@@ -3230,14 +3388,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             });
           }
           yield* clearPendingDeletionUnlocked(input.environmentId);
-          const upgradeObservedPq =
-            Result.isSuccess(upgradeResult) && upgradeResult.success.pin.pqKem;
-          if (upgradeObservedPq) {
+          if (upgradeFallbackEntry !== undefined) {
             recordObservedPqForEnv(input.environmentId, {
               origin: remote.origin,
               persistLiveToDisk: false,
             });
-            enqueuePqEnvTask(input.environmentId);
+            enqueuePqInitTask(input.environmentId, upgradeFallbackEntry);
           }
           const latestOpt = yield* store
             .getPin(input.environmentId)
@@ -3360,7 +3516,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     if (Result.isFailure(recovered)) return null;
     const cleared = yield* Effect.result(ensurePendingDeletionCleared(input.environmentId));
     if (Result.isFailure(cleared)) return null;
-    if (closeGeneration !== startCloseGen) return null;
+    if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) return null;
     const readPinResult = () => Effect.result(store.getPin(input.environmentId));
     const effectivePostureOf = (pin: StoredTlsPin) => {
       const live = envContexts.get(input.environmentId);
@@ -3399,7 +3555,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
 
     const initial = yield* opLock.withPermits(1)(
       Effect.gen(function* () {
-        if (closeGeneration !== startCloseGen) return null;
+        if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete)
+          return null;
         const clearedInitial = yield* Effect.result(
           clearPendingDeletionUnlocked(input.environmentId),
         );
@@ -3486,7 +3643,36 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           }).pipe(Effect.map((pin) => ({ pin, origin: remote.origin }))),
         ),
       ).pipe(Effect.option);
-      if (closeGeneration !== startCloseGen || pendingDeletions.has(input.environmentId)) {
+      if (
+        Option.isSome(verified) &&
+        verified.value.pin.pqKem &&
+        (closeGeneration === startCloseGen || isClosing()) &&
+        !pendingDeletions.has(input.environmentId) &&
+        (envForgetSeq.get(input.environmentId) ?? 0) <= startForgetSeq
+      ) {
+        recordObservedPqForEnv(input.environmentId, {
+          origin: verified.value.origin,
+          persistLiveToDisk: false,
+        });
+        const startRetryLoop = closeGeneration === startCloseGen && !isClosing();
+        if (stored === undefined) {
+          enqueuePqInitTask(
+            input.environmentId,
+            {
+              pin: verified.value.pin,
+              knownOrigins: [verified.value.origin],
+            },
+            { startRetryLoop },
+          );
+        } else {
+          enqueuePqEnvTask(input.environmentId, { startRetryLoop });
+        }
+      }
+      if (
+        closeGeneration !== startCloseGen ||
+        isClosing() ||
+        pendingDeletions.has(input.environmentId)
+      ) {
         return null;
       }
       if (Option.isNone(verified)) {
@@ -3499,6 +3685,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           Effect.gen(function* () {
             if (
               closeGeneration !== startCloseGen ||
+              isClosing() ||
+              !startupRecoveryComplete ||
               (envForgetSeq.get(input.environmentId) ?? 0) > startForgetSeq
             ) {
               return null;
@@ -3515,7 +3703,14 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 origin: verifiedOrigin,
                 persistLiveToDisk: false,
               });
-              enqueuePqEnvTask(input.environmentId);
+              if (stored === undefined) {
+                enqueuePqInitTask(input.environmentId, {
+                  pin: verifiedPin,
+                  knownOrigins: [verifiedOrigin],
+                });
+              } else {
+                enqueuePqEnvTask(input.environmentId);
+              }
             }
             const latestResult = yield* readPinResult();
             if (Result.isFailure(latestResult)) {
@@ -3578,8 +3773,15 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             );
             if (Result.isFailure(replacement)) {
               quiesce?.restoreOnFailure(Option.isSome(latest) ? latest.value.pin : prevCtx?.pin);
-              if (syncObservedPq && Option.isSome(latest)) {
-                yield* persistPqRatchetBestEffort(input.environmentId, latest.value.pin.pin);
+              if (syncObservedPq) {
+                if (Option.isSome(latest)) {
+                  yield* persistPqRatchetBestEffort(input.environmentId, latest.value.pin.pin);
+                } else {
+                  enqueuePqInitTask(input.environmentId, {
+                    pin: verifiedPin,
+                    knownOrigins: [verifiedOrigin],
+                  });
+                }
               }
               return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
             }
@@ -3613,7 +3815,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             if (finalPin.pqKem && !storedPin.pqKem) {
               yield* persistPqRatchetBestEffort(input.environmentId, finalPin.pin);
             } else if (finalPin.pqKem) {
-              reconcilePqTasksAfterPersist(input.environmentId, [verifiedOrigin]);
+              reconcilePqTasksAfterPersist(input.environmentId, [
+                ...(Option.isSome(latest) ? (latest.value.knownOrigins ?? []) : []),
+                verifiedOrigin,
+              ]);
             }
             const nextContext = buildContextForPin(input.environmentId, finalPin, verifiedOrigin);
             replaceContextForEnvironment(input.environmentId, nextContext);
@@ -3775,106 +3980,127 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const getPosture: DesktopPinnedTlsForward["Service"]["getPosture"] = Effect.fn(
     "desktop.pinnedTls.getPosture",
   )(function* (environmentId) {
+    const startCloseGen = closeGeneration;
     yield* ensureRecovered();
     yield* ensurePendingDeletionCleared(environmentId);
+    if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) {
+      return yield* new DesktopPinnedTlsError({
+        reason: "connect_failed",
+        message: "Pinned TLS forward was closed before reading posture.",
+      });
+    }
     const live = envContexts.get(environmentId);
     if (live !== undefined) return postureOf(live.pin);
     const stored = yield* store.getPin(environmentId).pipe(Effect.mapError(mapStoreError));
     return Option.isSome(stored) ? postureOf(pinWithLivePq(environmentId, stored.value.pin)) : null;
   });
 
-  const closeAll: DesktopPinnedTlsForward["Service"]["closeAll"] = Effect.gen(function* () {
-    // Signal background retries and in-flight operations to abort before acquiring opLock.
+  const closeAll: DesktopPinnedTlsForward["Service"]["closeAll"] = Effect.suspend(() => {
+    // Signal background retries and in-flight operations to abort and re-arm recovery before opLock.
+    closingCount += 1;
+    startupRecoveryComplete = false;
     closeGeneration += 1;
-    const retryFiber = durableRetryFiber;
-    durableRetryFiber = undefined;
-    durableRetryLoopToken = undefined;
-    if (retryFiber !== undefined) {
-      yield* Fiber.interrupt(retryFiber);
-    }
-    const flushError = yield* opLock.withPermits(1)(
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          // 1. Drain and close all open forwards and contexts BEFORE flushing durable tasks so
-          //    no live or provisional socket can queue a new PQ write after the flush snapshot.
-          const drainedInFlight = yield* inFlightForwardLock.withPermits(1)(
-            Effect.sync(() => {
-              closeGeneration += 1;
-              const drained = Array.from(inFlightForwards.keys());
-              inFlightForwards.clear();
-              return drained;
-            }),
-          );
-          const forwardsToClose = new Set<ManagedLoopbackServer>();
-          for (const managed of forwards.values()) forwardsToClose.add(managed);
-          for (const managed of drainedInFlight) forwardsToClose.add(managed);
-          for (const pending of pendingClaims.values()) {
-            forwardsToClose.add(pending.forward);
-          }
-          forwards.clear();
-          yield* Effect.forEach(Array.from(forwardsToClose), closeManagedForward, {
-            concurrency: "unbounded",
-            discard: true,
-          });
-          for (const ctx of envContexts.values()) {
-            ctx.destroy();
-          }
-          envContexts.clear();
-          for (const pending of pendingClaims.values()) {
-            pending.contextRef.current.destroy();
-          }
-
-          // 2. Roll back remaining unretained redeemed claims (destroying any context recreated by rollback).
-          const remainingRedeemed = Array.from(pendingClaims.values())
-            .filter((pending) => pending.redeemed && pending.keepClaimForCatalogSave)
-            .sort((a, b) => (b.committedEpoch ?? 0) - (a.committedEpoch ?? 0));
-          for (const pending of remainingRedeemed) {
-            if (pendingClaims.get(pending.claim) !== pending) continue;
-            yield* rollbackClaimUnlocked(pending).pipe(Effect.ignore);
-          }
-          for (const ctx of envContexts.values()) {
-            ctx.destroy();
-          }
-          envContexts.clear();
-          for (const pending of pendingClaims.values()) {
-            pending.contextRef.current.destroy();
-          }
-          pendingClaims.clear();
-          retainedEntryBaseline.clear();
-          lastRollbackEpoch.clear();
-          lastRetainedEpoch.clear();
-          activeClassicalWrites.clear();
-
-          // 3. Flush all durable store tasks (looping to cover tasks queued during rollbacks/reconcile)
-          //    and fail closed if any PQ or deletion task remains unresolved.
-          const { firstFlushError, unresolvedPqEnvs } = yield* flushDurableStoreTasksUnlocked(
-            "Could not flush durable pinned TLS task before shutdown:",
-          );
-          for (const envId of Array.from(observedPqEnvironments)) {
-            if (!unresolvedPqEnvs.has(envId)) {
-              clearObservedPqForEnv(envId);
+    return Effect.gen(function* () {
+      const retryFiber = durableRetryFiber;
+      durableRetryFiber = undefined;
+      durableRetryLoopToken = undefined;
+      if (retryFiber !== undefined) {
+        yield* Fiber.interrupt(retryFiber);
+      }
+      const flushError = yield* opLock.withPermits(1)(
+        Effect.uninterruptible(
+          Effect.gen(function* () {
+            startupRecoveryComplete = false;
+            // 1. Drain and close all open forwards and contexts BEFORE flushing durable tasks so
+            //    no live or provisional socket can queue a new PQ write after the flush snapshot.
+            const drainedInFlight = yield* inFlightForwardLock.withPermits(1)(
+              Effect.sync(() => {
+                closeGeneration += 1;
+                const drained = Array.from(inFlightForwards.keys());
+                inFlightForwards.clear();
+                return drained;
+              }),
+            );
+            const forwardsToClose = new Set<ManagedLoopbackServer>();
+            for (const managed of forwards.values()) forwardsToClose.add(managed);
+            for (const managed of drainedInFlight) forwardsToClose.add(managed);
+            for (const pending of pendingClaims.values()) {
+              forwardsToClose.add(pending.forward);
             }
-          }
-          for (const envId of Array.from(observedPqOriginsByEnv.keys())) {
-            if (!unresolvedPqEnvs.has(envId)) {
-              observedPqOriginsByEnv.delete(envId);
+            forwards.clear();
+            yield* Effect.forEach(Array.from(forwardsToClose), closeManagedForward, {
+              concurrency: "unbounded",
+              discard: true,
+            });
+            for (const ctx of envContexts.values()) {
+              ctx.destroy();
             }
-          }
+            envContexts.clear();
+            for (const pending of pendingClaims.values()) {
+              pending.contextRef.current.destroy();
+            }
 
-          startupRecoveryComplete = false;
-          const nestedFiber = durableRetryFiber;
-          durableRetryFiber = undefined;
-          durableRetryLoopToken = undefined;
-          if (nestedFiber !== undefined) {
-            yield* Fiber.interrupt(nestedFiber);
-          }
-          return firstFlushError;
+            // 2. Roll back remaining unretained redeemed claims (destroying any context recreated by rollback).
+            const remainingRedeemed = Array.from(pendingClaims.values())
+              .filter((pending) => pending.redeemed && pending.keepClaimForCatalogSave)
+              .sort((a, b) => (b.committedEpoch ?? 0) - (a.committedEpoch ?? 0));
+            for (const pending of remainingRedeemed) {
+              if (pendingClaims.get(pending.claim) !== pending) continue;
+              yield* rollbackClaimUnlocked(pending).pipe(Effect.ignore);
+            }
+            for (const ctx of envContexts.values()) {
+              ctx.destroy();
+            }
+            envContexts.clear();
+            for (const pending of pendingClaims.values()) {
+              pending.contextRef.current.destroy();
+            }
+            pendingClaims.clear();
+            retainedEntryBaseline.clear();
+            lastRollbackEpoch.clear();
+            lastRetainedEpoch.clear();
+            activeClassicalWrites.clear();
+
+            // 3. Flush all durable store tasks (looping to cover tasks queued during rollbacks/reconcile)
+            //    and fail closed if any PQ or deletion task remains unresolved.
+            const { firstFlushError, unresolvedPqEnvs } = yield* flushDurableStoreTasksUnlocked(
+              "Could not flush durable pinned TLS task before shutdown:",
+            );
+            for (const envId of Array.from(observedPqEnvironments)) {
+              if (!unresolvedPqEnvs.has(envId)) {
+                clearObservedPqForEnv(envId);
+              }
+            }
+            for (const envId of Array.from(observedPqOriginsByEnv.keys())) {
+              if (!unresolvedPqEnvs.has(envId)) {
+                observedPqOriginsByEnv.delete(envId);
+              }
+            }
+
+            // Re-bump closeGeneration right before releasing opLock so any operation that started
+            // during closeAll cannot proceed past recovery even if storage subsequently recovers.
+            startupRecoveryComplete = false;
+            closeGeneration += 1;
+            const nestedFiber = durableRetryFiber;
+            durableRetryFiber = undefined;
+            durableRetryLoopToken = undefined;
+            if (nestedFiber !== undefined) {
+              yield* Fiber.interrupt(nestedFiber);
+            }
+            return firstFlushError;
+          }),
+        ),
+      );
+      if (flushError !== undefined) {
+        return yield* mapStoreError(flushError);
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          closingCount = Math.max(0, closingCount - 1);
         }),
       ),
     );
-    if (flushError !== undefined) {
-      return yield* mapStoreError(flushError);
-    }
   });
 
   yield* ensureRecovered(false).pipe(

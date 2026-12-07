@@ -13875,5 +13875,8 @@
   ],
   "fcde04e6e8bf5b9d": "Ven este hilo y sus subagentes, nunca tus otros hilos. Solo lectura no ejecuta nada en esta máquina.",
   "fd847c9b3e3fcf41": "Ocultar prestados",
-  "ffb271b18399280f": "Hilos que los colaboradores iniciaron a partir de los tuyos"
+  "ffb271b18399280f": "Hilos que los colaboradores iniciaron a partir de los tuyos",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

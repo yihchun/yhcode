@@ -13114,5 +13114,8 @@
   "fa6e4219ac948007": [["name"], " 用の閲覧専用ペアリングリンクです。1 回だけ使えます。"],
   "fcde04e6e8bf5b9d": "相手に見えるのはこのスレッドとそのサブエージェントだけで、あなたの他のスレッドは見えません。「閲覧のみ」はこのマシンで何も実行しません。",
   "fd847c9b3e3fcf41": "借用を非表示",
-  "ffb271b18399280f": "共同作業者があなたのスレッドから始めたスレッド"
+  "ffb271b18399280f": "共同作業者があなたのスレッドから始めたスレッド",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

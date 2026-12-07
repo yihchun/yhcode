@@ -79,7 +79,7 @@ describe("desktop SSH onboarding claims", () => {
               return { saved: false, retryable: true };
             }
             const ok = yield* write;
-            return { saved: ok, retryable: false };
+            return { saved: ok === true || ok === "stored", retryable: false };
           }),
       });
 
@@ -428,6 +428,76 @@ describe("desktop SSH onboarding claims", () => {
         reload4();
         yield* Deferred.await(postStopResolved);
         expect(r3Attempts).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "R15-B1: compareAndSet preserves both SSH and pinned-TLS claims across CAS conflicts until retry stores or renderer abandons",
+    () =>
+      Effect.gen(function* () {
+        // 1. Plain SSH claim (finish only): conflict does NOT finish/tear down tunnel; retry stores and retains.
+        const { renderer: rSsh } = openRenderer();
+        const docSsh = Claims.watchDocument(rSsh);
+        const sshFinishes: Array<boolean> = [];
+        yield* Claims.track(rSsh, docSsh, "ssh-cas-claim", (retain) =>
+          Effect.sync(() => {
+            sshFinishes.push(retain);
+            return true;
+          }),
+        );
+        expect(
+          yield* Claims.compareAndSet(rSsh, "ssh-cas-claim", Effect.succeed("conflict" as const)),
+        ).toBe("conflict");
+        expect(sshFinishes).toEqual([]);
+        expect(
+          yield* Claims.compareAndSet(rSsh, "ssh-cas-claim", Effect.succeed("stored" as const)),
+        ).toBe("stored");
+        expect(sshFinishes).toEqual([true]);
+
+        // 2. Pinned-TLS claim (save handler): conflict keeps claim alive; retry stores and settles.
+        const { renderer: rTls } = openRenderer();
+        const docTls = Claims.watchDocument(rTls);
+        const tlsFinishes: Array<boolean> = [];
+        yield* Claims.track(rTls, docTls, "tls-cas-claim", {
+          finish: (retain) =>
+            Effect.sync(() => {
+              tlsFinishes.push(retain);
+              return true;
+            }),
+          save: (write) =>
+            write.pipe(
+              Effect.map((outcome) =>
+                outcome === "conflict"
+                  ? { saved: false, retryable: true, conflict: true }
+                  : { saved: outcome === "stored" || outcome === true, retryable: false },
+              ),
+            ),
+        });
+        expect(
+          yield* Claims.compareAndSet(rTls, "tls-cas-claim", Effect.succeed("conflict" as const)),
+        ).toBe("conflict");
+        expect(tlsFinishes).toEqual([]);
+        expect(
+          yield* Claims.compareAndSet(rTls, "tls-cas-claim", Effect.succeed("stored" as const)),
+        ).toBe("stored");
+        expect(tlsFinishes).toEqual([]);
+
+        // 3. Renderer navigating away after a conflict still abandons and rolls back the preserved claim.
+        const { renderer: rAbandon, reload: reloadAbandon } = openRenderer();
+        const docAbandon = Claims.watchDocument(rAbandon);
+        const abandoned = yield* Deferred.make<boolean>();
+        yield* Claims.track(rAbandon, docAbandon, "ssh-cas-abandon", (retain) =>
+          Deferred.succeed(abandoned, retain).pipe(Effect.as(true)),
+        );
+        expect(
+          yield* Claims.compareAndSet(
+            rAbandon,
+            "ssh-cas-abandon",
+            Effect.succeed("conflict" as const),
+          ),
+        ).toBe("conflict");
+        reloadAbandon();
+        expect(yield* Deferred.await(abandoned)).toBe(false);
       }),
   );
 });

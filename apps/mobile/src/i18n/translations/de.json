@@ -13909,5 +13909,8 @@
   ],
   "fcde04e6e8bf5b9d": "Sie sehen diesen Thread und seine Subagenten, nie deine anderen Threads. Bei „Nur lesen“ läuft auf diesem Rechner nichts.",
   "fd847c9b3e3fcf41": "Ausgeliehene ausblenden",
-  "ffb271b18399280f": "Threads, die Mitwirkende aus deinen gestartet haben"
+  "ffb271b18399280f": "Threads, die Mitwirkende aus deinen gestartet haben",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

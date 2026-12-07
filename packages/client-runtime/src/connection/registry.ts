@@ -573,12 +573,6 @@ export const make = Effect.gen(function* () {
     }
 
     yield* closeServiceScope(target.environmentId);
-    yield* Ref.update(removingEnvironmentIds, (current) => {
-      if (!current.has(target.environmentId)) return current;
-      const next = new Set(current);
-      next.delete(target.environmentId);
-      return next;
-    });
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.set(target.environmentId, entry);
@@ -708,6 +702,12 @@ export const make = Effect.gen(function* () {
           persistedRoutes(entry),
           options?.sshTunnelClaim,
         );
+        yield* Ref.update(removingEnvironmentIds, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Set(current);
+          next.delete(environmentId);
+          return next;
+        });
         yield* Ref.update(persistedEnvironmentIds, (current) =>
           new Set(current).add(environmentId),
         );
@@ -723,12 +723,15 @@ export const make = Effect.gen(function* () {
     routes: ReadonlyArray<ConnectionRoute>,
   ) {
     const environmentId = previous.target.environmentId;
+    const isRemoving = (yield* Ref.get(removingEnvironmentIds)).has(environmentId);
     const next = withRoutes(previous, routes);
+    const nextEntry: ConnectionCatalogEntry =
+      isRemoving && next.entry.enabled ? { ...next.entry, enabled: false } : next.entry;
     if (next.addressesChanged) {
       yield* forgetRoutingTrust(environmentId, "set-connection-routes");
     }
-    yield* registrations.setRoutes(environmentId, persistedRoutes(next.entry));
-    yield* installEntryLocked(next.entry);
+    yield* registrations.setRoutes(environmentId, persistedRoutes(nextEntry));
+    yield* installEntryLocked(nextEntry);
   });
 
   const userEntry = Effect.fn("EnvironmentRegistry.userEntry")(function* (
@@ -1323,6 +1326,16 @@ export const make = Effect.gen(function* () {
       environmentId,
       Effect.gen(function* () {
         const entry = yield* userEntry(environmentId);
+        if ((yield* Ref.get(removingEnvironmentIds)).has(environmentId)) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg(
+                "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+              ),
+            ),
+          });
+        }
         const routes = connectionRoutes(entry);
         const byId = new Map(routes.map((route) => [connectionRouteId(route.target), route]));
         const reordered = routeIds.flatMap((id) => byId.get(id) ?? []);
@@ -1411,8 +1424,11 @@ export const make = Effect.gen(function* () {
         if (enabled && (yield* Ref.get(removingEnvironmentIds)).has(environmentId)) {
           return yield* new ConnectionBlockedError({
             reason: "configuration",
-            detail:
-              "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+            ...translatableDetail(
+              msg(
+                "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+              ),
+            ),
           });
         }
         const retryUnsupported = enabled && entry.unsupportedReason !== undefined;

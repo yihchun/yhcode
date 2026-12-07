@@ -2391,4 +2391,45 @@ describe("EnvironmentRegistry routes", () => {
         }).pipe(Effect.provide(restartHarness.layer), Effect.scoped);
       }),
   );
+
+  it.effect(
+    "R15-B3: reorderRoutes and partial removeRoute during unfinished removal cannot clear removingEnvironmentIds or allow setEnabled(true)",
+    () =>
+      Effect.gen(function* () {
+        const relayRoute = new RelayConnectionTarget({
+          environmentId: BEARER_TARGET.environmentId,
+          label: BEARER_TARGET.label,
+        });
+        const harness = yield* makeHarness(
+          [BEARER_TARGET, relayRoute],
+          [BEARER_PROFILE],
+          [[BEARER_TARGET.connectionId, BEARER_CREDENTIAL]],
+          { initialRemoving: [BEARER_TARGET.environmentId] },
+        );
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+
+          // reorderRoutes MUST be rejected while removing.
+          const reorderErr = yield* registry
+            .reorderRoutes(BEARER_TARGET.environmentId, ["relay", BEARER_TARGET.connectionId])
+            .pipe(Effect.flip);
+          expect(reorderErr._tag).toBe("ConnectionBlockedError");
+
+          // Removing one of two routes (replaceRoutesLocked) preserves enabled: false and keeps
+          // removingEnvironmentIds intact so setEnabled(true) stays blocked.
+          yield* registry.removeRoute(BEARER_TARGET.environmentId, "relay");
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(BEARER_TARGET.environmentId)
+              ?.enabled,
+          ).toBe(false);
+          const enableErr = yield* registry
+            .setEnabled(BEARER_TARGET.environmentId, true)
+            .pipe(Effect.flip);
+          expect(enableErr._tag).toBe("ConnectionBlockedError");
+          expect(yield* Ref.get(harness.sessions)).toHaveLength(0);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
 });

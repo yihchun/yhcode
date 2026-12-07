@@ -13036,5 +13036,8 @@
   ],
   "fcde04e6e8bf5b9d": "이 스레드와 하위 에이전트만 보이며, 다른 스레드는 절대 보이지 않습니다. 읽기 전용은 이 기기에서 아무것도 실행하지 않습니다.",
   "fd847c9b3e3fcf41": "빌린 스레드 숨기기",
-  "ffb271b18399280f": "공동 작업자가 내 스레드에서 시작한 스레드"
+  "ffb271b18399280f": "공동 작업자가 내 스레드에서 시작한 스레드",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

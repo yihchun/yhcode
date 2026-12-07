@@ -331,6 +331,51 @@ function writeDatabaseValueOnConnection(
   }).pipe(Effect.withSpan("web.connectionStorage.writeDatabaseValue"));
 }
 
+function compareAndSetDatabaseValueOnConnection(
+  database: IDBDatabase,
+  storeName: string,
+  key: IDBValidKey,
+  nextValue: string,
+  expectedPrevious: string | null,
+) {
+  return Effect.callback<"stored" | "conflict", ConnectionTransientError>((resume) => {
+    try {
+      const transaction = database.transaction(storeName, "readwrite");
+      let outcome: "stored" | "conflict" = "conflict";
+      transaction.addEventListener("abort", () => {
+        resume(
+          Effect.fail(
+            catalogError("write", transaction.error ?? m(msg("Unknown IndexedDB write error"))),
+          ),
+        );
+      });
+      transaction.addEventListener("complete", () => {
+        resume(Effect.succeed(outcome));
+      });
+      const store = transaction.objectStore(storeName);
+      const getRequest = store.get(key);
+      getRequest.addEventListener("error", () => {
+        resume(
+          Effect.fail(
+            catalogError("read", getRequest.error ?? m(msg("Unknown IndexedDB read error"))),
+          ),
+        );
+      });
+      getRequest.addEventListener("success", () => {
+        const current = typeof getRequest.result === "string" ? getRequest.result : null;
+        if (current !== expectedPrevious) {
+          outcome = "conflict";
+          return;
+        }
+        outcome = "stored";
+        store.put(nextValue, key);
+      });
+    } catch (cause) {
+      resume(Effect.fail(catalogError("write", cause)));
+    }
+  }).pipe(Effect.withSpan("web.connectionStorage.compareAndSetDatabaseValue"));
+}
+
 function removeDatabaseValueOnConnection(
   database: IDBDatabase,
   storeName: string,
@@ -544,12 +589,20 @@ export interface CatalogBackend {
     raw: string,
     sshTunnelClaim?: string,
   ) => Effect.Effect<void, ConnectionTransientError>;
+  readonly compareAndSet?: (
+    raw: string,
+    expectedPrevious: string | null,
+    sshTunnelClaim?: string,
+  ) => Effect.Effect<"stored" | "conflict", ConnectionTransientError>;
   readonly quarantine?: (raw: string) => Effect.Effect<void, ConnectionTransientError>;
 }
+
+const MAX_CATALOG_CAS_ATTEMPTS = 16;
 
 function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
+    const compareAndSetConnectionCatalog = bridge.compareAndSetConnectionCatalog;
     return {
       read: Effect.tryPromise({
         try: () => bridge.getConnectionCatalog(),
@@ -571,6 +624,24 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
                 ),
           ),
         ),
+      ...(compareAndSetConnectionCatalog === undefined
+        ? {}
+        : {
+            compareAndSet: (raw, expectedPrevious, sshTunnelClaim) =>
+              Effect.tryPromise({
+                try: () => compareAndSetConnectionCatalog(raw, expectedPrevious, sshTunnelClaim),
+                catch: (cause) => catalogError("save", cause),
+              }).pipe(
+                Effect.filterOrFail(
+                  (outcome): outcome is "stored" | "conflict" => outcome !== "unavailable",
+                  () =>
+                    catalogError(
+                      "save",
+                      m(msg("Desktop secure storage is unavailable in this system context.")),
+                    ),
+                ),
+              ),
+          }),
     };
   }
 
@@ -579,6 +650,16 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
       Effect.map((value) => (typeof value === "string" ? value : null)),
     ),
     write: (raw) => writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
+    compareAndSet: (raw, expectedPrevious) =>
+      withDatabase(database, (opened) =>
+        compareAndSetDatabaseValueOnConnection(
+          opened,
+          CATALOG_STORE_NAME,
+          CATALOG_KEY,
+          raw,
+          expectedPrevious,
+        ),
+      ),
     quarantine: (raw) =>
       writeDatabaseValue(database, CATALOG_STORE_NAME, `${CATALOG_KEY}:corrupt:${Date.now()}`, raw),
   };
@@ -602,13 +683,16 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
 
   // Other tabs and windows write this document too. `stored` skips the cached copy, so a write
   // here starts from their changes and does not undo them, such as a removal record.
-  const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* (stored = false) {
+  const loadWithRawUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* (
+    stored = false,
+  ) {
     const cached = yield* Ref.get(state);
     if (!stored && Option.isSome(cached)) {
-      return cached.value;
+      return { catalog: cached.value, raw: null as string | null };
     }
     const raw = yield* backend.read;
     let catalog = EMPTY_CONNECTION_CATALOG_DOCUMENT;
+    let effectiveRaw = raw;
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
         Effect.catch((error) =>
@@ -627,6 +711,11 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
             }
             const encoded = yield* encodeCatalog(EMPTY_CONNECTION_CATALOG_DOCUMENT);
             yield* backend.write(encoded).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  effectiveRaw = encoded;
+                }),
+              ),
               Effect.catch((cause) =>
                 Effect.logWarning("Could not persist the recovered web connection catalog.", {
                   error: cause.message,
@@ -639,8 +728,11 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
       );
     }
     yield* Ref.set(state, Option.some(catalog));
-    return catalog;
+    return { catalog, raw: effectiveRaw };
   });
+
+  const loadUnlocked = (stored = false) =>
+    loadWithRawUnlocked(stored).pipe(Effect.map(({ catalog }) => catalog));
 
   const read = lock.withPermits(1)(loadUnlocked());
   const readStored = lock.withPermits(1)(loadUnlocked(true));
@@ -648,9 +740,26 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     function* (transform, sshTunnelClaim) {
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
-          const next = transform(yield* loadUnlocked(true));
-          yield* backend.write(yield* encodeCatalog(next), sshTunnelClaim);
-          yield* Ref.set(state, Option.some(next));
+          if (backend.compareAndSet === undefined) {
+            const next = transform(yield* loadUnlocked(true));
+            yield* backend.write(yield* encodeCatalog(next), sshTunnelClaim);
+            yield* Ref.set(state, Option.some(next));
+            return;
+          }
+          for (let attempt = 0; attempt < MAX_CATALOG_CAS_ATTEMPTS; attempt += 1) {
+            const loaded = yield* loadWithRawUnlocked(true);
+            const next = transform(loaded.catalog);
+            const encoded = yield* encodeCatalog(next);
+            const outcome = yield* backend.compareAndSet(encoded, loaded.raw, sshTunnelClaim);
+            if (outcome === "stored") {
+              yield* Ref.set(state, Option.some(next));
+              return;
+            }
+          }
+          return yield* catalogError(
+            "save",
+            m(msg("Too many concurrent updates to the local connection catalog.")),
+          );
         }),
       );
     },

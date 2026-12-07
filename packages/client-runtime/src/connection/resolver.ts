@@ -3,6 +3,7 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,
   DesktopPinnedTlsEnsureForwardResult,
+  EnvironmentId,
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -108,7 +109,13 @@ function primarySocketUrl(
   return url.toString();
 }
 
-const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary")(function* () {
+type AssertNotRemoving = (
+  environmentId: EnvironmentId,
+) => Effect.Effect<void, ConnectionBlockedError>;
+
+const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary")(function* (
+  assertNotRemoving: AssertNotRemoving,
+) {
   const auth = yield* ClientCapabilities.PrimaryEnvironmentAuth;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
@@ -117,6 +124,7 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
     target: PrimaryConnectionTarget,
   ) {
     const bearerToken = yield* auth.bearerToken;
+    yield* assertNotRemoving(target.environmentId);
     if (Option.isNone(bearerToken)) {
       return {
         environmentId: target.environmentId,
@@ -146,6 +154,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
   pinnedTlsBroker: (
     entry: ConnectionCatalogEntry & { readonly target: PinnedTlsConnectionTarget },
   ) => Effect.Effect<PreparedConnection, ConnectionAttemptError>,
+  assertNotRemoving: AssertNotRemoving,
 ) {
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
@@ -185,6 +194,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       });
     }
     if (profile.authorization === "t3-connect") {
+      yield* assertNotRemoving(target.environmentId);
       const authorized = yield* remote.authorizeDpop({
         expectedEnvironmentId: target.environmentId,
         directEndpoint: { httpBaseUrl: profile.httpBaseUrl, wsBaseUrl: profile.wsBaseUrl },
@@ -207,6 +217,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
     if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(profile.httpBaseUrl)) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+      yield* assertNotRemoving(target.environmentId);
       const sessionToken =
         credential._tag === "DpopConnectionCredential" ? credential.accessToken : credential.token;
       if (existingPosture !== null) {
@@ -235,7 +246,10 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
               (error) =>
                 error._tag === "ConnectionBlockedError" &&
                 error.failureCause === "pinned_tls_old_server",
-              () => Effect.succeed(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
+              () =>
+                assertNotRemoving(target.environmentId).pipe(
+                  Effect.as(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
+                ),
             ),
           );
         if (Option.isSome(upgraded)) {
@@ -250,6 +264,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         }
       }
     }
+    yield* assertNotRemoving(target.environmentId);
     const authorized =
       credential._tag === "DpopConnectionCredential"
         ? yield* remote.authorizeDirectDpop({
@@ -272,91 +287,96 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
   });
 });
 
-const makePinnedTlsBroker = Effect.fn("clientRuntime.connection.broker.makePinnedTls")(
-  function* () {
-    const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
-    const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-    const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
+const makePinnedTlsBroker = Effect.fn("clientRuntime.connection.broker.makePinnedTls")(function* (
+  assertNotRemoving: AssertNotRemoving,
+) {
+  const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
 
-    return Effect.fn("clientRuntime.connection.broker.pinnedTls")(function* (
-      entry: ConnectionCatalogEntry & { readonly target: PinnedTlsConnectionTarget },
-    ) {
-      const target = entry.target;
-      const profile = yield* Effect.fromOption(entry.profile, () =>
-        profileMissingError(target.connectionId),
-      );
-      if (!isPinnedTlsProfile(profile)) {
-        return yield* new ConnectionBlockedError({
-          reason: "configuration",
-          ...translatableDetail(
-            msg`Connection profile ${{ connectionId: target.connectionId }} is not a pinned TLS connection.`,
-          ),
-        });
-      }
-      if (profile.environmentId !== target.environmentId) {
-        return yield* environmentMismatchError({
-          expected: target.environmentId,
-          actual: profile.environmentId,
-        });
-      }
-      if (!pinnedTls.isAvailable) {
-        return yield* new ConnectionBlockedError({
-          reason: "unsupported",
-          ...translatableDetail(
-            msg("This pinned direct connection requires the desktop app's TLS forward."),
-          ),
-        });
-      }
-      const forward = yield* pinnedTls.ensureForward({
-        environmentId: target.environmentId,
-        remoteHttpBaseUrl: profile.httpBaseUrl,
+  return Effect.fn("clientRuntime.connection.broker.pinnedTls")(function* (
+    entry: ConnectionCatalogEntry & { readonly target: PinnedTlsConnectionTarget },
+  ) {
+    const target = entry.target;
+    const profile = yield* Effect.fromOption(entry.profile, () =>
+      profileMissingError(target.connectionId),
+    );
+    if (!isPinnedTlsProfile(profile)) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg`Connection profile ${{ connectionId: target.connectionId }} is not a pinned TLS connection.`,
+        ),
       });
-      if (profile.authorization === "t3-connect") {
-        const authorized = yield* remote.authorizeDpop({
-          expectedEnvironmentId: target.environmentId,
-          directEndpoint: {
+    }
+    if (profile.environmentId !== target.environmentId) {
+      return yield* environmentMismatchError({
+        expected: target.environmentId,
+        actual: profile.environmentId,
+      });
+    }
+    if (!pinnedTls.isAvailable) {
+      return yield* new ConnectionBlockedError({
+        reason: "unsupported",
+        ...translatableDetail(
+          msg("This pinned direct connection requires the desktop app's TLS forward."),
+        ),
+      });
+    }
+    const forward = yield* pinnedTls.ensureForward({
+      environmentId: target.environmentId,
+      remoteHttpBaseUrl: profile.httpBaseUrl,
+    });
+    yield* assertNotRemoving(target.environmentId);
+    if (profile.authorization === "t3-connect") {
+      const authorized = yield* remote.authorizeDpop({
+        expectedEnvironmentId: target.environmentId,
+        directEndpoint: {
+          httpBaseUrl: forward.localHttpBaseUrl,
+          wsBaseUrl: forward.localWsBaseUrl,
+        },
+      });
+      return { ...authorized, target } satisfies PreparedConnection;
+    }
+    const credential = yield* credentials.get(credentialConnectionId(target.connectionId)).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(credentialMissingError(target.connectionId)),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    yield* assertNotRemoving(target.environmentId);
+    const authorized =
+      credential._tag === "DpopConnectionCredential"
+        ? yield* remote.authorizeDirectDpop({
+            expectedEnvironmentId: target.environmentId,
+            connectionId: credentialConnectionId(target.connectionId),
             httpBaseUrl: forward.localHttpBaseUrl,
             wsBaseUrl: forward.localWsBaseUrl,
-          },
-        });
-        return { ...authorized, target } satisfies PreparedConnection;
-      }
-      const credential = yield* credentials.get(credentialConnectionId(target.connectionId)).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(credentialMissingError(target.connectionId)),
-            onSome: Effect.succeed,
-          }),
-        ),
-      );
-      const authorized =
-        credential._tag === "DpopConnectionCredential"
-          ? yield* remote.authorizeDirectDpop({
-              expectedEnvironmentId: target.environmentId,
-              connectionId: credentialConnectionId(target.connectionId),
-              httpBaseUrl: forward.localHttpBaseUrl,
-              wsBaseUrl: forward.localWsBaseUrl,
-            })
-          : yield* remote.authorizeBearer({
-              expectedEnvironmentId: target.environmentId,
-              httpBaseUrl: forward.localHttpBaseUrl,
-              wsBaseUrl: forward.localWsBaseUrl,
-              bearerToken: credential.token,
-              connectionMethod: "direct",
-            });
-      return {
-        ...authorized,
-        target,
-      } satisfies PreparedConnection;
-    });
-  },
-);
+          })
+        : yield* remote.authorizeBearer({
+            expectedEnvironmentId: target.environmentId,
+            httpBaseUrl: forward.localHttpBaseUrl,
+            wsBaseUrl: forward.localWsBaseUrl,
+            bearerToken: credential.token,
+            connectionMethod: "direct",
+          });
+    return {
+      ...authorized,
+      target,
+    } satisfies PreparedConnection;
+  });
+});
 
-const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(function* () {
+const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(function* (
+  assertNotRemoving: AssertNotRemoving,
+) {
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
   return Effect.fnUntraced(
     function* (target: RelayConnectionTarget) {
+      yield* assertNotRemoving(target.environmentId);
       const authorized = yield* remote.authorizeDpop({
         expectedEnvironmentId: target.environmentId,
       });
@@ -370,7 +390,9 @@ const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(f
   );
 });
 
-const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(function* () {
+const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(function* (
+  assertNotRemoving: AssertNotRemoving,
+) {
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
@@ -400,12 +422,14 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
     // Each pairing adds a session on the host, so connects reuse the saved token.
     const saved = Option.getOrUndefined(yield* credentials.get(target.connectionId));
     const savedToken = saved !== undefined && isBearerCredential(saved) ? saved.token : undefined;
+    yield* assertNotRemoving(target.environmentId);
     const prepared = yield* ssh.prepare({
       connectionId: target.connectionId,
       expectedEnvironmentId: target.environmentId,
       target: profile.target,
       ...(savedToken === undefined ? {} : { bearerToken: savedToken }),
     });
+    yield* assertNotRemoving(target.environmentId);
     if (prepared.bearerToken !== savedToken) {
       yield* credentials.put(
         target.connectionId,
@@ -426,6 +450,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
       yield* permissions.forget(target.environmentId);
     }
     yield* profiles.put(preparedProfile);
+    yield* assertNotRemoving(target.environmentId);
     const authorized = yield* remote.authorizeBearer({
       expectedEnvironmentId: target.environmentId,
       httpBaseUrl: prepared.bootstrap.httpBaseUrl,
@@ -448,11 +473,35 @@ export const make = Effect.gen(function* () {
   const targetStore = Option.getOrUndefined(
     yield* Effect.serviceOption(Persistence.ConnectionTargetStore),
   );
-  const primary = yield* makePrimaryBroker();
-  const pinnedTls = yield* makePinnedTlsBroker();
-  const bearer = yield* makeBearerBroker(pinnedTls);
-  const relay = yield* makeRelayBroker();
-  const ssh = yield* makeSshBroker();
+  const assertNotRemoving: AssertNotRemoving = Effect.fn(
+    "clientRuntime.connection.broker.assertNotRemoving",
+  )(function* (environmentId: EnvironmentId) {
+    if (targetStore === undefined) return;
+    const removing = yield* targetStore.listRemoving.pipe(
+      Effect.mapError(
+        (cause) =>
+          new ConnectionBlockedError({
+            reason: "configuration",
+            detail: cause.message,
+          }),
+      ),
+    );
+    if (removing.includes(environmentId)) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg(
+            "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
+          ),
+        ),
+      });
+    }
+  });
+  const primary = yield* makePrimaryBroker(assertNotRemoving);
+  const pinnedTls = yield* makePinnedTlsBroker(assertNotRemoving);
+  const bearer = yield* makeBearerBroker(pinnedTls, assertNotRemoving);
+  const relay = yield* makeRelayBroker(assertNotRemoving);
+  const ssh = yield* makeSshBroker(assertNotRemoving);
   const httpClient = yield* HttpClient.HttpClient;
 
   const authorize = Effect.fn("clientRuntime.connection.broker.authorize")(function* (
@@ -463,24 +512,7 @@ export const make = Effect.gen(function* () {
       "connection.environment.id": target.environmentId,
       "connection.target.kind": target._tag,
     });
-    if (targetStore !== undefined) {
-      const removing = yield* targetStore.listRemoving.pipe(
-        Effect.mapError(
-          (cause) =>
-            new ConnectionBlockedError({
-              reason: "configuration",
-              detail: cause.message,
-            }),
-        ),
-      );
-      if (removing.includes(target.environmentId)) {
-        return yield* new ConnectionBlockedError({
-          reason: "configuration",
-          detail:
-            "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
-        });
-      }
-    }
+    yield* assertNotRemoving(target.environmentId);
     const authorized: PreparedConnection & {
       readonly descriptor?: ExecutionEnvironmentDescriptor;
     } = yield* (() => {
@@ -512,6 +544,7 @@ export const make = Effect.gen(function* () {
         actual: descriptor.environmentId,
       });
     }
+    yield* assertNotRemoving(target.environmentId);
     return { prepared, descriptor };
   });
 

@@ -14932,5 +14932,8 @@
   "fa6e4219ac948007": ["Link parowania tylko do odczytu dla: ", ["name"], ". Działa raz."],
   "fcde04e6e8bf5b9d": "Widzą ten wątek i jego podagentów, nigdy twoich innych wątków. Tylko odczyt niczego nie uruchamia na tym komputerze.",
   "fd847c9b3e3fcf41": "Ukryj pożyczone",
-  "ffb271b18399280f": "Wątki rozpoczęte przez współpracowników z Twoich"
+  "ffb271b18399280f": "Wątki rozpoczęte przez współpracowników z Twoich",
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
 }

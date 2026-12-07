@@ -7,11 +7,17 @@ import * as Fiber from "effect/Fiber";
 
 type Renderer = Pick<Electron.WebContents, "on" | "removeListener" | "isDestroyed">;
 
+export type ClaimCatalogWriteResult = boolean | "stored" | "conflict" | "unavailable";
+
 export interface ClaimHandlers {
   readonly finish: (retain: boolean) => Effect.Effect<boolean | void>;
   readonly save?: <E, R>(
-    write: Effect.Effect<boolean, E, R>,
-  ) => Effect.Effect<{ readonly saved: boolean; readonly retryable: boolean }, E, R>;
+    write: Effect.Effect<ClaimCatalogWriteResult, E, R>,
+  ) => Effect.Effect<
+    { readonly saved: boolean; readonly retryable: boolean; readonly conflict?: boolean },
+    E,
+    R
+  >;
   readonly retryBackoff?: {
     readonly initialDelayMs?: number;
     readonly maxDelayMs?: number;
@@ -401,5 +407,101 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
       }),
     ),
     Effect.uninterruptible,
+  );
+});
+
+export const compareAndSet = Effect.fn("desktop.sshOnboarding.compareAndSet")(function* <E, R>(
+  renderer: Renderer,
+  token: string,
+  write: Effect.Effect<"stored" | "conflict" | "unavailable", E, R>,
+) {
+  const saveDone = yield* Deferred.make<void>();
+  const document = documents.get(renderer);
+  if (document === undefined) return "unavailable" as const;
+  const claim = document.get(token);
+  if (claim === undefined || claim.saving || claim.settled) return "unavailable" as const;
+  claim.saving = true;
+  claim.saveDone = saveDone;
+  const detachAndRelease = Effect.gen(function* () {
+    claim.saving = false;
+    claim.saveDone = undefined;
+    document.delete(token);
+    yield* Deferred.succeed(saveDone, undefined);
+    const released = yield* runClaimFinish(claim);
+    if (!released) {
+      enqueueRetryClaim(claim);
+    }
+  });
+  if (claim.save !== undefined) {
+    const saveClaim = claim.save;
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(saveClaim(write));
+        if (Exit.isSuccess(exit)) {
+          const result = exit.value;
+          if (result.retryable) {
+            if (documents.get(renderer) !== document || claim.releaseRequested) {
+              yield* detachAndRelease;
+              return "unavailable" as const;
+            }
+            claim.saving = false;
+            claim.saveDone = undefined;
+            yield* Deferred.succeed(saveDone, undefined);
+            return result.conflict === true ? ("conflict" as const) : ("unavailable" as const);
+          }
+          claim.saving = false;
+          claim.saveDone = undefined;
+          claim.settled = true;
+          retryClaims.delete(claim);
+          document.delete(token);
+          yield* Deferred.succeed(saveDone, undefined);
+          return result.saved ? ("stored" as const) : ("unavailable" as const);
+        }
+        if (documents.get(renderer) !== document || claim.releaseRequested) {
+          yield* detachAndRelease;
+        } else {
+          claim.saving = false;
+          claim.saveDone = undefined;
+          yield* Deferred.succeed(saveDone, undefined);
+        }
+        return yield* Effect.failCause(exit.cause);
+      }),
+    );
+  }
+  return yield* Effect.uninterruptible(
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(write);
+      if (Exit.isSuccess(exit) && exit.value === "conflict") {
+        if (documents.get(renderer) !== document || claim.releaseRequested) {
+          yield* detachAndRelease;
+          return "unavailable" as const;
+        }
+        claim.saving = false;
+        claim.saveDone = undefined;
+        yield* Deferred.succeed(saveDone, undefined);
+        return "conflict" as const;
+      }
+      const retain = Exit.isSuccess(exit) && exit.value === "stored";
+      const releaseExit = yield* Effect.exit(claim.finish(retain));
+      claim.saving = false;
+      claim.saveDone = undefined;
+      if (Exit.isSuccess(releaseExit) && releaseExit.value !== false) {
+        claim.settled = true;
+        retryClaims.delete(claim);
+        document.delete(token);
+      } else if (documents.get(renderer) !== document || claim.releaseRequested) {
+        document.delete(token);
+        if (!retain) {
+          enqueueRetryClaim(claim);
+        }
+      } else if (!retain) {
+        enqueueRetryClaim(claim, document, token);
+      }
+      yield* Deferred.succeed(saveDone, undefined);
+      if (Exit.isFailure(exit)) {
+        return yield* Effect.failCause(exit.cause);
+      }
+      return exit.value;
+    }),
   );
 });
