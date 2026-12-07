@@ -31,13 +31,13 @@ export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     const document =
-      input.claimForward === true && renderer !== undefined
+      input.claimForward !== false && renderer !== undefined
         ? SshOnboardingClaims.watchDocument(renderer)
         : undefined;
     return yield* pinnedTls.bootstrapPairing(input).pipe(
       Effect.tap((bootstrapped) => {
         const claim = bootstrapped.forwardClaim;
-        if (claim === undefined || input.claimForward !== true) return Effect.void;
+        if (claim === undefined || input.claimForward === false) return Effect.void;
         const handlers: SshOnboardingClaims.ClaimHandlers = {
           finish: (retain) => pinnedTls.finishForwardClaim(claim, retain),
           save: (write) => pinnedTls.finalizeForwardClaim(claim, write),

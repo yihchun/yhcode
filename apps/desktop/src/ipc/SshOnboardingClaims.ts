@@ -23,8 +23,11 @@ type Claim = {
   readonly save?: ClaimHandlers["save"];
   readonly retryInitialDelayMs: number;
   readonly retryMaxDelayMs: number;
+  readonly lifecycleGen: number;
   saving: boolean;
   settled: boolean;
+  releaseRequested: boolean;
+  saveDone: Deferred.Deferred<void> | undefined;
   inFlightFinish: Deferred.Deferred<boolean> | undefined;
 };
 
@@ -36,7 +39,7 @@ interface RetryClaimEntry {
   document?: Map<string, Claim>;
   token?: string;
   attempts: number;
-  nextRetryAtMs: number;
+  nextRetryAtMs: number | undefined;
 }
 
 const retryClaims = new Map<Claim, RetryClaimEntry>();
@@ -56,6 +59,9 @@ const startAbandonedRetryLoop = () => {
         const now = yield* Clock.currentTimeMillis;
         let earliest = Number.POSITIVE_INFINITY;
         for (const entry of retryClaims.values()) {
+          if (entry.nextRetryAtMs === undefined) {
+            entry.nextRetryAtMs = now + entry.claim.retryInitialDelayMs;
+          }
           if (entry.nextRetryAtMs < earliest) earliest = entry.nextRetryAtMs;
         }
         const delayMs = earliest - now;
@@ -66,11 +72,11 @@ const startAbandonedRetryLoop = () => {
         const tickNow = yield* Clock.currentTimeMillis;
         for (const entry of Array.from(retryClaims.values())) {
           if (stopGeneration !== startStopGen) break;
-          if (entry.claim.settled) {
+          if (entry.claim.settled || entry.claim.lifecycleGen !== stopGeneration) {
             retryClaims.delete(entry.claim);
             continue;
           }
-          if (entry.nextRetryAtMs > tickNow) continue;
+          if (entry.nextRetryAtMs === undefined || entry.nextRetryAtMs > tickNow) continue;
           if (entry.claim.saving) {
             entry.nextRetryAtMs =
               (yield* Clock.currentTimeMillis) + entry.claim.retryInitialDelayMs;
@@ -101,6 +107,8 @@ const startAbandonedRetryLoop = () => {
                     ) {
                       entry.document.delete(entry.token);
                     }
+                  } else if (entry.claim.lifecycleGen !== stopGeneration) {
+                    retryClaims.delete(entry.claim);
                   } else {
                     entry.attempts += 1;
                     const backoffMs = Math.min(
@@ -133,33 +141,23 @@ const startAbandonedRetryLoop = () => {
 };
 
 const enqueueRetryClaim = (claim: Claim, document?: Map<string, Claim>, token?: string) => {
-  if (claim.settled) return;
-  const gen = stopGeneration;
-  Effect.runFork(
-    Clock.currentTimeMillis.pipe(
-      Effect.tap((now) =>
-        Effect.sync(() => {
-          if (claim.settled || stopGeneration !== gen) return;
-          const existing = retryClaims.get(claim);
-          if (existing !== undefined) {
-            if (document === undefined) {
-              delete existing.document;
-              delete existing.token;
-            }
-            return;
-          }
-          retryClaims.set(claim, {
-            claim,
-            ...(document !== undefined ? { document } : {}),
-            ...(token !== undefined ? { token } : {}),
-            attempts: 1,
-            nextRetryAtMs: now + claim.retryInitialDelayMs,
-          });
-          startAbandonedRetryLoop();
-        }),
-      ),
-    ),
-  );
+  if (claim.settled || claim.lifecycleGen !== stopGeneration) return;
+  const existing = retryClaims.get(claim);
+  if (existing !== undefined) {
+    if (document === undefined) {
+      delete existing.document;
+      delete existing.token;
+    }
+    return;
+  }
+  retryClaims.set(claim, {
+    claim,
+    ...(document !== undefined ? { document } : {}),
+    ...(token !== undefined ? { token } : {}),
+    attempts: 1,
+    nextRetryAtMs: undefined,
+  });
+  startAbandonedRetryLoop();
 };
 
 export const stopAbandonedClaims: Effect.Effect<void> = Effect.suspend(() => {
@@ -173,6 +171,9 @@ export const stopAbandonedClaims: Effect.Effect<void> = Effect.suspend(() => {
 
 const documents = new WeakMap<Renderer, Map<string, Claim>>();
 
+const readInFlightFinish = (claim: Claim): Deferred.Deferred<boolean> | undefined =>
+  claim.inFlightFinish;
+
 const runClaimFinish = Effect.fn("desktop.sshOnboarding.runClaimFinish")(function* (
   claim: Claim,
   liveOwnership?: {
@@ -181,11 +182,23 @@ const runClaimFinish = Effect.fn("desktop.sshOnboarding.runClaimFinish")(functio
     readonly token: string;
   },
 ) {
-  return yield* Effect.uninterruptible(
+  return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       if (claim.settled) return true;
-      if (claim.inFlightFinish !== undefined) {
-        return yield* Deferred.await(claim.inFlightFinish);
+      const existingFinish = readInFlightFinish(claim);
+      if (existingFinish !== undefined) {
+        return yield* restore(Deferred.await(existingFinish));
+      }
+      if (claim.saving && claim.saveDone !== undefined) {
+        // Explicit release arrived while save() is in flight: mark releaseRequested so save()
+        // rolls back even if this caller is interrupted, then await completion.
+        claim.releaseRequested = true;
+        yield* restore(Deferred.await(claim.saveDone));
+        if (claim.settled) return true;
+        const afterSaveFinish = readInFlightFinish(claim);
+        if (afterSaveFinish !== undefined) {
+          return yield* restore(Deferred.await(afterSaveFinish));
+        }
       }
       if (claim.saving) return false;
       const deferred = yield* Deferred.make<boolean>();
@@ -212,7 +225,10 @@ const runClaimFinish = Effect.fn("desktop.sshOnboarding.runClaimFinish")(functio
                 liveOwnership.document.delete(liveOwnership.token);
               }
             } else if (liveOwnership !== undefined) {
-              if (documents.get(liveOwnership.renderer) !== liveOwnership.document) {
+              if (
+                documents.get(liveOwnership.renderer) !== liveOwnership.document ||
+                claim.releaseRequested
+              ) {
                 liveOwnership.document.delete(liveOwnership.token);
                 enqueueRetryClaim(claim);
               } else {
@@ -249,7 +265,9 @@ export function watchDocument(renderer: Renderer) {
       }
       if (!claim.saving) {
         claims.delete(token);
-        Effect.runFork(runClaimFinish(claim));
+        if (claim.lifecycleGen === stopGeneration) {
+          Effect.runFork(runClaimFinish(claim));
+        }
       }
     }
   };
@@ -274,8 +292,11 @@ export const track = Effect.fn("desktop.sshOnboarding.track")(function* (
     retryInitialDelayMs:
       normalized.retryBackoff?.initialDelayMs ?? ABANDONED_RETRY_INITIAL_DELAY_MS,
     retryMaxDelayMs: normalized.retryBackoff?.maxDelayMs ?? ABANDONED_RETRY_MAX_DELAY_MS,
+    lifecycleGen: stopGeneration,
     saving: false,
     settled: false,
+    releaseRequested: false,
+    saveDone: undefined,
     inFlightFinish: undefined,
   };
   if (documents.get(renderer) !== document) {
@@ -302,37 +323,56 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
   write: Effect.Effect<boolean, E, R>,
 ) {
   const document = documents.get(renderer);
-  const claim = document?.get(token);
+  if (document === undefined) return false;
+  const claim = document.get(token);
   if (claim === undefined || claim.saving || claim.settled) return false;
   // A detached document cannot tell whether its write reached disk.
+  const saveDone = yield* Deferred.make<void>();
   claim.saving = true;
+  claim.saveDone = saveDone;
   if (claim.save !== undefined) {
     const saveClaim = claim.save;
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         const exit = yield* Effect.exit(saveClaim(write));
+        const detachAndRelease = Effect.gen(function* () {
+          claim.saving = false;
+          claim.saveDone = undefined;
+          document.delete(token);
+          yield* Deferred.succeed(saveDone, undefined);
+          const released = yield* runClaimFinish(claim);
+          if (!released) {
+            enqueueRetryClaim(claim);
+          }
+        });
         if (Exit.isSuccess(exit)) {
           const result = exit.value;
           if (result.retryable) {
-            claim.saving = false;
-            if (documents.get(renderer) !== document) {
-              // The renderer navigated away while save was in flight: transfer failed rollbacks to
-              // the main-process retry queue so unretained pins cannot linger without an owner.
-              document?.delete(token);
-              yield* runClaimFinish(claim);
+            if (documents.get(renderer) !== document || claim.releaseRequested) {
+              // The renderer navigated away or requested release while save was in flight:
+              // detach and roll back (transferring failures to the main-process retry queue).
+              yield* detachAndRelease;
+            } else {
+              claim.saving = false;
+              claim.saveDone = undefined;
+              yield* Deferred.succeed(saveDone, undefined);
             }
           } else {
             claim.saving = false;
+            claim.saveDone = undefined;
             claim.settled = true;
             retryClaims.delete(claim);
-            document?.delete(token);
+            document.delete(token);
+            yield* Deferred.succeed(saveDone, undefined);
           }
           return result.saved;
         }
-        claim.saving = false;
-        if (documents.get(renderer) !== document) {
-          document?.delete(token);
-          yield* runClaimFinish(claim);
+        if (documents.get(renderer) !== document || claim.releaseRequested) {
+          yield* detachAndRelease;
+        } else {
+          claim.saving = false;
+          claim.saveDone = undefined;
+          yield* Deferred.succeed(saveDone, undefined);
         }
         return yield* Effect.failCause(exit.cause);
       }),
@@ -344,16 +384,20 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
         const retain = Exit.isSuccess(exit) && exit.value;
         const releaseExit = yield* Effect.exit(claim.finish(retain));
         claim.saving = false;
+        claim.saveDone = undefined;
         if (Exit.isSuccess(releaseExit) && releaseExit.value !== false) {
           claim.settled = true;
           retryClaims.delete(claim);
-          document?.delete(token);
-        } else if (documents.get(renderer) !== document) {
-          document?.delete(token);
-          enqueueRetryClaim(claim);
+          document.delete(token);
+        } else if (documents.get(renderer) !== document || claim.releaseRequested) {
+          document.delete(token);
+          if (!retain) {
+            enqueueRetryClaim(claim);
+          }
         } else if (!retain) {
           enqueueRetryClaim(claim, document, token);
         }
+        yield* Deferred.succeed(saveDone, undefined);
       }),
     ),
     Effect.uninterruptible,

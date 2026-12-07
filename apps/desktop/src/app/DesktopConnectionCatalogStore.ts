@@ -24,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -154,6 +155,15 @@ export class DesktopConnectionCatalogStoreProtectionError extends Schema.TaggedE
   }
 }
 
+export type DesktopConnectionCatalogReadStatus =
+  | { readonly _tag: "missing" }
+  | { readonly _tag: "ok"; readonly raw: string }
+  | {
+      readonly _tag: "unreadable";
+      readonly reason: "storage_unavailable" | "store_corrupt";
+      readonly cause?: unknown;
+    };
+
 export class DesktopConnectionCatalogStore extends Context.Service<
   DesktopConnectionCatalogStore,
   {
@@ -166,6 +176,12 @@ export class DesktopConnectionCatalogStore extends Context.Service<
       | DesktopConnectionCatalogStoreProtectionError
       | DesktopConnectionCatalogStoreWriteError
     >;
+    /**
+     * Strict read-only probe used by security-sensitive callers (e.g. pinned TLS PQ verification
+     * and crash recovery) that must fail closed rather than treating an unavailable or
+     * undecryptable catalog as empty.
+     */
+    readonly readStatus: Effect.Effect<DesktopConnectionCatalogReadStatus>;
     readonly set: (
       catalog: string,
     ) => Effect.Effect<
@@ -558,6 +574,83 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
+  const readStatus: Effect.Effect<DesktopConnectionCatalogReadStatus> = Effect.gen(function* () {
+    const documentRes = yield* Effect.result(readDocument(fileSystem, catalogPath));
+    if (Result.isFailure(documentRes)) {
+      const error = documentRes.failure;
+      return {
+        _tag: "unreadable" as const,
+        reason:
+          error._tag === "DesktopConnectionCatalogStoreDocumentDecodeError"
+            ? ("store_corrupt" as const)
+            : ("storage_unavailable" as const),
+        cause: error,
+      };
+    }
+    const document = documentRes.success;
+    if (Option.isNone(document)) {
+      const recordsRes = yield* Effect.result(savedEnvironments.getRegistry);
+      if (Result.isFailure(recordsRes)) {
+        return {
+          _tag: "unreadable" as const,
+          reason: "storage_unavailable" as const,
+          cause: recordsRes.failure,
+        };
+      }
+      if (recordsRes.success.length === 0) {
+        return { _tag: "missing" as const };
+      }
+      const availableRes = yield* Effect.result(encryptionAvailable);
+      if (Result.isFailure(availableRes) || !availableRes.success) {
+        return {
+          _tag: "unreadable" as const,
+          reason: "storage_unavailable" as const,
+          ...(Result.isFailure(availableRes) ? { cause: availableRes.failure } : {}),
+        };
+      }
+      const migratedRes = yield* Effect.result(migrateLegacyCatalog);
+      if (Result.isFailure(migratedRes)) {
+        return {
+          _tag: "unreadable" as const,
+          reason: "storage_unavailable" as const,
+          cause: migratedRes.failure,
+        };
+      }
+      if (Option.isNone(migratedRes.success)) {
+        return { _tag: "unreadable" as const, reason: "storage_unavailable" as const };
+      }
+      return { _tag: "ok" as const, raw: migratedRes.success.value };
+    }
+
+    const availableRes = yield* Effect.result(encryptionAvailable);
+    if (Result.isFailure(availableRes) || !availableRes.success) {
+      return {
+        _tag: "unreadable" as const,
+        reason: "storage_unavailable" as const,
+        ...(Result.isFailure(availableRes) ? { cause: availableRes.failure } : {}),
+      };
+    }
+    const encryptedRes = yield* Effect.result(
+      decodeSecretBytes(catalogPath, document.value.document.encryptedCatalog),
+    );
+    if (Result.isFailure(encryptedRes)) {
+      return {
+        _tag: "unreadable" as const,
+        reason: "store_corrupt" as const,
+        cause: encryptedRes.failure,
+      };
+    }
+    const decryptedRes = yield* Effect.result(safeStorage.decryptString(encryptedRes.success));
+    if (Result.isFailure(decryptedRes)) {
+      return {
+        _tag: "unreadable" as const,
+        reason: "store_corrupt" as const,
+        cause: decryptedRes.failure,
+      };
+    }
+    return { _tag: "ok" as const, raw: decryptedRes.success };
+  }).pipe(Effect.withSpan("desktop.connectionCatalogStore.readStatus"));
+
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
       const document = yield* readDocument(fileSystem, catalogPath);
@@ -569,6 +662,7 @@ export const make = Effect.gen(function* () {
       }
       return yield* decryptDocument(document.value);
     }).pipe(Effect.withSpan("desktop.connectionCatalogStore.get")),
+    readStatus,
     set: Effect.fn("desktop.connectionCatalogStore.set")(function* (catalog) {
       if (!(yield* encryptionAvailable)) {
         return false;

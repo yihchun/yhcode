@@ -307,4 +307,127 @@ describe("desktop SSH onboarding claims", () => {
         expect(shutdownAttempts).toBeGreaterThanOrEqual(2);
       }),
   );
+
+  it.effect(
+    "R11-B6: honors finish called during in-flight retryable save and prevents post-shutdown retry restart",
+    () =>
+      Effect.gen(function* () {
+        // 1. Explicit finish() while save() is in flight and save() returns retryable: true ->
+        // finish() awaits save completion, triggers rollback, and retries until rollback succeeds.
+        const { renderer: r1 } = openRenderer();
+        const doc1 = Claims.watchDocument(r1);
+        const save1Entered = yield* Deferred.make<void>();
+        const releaseSave1 = yield* Deferred.make<void>();
+        const rollback1Resolved = yield* Deferred.make<number>();
+        let rollback1Attempts = 0;
+        yield* Claims.track(r1, doc1, "finish-during-save", {
+          retryBackoff: { initialDelayMs: 5, maxDelayMs: 10 },
+          finish: () =>
+            Effect.gen(function* () {
+              rollback1Attempts += 1;
+              if (rollback1Attempts < 2) return false;
+              yield* Deferred.succeed(rollback1Resolved, rollback1Attempts);
+              return true;
+            }),
+          save: () =>
+            Deferred.succeed(save1Entered, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseSave1)),
+              Effect.as({ saved: false, retryable: true }),
+            ),
+        });
+        const saveFiber1 = yield* Effect.forkChild(
+          Claims.save(r1, "finish-during-save", Effect.succeed(true)),
+          { startImmediately: true },
+        );
+        yield* Deferred.await(save1Entered);
+        const finishFiber1 = yield* Effect.forkChild(Claims.finish(r1, "finish-during-save"), {
+          startImmediately: true,
+        });
+        // Yield once so finishFiber1 registers releaseRequested before save1 completes.
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseSave1, undefined);
+        expect(yield* Fiber.join(saveFiber1)).toBe(false);
+        expect(yield* Fiber.join(finishFiber1)).toBe(false);
+        expect(yield* Deferred.await(rollback1Resolved)).toBe(2);
+        // Claim is detached and settled.
+        expect(yield* Claims.finish(r1, "finish-during-save")).toBe(true);
+        expect(rollback1Attempts).toBe(2);
+
+        // 2. If finish() is interrupted while waiting on in-flight save(), save() still rolls back.
+        const { renderer: r2 } = openRenderer();
+        const doc2 = Claims.watchDocument(r2);
+        const save2Entered = yield* Deferred.make<void>();
+        const releaseSave2 = yield* Deferred.make<void>();
+        const rollback2Called = yield* Deferred.make<void>();
+        yield* Claims.track(r2, doc2, "interrupted-finish-during-save", {
+          finish: () => Deferred.succeed(rollback2Called, undefined).pipe(Effect.as(true)),
+          save: () =>
+            Deferred.succeed(save2Entered, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseSave2)),
+              Effect.as({ saved: false, retryable: true }),
+            ),
+        });
+        const saveFiber2 = yield* Effect.forkChild(
+          Claims.save(r2, "interrupted-finish-during-save", Effect.succeed(true)),
+          { startImmediately: true },
+        );
+        yield* Deferred.await(save2Entered);
+        const finishFiber2 = yield* Effect.forkChild(
+          Claims.finish(r2, "interrupted-finish-during-save"),
+          { startImmediately: true },
+        );
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(finishFiber2);
+        yield* Deferred.succeed(releaseSave2, undefined);
+        expect(yield* Fiber.join(saveFiber2)).toBe(false);
+        yield* Deferred.await(rollback2Called);
+
+        // 3. stopAbandonedClaims called while runClaimFinish is in flight MUST NOT allow that
+        // in-flight claim to spawn a new retry loop after stopAbandonedClaims completes.
+        const { renderer: r3 } = openRenderer();
+        const doc3 = Claims.watchDocument(r3);
+        const finish3Entered = yield* Deferred.make<void>();
+        const releaseFinish3 = yield* Deferred.make<void>();
+        let r3Attempts = 0;
+        yield* Claims.track(r3, doc3, "stop-while-finish-in-flight", {
+          retryBackoff: { initialDelayMs: 5, maxDelayMs: 10 },
+          finish: () =>
+            Effect.gen(function* () {
+              r3Attempts += 1;
+              if (r3Attempts === 1) {
+                yield* Deferred.succeed(finish3Entered, undefined);
+                yield* Deferred.await(releaseFinish3);
+              }
+              return false;
+            }),
+        });
+        const finishFiber3 = yield* Effect.forkChild(
+          Claims.finish(r3, "stop-while-finish-in-flight"),
+          { startImmediately: true },
+        );
+        yield* Deferred.await(finish3Entered);
+        yield* Claims.stopAbandonedClaims;
+        yield* Deferred.succeed(releaseFinish3, undefined);
+        expect(yield* Fiber.join(finishFiber3)).toBe(false);
+        // Track a brand-new post-shutdown claim whose first retry finishes after >15ms;
+        // verify the pre-shutdown claim was NEVER retried a second time.
+        const { renderer: r4, reload: reload4 } = openRenderer();
+        const doc4 = Claims.watchDocument(r4);
+        const postStopResolved = yield* Deferred.make<void>();
+        let r4Attempts = 0;
+        yield* Claims.track(r4, doc4, "post-stop-canary", {
+          retryBackoff: { initialDelayMs: 20, maxDelayMs: 20 },
+          finish: () =>
+            Effect.gen(function* () {
+              r4Attempts += 1;
+              if (r4Attempts < 2) return false;
+              yield* Deferred.succeed(postStopResolved, undefined);
+              return true;
+            }),
+        });
+        reload4();
+        yield* Deferred.await(postStopResolved);
+        expect(r3Attempts).toBe(1);
+      }),
+  );
 });

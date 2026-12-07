@@ -323,4 +323,89 @@ describe("DesktopConnectionCatalogStore", () => {
       }),
     ),
   );
+
+  it.effect(
+    "readStatus reports missing, ok, unavailable, and undecryptable states without mutating backups",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-readstatus-",
+        });
+        const stateDir = path.join(baseDir, "userdata");
+        const key = yield* Ref.make("key-v1");
+
+        // 1. Missing catalog & empty legacy registry -> missing.
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.deepStrictEqual(yield* store.readStatus, { _tag: "missing" });
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 2. Populated encrypted catalog -> ok when key matches.
+        const savedCatalog = '{"schemaVersion":1,"targets":[]}';
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.isTrue(yield* store.set(savedCatalog));
+          assert.deepStrictEqual(yield* store.readStatus, { _tag: "ok", raw: savedCatalog });
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 3. Existing catalog with safeStorage unavailable -> unreadable (storage_unavailable),
+        // even though `get` returns Option.none().
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.deepStrictEqual(yield* store.get, Option.none());
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "storage_unavailable");
+          }
+        }).pipe(Effect.provide(layerFor(baseDir, false, key)));
+
+        // 4. Undecryptable ciphertext -> unreadable (store_corrupt) with ZERO backup files written.
+        yield* Ref.set(key, "key-v2");
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "store_corrupt");
+          }
+          const entries = yield* fileSystem.readDirectory(stateDir);
+          assert.isFalse(entries.some((name) => name.includes(".undecryptable")));
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 5. Missing catalog with non-empty legacy savedEnvironments and !encryptionAvailable ->
+        // unreadable (storage_unavailable).
+        const legacyDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-legacy-",
+        });
+        yield* Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFileString(
+            environment.savedEnvironmentRegistryPath,
+            yield* encodeLegacySavedEnvironments({
+              version: 1,
+              records: [
+                {
+                  environmentId: EnvironmentId.make("legacy-env-1"),
+                  label: "Legacy",
+                  httpBaseUrl: "http://127.0.0.1:4321/",
+                  wsBaseUrl: "ws://127.0.0.1:4321/",
+                  createdAt: "2026-06-01T00:00:00.000Z",
+                  lastConnectedAt: null,
+                },
+              ],
+            }),
+          );
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "storage_unavailable");
+          }
+        }).pipe(Effect.provide(layerFor(legacyDir, false)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
