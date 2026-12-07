@@ -938,7 +938,7 @@ it.live("linking an address with nothing listening says so, unlike one that is n
             access: "auto",
           })
           .pipe(Effect.flip)).message,
-      ).toBe(`${notT3} answered, but not as a T3 Code environment this version understands.`);
+      ).toBe(`${notT3} answered, but not as a YHcode environment this version understands.`);
       expect(yield* a.links.list).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

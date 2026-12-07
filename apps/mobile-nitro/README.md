@@ -44,7 +44,7 @@ Native modules in `Modules/`:
   `KeyboardInsetView` follows `keyboardLayoutGuide` in its own layout pass, which UIKit runs
   inside the keyboard's animation and during interactive dismissal; the composer and the thread
   list's inset move there, not from JS keyboard events, which arrive late and with the wrong curve.
-  `WebView` is a WKWebView for HTML renders, MCP apps and the legal pages. It has no API to run
+  `WebView` is a WKWebView for HTML renders and MCP apps. It has no API to run
   script on demand: `postToPage` delivers a JSON value as a `message` event, and only the top
   frame reaches the native bridge, so the MCP relay page (`features/thread/McpApp.tsx`) keeps
   `apps/mobile`'s sandboxed-iframe and secret-envelope model unchanged. Android is a stub.

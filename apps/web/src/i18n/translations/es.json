@@ -2691,11 +2691,6 @@
   "5ec39810fe974f5c": ["T3 Connect no pudo acceder al túnel de ", ["host"]],
   "2f1e968b129b3266": ["YHcode en ", ["host"], " no aceptó este dispositivo"],
   "136b56df5c3427cc": ["YHcode en ", ["host"], " no respondió"],
-  "bb54c41bcdcd711b": [
-    "En ",
-    ["host"],
-    ", revisa Ajustes > Compartir y acceso o ejecuta `t3 connect status`."
-  ],
   "0e47c8c86871a0c5": "Conecta este dispositivo a internet. YHcode se vuelve a conectar solo.",
   "f4834b8d7bf5c822": "Espera un momento. YHcode lo reintenta solo.",
   "3c2fa5079bd5c39e": "Si sigue esperando, recarga o reinicia YHcode en este dispositivo.",
@@ -2710,13 +2705,6 @@
     "En un dispositivo ya conectado a ",
     ["host"],
     ", abre Ajustes > Compartir y acceso y aprueba este dispositivo."
-  ],
-  "f3e316ff9ac84c8f": [
-    "O ejecuta `t3 auth connect-device approve ",
-    ["code"],
-    "` en ",
-    ["host"],
-    "."
   ],
   "e490bd7dcdebd86d": ["Actualiza YHcode en ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -3115,7 +3103,6 @@
   "805d4132c9755233": "No se han comprobado las versiones. Vuelve a conectar el host y comprueba las versiones.",
   "ee8f10f9673d9aa2": "Actualización pendiente. Las herramientas requeridas se instalarán automáticamente la próxima vez que se usen. El host necesita acceso a la red; no se usa una instalación anterior como alternativa.",
   "97ecf466ac79272d": "Las herramientas requeridas se instalan automáticamente cuando hacen falta. Comprobar las versiones no instala ni inicia nada.",
-  "6f99299bcc321604": "El servidor T3 de este entorno elige las versiones de las herramientas del dispositivo para sí mismo y sus hosts SSH. Actualiza ese servidor para recibir versiones más recientes; actualizar solo el navegador o la app móvil no actualiza un servidor remoto.",
   "eb6ece736b73c30b": "No hay ningún firmante DPoP disponible para autorizar la solicitud al entorno.",
   "1cc3606699b32265": "No se pudo crear la prueba de autorización de la solicitud al entorno.",
   "80f2e896f90df81a": "El entorno no está conectado.",
@@ -3383,20 +3370,7 @@
   "bc5b3e98befaf0e5": ["El entorno ", ["environmentId"], " está sin conexión."],
   "a73d2c3ed489108b": ["El entorno ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
-  "90164b8a5bf68c9f": [
-    "No se pudo confirmar que el servidor se reanudara en t3@",
-    ["version"],
-    ". Vuelve a conectar para comprobar el resultado de la actualización."
-  ],
-  "0c081aa150cccda2": [
-    "La actualización a t3@",
-    ["version"],
-    " terminó antes de que el servidor aceptara el reinicio."
-  ],
   "a21dc78925a16ea3": "La app de escritorio se reanudó sin instalar la actualización preparada.",
-  "a39fc2719a7760d6": ["La actualización a t3@", ["version"], " se aplicó."],
-  "94a4108f41bb9fa7": ["La actualización a t3@", ["version"], " se revirtió."],
-  "b0e78051d0f50f7d": ["La actualización a t3@", ["version"], " falló."],
   "271334d88b8554f9": "Falló la actualización del servidor.",
   "65a0c52354e19a48": [
     "Esta compilación ",
@@ -5658,11 +5632,6 @@
   "96b21f8050dde3fb": "Este enlace apunta a una pull request que YHcode no puede leer.",
   "7e2a2a42f64ae9aa": "Este enlace no tiene prompt.",
   "39e1cf4ffe46b437": "Este enlace apunta a un repositorio que YHcode no puede leer.",
-  "f6dd82054d2c8b75": [
-    "Cuando te detengas, ",
-    ["environment"],
-    " envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. T3 solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad."
-  ],
   "3dddfb8a85fbfab9": [
     "Cuando te detengas, ",
     ["environment"],
@@ -7273,22 +7242,6 @@
   "bc8ab792af1d656f": "Ejecuta en tu equipo:",
   "0ba14e4e920cfa00": "O descarga la app de escritorio",
   "0e79b7a6508a6286": "Después",
-  "363b9991fa23d36b": [
-    "Omite la instalación si ya tienes ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    ". Si no se encuentra",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " después de instalarlo, añade a tu PATH la carpeta que indique el instalador."
-  ],
   "ba27e7c4e7a7e907": "No se puede abrir el archivo de atajos de teclado",
   "36c667ef3056f8c7": "Error desconocido al abrir el archivo.",
   "72a2da9567734e5e": [
@@ -7725,7 +7678,6 @@
   "ec8df24926ead85a": ["Falló la actualización de ", ["serverLabel"]],
   "29a18fcd5f9d57b0": [["serverLabel"], " actualizado"],
   "4b827101f8a6eebf": ["La app de escritorio se reinició con la versión ", ["version"], "."],
-  "a3bb3a0a88263cca": ["Reconectado con t3@", ["version"], "."],
   "90d7f42565532a9d": "La API del portapapeles no está disponible al copiar el comando de actualización.",
   "a44c52a5872e5f6a": "No se pudo copiar el comando de actualización al portapapeles.",
   "d301890d58e8e79d": "La API del portapapeles no está disponible al copiar el comando de reinicio.",
@@ -7738,20 +7690,6 @@
   "4b615738deb70c94": "Actualizar todo",
   "fcd997c4fbc229c5": "Comando de actualización copiado",
   "8b21f11b7c0996f8": "Comando de reinicio copiado",
-  "9aebed060b7e8b35": [
-    "Ejecuta `",
-    ["command"],
-    "` en ",
-    ["serverLabel"],
-    " y reinicia t3 con tus opciones habituales."
-  ],
-  "966bdcf0e0beaf09": [
-    "Detén t3 en ",
-    ["serverLabel"],
-    " y vuelve a iniciarlo con `",
-    ["command"],
-    "` usando el mismo subcomando y las mismas opciones. Esto no actualiza un comando t3 instalado."
-  ],
   "bb3c0629dd10fa7b": "No se pudo copiar el comando de actualización",
   "437ec6e36791bd16": [
     "¿Actualizar la app de escritorio de YHcode que ejecuta ",
@@ -9098,7 +9036,6 @@
   "8911e168161fd65e": "El estado de WSL del escritorio no está disponible.",
   "540fd44cfe628730": "No se pudo cargar el estado de WSL.",
   "857a246a038cdef7": "El proyecto no apareció en la app de escritorio.",
-  "408c27891222a45e": [["organization"], " desactivó los datos de uso del producto."],
   "004b2b37fbbf025e": ["Gestionado por ", ["organization"], "."],
   "32fc030f2962f0cf": "Conéctate a este servidor para comprobar las versiones.",
   "14cba9a2080ebbc9": "Este servidor no permite consultas al registro. Actualízalo antes de cambiar de canal.",
@@ -9220,16 +9157,6 @@
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
   "e9f4b93c4ec30453": "Código de inicio de sesión",
-  "ccf0015817cc51d4": [
-    "Obtén uno en Usar YHcode en otra app (MCP), Ajustes → Compartir y acceso, o con",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " en esta máquina."
-  ],
   "49e3cf16b3ac3e5f": "Acceso",
   "9699d255b374e215": "Lo que puede hacer",
   "86f5769278f5fa4d": "Además de leer, puede iniciar, enviar mensajes a y detener hilos, y ninguno puede ejecutarse con más permisos que el modo que elijas.",
@@ -11765,7 +11692,6 @@
   "c246e33dafd359cc": "Añadir",
   "6e9c8c936d00accd": "Solicitud de autorización",
   "574d77de110f6229": "Este enlace de conexión está incompleto",
-  "44a4ac4b96c80f53": "Al enlace le falta su solicitud de autorización. Vuelve a ejecutar `t3 connect` en tu terminal y abre la URL que se acaba de imprimir.",
   "07f8d431b51259fc": "Autorización del navegador",
   "4875506ed308b0d1": "Conectando tu terminal",
   "1bde34f41322fad2": "Redirigiendo para autorizar T3 Connect para tu CLI…",
@@ -13186,26 +13112,6 @@
   ],
   "216ab7514aea1d61": "Empezar sin agente",
   "501ce2d99da8bfd1": "Configura un agente para empezar.",
-  "3266c8ebeb7ce67c": [
-    "YHcode recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidad"
-    },
-    "."
-  ],
-  "b33f35083757b42c": [
-    "Consulta la",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidad"
-    },
-    "."
-  ],
   "f77d000c0710f066": "Activar",
   "4ed27bf946e504db": "Configurar",
   "d45aa3e45e1f98e3": [
@@ -13472,7 +13378,6 @@
   "60abb7032bfcfda5": "Abrir en la app de escritorio",
   "74da45ffb53c3ab1": "Este prompt tenía caracteres ocultos; puede ser malicioso",
   "2053d7c11214c657": "Continuar aquí",
-  "5765f408ae142259": "Obtener T3 Code",
   "d2e48075c05360e5": "Recordar mi elección",
   "f3498c9e655a4498": [
     "El enlace pedía ",
@@ -15626,11 +15531,6 @@
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "92d06a062c5b5236": "Añadir entorno",
   "57523972fdd8efe5": "Vuelve a emparejar esta máquina con otra dirección, como su nombre de Tailscale. Se une a las rutas existentes en lugar de añadir una segunda máquina.",
-  "063bcb497a48e505": [
-    "Crea un código de emparejamiento en ",
-    ["environment"],
-    ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
-  ],
   "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
   "6376c778fad07067": "Introduce un host de backend y un código de emparejamiento.",
   "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
@@ -16324,7 +16224,6 @@
   "90f46dbf8782cfde": "Conectar",
   "2c2103f711ffceb5": "Prueba a iniciar sesión en tu navegador",
   "f2400365e53495c3": "Otras formas de conectarse",
-  "90ad13e5c4703e22": "Usa T3 para escritorio para volver automáticamente",
   "ee07cdc25d1562d0": "Actualizar Codex",
   "c4e68ca143d1cb28": "Cambiar de cuenta",
   "d356add77d113720": "Desconectar",
@@ -16760,7 +16659,6 @@
   "e2ac02a6e1c73828": ["No se pudo enviar ", ["signal"], "."],
   "ce6972cd8f367f64": ["No se pudo enviar ", ["signal"]],
   "ffdd21efa04271ce": "El proceso ya terminó",
-  "9dc8e988e685158a": "El proceso no es hijo del servidor de T3. Puede que ya haya terminado.",
   "ed33043f6024489c": "Conecta un entorno para ver el diagnóstico.",
   "09dcfad3da6317c4": "Comprobando el acceso al diagnóstico…",
   "3eb589386105b027": "Procesos activos",
@@ -16775,7 +16673,6 @@
   "d489f6ab9a0ef0cd": "Historial de recursos",
   "2f19f17367b3ab23": "Actualizar historial de recursos",
   "cb4cf9fd738f6d4d": "Tiempo de CPU",
-  "4721d7f4ca1f7953": "Tiempo de CPU activo aproximado del proceso raíz del servidor de T3 y sus descendientes en la ventana seleccionada. Solo aumenta mientras los procesos muestreados usan CPU, y las muestras antiguas salen a medida que avanza la ventana.",
   "683c45c1912cd9de": "Muestras",
   "c3b9d0afcb711282": "Muestras de procesos que el servidor guarda en memoria. El servidor solo toma muestras mientras el diagnóstico está abierto, y se reinician cuando el servidor se reinicia.",
   "6fc1033f8bf7f4ed": "Intervalo",
@@ -17481,7 +17378,6 @@
   "67b629d0f2dcabdb": "Cuando lo pida",
   "7649181bd2173f19": "Automático",
   "a0027242afc82925": "Los agentes no envían comentarios al equipo de T3.",
-  "a5660eb857f3a3e2": "Cuando lo pides, los agentes te muestran un breve informe sobre T3 Code y lo envían al equipo de T3 si lo apruebas.",
   "755fdd4f9dcdfa9f": "Los agentes también informan por su cuenta de los problemas que encuentran en YHcode, como una herramienta de YHcode que falla.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Agrupa los hilos de la barra lateral en carpetas de proyecto. Los hilos fijados quedan arriba, y Pospuestos y Resueltos quedan debajo de las carpetas.",
@@ -17492,7 +17388,6 @@
   "8d64869059ad6f90": "Enlaces de invitado",
   "1c1929d5704758d3": "Entornos vinculados",
   "82a4527547df986a": "Compartir con colaboradores",
-  "612cd1682e2c6ea7": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio T3 de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
   "b43641ed4dc3539a": "Flujos de trabajo",
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
@@ -17501,7 +17396,6 @@
   "1fdf38562bbcf86e": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
-  "852caba091be79ab": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de T3 en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "eaa192350a5a77de": "Checkout rápido de worktrees",
   "c883c4e2a030429c": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "81db114dcfa23e26": "Comentarios de agentes",
@@ -17659,7 +17553,6 @@
     ["target"],
     " con acceso total, así que obtiene el código de emparejamiento. No hay que pegar ningún código."
   ],
-  "d7417ba9f3a49bf5": "Desde Compartir y acceso allí, o t3 pair",
   "6cb06b0b48367329": ["Vincular también ", ["target"], " de vuelta a ", ["source"]],
   "0af6c0790a164197": [
     "Los agentes de ",
@@ -18360,7 +18253,6 @@
   "400a0f9306c4cf67": "Renderizador",
   "c087e1da0dc9378b": "Utilidad de Electron",
   "3cbac41eddac50a5": "Monitor",
-  "82d18b1120d49c38": "Proceso de T3",
   "addc78bb457301d6": "Bytes de almacenamiento",
   "dbcb24b060cb8669": "Bytes lógicos",
   "002cdca641ce0cb6": "Todos los bytes de E/S",
@@ -18494,7 +18386,6 @@
   "cd6fd6913adfa373": "Recuento",
   "4d05417a58dd4fc2": "Aún no se ha registrado E/S instrumentada de la aplicación.",
   "ca04162de1fbce83": "Actualizar instantánea de telemetría",
-  "2b067fba95e3312b": "Huella del sistema de T3",
   "68adbf70a881158a": "Contadores nativos en vivo del servidor, los proveedores, las terminales, los procesos de escritorio y el propio monitor.",
   "d8aa38c63052c605": "Reintentar monitor",
   "1486685f8451aff4": "Estado del host",
@@ -18511,7 +18402,6 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operación",
-  "1f9cf5bf4b81c465": "Los contadores nativos identifican qué proceso lee o escribe. Estos contadores de nivel de aplicación identifican operaciones conocidas de T3 para poder relacionar los picos de procesos con rutas concretas de persistencia y registro.",
   "e3349eb2353ee27c": "La aprobación de nuevos dispositivos está desactivada, así que un dispositivo revocado con sesión iniciada en tu cuenta de T3 Connect puede volver a conectarse por sí solo.",
   "080160002915c666": "Requerir aprobación para dispositivos nuevos",
   "73dd0f86f5363431": "El dispositivo tiene que aprobarse aquí antes de poder volver a conectarse.",
@@ -18577,8 +18467,6 @@
   "ab9e1df2e5b6ad0b": "T3 Connect está activado, pero otros dispositivos no pueden llegar a este entorno.",
   "62af7bbbac72b205": "T3 Connect está activado. Aún no se ha comprobado la accesibilidad.",
   "fecead165d17a845": "T3 Connect no está sincronizado. Este entorno solo está vinculado para publicar la actividad de agentes, así que otros dispositivos no pueden conectarse. Activa T3 Connect para repararlo.",
-  "96c9afd98d0a44c0": "Este entorno se quitó de T3 Connect. Ejecuta `t3 connect link` en el host para volver a vincularlo.",
-  "8806703c362226df": "Ejecuta `t3 connect link` en el host y después reinicia YHcode allí.",
   "6e2e0ba1e1976ebf": "Inicia sesión para enviar la actividad a las notificaciones móviles y a las Actividades en directo.",
   "ca17332d83eb1bd3": "Envía la actividad a las notificaciones móviles y a las Actividades en directo sin T3 Connect.",
   "d7034d415686736e": "Publicar la actividad de agentes en los clientes móviles",
@@ -19167,8 +19055,6 @@
   ],
   "f21837892a7c1322": "Consulta tus agentes, importa proyectos y configura tu teléfono.",
   "4caaafb5bd6e5556": "Legal",
-  "91bc8cd2bc947ebf": "Cómo tratamos tus datos, incluidos los datos de uso del producto seudonimizados que recopila YHcode.",
-  "839480a750be0623": ["Cómo tratamos tus datos. ", ["telemetryOff"]],
   "6e8cf49304c0afa5": "Avisos de las dependencias, recursos y herramientas opcionales que usa YHcode.",
   "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estable",
@@ -19196,7 +19082,6 @@
   "126a28a1ad4b2d57": "Conecta un entorno para elegir su modelo de generación de texto.",
   "5fe5a45199fa9c07": "No hay proveedores de generación de texto disponibles.",
   "99ceba64591c9257": "Ver diagnóstico",
-  "66647e8c8123a51f": "Ver política",
   "6d59e1e516e53d17": "Ver licencias",
   "717fd012104018c8": "Archivado",
   "d797fbfe831c7e34": "Abrir todos los entornos",
@@ -20026,7 +19911,6 @@
   "4d6851557ad60082": "Cambios sin commit",
   "768b9a26068535b1": "Archivos con seguimiento editados",
   "80efb3b748eec039": [["counts"], " en todas las máquinas"],
-  "a075d846d0c9faef": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para usar la carpeta de inicio de T3.",
   "d8db23c37e3b4683": "Restablecer la ubicación de los worktrees al valor predeterminado",
   "06488e13efb35ebc": "Ubicación de los worktrees",
   "95e2dbc011342486": ["Reducir ", ["label"]],
@@ -20504,7 +20388,6 @@
   "2d5c2ae988aab0e2": "Ese archivo de tema no es válido.",
   "e0dba26c06830eb7": "Elegir archivos",
   "7a0519cb192a9918": "Leyendo…",
-  "d9faaa2e9a656592": "Suelta archivos .json de T3 Code o VS Code",
   "d9b33fc9ec6e71e5": "Añadir un tema",
   "bd980445dcea2bc1": "o importa un archivo",
   "00980f2deaad3a4c": "JSON del tema",
@@ -21165,8 +21048,6 @@
   "9fd00997254ee3c0": "teléfono tableta iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Página de bienvenida",
   "52cc0414cbdbfbcf": "bienvenida configuración primer inicio primeros pasos agentes importar proyectos",
-  "c3bdc69d53bbc007": "Política de privacidad",
-  "0c46d104588a93ed": "telemetría analítica datos de uso seguimiento legal desactivar",
   "4a235d1b7925d25e": "OTel OTLP telemetría exportar endpoints registros trazas métricas Grafana",
   "ed563ada609c0b4a": "registros trazas procesos historial de recursos fallos spans cpu memoria",
   "6d39b0ef101b8992": "informe error problema t3 equipo enviar comentarios agentes herramientas automático cuando lo pida",
@@ -22858,7 +22739,6 @@
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
   "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "4674823505f89562": "Los agentes acceden a los servidores MCP HTTP a través de T3 Code, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "889c35cc22f62748": "Pasarela MCP",
   "68cb5aca87d53d1d": "beta mcp servidor pasarela gateway iniciar sesión oauth token claude codex conector proxy",
   "f0636125267e255b": ["No se pudo cerrar la sesión en ", ["server"]],
@@ -22869,19 +22749,14 @@
   "91024f68f8908901": "No hay servidores MCP",
   "ce3e67b64d87bb9c": "Cerrando sesión…",
   "17362e8085667426": "Se ejecuta en esta máquina; los agentes lo inician ellos mismos.",
-  "03e5beb5c9f04c32": "HTTP sin cifrar a otra máquina; T3 Code no le enviará un inicio de sesión.",
   "473f599abfbde3ca": "Sesión iniciada. Activa Labs → Pasarela MCP para que los agentes lo usen.",
   "541922f7002fad01": "Activa Labs → Pasarela MCP para iniciar sesión aquí.",
   "6d094f19f872ffda": "Herramientas",
-  "e9527838e38b52d1": "Desactivado en la configuración. T3 Code mantiene su inicio de sesión.",
   "3c68f10b11e4853c": "Desactivado en la configuración.",
   "46d479d1b152442f": [["server"], " guardado"],
   "d4a54e392cc7b9aa": [["server"], " añadido"],
   "f59c4eab59b5c8dd": "Añadir un servidor MCP",
   "d3262164682ff1f5": ["Editar ", ["server"]],
-  "66436082d2f0231b": ["Añadir ", ["server"], " a T3 Code"],
-  "8c7e8e15a62e2dea": "Cómo lo alcanza T3 Code",
-  "a09e9567c6f08d66": ["T3 Code no conserva estos ajustes: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Nombre del encabezado",
   "1894118c5ac15892": "Nombre de la variable",
   "e97d4e7821636f8b": "Guardado. Escribe para reemplazarlo.",
@@ -22890,7 +22765,6 @@
   "9d81377ebcc1ad8c": ["Valor de ", ["name"]],
   "305dbd9eab931373": "Quitar encabezado",
   "a8f1086a51ee475d": "Quitar variable",
-  "6c0859dc1af3b156": "Todos los agentes lo reciben de T3 Code. La configuración propia del agente no cambia.",
   "c6441dec648218e1": "Todos los agentes de este entorno lo reciben.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumentos, uno por línea",
@@ -22907,7 +22781,6 @@
     " para leer un valor de las variables del entorno en lugar de guardarlo aquí."
   ],
   "27b44316eab62b46": "Añadir servidor",
-  "47ad995f980033f7": "T3 Code ya tiene un servidor con este nombre.",
   "d5ae1220fef464ca": "Usa letras minúsculas, dígitos, - y _, empezando por una letra.",
   "b8f689eb90bde889": "Escribe el comando que inicia el servidor.",
   "5997d8db800cf069": "Escribe la URL del servidor.",
@@ -22922,21 +22795,15 @@
   "e63d54d19bfab6c5": [["server"], " quitado"],
   "4f9386d0bebc066a": ["Más opciones de ", ["server"]],
   "68175de4e6df4d1d": ["¿Quitar ", ["server"], "?"],
-  "7146ffd6532f52e0": ["Ya está en T3 Code. De ", ["agents"], "."],
-  "2df577e0378886e8": ["Usa SSE, que T3 Code no admite. De ", ["agents"], "."],
   "79f1be4f3baf28e9": ["De ", ["agents"], "."],
   "cdbde8a55afbeccc": "Añade uno aquí o desde los servidores que usan tus agentes, más abajo.",
-  "b8754f7527d78d38": "Los agentes dejan de recibirlo de T3 Code, y T3 Code cierra su sesión en él.",
-  "e1c877654d08f0ac": "Los agentes dejan de recibirlo de T3 Code.",
   "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
   "14f96c8b70800339": "No se pudieron leer las configuraciones de tus agentes",
   "afa0931235ed3081": "No se encontraron servidores MCP",
   "4002187b09b9de57": "Ni Claude, Codex, Grok Build, Kiro, Antigravity ni fx nombran ninguno en su configuración.",
-  "11d647aba8edc375": "Añadir a T3 Code",
   "d0a704131bf21945": "herramientas tools mcp servidor añadir editar quitar iniciar sesión cerrar sesión oauth gateway conector token revocar",
   "152ac21fae301582": "importar mcp servidores claude codex grok cursor kiro antigravity configuración",
   "ca1bdac0c5379462": ["Volver a comprobar ", ["server"]],
-  "3813b5c58b2276b0": "Sesión iniciada. Todos los agentes lo alcanzan a través de T3 Code.",
   "b693502ec1a40dde": "Inicia sesión con OAuth. Inicia sesión una vez y todos los agentes podrán usarlo.",
   "42c76af5160f47ba": "No se pudo contactar con él para comprobar si requiere inicio de sesión.",
   "eda816c2b93ad4bc": "Usa los encabezados definidos aquí. Todos los agentes lo reciben.",
@@ -22951,13 +22818,9 @@
   "8bc4b2121710b2ea": "Registro del cliente",
   "5f35cdb6701a255d": "Automático",
   "503855211a14e0ae": "Manual",
-  "f119b08bc6441449": "Usa un cliente que registraste con el servidor, para servidores como los de Google que no permiten que T3 Code registre uno.",
-  "86e96d05466345ab": "T3 Code registra un cliente por sí mismo cuando el servidor inicia sesión con OAuth y lo permite.",
   "ac0e43322ffe0fa7": "Mostrar servidores de",
-  "a50daba49bf3deeb": "Servidores que tus agentes cargan desde su propia configuración. Añade uno a T3 Code y todos los agentes lo reciben, con un único inicio de sesión que guarda T3 Code. La configuración propia del agente no cambia.",
   "3a47c1420ef44a91": "Todos los agentes",
   "40444c5493b45927": "El agente necesita este inicio de sesión para usar el servidor. Lo terminarás en tu navegador.",
-  "f52e87345a345e4a": [["server"], " necesita un inicio de sesión en T3 Code"],
   "8c543c73a3b7c3f5": "Quitar un servidor MCP",
   "97c5edf5963a188d": "Listar servidores MCP",
   "aef5df95b3f3c660": [
@@ -23063,5 +22926,116 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"]
+  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
+  "f46c9139888c875f": [
+    "En ",
+    ["host"],
+    ", revisa Ajustes > Compartir y acceso o ejecuta `yhcode connect status`."
+  ],
+  "79b4b4503218e394": [
+    "O ejecuta `yhcode auth connect-device approve ",
+    ["code"],
+    "` en ",
+    ["host"],
+    "."
+  ],
+  "248a4d240512d167": "El servidor YHcode de este entorno elige las versiones de las herramientas del dispositivo para sí mismo y sus hosts SSH. Actualiza ese servidor para recibir versiones más recientes; actualizar solo el navegador o la app móvil no actualiza un servidor remoto.",
+  "fb2f32fa4eaf583b": [
+    "No se pudo confirmar que el servidor se reanudara en yhcode@",
+    ["version"],
+    ". Vuelve a conectar para comprobar el resultado de la actualización."
+  ],
+  "e42494c997fb1dd3": [
+    "La actualización a yhcode@",
+    ["version"],
+    " terminó antes de que el servidor aceptara el reinicio."
+  ],
+  "3d9ec7eae1f627b0": ["La actualización a yhcode@", ["version"], " se aplicó."],
+  "1a1d174f0003236c": ["La actualización a yhcode@", ["version"], " se revirtió."],
+  "df0dd6887608d4e1": ["La actualización a yhcode@", ["version"], " falló."],
+  "761b897b203780fe": [
+    "Cuando te detengas, ",
+    ["environment"],
+    " envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. YHcode solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad."
+  ],
+  "4d210ff4dbed6346": [
+    "Omite la instalación si ya tienes ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode"
+    },
+    ". Si no se encuentra",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "yhcode"
+    },
+    " después de instalarlo, añade a tu PATH la carpeta que indique el instalador."
+  ],
+  "b7edf7efb4d6c4e4": ["Reconectado con yhcode@", ["version"], "."],
+  "9e8fc4dd57780f99": [
+    "Ejecuta `",
+    ["command"],
+    "` en ",
+    ["serverLabel"],
+    " y reinicia yhcode con tus opciones habituales."
+  ],
+  "a1fd7a5d934a4b4b": [
+    "Detén yhcode en ",
+    ["serverLabel"],
+    " y vuelve a iniciarlo con `",
+    ["command"],
+    "` usando el mismo subcomando y las mismas opciones. Esto no actualiza un comando yhcode instalado."
+  ],
+  "e60552d711e6fc7f": [
+    "Obtén uno en Usar YHcode en otra app (MCP), Ajustes → Compartir y acceso, o con",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode auth pairing create"
+    },
+    " en esta máquina."
+  ],
+  "7c0778836627688b": [["server"], " necesita un inicio de sesión en YHcode"],
+  "5f6c4fff081bfa28": "Al enlace le falta su solicitud de autorización. Vuelve a ejecutar `yhcode connect` en tu terminal y abre la URL que se acaba de imprimir.",
+  "64c62a2ae6e3e59a": "Obtener YHcode",
+  "0ac86bdb2f9af95f": [
+    "Crea un código de emparejamiento en ",
+    ["environment"],
+    ", en sus Ajustes → Compartir y acceso o con `yhcode auth pairing create`, e introdúcelo aquí."
+  ],
+  "b0e65072e9f4fa17": "Usa la app de escritorio de YHcode para volver automáticamente",
+  "fc76a58643a01776": "El proceso no es hijo del servidor de YHcode. Puede que ya haya terminado.",
+  "fea2d30f340c15b0": "Tiempo de CPU activo aproximado del proceso raíz del servidor de YHcode y sus descendientes en la ventana seleccionada. Solo aumenta mientras los procesos muestreados usan CPU, y las muestras antiguas salen a medida que avanza la ventana.",
+  "c22bd65bb789c0bb": "Cuando lo pides, los agentes te muestran un breve informe sobre YHcode y lo envían al equipo de YHcode si lo apruebas.",
+  "12ed34f77da28aca": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio YHcode de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
+  "53555f5434d268d9": "Los agentes acceden a los servidores MCP HTTP a través de YHcode, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
+  "003398b1408f56eb": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de YHcode en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
+  "0bd56dc5c1f91430": "Desde Compartir y acceso allí, o yhcode pair",
+  "a3401194bbea65f7": ["Añadir ", ["server"], " a YHcode"],
+  "6f559c6419b31a06": "Cómo lo alcanza YHcode",
+  "a9e8511f4b0e5462": ["YHcode no conserva estos ajustes: ", ["settings"], "."],
+  "c47e4946e61dd33f": "Todos los agentes lo reciben de YHcode. La configuración propia del agente no cambia.",
+  "07d2846b111c6e3a": "Usa un cliente que registraste con el servidor, para servidores como los de Google que no permiten que YHcode registre uno.",
+  "b3247f712285ba86": "YHcode registra un cliente por sí mismo cuando el servidor inicia sesión con OAuth y lo permite.",
+  "2baf211d6344d27e": "YHcode ya tiene un servidor con este nombre.",
+  "a0ce21661f7cf0ad": "Proceso de YHcode",
+  "50270a3790dedc3c": "Huella del sistema de YHcode",
+  "64f44765b1143763": "Los contadores nativos identifican qué proceso lee o escribe. Estos contadores de nivel de aplicación identifican operaciones conocidas de YHcode para poder relacionar los picos de procesos con rutas concretas de persistencia y registro.",
+  "970d6d3d958a85e5": "Este entorno se quitó de T3 Connect. Ejecuta `yhcode connect link` en el host para volver a vincularlo.",
+  "4cfec4a0ec783883": "Ejecuta `yhcode connect link` en el host y después reinicia YHcode allí.",
+  "fb9a22775554edbd": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para usar la carpeta de inicio de YHcode.",
+  "8e7a936172ab36e7": "Suelta archivos .json de YHcode o VS Code",
+  "51dc1d6bb52171d2": ["Ya está en YHcode. De ", ["agents"], "."],
+  "c3165c0cced5f667": ["Usa SSE, que YHcode no admite. De ", ["agents"], "."],
+  "6d033587bd5d0c9e": "Los agentes dejan de recibirlo de YHcode, y YHcode cierra su sesión en él.",
+  "7832d1b3e8c06483": "Los agentes dejan de recibirlo de YHcode.",
+  "ded3510fd6db0778": "Desactivado en la configuración. YHcode mantiene su inicio de sesión.",
+  "036abd1a5c951aa8": "HTTP sin cifrar a otra máquina; YHcode no le enviará un inicio de sesión.",
+  "a96ea3527636b9cd": "Sesión iniciada. Todos los agentes lo alcanzan a través de YHcode.",
+  "31bcfb5c8e948e0a": "Servidores que tus agentes cargan desde su propia configuración. Añade uno a YHcode y todos los agentes lo reciben, con un único inicio de sesión que guarda YHcode. La configuración propia del agente no cambia.",
+  "aed2438b25d432f5": "Añadir a YHcode"
 }

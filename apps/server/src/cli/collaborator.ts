@@ -39,7 +39,7 @@ export class CollaboratorServerNotRunningError extends Schema.TaggedError<Collab
   { baseDir: Schema.String },
 ) {
   override get message(): string {
-    return `No T3 Code server is running for ${this.baseDir}. Collaborators and shares live in the running server; start it and retry.`;
+    return `No YHcode server is running for ${this.baseDir}. Collaborators and shares live in the running server; start it and retry.`;
   }
 }
 

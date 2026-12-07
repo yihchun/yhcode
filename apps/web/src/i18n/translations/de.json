@@ -2710,11 +2710,6 @@
   "5ec39810fe974f5c": ["T3 Connect konnte den Tunnel von ", ["host"], " nicht erreichen"],
   "2f1e968b129b3266": ["YHcode auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
   "136b56df5c3427cc": ["YHcode auf ", ["host"], " hat nicht geantwortet"],
-  "bb54c41bcdcd711b": [
-    "Prüfe auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff oder führe `t3 connect status` aus."
-  ],
   "0e47c8c86871a0c5": "Verbinde dieses Gerät mit dem Internet. YHcode verbindet sich von selbst neu.",
   "f4834b8d7bf5c822": "Warte einen Moment. YHcode versucht es von selbst erneut.",
   "3c2fa5079bd5c39e": "Wenn es weiter wartet, lade YHcode auf diesem Gerät neu oder starte es neu.",
@@ -2729,13 +2724,6 @@
     "Öffne auf einem Gerät, das bereits mit ",
     ["host"],
     " verbunden ist, Einstellungen > Freigabe & Zugriff und genehmige dieses Gerät."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Oder führe `t3 auth connect-device approve ",
-    ["code"],
-    "` auf ",
-    ["host"],
-    " aus."
   ],
   "e490bd7dcdebd86d": ["Aktualisiere YHcode auf ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -3153,7 +3141,6 @@
   "805d4132c9755233": "Die Versionen wurden nicht geprüft. Verbinde den Host neu und prüfe die Versionen.",
   "ee8f10f9673d9aa2": "Update ausstehend. Die erforderlichen Tools werden bei der nächsten Verwendung automatisch installiert. Der Host braucht Netzwerkzugriff; eine ältere Installation wird nicht als Ersatz verwendet.",
   "97ecf466ac79272d": "Erforderliche Tools werden bei Bedarf automatisch installiert. Das Prüfen der Versionen installiert oder startet nichts.",
-  "6f99299bcc321604": "Der T3-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
   "eb6ece736b73c30b": "Kein DPoP-Signierer verfügbar, um die Anfrage an die Umgebung zu autorisieren.",
   "1cc3606699b32265": "Der Autorisierungsnachweis für die Anfrage an die Umgebung konnte nicht erstellt werden.",
   "80f2e896f90df81a": "Die Umgebung ist nicht verbunden.",
@@ -3421,20 +3408,7 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
-  "90164b8a5bf68c9f": [
-    "Es konnte nicht bestätigt werden, dass der Server mit t3@",
-    ["version"],
-    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
-  ],
-  "0c081aa150cccda2": [
-    "Das Update auf t3@",
-    ["version"],
-    " wurde beendet, bevor der Server den Neustart angenommen hat."
-  ],
   "a21dc78925a16ea3": "Die Desktop-App wurde fortgesetzt, ohne das vorbereitete Update zu installieren.",
-  "a39fc2719a7760d6": ["Das Update auf t3@", ["version"], " wurde übernommen."],
-  "94a4108f41bb9fa7": ["Das Update auf t3@", ["version"], " wurde zurückgerollt."],
-  "b0e78051d0f50f7d": ["Das Update auf t3@", ["version"], " ist fehlgeschlagen."],
   "271334d88b8554f9": "Server-Update fehlgeschlagen.",
   "65a0c52354e19a48": [
     "Dieser ",
@@ -5716,11 +5690,6 @@
   "96b21f8050dde3fb": "Dieser Link verweist auf einen Pull Request, den YHcode nicht lesen kann.",
   "7e2a2a42f64ae9aa": "Dieser Link enthält keinen Prompt.",
   "39e1cf4ffe46b437": "Dieser Link verweist auf ein Repository, das YHcode nicht lesen kann.",
-  "f6dd82054d2c8b75": [
-    "Wenn du stoppst, sendet ",
-    ["environment"],
-    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. T3 fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
-  ],
   "3dddfb8a85fbfab9": [
     "Wenn du stoppst, sendet ",
     ["environment"],
@@ -7339,22 +7308,6 @@
   "bc8ab792af1d656f": "Auf deinem Computer ausführen:",
   "0ba14e4e920cfa00": "Oder lade die Desktop-App herunter",
   "0e79b7a6508a6286": "Dann",
-  "363b9991fa23d36b": [
-    "Überspringe die Installation, wenn du ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    " bereits hast. Wenn",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " nach der Installation nicht gefunden wird, füge den Ordner, den das Installationsprogramm nennt, zu deinem PATH hinzu."
-  ],
   "ba27e7c4e7a7e907": "Tastenkürzel-Datei kann nicht geöffnet werden",
   "36c667ef3056f8c7": "Unbekannter Fehler beim Öffnen der Datei.",
   "72a2da9567734e5e": [
@@ -7784,7 +7737,6 @@
   "ec8df24926ead85a": ["Update von ", ["serverLabel"], " fehlgeschlagen"],
   "29a18fcd5f9d57b0": [["serverLabel"], " aktualisiert"],
   "4b827101f8a6eebf": ["Desktop-App mit ", ["version"], " neu gestartet."],
-  "a3bb3a0a88263cca": ["Mit t3@", ["version"], " neu verbunden."],
   "90d7f42565532a9d": "Die Zwischenablage-API ist beim Kopieren des Update-Befehls nicht verfügbar.",
   "a44c52a5872e5f6a": "Der Update-Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "d301890d58e8e79d": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
@@ -7797,20 +7749,6 @@
   "4b615738deb70c94": "Alle aktualisieren",
   "fcd997c4fbc229c5": "Update-Befehl kopiert",
   "8b21f11b7c0996f8": "Neustart-Befehl kopiert",
-  "9aebed060b7e8b35": [
-    "Führe `",
-    ["command"],
-    "` auf ",
-    ["serverLabel"],
-    " aus und starte t3 dann mit deinen üblichen Optionen neu."
-  ],
-  "966bdcf0e0beaf09": [
-    "Stoppe t3 auf ",
-    ["serverLabel"],
-    " und starte es dann mit `",
-    ["command"],
-    "` und demselben Unterbefehl und denselben Optionen neu. Ein installierter t3-Befehl wird dadurch nicht aktualisiert."
-  ],
   "bb3c0629dd10fa7b": "Update-Befehl konnte nicht kopiert werden",
   "437ec6e36791bd16": [
     "Die YHcode-Desktop-App aktualisieren, auf der ",
@@ -9188,7 +9126,6 @@
   "8911e168161fd65e": "Der WSL-Status des Desktops ist nicht verfügbar.",
   "540fd44cfe628730": "Der WSL-Status konnte nicht geladen werden.",
   "857a246a038cdef7": "Das Projekt ist nicht in der Desktop-App erschienen.",
-  "408c27891222a45e": [["organization"], " hat Produktnutzungsdaten deaktiviert."],
   "004b2b37fbbf025e": ["Verwaltet von ", ["organization"], "."],
   "32fc030f2962f0cf": "Verbinde dich mit diesem Server, um nach Releases zu suchen.",
   "14cba9a2080ebbc9": "Dieser Server unterstützt keine Registry-Abfragen. Aktualisiere ihn, bevor du den Kanal wechselst.",
@@ -9310,16 +9247,6 @@
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
   "e9f4b93c4ec30453": "Anmeldecode",
-  "ccf0015817cc51d4": [
-    "Hol dir einen über „YHcode in einer anderen App verwenden (MCP)“, Einstellungen → Freigabe & Zugriff oder",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " auf diesem Rechner."
-  ],
   "49e3cf16b3ac3e5f": "Zugriff",
   "9699d255b374e215": "Was es tun darf",
   "86f5769278f5fa4d": "Über das reine Lesen hinaus kann es Threads starten, Nachrichten senden und Threads stoppen, und keiner davon kann mit mehr als dem gewählten Modus laufen.",
@@ -11897,7 +11824,6 @@
   "c246e33dafd359cc": "Hinzufügen",
   "6e9c8c936d00accd": "Autorisierungsanfrage",
   "574d77de110f6229": "Dieser Verbindungslink ist unvollständig",
-  "44a4ac4b96c80f53": "Dem Link fehlt die Autorisierungsanfrage. Führe `t3 connect` in deinem Terminal erneut aus und öffne die neu ausgegebene URL.",
   "07f8d431b51259fc": "Browser-Autorisierung",
   "4875506ed308b0d1": "Dein Terminal wird verbunden",
   "1bde34f41322fad2": "Weiterleitung zur Autorisierung von T3 Connect für deine CLI…",
@@ -13320,26 +13246,6 @@
   ],
   "216ab7514aea1d61": "Ohne Agenten starten",
   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
-  "3266c8ebeb7ce67c": [
-    "YHcode erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Datenschutzerklärung"
-    },
-    "."
-  ],
-  "b33f35083757b42c": [
-    "Siehe",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Datenschutzerklärung"
-    },
-    "."
-  ],
   "f77d000c0710f066": "Aktivieren",
   "4ed27bf946e504db": "Einrichten",
   "d45aa3e45e1f98e3": [
@@ -13610,7 +13516,6 @@
   "60abb7032bfcfda5": "In der Desktop-App öffnen",
   "74da45ffb53c3ab1": "Dieser Prompt enthielt versteckte Zeichen und ist möglicherweise bösartig",
   "2053d7c11214c657": "Hier fortfahren",
-  "5765f408ae142259": "T3 Code holen",
   "d2e48075c05360e5": "Meine Auswahl merken",
   "f3498c9e655a4498": [
     "Der Link verlangte ",
@@ -15684,11 +15589,6 @@
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "92d06a062c5b5236": "Umgebung hinzufügen",
   "57523972fdd8efe5": "Kopple diesen Rechner erneut über eine andere Adresse, etwa seinen Tailscale-Namen. Er wird den vorhandenen Routen hinzugefügt, statt einen zweiten Rechner anzulegen.",
-  "063bcb497a48e505": [
-    "Erstelle auf ",
-    ["environment"],
-    " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
-  ],
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "6376c778fad07067": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
@@ -16396,7 +16296,6 @@
   "90f46dbf8782cfde": "Verbinden",
   "2c2103f711ffceb5": "Anmeldung im Browser versuchen",
   "f2400365e53495c3": "Andere Verbindungswege",
-  "90ad13e5c4703e22": "T3 Desktop für automatische Rückkehr verwenden",
   "ee07cdc25d1562d0": "Codex aktualisieren",
   "c4e68ca143d1cb28": "Konto wechseln",
   "d356add77d113720": "Trennen",
@@ -16837,7 +16736,6 @@
   "e2ac02a6e1c73828": [["signal"], " konnte nicht gesendet werden."],
   "ce6972cd8f367f64": [["signal"], " konnte nicht gesendet werden"],
   "ffdd21efa04271ce": "Prozess wurde bereits beendet",
-  "9dc8e988e685158a": "Der Prozess ist kein Unterprozess des T3-Servers. Er wurde möglicherweise bereits beendet.",
   "ed33043f6024489c": "Verbinde eine Umgebung, um die Diagnose zu sehen.",
   "09dcfad3da6317c4": "Diagnosezugriff wird geprüft…",
   "3eb589386105b027": "Laufende Prozesse",
@@ -16852,7 +16750,6 @@
   "d489f6ab9a0ef0cd": "Ressourcenverlauf",
   "2f19f17367b3ab23": "Ressourcenverlauf aktualisieren",
   "cb4cf9fd738f6d4d": "CPU-Zeit",
-  "4721d7f4ca1f7953": "Ungefähre aktive CPU-Zeit des T3-Server-Stammprozesses und seiner Unterprozesse im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Zeitfenster verschiebt.",
   "683c45c1912cd9de": "Messwerte",
   "c3b9d0afcb711282": "Vom Server im Speicher gehaltene Prozessmesswerte. Der Server misst nur, solange die Diagnose geöffnet ist, und die Werte werden beim Neustart des Servers zurückgesetzt.",
   "6fc1033f8bf7f4ed": "Intervall",
@@ -17564,7 +17461,6 @@
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "7649181bd2173f19": "Automatisch",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
-  "a5660eb857f3a3e2": "Wenn du darum bittest, zeigen Agenten dir einen kurzen Bericht über T3 Code und senden ihn mit deiner Zustimmung an das T3-Team.",
   "755fdd4f9dcdfa9f": "Agenten melden auch selbstständig Probleme mit YHcode, auf die sie stoßen, etwa ein fehlgeschlagenes YHcode-Tool.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.",
@@ -17575,7 +17471,6 @@
   "8d64869059ad6f90": "Gastlinks",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "82a4527547df986a": "Freigabe für Mitwirkende",
-  "612cd1682e2c6ea7": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des T3-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "Wie viele übersprungene Läufe jeder Workflow in seinem Verlauf behält. Ältere übersprungene Läufe werden gelöscht; Läufe, die etwas getan haben, bleiben immer erhalten.",
   "a8db80235fa5f820": "Behaltene übersprungene Läufe auf Standard zurücksetzen",
@@ -17584,7 +17479,6 @@
   "1fdf38562bbcf86e": "Nach einer Claude- oder Codex-Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen. Tab übernimmt sie. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Erfordert Codex 0.165+. Claude-Threads werden nach einem Neustart aktualisiert.",
   "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
   "a9a30551ce8c448f": "Simlock-Geräte-Hosts",
-  "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "c883c4e2a030429c": "Die ausgewählten Rechner verwenden unterschiedliche Modi für Agenten-Feedback.",
   "81db114dcfa23e26": "Agenten-Feedback",
@@ -17735,7 +17629,6 @@
     ["target"],
     " verknüpft und holt daher den Kopplungscode. Kein Code zum Einfügen nötig."
   ],
-  "d7417ba9f3a49bf5": "Unter „Freigabe & Zugriff“ dort oder mit t3 pair",
   "6cb06b0b48367329": ["Auch ", ["target"], " zurück mit ", ["source"], " verknüpfen"],
   "0af6c0790a164197": [
     "Agenten auf ",
@@ -18431,7 +18324,6 @@
   "400a0f9306c4cf67": "Renderer",
   "c087e1da0dc9378b": "Electron Utility",
   "3cbac41eddac50a5": "Monitor",
-  "82d18b1120d49c38": "T3-Prozess",
   "addc78bb457301d6": "Speicher-Bytes",
   "dbcb24b060cb8669": "Logische Bytes",
   "002cdca641ce0cb6": "Alle I/O-Bytes",
@@ -18549,7 +18441,6 @@
   "cd6fd6913adfa373": "Anzahl",
   "4d05417a58dd4fc2": "Es wurden noch keine instrumentierten Anwendungs-I/O erfasst.",
   "ca04162de1fbce83": "Telemetrie-Snapshot aktualisieren",
-  "2b067fba95e3312b": "Systembedarf von T3",
   "68adbf70a881158a": "Native Live-Zähler für den Server, Anbieter, Terminals, Desktop-Prozesse und den Monitor selbst.",
   "d8aa38c63052c605": "Monitor erneut versuchen",
   "1486685f8451aff4": "Host-Zustand",
@@ -18566,7 +18457,6 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logische Bytes nach Vorgang",
-  "1f9cf5bf4b81c465": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte T3-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
   "e3349eb2353ee27c": "Die Genehmigung neuer Geräte ist aus, daher kann sich ein widerrufenes Gerät, das bei deinem T3-Connect-Konto angemeldet ist, von selbst wieder verbinden.",
   "080160002915c666": "Genehmigung für neue Geräte verlangen",
   "73dd0f86f5363431": "Das Gerät muss hier genehmigt werden, bevor es sich erneut verbinden kann.",
@@ -18635,8 +18525,6 @@
   "ab9e1df2e5b6ad0b": "T3 Connect ist aktiv, aber andere Geräte erreichen diese Umgebung nicht.",
   "62af7bbbac72b205": "T3 Connect ist aktiv. Die Erreichbarkeit wurde noch nicht geprüft.",
   "fecead165d17a845": "T3 Connect ist nicht synchron. Diese Umgebung ist nur zum Veröffentlichen der Agentenaktivität verknüpft, daher können sich andere Geräte nicht verbinden. Schalte T3 Connect ein, um das zu reparieren.",
-  "96c9afd98d0a44c0": "Diese Umgebung wurde aus T3 Connect entfernt. Führe `t3 connect link` auf dem Host aus, um sie erneut zu verknüpfen.",
-  "8806703c362226df": "Führe `t3 connect link` auf dem Host aus und starte YHcode dort neu.",
   "6e2e0ba1e1976ebf": "Melde dich an, um Aktivität an mobile Benachrichtigungen und Live-Aktivitäten zu senden.",
   "ca17332d83eb1bd3": "Aktivität ohne T3 Connect an mobile Benachrichtigungen und Live-Aktivitäten senden.",
   "d7034d415686736e": "Agentenaktivität an mobile Clients veröffentlichen",
@@ -19224,8 +19112,6 @@
   ],
   "f21837892a7c1322": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "4caaafb5bd6e5556": "Rechtliches",
-  "91bc8cd2bc947ebf": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die YHcode erfasst.",
-  "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
   "6e8cf49304c0afa5": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die YHcode verwendet.",
   "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
@@ -19253,7 +19139,6 @@
   "126a28a1ad4b2d57": "Verbinde eine Umgebung, um ihr Modell für Textgenerierung zu wählen.",
   "5fe5a45199fa9c07": "Keine Anbieter für Textgenerierung verfügbar.",
   "99ceba64591c9257": "Diagnose anzeigen",
-  "66647e8c8123a51f": "Richtlinie anzeigen",
   "6d59e1e516e53d17": "Lizenzen anzeigen",
   "717fd012104018c8": "Archiviert",
   "d797fbfe831c7e34": "Alle Umgebungen öffnen",
@@ -20090,7 +19975,6 @@
   "4d6851557ad60082": "Nicht committete Änderungen",
   "768b9a26068535b1": "Bearbeitete versionierte Dateien",
   "80efb3b748eec039": [["counts"], " auf jedem Rechner"],
-  "a075d846d0c9faef": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den T3-Home-Ordner zu verwenden.",
   "d8db23c37e3b4683": "Worktree-Speicherort auf Standard zurücksetzen",
   "06488e13efb35ebc": "Worktree-Speicherort",
   "95e2dbc011342486": [["label"], " verringern"],
@@ -20576,7 +20460,6 @@
   "2d5c2ae988aab0e2": "Diese Design-Datei ist ungültig.",
   "e0dba26c06830eb7": "Dateien auswählen",
   "7a0519cb192a9918": "Wird gelesen…",
-  "d9faaa2e9a656592": "T3-Code- oder VS-Code-.json-Dateien hier ablegen",
   "d9b33fc9ec6e71e5": "Design hinzufügen",
   "bd980445dcea2bc1": "oder eine Datei importieren",
   "00980f2deaad3a4c": "Design-JSON",
@@ -21242,8 +21125,6 @@
   "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Willkommensseite",
   "52cc0414cbdbfbcf": "onboarding einrichtung erster start erste schritte agenten import projekte",
-  "c3bdc69d53bbc007": "Datenschutzerklärung",
-  "0c46d104588a93ed": "telemetrie analyse nutzungsdaten tracking rechtliches deaktivieren",
   "4a235d1b7925d25e": "OTel OTLP telemetrie export endpunkte logs traces metriken Grafana",
   "ed563ada609c0b4a": "logs traces prozesse ressourcenverlauf fehler spans cpu speicher",
   "6d39b0ef101b8992": "bericht fehler problem t3 team senden feedback agenten tools automatisch wenn ich darum bitte",
@@ -22921,7 +22802,6 @@
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
   "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "4674823505f89562": "Agenten erreichen HTTP-MCP-Server über T3 Code, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "889c35cc22f62748": "MCP-Gateway",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "f0636125267e255b": ["Abmelden fehlgeschlagen: ", ["server"]],
@@ -22932,19 +22812,14 @@
   "91024f68f8908901": "Keine MCP-Server",
   "ce3e67b64d87bb9c": "Wird abgemeldet …",
   "17362e8085667426": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
-  "03e5beb5c9f04c32": "Unverschlüsseltes HTTP zu einem anderen Rechner; T3 Code sendet keine Anmeldung dorthin.",
   "473f599abfbde3ca": "Angemeldet. Aktiviere Labs → MCP-Gateway, damit Agenten ihn nutzen.",
   "541922f7002fad01": "Aktiviere Labs → MCP-Gateway, um dich hier anzumelden.",
   "6d094f19f872ffda": "Tools",
-  "e9527838e38b52d1": "In den Einstellungen deaktiviert. T3 Code ist weiterhin angemeldet.",
   "3c68f10b11e4853c": "In den Einstellungen deaktiviert.",
   "46d479d1b152442f": [["server"], " gespeichert"],
   "d4a54e392cc7b9aa": [["server"], " hinzugefügt"],
   "f59c4eab59b5c8dd": "MCP-Server hinzufügen",
   "d3262164682ff1f5": [["server"], " bearbeiten"],
-  "66436082d2f0231b": [["server"], " zu T3 Code hinzufügen"],
-  "8c7e8e15a62e2dea": "Wie T3 Code ihn erreicht",
-  "a09e9567c6f08d66": ["Diese Einstellungen übernimmt T3 Code nicht: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Header-Name",
   "1894118c5ac15892": "Variablenname",
   "e97d4e7821636f8b": "Gespeichert. Tippe, um ihn zu ersetzen.",
@@ -22953,7 +22828,6 @@
   "9d81377ebcc1ad8c": ["Wert von ", ["name"]],
   "305dbd9eab931373": "Header entfernen",
   "a8f1086a51ee475d": "Variable entfernen",
-  "6c0859dc1af3b156": "Jeder Agent erhält ihn über T3 Code. Die eigene Konfiguration des Agenten bleibt unverändert.",
   "c6441dec648218e1": "Jeder Agent in dieser Umgebung erhält ihn.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumente, eines pro Zeile",
@@ -22970,7 +22844,6 @@
     ", um einen Wert aus den Variablen der Umgebung zu lesen, statt ihn hier zu speichern."
   ],
   "27b44316eab62b46": "Server hinzufügen",
-  "47ad995f980033f7": "T3 Code hat bereits einen Server mit diesem Namen.",
   "d5ae1220fef464ca": "Verwende Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben.",
   "b8f689eb90bde889": "Gib den Befehl ein, der den Server startet.",
   "5997d8db800cf069": "Gib die URL des Servers ein.",
@@ -22985,21 +22858,15 @@
   "e63d54d19bfab6c5": [["server"], " entfernt"],
   "4f9386d0bebc066a": ["Mehr zu ", ["server"]],
   "68175de4e6df4d1d": [["server"], " entfernen?"],
-  "7146ffd6532f52e0": ["Bereits in T3 Code. Aus ", ["agents"], "."],
-  "2df577e0378886e8": ["Nutzt SSE, was T3 Code nicht unterstützt. Aus ", ["agents"], "."],
   "79f1be4f3baf28e9": ["Aus ", ["agents"], "."],
   "cdbde8a55afbeccc": "Füge hier einen hinzu oder übernimm unten einen Server, den deine Agenten nutzen.",
-  "b8754f7527d78d38": "Agenten erhalten ihn nicht mehr über T3 Code, und T3 Code meldet sich von ihm ab.",
-  "e1c877654d08f0ac": "Agenten erhalten ihn nicht mehr über T3 Code.",
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
   "afa0931235ed3081": "Keine MCP-Server gefunden",
   "4002187b09b9de57": "Weder Claude, Codex, Grok Build, Kiro, Antigravity noch fx nennt einen in seiner Konfiguration.",
-  "11d647aba8edc375": "Zu T3 Code hinzufügen",
   "d0a704131bf21945": "werkzeuge tools mcp server hinzufügen bearbeiten entfernen anmelden abmelden oauth gateway connector token widerrufen",
   "152ac21fae301582": "importieren übernehmen mcp server claude codex grok cursor kiro antigravity konfiguration",
   "ca1bdac0c5379462": [["server"], " erneut prüfen"],
-  "3813b5c58b2276b0": "Angemeldet. Jeder Agent erreicht ihn über T3 Code.",
   "b693502ec1a40dde": "Meldet sich per OAuth an. Einmal anmelden, dann kann ihn jeder Agent nutzen.",
   "42c76af5160f47ba": "Konnte ihn nicht erreichen, um eine Anmeldung zu prüfen.",
   "eda816c2b93ad4bc": "Nutzt die hier gesetzten Header. Jeder Agent erhält ihn.",
@@ -23014,13 +22881,9 @@
   "8bc4b2121710b2ea": "Client-Registrierung",
   "5f35cdb6701a255d": "Automatisch",
   "503855211a14e0ae": "Manuell",
-  "f119b08bc6441449": "Nutze einen Client, den du beim Server registriert hast, für Server wie die von Google, bei denen T3 Code keinen registrieren kann.",
-  "86e96d05466345ab": "T3 Code registriert selbst einen Client, wenn sich der Server per OAuth anmeldet und das erlaubt.",
   "ac0e43322ffe0fa7": "Server anzeigen von",
-  "a50daba49bf3deeb": "Server, die deine Agenten aus ihren eigenen Konfigurationen laden. Füge einen zu T3 Code hinzu, dann erhält ihn jeder Agent, mit einer Anmeldung, die T3 Code verwaltet. Die eigene Konfiguration des Agenten bleibt unverändert.",
   "3a47c1420ef44a91": "Alle Agenten",
   "40444c5493b45927": "Der Agent braucht diese Anmeldung, um den Server zu nutzen. Du schließt sie in deinem Browser ab.",
-  "f52e87345a345e4a": [["server"], " braucht eine Anmeldung in T3 Code"],
   "8c543c73a3b7c3f5": "MCP-Server entfernen",
   "97c5edf5963a188d": "MCP-Server auflisten",
   "aef5df95b3f3c660": [
@@ -23126,5 +22989,116 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"]
+  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
+  "f46c9139888c875f": [
+    "Prüfe auf ",
+    ["host"],
+    " Einstellungen > Freigabe & Zugriff oder führe `yhcode connect status` aus."
+  ],
+  "79b4b4503218e394": [
+    "Oder führe `yhcode auth connect-device approve ",
+    ["code"],
+    "` auf ",
+    ["host"],
+    " aus."
+  ],
+  "248a4d240512d167": "Der YHcode-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
+  "fb2f32fa4eaf583b": [
+    "Es konnte nicht bestätigt werden, dass der Server mit yhcode@",
+    ["version"],
+    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
+  ],
+  "e42494c997fb1dd3": [
+    "Das Update auf yhcode@",
+    ["version"],
+    " wurde beendet, bevor der Server den Neustart angenommen hat."
+  ],
+  "3d9ec7eae1f627b0": ["Das Update auf yhcode@", ["version"], " wurde übernommen."],
+  "1a1d174f0003236c": ["Das Update auf yhcode@", ["version"], " wurde zurückgerollt."],
+  "df0dd6887608d4e1": ["Das Update auf yhcode@", ["version"], " ist fehlgeschlagen."],
+  "761b897b203780fe": [
+    "Wenn du stoppst, sendet ",
+    ["environment"],
+    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. YHcode fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
+  ],
+  "4d210ff4dbed6346": [
+    "Überspringe die Installation, wenn du ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode"
+    },
+    " bereits hast. Wenn",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "yhcode"
+    },
+    " nach der Installation nicht gefunden wird, füge den Ordner, den das Installationsprogramm nennt, zu deinem PATH hinzu."
+  ],
+  "b7edf7efb4d6c4e4": ["Mit yhcode@", ["version"], " neu verbunden."],
+  "9e8fc4dd57780f99": [
+    "Führe `",
+    ["command"],
+    "` auf ",
+    ["serverLabel"],
+    " aus und starte yhcode dann mit deinen üblichen Optionen neu."
+  ],
+  "a1fd7a5d934a4b4b": [
+    "Stoppe yhcode auf ",
+    ["serverLabel"],
+    " und starte es dann mit `",
+    ["command"],
+    "` und demselben Unterbefehl und denselben Optionen neu. Ein installierter t3-Befehl wird dadurch nicht aktualisiert."
+  ],
+  "e60552d711e6fc7f": [
+    "Hol dir einen über „YHcode in einer anderen App verwenden (MCP)“, Einstellungen → Freigabe & Zugriff oder",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode auth pairing create"
+    },
+    " auf diesem Rechner."
+  ],
+  "7c0778836627688b": [["server"], " braucht eine Anmeldung in YHcode"],
+  "5f6c4fff081bfa28": "Dem Link fehlt die Autorisierungsanfrage. Führe `yhcode connect` in deinem Terminal erneut aus und öffne die neu ausgegebene URL.",
+  "64c62a2ae6e3e59a": "YHcode holen",
+  "0ac86bdb2f9af95f": [
+    "Erstelle auf ",
+    ["environment"],
+    " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `yhcode auth pairing create`, und gib ihn hier ein."
+  ],
+  "b0e65072e9f4fa17": "YHcode-Desktop-App für automatische Rückkehr verwenden",
+  "fc76a58643a01776": "Der Prozess ist kein Unterprozess des YHcode-Servers. Er wurde möglicherweise bereits beendet.",
+  "fea2d30f340c15b0": "Ungefähre aktive CPU-Zeit des YHcode-Server-Stammprozesses und seiner Unterprozesse im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Zeitfenster verschiebt.",
+  "c22bd65bb789c0bb": "Wenn du darum bittest, zeigen Agenten dir einen kurzen Bericht über YHcode und senden ihn mit deiner Zustimmung an das YHcode-Team.",
+  "12ed34f77da28aca": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des YHcode-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
+  "53555f5434d268d9": "Agenten erreichen HTTP-MCP-Server über YHcode, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
+  "003398b1408f56eb": "Auf einem Mac neue Worktrees aus einem im YHcode-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
+  "0bd56dc5c1f91430": "Unter „Freigabe & Zugriff“ dort oder mit yhcode pair",
+  "a3401194bbea65f7": [["server"], " zu YHcode hinzufügen"],
+  "6f559c6419b31a06": "Wie YHcode ihn erreicht",
+  "a9e8511f4b0e5462": ["Diese Einstellungen übernimmt YHcode nicht: ", ["settings"], "."],
+  "c47e4946e61dd33f": "Jeder Agent erhält ihn über YHcode. Die eigene Konfiguration des Agenten bleibt unverändert.",
+  "07d2846b111c6e3a": "Nutze einen Client, den du beim Server registriert hast, für Server wie die von Google, bei denen YHcode keinen registrieren kann.",
+  "b3247f712285ba86": "YHcode registriert selbst einen Client, wenn sich der Server per OAuth anmeldet und das erlaubt.",
+  "2baf211d6344d27e": "YHcode hat bereits einen Server mit diesem Namen.",
+  "a0ce21661f7cf0ad": "YHcode-Prozess",
+  "50270a3790dedc3c": "Systembedarf von YHcode",
+  "64f44765b1143763": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte YHcode-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
+  "970d6d3d958a85e5": "Diese Umgebung wurde aus T3 Connect entfernt. Führe `yhcode connect link` auf dem Host aus, um sie erneut zu verknüpfen.",
+  "4cfec4a0ec783883": "Führe `yhcode connect link` auf dem Host aus und starte YHcode dort neu.",
+  "fb9a22775554edbd": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den YHcode-Home-Ordner zu verwenden.",
+  "8e7a936172ab36e7": "YHcode- oder VS-Code-.json-Dateien hier ablegen",
+  "51dc1d6bb52171d2": ["Bereits in YHcode. Aus ", ["agents"], "."],
+  "c3165c0cced5f667": ["Nutzt SSE, was YHcode nicht unterstützt. Aus ", ["agents"], "."],
+  "6d033587bd5d0c9e": "Agenten erhalten ihn nicht mehr über YHcode, und YHcode meldet sich von ihm ab.",
+  "7832d1b3e8c06483": "Agenten erhalten ihn nicht mehr über YHcode.",
+  "ded3510fd6db0778": "In den Einstellungen deaktiviert. YHcode ist weiterhin angemeldet.",
+  "036abd1a5c951aa8": "Unverschlüsseltes HTTP zu einem anderen Rechner; YHcode sendet keine Anmeldung dorthin.",
+  "a96ea3527636b9cd": "Angemeldet. Jeder Agent erreicht ihn über YHcode.",
+  "31bcfb5c8e948e0a": "Server, die deine Agenten aus ihren eigenen Konfigurationen laden. Füge einen zu YHcode hinzu, dann erhält ihn jeder Agent, mit einer Anmeldung, die YHcode verwaltet. Die eigene Konfiguration des Agenten bleibt unverändert.",
+  "aed2438b25d432f5": "Zu YHcode hinzufügen"
 }

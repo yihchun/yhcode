@@ -65,7 +65,7 @@ export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServer
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `No running T3 Code server uses ${this.baseDir}. Start T3 Code, then retry.`;
+    return `No running YHcode server uses ${this.baseDir}. Start YHcode, then retry.`;
   }
 }
 
@@ -76,7 +76,7 @@ export class ThreadServerUnreachableError extends Schema.TaggedError<ThreadServe
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
     const reason = this.cause instanceof Error ? ` ${this.cause.message}` : "";
-    return `Could not reach the T3 Code server at ${this.origin}.${reason}`;
+    return `Could not reach the YHcode server at ${this.origin}.${reason}`;
   }
 }
 
@@ -97,7 +97,7 @@ class ThreadToolMissingError extends Schema.TaggedError<ThreadToolMissingError>(
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `This T3 Code server has no ${this.tool} tool. Update T3 Code, then retry.`;
+    return `This YHcode server has no ${this.tool} tool. Update YHcode, then retry.`;
   }
 }
 
@@ -116,7 +116,7 @@ export class ThreadProjectNotFoundError extends Schema.TaggedError<ThreadProject
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `No T3 Code project matches '${this.identifier}'. Pass a project id or a path inside a project.`;
+    return `No YHcode project matches '${this.identifier}'. Pass a project id or a path inside a project.`;
   }
 }
 
@@ -129,7 +129,7 @@ export class ThreadNeedsInputError extends Schema.TaggedError<ThreadNeedsInputEr
   override readonly [Runtime.errorExitCode] = 2;
 
   override get message(): string {
-    return `Thread ${this.threadId} is waiting for an answer. Open it in T3 Code to respond.`;
+    return `Thread ${this.threadId} is waiting for an answer. Open it in YHcode to respond.`;
   }
 }
 
@@ -215,7 +215,7 @@ const makeThreadTools = (session: McpToolSession, origin: string) => {
   const unexpected = (tool: string) =>
     new ThreadToolFailedError({
       tool,
-      detail: `The server sent an unexpected ${tool} result. Update the t3 CLI to match the server.`,
+      detail: `The server sent an unexpected ${tool} result. Update the yhcode CLI to match the server.`,
     });
   return {
     call: Effect.fn("cli.thread.callTool")(function* <S extends Schema.Decoder<unknown>>(
@@ -274,7 +274,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
         principal: SessionStore.OWNER_PRINCIPAL,
-        label: flags.clientLabel ?? "t3 thread cli",
+        label: flags.clientLabel ?? "yhcode thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
         access: "full-access",

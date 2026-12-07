@@ -1,6 +1,5 @@
 {
   "0cf6f82dc50aaae5": "YHcode no pudo iniciarse",
-  "eb7a98801da6a8d7": "Este directorio de T3 no está disponible",
   "0d4569fb5cff90e0": "Buscando una versión más reciente…",
   "be924a534cb8ecc5": [
     "La versión ",
@@ -43,39 +42,6 @@
   "a180a8504f59e69d": "YHcode usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",
   "a02d9141cfb944e9": "Se usa el backend de Windows para que YHcode pueda abrirse. Vuelve a activar el backend de WSL en Ajustes > Compartir y acceso cuando la distro de WSL esté arreglada.",
-  "e89a2c6392dfdd2f": "Otro servidor de YHcode, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `t3 update`. Si el lanzador antiguo no puede actualizarse, ejecuta `t3 service uninstall` y, si quieres, reinstálalo con `t3 service install` desde una CLI actual. Usa `npx t3@latest` si falta `yhcode` o está desactualizado, y pasa `--base-dir` con el directorio de T3 del servicio a cada comando. Después vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
-  "c87203bd4e562b25": [
-    "El servicio en segundo plano de YHcode está usando este directorio de T3 (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    ", versión ",
-    ["version"],
-    "). Detenlo con `t3 service uninstall`, pasando `--base-dir` con este directorio de T3, y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
-  "08ee1415747ed74e": [
-    "El servicio en segundo plano de YHcode está usando este directorio de T3 (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    "). Detenlo con `t3 service uninstall`, pasando `--base-dir` con este directorio de T3, y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
-  "76823034605e721d": [
-    "Otro servidor de YHcode (por ejemplo, `t3 serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    ", versión ",
-    ["version"],
-    "). Si lo inició por SSH una app de YHcode en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
-  "53aea8342964f2ac": [
-    "Otro servidor de YHcode (por ejemplo, `t3 serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    "). Si lo inició por SSH una app de YHcode en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
   "90ccaf218f2b1927": "Configurar Grabación de pantalla",
   "bec9cd92b8557fb9": "Configurar Accesibilidad",
   "b4083a48aa3b4572": "Configurar Acceso total al disco",
@@ -191,5 +157,39 @@
   "699e785bd8e7ccee": "Copiar dirección de correo",
   "7b82ecc522028dbb": "Copiar imagen",
   "a99041bf11de0677": "Configuración de escritorio",
-  "4188ef53a7b02ef1": "Imágenes"
+  "4188ef53a7b02ef1": "Imágenes",
+  "4ecb4f443b64be5a": "Este directorio de YHcode no está disponible",
+  "cca3c9a515f3652d": "Otro servidor de YHcode, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `yhcode update`. Si el lanzador antiguo no puede actualizarse, ejecuta `yhcode service uninstall` y, si quieres, reinstálalo con `yhcode service install` desde una CLI actual. Reinstala la CLI `yhcode` si falta o está desactualizada, y pasa `--base-dir` con el directorio de YHcode del servicio a cada comando. Después vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
+  "e9e97c211e3e193c": [
+    "El servicio en segundo plano de YHcode está usando este directorio de YHcode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    ", versión ",
+    ["version"],
+    "). Detenlo con `yhcode service uninstall`, pasando `--base-dir` con este directorio de YHcode, y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "e7cbb107682f049b": [
+    "El servicio en segundo plano de YHcode está usando este directorio de YHcode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    "). Detenlo con `yhcode service uninstall`, pasando `--base-dir` con este directorio de YHcode, y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "54846dddce44aaac": [
+    "Otro servidor de YHcode (por ejemplo, `yhcode serve` o uno iniciado por SSH) está usando este directorio de YHcode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    ", versión ",
+    ["version"],
+    "). Si lo inició por SSH una app de YHcode en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "52b2e41a08e217fa": [
+    "Otro servidor de YHcode (por ejemplo, `yhcode serve` o uno iniciado por SSH) está usando este directorio de YHcode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    "). Si lo inició por SSH una app de YHcode en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir YHcode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ]
 }

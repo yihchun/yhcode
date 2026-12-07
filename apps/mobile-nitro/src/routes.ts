@@ -344,7 +344,6 @@ export type SettingsRoutes = {
   Diagnostics: undefined;
   Licenses: undefined;
   LicenseDetail: { readonly entryKey: string };
-  Legal: undefined;
   Labs: undefined;
   Archive: undefined;
   /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */

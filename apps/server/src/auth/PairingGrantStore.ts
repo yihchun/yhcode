@@ -116,7 +116,7 @@ export class BootstrapCredentialCapabilityRequiredError extends Schema.TaggedErr
   {},
 ) {
   override get message(): string {
-    return "This pairing link needs a newer T3 Code client. It has not been used.";
+    return "This pairing link needs a newer YHcode client. It has not been used.";
   }
 }
 

@@ -195,7 +195,7 @@ export function ThreadRowsScreen() {
     recede: true,
     project: {
       title: "t3code",
-      projectIcon: { kind: "monogram", text: "T3", color: "blue" },
+      projectIcon: { kind: "monogram", text: "YH", color: "blue" },
       workspaceRoot: null,
       faviconPath: null,
     },

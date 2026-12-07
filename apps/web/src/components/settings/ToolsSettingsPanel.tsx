@@ -405,9 +405,9 @@ function McpGatewayServerRow({
             <AlertDialogTitle>{gt`Remove ${{ server: server.name }}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {server.signIn === "signed-in" ? (
-                <T>Agents stop getting it from T3 Code, and T3 Code signs out of it.</T>
+                <T>Agents stop getting it from YHcode, and YHcode signs out of it.</T>
               ) : (
-                <T>Agents stop getting it from T3 Code.</T>
+                <T>Agents stop getting it from YHcode.</T>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -449,14 +449,14 @@ function McpGatewayServerStatus({
   switch (unavailable) {
     case "turned-off":
       return server.signIn === "signed-in" ? (
-        <T>Turned off in settings. T3 Code still holds its sign-in.</T>
+        <T>Turned off in settings. YHcode still holds its sign-in.</T>
       ) : (
         <T>Turned off in settings.</T>
       );
     case "runs-locally":
       return <T>Runs on this machine; agents start it themselves.</T>;
     case "insecure-address":
-      return <T>Plain HTTP to another machine; T3 Code won't send it a sign-in.</T>;
+      return <T>Plain HTTP to another machine; YHcode won't send it a sign-in.</T>;
     case "labs-off":
       return server.signIn === "signed-in" ? (
         <T>Signed in. Turn on Labs → MCP gateway for agents to use it.</T>
@@ -466,7 +466,7 @@ function McpGatewayServerStatus({
     case undefined:
       switch (server.signIn) {
         case "signed-in":
-          return <T>Signed in. Every agent reaches it through T3 Code.</T>;
+          return <T>Signed in. Every agent reaches it through YHcode.</T>;
         case "signed-out":
           return <T>Signs in with OAuth. Sign in once and every agent can use it.</T>;
         case "unreachable":
@@ -506,8 +506,8 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Servers your agents load from their own configs. Add one to T3 Code and every agent gets
-          it, with one sign-in kept by T3 Code. The agent's own config stays as it is.
+          Servers your agents load from their own configs. Add one to YHcode and every agent gets
+          it, with one sign-in kept by YHcode. The agent's own config stays as it is.
         </T>
       }
       headerAction={filter}
@@ -626,9 +626,9 @@ function AgentMcpServerRows({
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <AgentIcons sources={server.sources} />
             {added
-              ? gt`Already in T3 Code. From ${{ agents: sources }}.`
+              ? gt`Already in YHcode. From ${{ agents: sources }}.`
               : server.unsupported === "sse"
-                ? gt`Uses SSE, which T3 Code doesn't support. From ${{ agents: sources }}.`
+                ? gt`Uses SSE, which YHcode doesn't support. From ${{ agents: sources }}.`
                 : gt`From ${{ agents: sources }}.`}
           </span>
         }
@@ -638,11 +638,11 @@ function AgentMcpServerRows({
               <Button
                 size="sm"
                 variant="outline"
-                aria-label={gt`Add ${{ server: server.name }} to T3 Code`}
+                aria-label={gt`Add ${{ server: server.name }} to YHcode`}
                 disabled={!canAdd}
                 onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
               >
-                <T>Add to T3 Code</T>
+                <T>Add to YHcode</T>
               </Button>
             </ManagedControl>
           )

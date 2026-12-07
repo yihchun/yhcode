@@ -1,6 +1,5 @@
 {
   "0cf6f82dc50aaae5": "YHcode failed to start",
-  "eb7a98801da6a8d7": "This T3 home is unavailable",
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],
@@ -35,39 +34,6 @@
   "a180a8504f59e69d": "YHcode will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "a02d9141cfb944e9": "Falling back to the Windows backend so YHcode can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "e89a2c6392dfdd2f": "Another YHcode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "c87203bd4e562b25": [
-    "The YHcode background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "08ee1415747ed74e": [
-    "The YHcode background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "76823034605e721d": [
-    "Another YHcode server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). If a YHcode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "53aea8342964f2ac": [
-    "Another YHcode server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). If a YHcode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
   "b4083a48aa3b4572": "Set up Full Disk Access",
@@ -183,5 +149,39 @@
   "699e785bd8e7ccee": "Copy Email Address",
   "7b82ecc522028dbb": "Copy Image",
   "a99041bf11de0677": "Desktop config",
-  "4188ef53a7b02ef1": "Images"
+  "4188ef53a7b02ef1": "Images",
+  "4ecb4f443b64be5a": "This YHcode home is unavailable",
+  "cca3c9a515f3652d": "Another YHcode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `yhcode update`. If the older launcher cannot update, run `yhcode service uninstall` and optionally reinstall with `yhcode service install` from a current CLI. Reinstall the `yhcode` CLI if it is missing or outdated, and pass `--base-dir` with the service's YHcode home to each command. Then reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "e9e97c211e3e193c": [
+    "The YHcode background service is using this YHcode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Stop it with `yhcode service uninstall`, passing `--base-dir` with this YHcode home, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "e7cbb107682f049b": [
+    "The YHcode background service is using this YHcode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Stop it with `yhcode service uninstall`, passing `--base-dir` with this YHcode home, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "54846dddce44aaac": [
+    "Another YHcode server (for example `yhcode serve`, or one started over SSH) is using this YHcode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). If a YHcode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "52b2e41a08e217fa": [
+    "Another YHcode server (for example `yhcode serve`, or one started over SSH) is using this YHcode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). If a YHcode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen YHcode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ]
 }

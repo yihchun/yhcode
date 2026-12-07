@@ -314,11 +314,6 @@
   "061db4286660c980": "Este dispositivo está offline",
   "0625920ba828a476": "Carregar mais respostas",
   "06377b5d61f6e8ce": "Desktop",
-  "063bcb497a48e505": [
-    "Crie um código de pareamento em ",
-    ["environment"],
-    ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
-  ],
   "0645eef229b535b3": "Nenhuma fala foi detectada. Fale novamente e tente o ditado de novo.",
   "064952735a6b1186": "Espaçador",
   "064af21492c230de": "Não foi possível enviar sua resposta. Tente novamente.",
@@ -486,7 +481,6 @@
   "0af77ef88b402e86": ["O YHcode em ", ["host"], " enviou uma resposta inesperada"],
   "0b013f8eee27ce52": "Vídeo indisponível",
   "0b03bc2c5d351a8e": "Arquivos alterados",
-  "0b069aa27d11360d": "Tentar novamente",
   "0b1a5063ffd91314": "Valores, separados por vírgula",
   "0b2a63f4f56a2294": "O status do Git não está disponível.",
   "0b303b3ba7026e1f": "Arquivos",
@@ -549,11 +543,6 @@
   "0be5e0749250664d": "créditos de agentes",
   "0bfb32fa43486ac7": "Ocultar arquivos alterados",
   "0bfeccb3889fefd7": "Comentar",
-  "0c081aa150cccda2": [
-    "A atualização t3@",
-    ["version"],
-    " terminou antes de o servidor aceitar a reinicialização."
-  ],
   "0c09a0edd1762e4d": "Não informado",
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0c2ec130fcde3ee4": [["host"], " enviou uma configuração de servidor incompatível."],
@@ -842,7 +831,6 @@
     ]
   ],
   "128f0ff976464016": "é diferente de",
-  "129754340233135d": "Atualize o servidor do T3 Code do ambiente para navegar pelas issues.",
   "129a5cce3c991555": "Nenhuma atividade corresponde a estes filtros.",
   "12a912f709be37d3": "Não foi possível remover a tarefa pendente.",
   "12d14d309624aefd": "Esta pasta ainda não existe. A clonagem a cria.",
@@ -1274,7 +1262,6 @@
   "1c044052eb832c83": ["Entre no ", ["product"], " para conectar este ambiente."],
   "1c0a01f61338cfd9": "Esta máquina não tem máquinas vinculadas. Vincule uma em Configurações no desktop ou na web.",
   "1c1929d5704758d3": "Ambientes vinculados",
-  "1c3550ca6f3e631a": "Os agentes também relatam por conta própria os problemas que encontram no T3 Code.",
   "1c4e9b198e796a3b": "Lista",
   "1c536540feb64924": "Atualizar mensagem na fila",
   "1c58480c6ab4f8f5": [
@@ -1547,7 +1534,6 @@
   "200b118f02777c45": "Adicionar",
   "201d23b39a70d0df": "Retomar",
   "20213954e49c6e9a": "Um colaborador com Somente leitura pode acompanhar threads compartilhadas e nada é executado nesta máquina. Ler e fazer fork e todos os níveis acima permitem que ele faça agentes rodarem aqui como o seu usuário. Esses níveis são proteções para colegas de confiança, não defesa contra alguém mal-intencionado.",
-  "202218c66cf95127": "Enviado pelo T3 Code",
   "20250d0e7af62c46": "A pessoa é desconectada na hora, perde todas as threads que você compartilhou com ela e os links não usados deixam de funcionar.",
   "202963f8f7fc9a31": "A revisão vai carregar assim que o ambiente estiver pronto.",
   "2038a9d827f53f5e": "Você pode ler o guia anterior ou reescrevê-lo para as alterações mais recentes.",
@@ -1896,12 +1882,6 @@
     ]
   ],
   "26424b49761bacf4": "modelo de transcrição",
-  "264a434905bff2fe": [
-    ["device"],
-    " se conectou pelo ",
-    ["product"],
-    ". Se não foi você, remova-o em Configurações → Acesso no T3 Code de cada computador."
-  ],
   "2658f051a485969e": [
     [
       "count",
@@ -3691,7 +3671,6 @@
   "49c4cd88ca4d260a": "Nenhuma atividade nesta janela.",
   "49c9b8a07b7e7cf2": ["Ocultar detalhes da conexão de ", ["title"]],
   "49cdbde045bf626b": ["Toque para conectar no ", ["app"]],
-  "49cdf81a7cacba8c": "Jurídico",
   "49d1fea9aeb4b81f": "Pasta local",
   "49d64133cd934a93": "Custo por dia",
   "49e19ccac406b144": "máquina",
@@ -3831,7 +3810,6 @@
   "4c968027a95196eb": "Opções do guia",
   "4ca0309557e3e88e": ["Uma vez, ", ["date"], " às ", ["time"]],
   "4ca6604763ab9ec4": "Responsável",
-  "4caaafb5bd6e5556": "Jurídico",
   "4cbc877d12a5a1c1": "Não foi possível restaurar a mensagem não enviada.",
   "4cc505ac3795d0e4": "Inacessível",
   "4ccecb030c5ec9d5": [
@@ -3927,7 +3905,6 @@
   "4dd0ee6dfdf759be": "Trocar modelo",
   "4dd1e2dd1d52ded5": "Atualizar as preferências do ambiente",
   "4dea9f4f2a3499b3": "pull requests",
-  "4dff75c6cde64b6e": "T3 Code, Threads",
   "4e00c150291d7944": "Enviar arquivos para o navegador de pré-visualização",
   "4e0710d19dfc2e7e": "Enviar este relatório para a equipe do T3?",
   "4e224d52b9ff3685": "Workspace",
@@ -4195,11 +4172,6 @@
   ],
   "53f8c86c48b6c357": "Citação do assistente",
   "53fefcb6e5f1ac2f": "Ele não respondeu a Parar. Forçar parada encerra o turno e mata os processos do agente, a menos que outras threads em andamento os compartilhem.",
-  "54088d2b7b56b87b": [
-    "Restam ",
-    ["free"],
-    " onde o T3 Code guarda seus dados e worktrees. Os agentes falham quando ele enche. Remova os worktrees de que você não precisa mais."
-  ],
   "5409427d66947407": "Editar descrição",
   "542dfedb71a8bb8d": "O workspace está vazio.",
   "542ece2a99201145": "Selecione uma linha ou um intervalo do diff primeiro.",
@@ -4378,7 +4350,6 @@
   "58bba35acd5e6ed1": ["Tipo de imagem não suportado para '", ["name"], "'."],
   "58ca2fa0558f5710": "Concluído",
   "58d242340f308726": "Navegar pelos arquivos do host, pesquisar workspaces e inspecionar alterações locais.",
-  "58df920ec2681250": "Quando o app falha ou encontra um erro, ele envia a mensagem de erro, o stack trace, a versão do app e o modelo e a versão do sistema do dispositivo à equipe do T3 Code. Cada inicialização também envia os tempos de inicialização. Os relatórios levam um ID aleatório desta instalação.",
   "58e23a6b8c7566f8": "Filtrar arquivos da revisão",
   "58e26374ba52ebca": ["Pasta de configuração do ", ["provider"]],
   "58eb132e69179c66": "Reconecte o ambiente para carregar a revisão.",
@@ -4498,7 +4469,6 @@
   ],
   "5b31351313f09d8a": ["Ritmo constante: ", ["evenPace"], "% restante até agora"],
   "5b391681a87cebb2": "acesso",
-  "5b447cf6a1f6c98e": "Fechar documento jurídico",
   "5b477f9fe68cfe61": ["Salvo para ", ["hosts"], "."],
   "5b5ace0d962333ba": "Inspecionando dados em cache…",
   "5b5b588ee3da3387": "Cancelar adiamento personalizado",
@@ -5451,19 +5421,6 @@
   ],
   "6d63f6013a39f986": "Atividade dos agentes em andamento",
   "6d74eb6c2c8956ee": "TLS fixado (PQC)",
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectou"],
-        "other": [["count"], " dispositivos se conectaram"]
-      }
-    ],
-    " pelo ",
-    ["product"],
-    ". Se não foi você, remova-os em Configurações → Acesso no T3 Code de cada computador."
-  ],
   "6da54246fead0e8f": [
     [
       "attachments",
@@ -5605,7 +5562,6 @@
   "6f84ddbca3a40eed": "Copiar diagnóstico",
   "6f8e69a7f5021c9c": "Selecione um pull request",
   "6f9212ed860d178f": "Concluída",
-  "6f99299bcc321604": "O servidor T3 deste ambiente escolhe as versões das ferramentas de dispositivo para si e para seus hosts SSH. Atualize esse servidor para receber versões mais novas; atualizar só o navegador ou o app móvel não atualiza um servidor remoto.",
   "6f9afd26b0a99540": "Escolher máquina…",
   "6fc1033f8bf7f4ed": "Intervalo",
   "6fd2a4b4beb6fdc4": "Tarefa ativada",
@@ -5776,7 +5732,6 @@
     ["codec"],
     " deste dispositivo."
   ],
-  "73672a131f583005": "jurídico",
   "73697a9ce78c8797": "O ambiente de origem não está conectado.",
   "736e4e2ee18a6b47": ["Commit, push e criar ", ["shortLabel"]],
   "737d3906ffff5cc6": "Não foi possível trocar o token de acesso DPoP do relay:",
@@ -6426,7 +6381,6 @@
   "7e7a4e7ffc8d6526": "Diff grande demais para exibir. Toque para carregá-lo.",
   "7e836a88206ce352": "Branch",
   "7ea4418c69b344ce": "Opções",
-  "7ea577074766295f": "Abrir no navegador",
   "7eaa841d81fefcf1": "Parar a gravação do navegador de pré-visualização",
   "7eb1224f0e21c438": "O login não foi concluído",
   "7eb7d22f232d5a47": ["Ocultar ", ["item"]],
@@ -6794,7 +6748,6 @@
   ],
   "851e344cd1d660bb": "Desativar quebra de linha",
   "852568b9d5341ccc": "Toque duas vezes para ocultar a mensagem.",
-  "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta T3 home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "85308c9317c0d751": "Nenhuma descrição fornecida.",
   "8548f1e331cf7d33": [
     "Você não pode mais enviar comentários de linha ",
@@ -7048,7 +7001,6 @@
   "8a7a1bd1c71a8b0c": "Aprovados",
   "8a8c007a40e085a1": "Resumo obrigatório para solicitar alterações…",
   "8a8ff278f0e01f14": "Atualizar ambientes na nuvem",
-  "8aa3e3ac3bbc5255": "Atualize o T3 Code para transcrever em um ambiente.",
   "8aa55921887920b0": ["Inicia com ", ["triggers"]],
   "8ab0b82371b72126": "Escolha uma página na barra lateral.",
   "8abbb805af80b2a5": "Os detalhes de pareamento são inválidos.",
@@ -7524,11 +7476,6 @@
   "8ff45796457632f4": ["Thread ", ["id"]],
   "90005ecaf617a07c": "Estava na fila e depois foi promovido para direcionar o turno ativo",
   "900d7be28ea35e56": [["name"], " é convidado. Um novo link encerra o acesso dessa pessoa."],
-  "90164b8a5bf68c9f": [
-    "Não foi possível confirmar que o servidor voltou em t3@",
-    ["version"],
-    ". Reconecte para verificar o resultado da atualização."
-  ],
   "901b600a8745a9c2": [
     [
       "count",
@@ -7557,7 +7504,6 @@
   "90f531e74be9f1ea": ["O que vamos construir em ", ["project"], "?"],
   "9102cb0042528fe0": "Runtime",
   "911cf331aff7a987": "Editar rótulos",
-  "911df238f32f635f": "Abrir documentos jurídicos no navegador externo",
   "912e399e7987bff4": "Você atingiu o limite de perfis. Exclua um perfil ou importe para um existente.",
   "912fa18b4e5bb780": "Reabrir",
   "9136892ded43caed": "Não foi possível ativar a publicação da atividade do agente.",
@@ -7744,7 +7690,6 @@
   ],
   "94943e6de779f985": "Não foi possível fazer fork da thread",
   "94a3b12ed12fc440": "Não foi possível adiar a thread.",
-  "94a4108f41bb9fa7": ["A atualização t3@", ["version"], " foi revertida."],
   "94a98eaedcb11fe4": "O servidor não conseguiu prepará-la.",
   "94aec532dda0da44": "Não foi possível exibir o inspetor",
   "94b8ad6efba40687": "Agente:",
@@ -8706,7 +8651,6 @@
   "a39913dc5792060e": "Documento",
   "a39bd5adbd093b60": "Precisam de você",
   "a39d28427152ff07": "Este Device Hub não fornece feeds fixos das telas do Duo.",
-  "a39fc2719a7760d6": ["A atualização t3@", ["version"], " foi aplicada."],
   "a3a757da09429992": "Trabalho em segundo plano",
   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
   "a3bf51268bc1a6eb": "Histórico de conversas",
@@ -9296,10 +9240,6 @@
   "aef62d5995a9efb9": "Não foi possível vincular o ambiente do relay.",
   "af202eef507795c9": "Com falha",
   "af303641e397a79c": "Desativar notificações",
-  "af5b12bdf2165f3d": [
-    ["environment"],
-    " executa uma versão do T3 Code que não consegue abrir as páginas de localhost dele neste dispositivo. Atualize-o lá e tente novamente."
-  ],
   "af67486ef9577b7b": "Esta tarefa já foi executada mais de uma vez por minuto. Para salvar, é necessário um intervalo de pelo menos 1 minuto.",
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
   "af8f2a96e9672196": [["error"], " Salve o ZIP para abri-lo em outro app."],
@@ -9374,7 +9314,6 @@
   "b0dca0cc483e966f": "O stream do dispositivo ainda não encontrou candidatos de rede. Tentando novamente…",
   "b0de4bd3441de464": "Revisão",
   "b0e384c4d238a8ab": "Configurações de modelo e raciocínio",
-  "b0e78051d0f50f7d": ["A atualização t3@", ["version"], " falhou."],
   "b0eddf61344bdb0f": ["A+ ", ["size"], " pt"],
   "b0ee53f27b5d15c8": ["Nova thread em ", ["branch"]],
   "b0ef7fe4b1bf4c1d": "A thread abre quando a conexão for feita.",
@@ -9780,7 +9719,6 @@
   ],
   "b8434f1fce7a0d70": "Reabrir",
   "b85b2b5b53c9a874": "Outro ambiente respondeu",
-  "b8621dc367f22530": "O T3 Code lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "b86eb469cfb03009": [
     [
       "count",
@@ -9875,16 +9813,10 @@
   "bb2de4c542ba09b3": "Esta thread foi excluída ou não está mais disponível.",
   "bb39394924cd6ba0": "Não foi possível carregar o trabalho. Toque para tentar novamente.",
   "bb3c61bf49621ec6": "Exportado para o T3 Code",
-  "bb42e5259b4a0da4": "Ajuda a equipe do T3 Code a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o T3 Code > Diagnóstico.",
   "bb45f1f3e73b1a88": "Misto",
   "bb48cde32e9806cb": "Fechar inspetor",
   "bb53479ab88146fa": "Não foi possível alterar o viewport",
   "bb53c53d1ef3df5f": "Cancelar esta execução?",
-  "bb54c41bcdcd711b": [
-    "Em ",
-    ["host"],
-    ", verifique Configurações > Compartilhamento e acesso ou execute `t3 connect status`."
-  ],
   "bb5a5ea74c0d66a4": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "bb65b41e1b95fb8b": "Direta",
   "bb794d9162d42d48": "Íris",
@@ -10472,7 +10404,6 @@
   "c697fb7652f28276": "Nenhuma issue ou solicitação de alteração correspondente",
   "c6a62a801b7b9054": "Fazer push no branch padrão?",
   "c6b68b5251170cac": "Enquanto o agente está em execução",
-  "c6b699978e3dfc11": "Não foi possível carregar os documentos jurídicos",
   "c6ccd6adb1eecab8": "Salvo. Digite um novo token para substituí-lo",
   "c6cd87704b0dea55": ["sem tarifas conhecidas · ", ["tokens"], " tokens"],
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
@@ -10555,19 +10486,6 @@
         "other": ["Tentou transferir para ", ["count"], " worktrees"]
       }
     ]
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectou"],
-        "other": [["count"], " dispositivos se conectaram"]
-      }
-    ],
-    " pelo ",
-    ["product"],
-    ". Se não foi você, remova-os em Configurações → Acesso no T3 Code desse computador."
   ],
   "c8bd209b000fc81d": [
     [
@@ -11282,7 +11200,6 @@
   "d64bcf904bf52374": [["location"], " não está no diff carregado."],
   "d65b72af52d06bad": "Objetivo bloqueado",
   "d65c9ce2327b587d": ["Cancelar login no ", ["provider"]],
-  "d6707b91ee1c9dbe": "termos",
   "d68199399de71451": "Listar as tarefas agendadas",
   "d68415f421614d0b": ["Não foi possível vincular: ", ["failure"]],
   "d69220a359d235f6": "Mostrar diagrama",
@@ -11690,12 +11607,6 @@
   "dc00611d101531f3": "Mover para cima e Mover para baixo reordenam dentro desta seção. As outras ações movem entre seções.",
   "dc07aa37cbf0c321": "Agrupamento de projetos",
   "dc0e44a1bcde38ca": ["Pesquisou arquivos ", ["glob"]],
-  "dc169b011b0738a6": [
-    ["device"],
-    " se conectou pelo ",
-    ["product"],
-    ". Se não foi você, remova-o em Configurações → Acesso no T3 Code desse computador."
-  ],
   "dc16fc958b82f0b8": [
     "Esta conexão não pode alterar configurações em ",
     {
@@ -12028,7 +11939,6 @@
   "dfcdf2554f728dcb": "O que tentar",
   "dfcfe85561376db5": "Alguns ambientes foram atualizados",
   "dfe4a75c3fdd310a": "As notificações foram negadas para este app. Abra os Ajustes para ativá-las.",
-  "dfeb121b3d5b58c6": ["Atualize o T3 Code em ", ["environment"]],
   "dfee3fb99d0ae924": "Criar um",
   "dffc5fdf9ef947ab": "Últimos 7 dias",
   "dffcdfb797dc8a95": ["Opções de ", ["name"]],
@@ -12173,7 +12083,6 @@
     ]
   ],
   "e2b5f170e6809236": [["guestName"], " é convidado"],
-  "e2b627ac127b8f23": ["O servidor retornou o status ", ["status"], "."],
   "e2c145d54ad3df58": "Remover créditos de agentes ao mesclar",
   "e2dd1df33d37f171": "Limite de uso do ChatGPT atingido",
   "e2fb20ffcf133b45": "Arquivos alterados",
@@ -12233,7 +12142,6 @@
   "e4069c27c3532b77": "Verificações em execução",
   "e414418592c89ec9": "Deixa os submódulos vazios para um script de setup.",
   "e415d3fa370ee1ca": "Abrir no navegador",
-  "e41992e7a0c790d7": ["Não foi possível carregar ", ["document"]],
   "e42976095384db57": [["label"], ", ", ["summary"]],
   "e43699e47fa07e86": [
     [
@@ -12469,11 +12377,6 @@
   "e97081b544864b59": "Fazer commit",
   "e97a2d246812a23c": "Imagem indisponível",
   "e98b74aba820f414": "Agrupar por repositório",
-  "e98d7b1583b5057c": [
-    "Quando o app se conecta a um computador pelo ",
-    ["product"],
-    ", ele envia à equipe do T3 Code quanto tempo cada etapa levou, o tipo de erro, um ID desta sessão do app e a versão do app. Os traces nunca incluem suas conversas, prompts ou código."
-  ],
   "e99e4f88c2647948": "Envie ou dispense as mensagens pendentes do convidado na thread antes de criar um novo link.",
   "e9a32d3bc6c4b17d": "Abaixo do ritmo",
   "e9ad5923798dfaa4": "Ocultar navegador de arquivos",
@@ -12858,7 +12761,6 @@
   "f138564b2bda6c10": "Aguardando",
   "f162c234def3ab67": "Tentado nesta ordem. Adicione uma rota pareando este ambiente novamente com um link de outra rede.",
   "f164c9289b344ca4": ["em ", ["label"]],
-  "f1717c61ed32a017": "Não foi possível carregar a página.",
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "f1a5c9265c6696b0": "Comando recusado",
   "f1a84eb2e1519fa6": [
@@ -13013,13 +12915,6 @@
   ],
   "f3c2b23c360a24a1": "Um limite de requisições da API bem maior que o de um token pessoal ou de um login pela CLI.",
   "f3cd1ab45268f350": "acesso de leitura e gravação a pull requests e conteúdo",
-  "f3e316ff9ac84c8f": [
-    "Ou execute `t3 auth connect-device approve ",
-    ["code"],
-    "` em ",
-    ["host"],
-    "."
-  ],
   "f3ea92a83471df49": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "f3eaa973466fdb02": ["Abrir ", ["app"]],
   "f40361cc4c7c3dbf": "Permitir e mostrar o link de login",
@@ -13164,11 +13059,6 @@
   ],
   "f6cda4f7a8ff1ba6": "Ocultar arquivos de teste",
   "f6d06308dde2a062": "Copiar",
-  "f6dd82054d2c8b75": [
-    "Depois que você parar, ",
-    ["environment"],
-    " envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O T3 solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança."
-  ],
   "f6edcb17e2af24fe": "Seu nome",
   "f6ee86dff72ea9ff": "Provedor",
   "f6f26af74f5e9ec3": ["Retirada por ", ["by"], ": ", ["reason"]],
@@ -13492,7 +13382,6 @@
   "fcaa80e9ecc2d988": "autor desconhecido",
   "fcac476519a8afec": "feedback dos agentes",
   "fcac5dbd74aa519c": "Cota de fala no dispositivo atingida. Deixe o dispositivo descansar ou carregue-o e tente novamente.",
-  "fcb54082db0cc3b1": "privacidade",
   "fcbb0fb807f28ffe": "Mostrar conta do provedor",
   "fcbef7fd17c01bd5": "Opções do dispositivo",
   "fcd156036dc2d6e9": "Não foi possível alterar o espaço de trabalho.",
@@ -13702,5 +13591,103 @@
     ]
   ],
   "fff1c3d17603f394": "Este provedor aceita um ID de revisor, mas não consegue listar candidatos.",
-  "fffee9da1a1944db": "A preferência do dispositivo foi salva. Atualize os servidores de ambientes antigos para aplicar a configuração neles."
+  "fffee9da1a1944db": "A preferência do dispositivo foi salva. Atualize os servidores de ambientes antigos para aplicar a configuração neles.",
+  "6b39774da643aa8b": ["Atualize o YHcode em ", ["environment"]],
+  "6072be55c79f7c3e": [
+    ["environment"],
+    " executa uma versão do YHcode que não consegue abrir as páginas de localhost dele neste dispositivo. Atualize-o lá e tente novamente."
+  ],
+  "9a92e2ef722fb0b6": [
+    ["device"],
+    " se conectou pelo ",
+    ["product"],
+    ". Se não foi você, remova-o em Configurações → Acesso no YHcode desse computador."
+  ],
+  "6f2733b18acdb6f0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectou"],
+        "other": [["count"], " dispositivos se conectaram"]
+      }
+    ],
+    " pelo ",
+    ["product"],
+    ". Se não foi você, remova-os em Configurações → Acesso no YHcode desse computador."
+  ],
+  "c8159f36a28c052d": [
+    "Restam ",
+    ["free"],
+    " onde o YHcode guarda seus dados e worktrees. Os agentes falham quando ele enche. Remova os worktrees de que você não precisa mais."
+  ],
+  "e1b02343a75f199d": "Atualize o servidor do YHcode do ambiente para navegar pelas issues.",
+  "28743da53a7e3c35": "Os agentes também relatam por conta própria os problemas que encontram no YHcode.",
+  "003398b1408f56eb": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta YHcode home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
+  "58f076f4d787edee": "Enviado pelo YHcode",
+  "f46c9139888c875f": [
+    "Em ",
+    ["host"],
+    ", verifique Configurações > Compartilhamento e acesso ou execute `yhcode connect status`."
+  ],
+  "79b4b4503218e394": [
+    "Ou execute `yhcode auth connect-device approve ",
+    ["code"],
+    "` em ",
+    ["host"],
+    "."
+  ],
+  "248a4d240512d167": "O servidor YHcode deste ambiente escolhe as versões das ferramentas de dispositivo para si e para seus hosts SSH. Atualize esse servidor para receber versões mais novas; atualizar só o navegador ou o app móvel não atualiza um servidor remoto.",
+  "fb2f32fa4eaf583b": [
+    "Não foi possível confirmar que o servidor voltou em yhcode@",
+    ["version"],
+    ". Reconecte para verificar o resultado da atualização."
+  ],
+  "e42494c997fb1dd3": [
+    "A atualização yhcode@",
+    ["version"],
+    " terminou antes de o servidor aceitar a reinicialização."
+  ],
+  "3d9ec7eae1f627b0": ["A atualização yhcode@", ["version"], " foi aplicada."],
+  "1a1d174f0003236c": ["A atualização yhcode@", ["version"], " foi revertida."],
+  "df0dd6887608d4e1": ["A atualização yhcode@", ["version"], " falhou."],
+  "761b897b203780fe": [
+    "Depois que você parar, ",
+    ["environment"],
+    " envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O YHcode solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança."
+  ],
+  "1e13c4d011b33799": "YHcode, Threads",
+  "0773ce5e5187d084": "Ajuda a equipe do YHcode a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o YHcode > Diagnóstico.",
+  "ad5f64648bd0e390": [
+    ["device"],
+    " se conectou pelo ",
+    ["product"],
+    ". Se não foi você, remova-o em Configurações → Acesso no YHcode de cada computador."
+  ],
+  "f56f49de6160ca00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectou"],
+        "other": [["count"], " dispositivos se conectaram"]
+      }
+    ],
+    " pelo ",
+    ["product"],
+    ". Se não foi você, remova-os em Configurações → Acesso no YHcode de cada computador."
+  ],
+  "0ac86bdb2f9af95f": [
+    "Crie um código de pareamento em ",
+    ["environment"],
+    ", em Configurações → Compartilhamento e acesso ou com `yhcode auth pairing create`, e insira-o aqui."
+  ],
+  "a91ca694b67cb093": [
+    "Quando o app se conecta a um computador pelo ",
+    ["product"],
+    ", ele envia à equipe do YHcode quanto tempo cada etapa levou, o tipo de erro, um ID desta sessão do app e a versão do app. Os traces nunca incluem suas conversas, prompts ou código."
+  ],
+  "0701bc133c4ca76a": "Quando o app falha ou encontra um erro, ele envia a mensagem de erro, o stack trace, a versão do app e o modelo e a versão do sistema do dispositivo à equipe do YHcode. Cada inicialização também envia os tempos de inicialização. Os relatórios levam um ID aleatório desta instalação.",
+  "1a6db5574d92a450": "O YHcode lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
+  "d83281d31b080451": "Atualize o YHcode para transcrever em um ambiente."
 }

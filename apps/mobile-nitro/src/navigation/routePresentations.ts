@@ -51,7 +51,6 @@ const presentations: Partial<Record<keyof TabStackRoutes | keyof SettingsRoutes,
   ImagePreview: modal,
   VoiceModels: sheet(0.75),
   CloudVoice: sheet(0.75),
-  Legal: modal,
 };
 
 const PUSHED: Options = {};

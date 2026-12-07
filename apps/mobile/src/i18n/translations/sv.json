@@ -311,11 +311,6 @@
   "061db4286660c980": "Den här enheten är offline",
   "0625920ba828a476": "Läs in fler svar",
   "06377b5d61f6e8ce": "Skrivbord",
-  "063bcb497a48e505": [
-    "Skapa en parkopplingskod på ",
-    ["environment"],
-    ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
-  ],
   "0645eef229b535b3": "Inget tal upptäcktes. Prata igen och försök diktera igen.",
   "064952735a6b1186": "Mellanrum",
   "064af21492c230de": "Det gick inte att skicka ditt svar. Försök igen.",
@@ -483,7 +478,6 @@
   "0af77ef88b402e86": ["YHcode på ", ["host"], " skickade ett oväntat svar"],
   "0b013f8eee27ce52": "Videon är inte tillgänglig",
   "0b03bc2c5d351a8e": "Ändrade filer",
-  "0b069aa27d11360d": "Försök igen",
   "0b1a5063ffd91314": "Värden, kommaseparerade",
   "0b2a63f4f56a2294": "Git-status är inte tillgänglig.",
   "0b303b3ba7026e1f": "Filer",
@@ -546,11 +540,6 @@
   "0be5e0749250664d": "agentmedförfattare",
   "0bfb32fa43486ac7": "Dölj ändrade filer",
   "0bfeccb3889fefd7": "Kommentar",
-  "0c081aa150cccda2": [
-    "Uppdateringen till t3@",
-    ["version"],
-    " avslutades innan servern godkände omstarten."
-  ],
   "0c09a0edd1762e4d": "Inte rapporterat",
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0c2ec130fcde3ee4": [["host"], " skickade en inkompatibel serverkonfiguration."],
@@ -835,7 +824,6 @@
     ]
   ],
   "128f0ff976464016": "är inte lika med",
-  "129754340233135d": "Uppdatera miljöns T3 Code-server för att bläddra bland ärenden.",
   "129a5cce3c991555": "Ingen aktivitet matchar de här filtren.",
   "12a912f709be37d3": "Den väntande uppgiften kunde inte tas bort.",
   "12d14d309624aefd": "Mappen finns inte än. Kloningen skapar den.",
@@ -1268,7 +1256,6 @@
   "1c044052eb832c83": ["Logga in på ", ["product"], " för att ansluta den här miljön."],
   "1c0a01f61338cfd9": "Den här datorn har inga länkade datorer. Länka en i Inställningar på datorn eller webben.",
   "1c1929d5704758d3": "Länkade miljöer",
-  "1c3550ca6f3e631a": "Agenter rapporterar även problem med T3 Code som de själva stöter på.",
   "1c4e9b198e796a3b": "Lista",
   "1c536540feb64924": "Uppdatera köat meddelande",
   "1c58480c6ab4f8f5": [
@@ -1531,7 +1518,6 @@
   "200b118f02777c45": "Lägg till",
   "201d23b39a70d0df": "Återuppta",
   "20213954e49c6e9a": "En medarbetare med Endast läsa kan följa delade trådar och inget körs på den här datorn. Läsa och forka och alla högre nivåer låter hen få agenter att köra här som din användare. De nivåerna är skyddsräcken för kollegor du litar på, inte ett skydd mot någon med onda avsikter.",
-  "202218c66cf95127": "Skickat av T3 Code",
   "20250d0e7af62c46": "De loggas ut direkt, förlorar alla trådar du har delat med dem och deras oanvända länkar slutar fungera.",
   "202963f8f7fc9a31": "Granskningen läses in så snart miljön är klar.",
   "2038a9d827f53f5e": "Du kan läsa den tidigare guiden, eller skriva om den för de senaste ändringarna.",
@@ -1878,12 +1864,6 @@
     ]
   ],
   "26424b49761bacf4": "transkriberingsmodell",
-  "264a434905bff2fe": [
-    ["device"],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på varje dator."
-  ],
   "2658f051a485969e": [
     [
       "count",
@@ -3661,7 +3641,6 @@
   "49c4cd88ca4d260a": "Ingen aktivitet i det här fönstret.",
   "49c9b8a07b7e7cf2": ["Dölj anslutningsdetaljer för ", ["title"]],
   "49cdbde045bf626b": ["Tryck för att ansluta i ", ["app"]],
-  "49cdf81a7cacba8c": "Juridiskt",
   "49d1fea9aeb4b81f": "Lokal mapp",
   "49d64133cd934a93": "Kostnad per dag",
   "49e19ccac406b144": "dator",
@@ -3801,7 +3780,6 @@
   "4c968027a95196eb": "Guidealternativ",
   "4ca0309557e3e88e": ["En gång, ", ["date"], " kl. ", ["time"]],
   "4ca6604763ab9ec4": "Tilldelad",
-  "4caaafb5bd6e5556": "Juridiskt",
   "4cbc877d12a5a1c1": "Det ej skickade meddelandet kunde inte återställas.",
   "4cc505ac3795d0e4": "Inte nåbar",
   "4ccecb030c5ec9d5": [
@@ -3897,7 +3875,6 @@
   "4dd0ee6dfdf759be": "Byt modell",
   "4dd1e2dd1d52ded5": "Uppdatera miljöinställningar",
   "4dea9f4f2a3499b3": "pull requests",
-  "4dff75c6cde64b6e": "T3 Code, trådar",
   "4e00c150291d7944": "Ladda upp filer till förhandsvisningswebbläsaren",
   "4e0710d19dfc2e7e": "Skicka den här rapporten till T3-teamet?",
   "4e224d52b9ff3685": "Arbetsyta",
@@ -4165,10 +4142,6 @@
   ],
   "53f8c86c48b6c357": "Citat från assistenten",
   "53fefcb6e5f1ac2f": "Den har inte svarat på Stoppa. Tvångsstopp avslutar omgången och dödar agentens processer, om inte andra arbetande trådar delar dem.",
-  "54088d2b7b56b87b": [
-    ["free"],
-    " kvar där T3 Code sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
-  ],
   "5409427d66947407": "Redigera beskrivning",
   "542dfedb71a8bb8d": "Arbetsytan är tom.",
   "542ece2a99201145": "Välj en diff-rad eller ett intervall först.",
@@ -4347,7 +4320,6 @@
   "58bba35acd5e6ed1": ["Bildtypen för ”", ["name"], "” stöds inte."],
   "58ca2fa0558f5710": "Klar",
   "58d242340f308726": "Bläddra bland värdens filer, söka i arbetsytor och granska lokala ändringar.",
-  "58df920ec2681250": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till T3 Code-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
   "58e23a6b8c7566f8": "Filtrera granskningsfiler",
   "58e26374ba52ebca": [["provider"], "-konfigurationsmapp"],
   "58eb132e69179c66": "Anslut miljön igen för att läsa in granskningen.",
@@ -4464,7 +4436,6 @@
   ],
   "5b31351313f09d8a": ["Jämn takt: ", ["evenPace"], " % kvar vid det här laget"],
   "5b391681a87cebb2": "åtkomst",
-  "5b447cf6a1f6c98e": "Stäng det juridiska dokumentet",
   "5b477f9fe68cfe61": ["Sparad för ", ["hosts"], "."],
   "5b5ace0d962333ba": "Granskar cachade data…",
   "5b5b588ee3da3387": "Avbryt anpassad snooze",
@@ -5412,19 +5383,6 @@
   ],
   "6d63f6013a39f986": "Pågående agentaktivitet",
   "6d74eb6c2c8956ee": "Fäst TLS (PQC)",
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " enhet"],
-        "other": [["count"], " enheter"]
-      }
-    ],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på varje dator."
-  ],
   "6da54246fead0e8f": [
     [
       "attachments",
@@ -5566,7 +5524,6 @@
   "6f84ddbca3a40eed": "Kopiera diagnostik",
   "6f8e69a7f5021c9c": "Välj en pull request",
   "6f9212ed860d178f": "Klar",
-  "6f99299bcc321604": "Den här miljöns T3-server väljer versioner av enhetsverktygen för sig själv och sina SSH-värdar. Uppdatera den servern för att få nyare verktygsversioner; att bara uppdatera webbläsaren eller mobilappen uppdaterar inte en fjärrserver.",
   "6f9afd26b0a99540": "Välj dator…",
   "6fc1033f8bf7f4ed": "Intervall",
   "6fd2a4b4beb6fdc4": "Uppgiften är aktiverad",
@@ -5733,7 +5690,6 @@
   "7331944dae58b32c": "dölj verktygsanrop",
   "7348d094f5e809cd": ["Öppna en länk från ", ["server"], "?"],
   "734a300760368b8c": ["Den här webbläsaren kan inte avkoda enhetens ", ["codec"], "-ström."],
-  "73672a131f583005": "juridiskt",
   "73697a9ce78c8797": "Källmiljön är inte ansluten.",
   "736e4e2ee18a6b47": ["Committa, pusha och skapa ", ["shortLabel"]],
   "737d3906ffff5cc6": "Kunde inte byta ut reläets DPoP-åtkomsttoken:",
@@ -6383,7 +6339,6 @@
   "7e7a4e7ffc8d6526": "Diffen är för stor för att visas. Tryck för att läsa in den.",
   "7e836a88206ce352": "Gren",
   "7ea4418c69b344ce": "Alternativ",
-  "7ea577074766295f": "Öppna i webbläsaren",
   "7eaa841d81fefcf1": "Stoppa inspelningen av förhandsvisningswebbläsaren",
   "7eb1224f0e21c438": "Inloggningen slutfördes inte",
   "7eb7d22f232d5a47": ["Dölj ", ["item"]],
@@ -6747,7 +6702,6 @@
   ],
   "851e344cd1d660bb": "Inaktivera radbrytning",
   "852568b9d5341ccc": "Dubbeltryck för att dölja meddelandet.",
-  "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i T3-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "85308c9317c0d751": "Ingen beskrivning angiven.",
   "8548f1e331cf7d33": [
     "Du kan inte längre skicka radkommentarer på den här ",
@@ -7001,7 +6955,6 @@
   "8a7a1bd1c71a8b0c": "Godkända",
   "8a8c007a40e085a1": "Sammanfattning krävs för att begära ändringar…",
   "8a8ff278f0e01f14": "Uppdatera molnmiljöer",
-  "8aa3e3ac3bbc5255": "Uppdatera T3 Code för att transkribera i en miljö.",
   "8aa55921887920b0": ["Startar vid ", ["triggers"]],
   "8ab0b82371b72126": "Välj en sida i sidofältet.",
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
@@ -7477,11 +7430,6 @@
   "8ff45796457632f4": ["Tråd ", ["id"]],
   "90005ecaf617a07c": "Köades först och flyttades sedan upp för att styra om den aktiva omgången",
   "900d7be28ea35e56": [["name"], " är gäst. En ny länk avslutar gästens åtkomst."],
-  "90164b8a5bf68c9f": [
-    "Kunde inte bekräfta att servern startade igen på t3@",
-    ["version"],
-    ". Anslut igen för att kontrollera resultatet av uppdateringen."
-  ],
   "901b600a8745a9c2": [
     [
       "count",
@@ -7510,7 +7458,6 @@
   "90f531e74be9f1ea": ["Vad ska vi bygga i ", ["project"], "?"],
   "9102cb0042528fe0": "Körläge",
   "911cf331aff7a987": "Redigera etiketter",
-  "911df238f32f635f": "Öppna juridiska dokument i extern webbläsare",
   "912e399e7987bff4": "Du har nått gränsen för profiler. Ta bort en profil eller importera till en befintlig.",
   "912fa18b4e5bb780": "Markera som ej klar",
   "9136892ded43caed": "Det gick inte att aktivera publicering av agentaktivitet.",
@@ -7689,7 +7636,6 @@
   ],
   "94943e6de779f985": "Det gick inte att forka tråden",
   "94a3b12ed12fc440": "Tråden kunde inte snoozas.",
-  "94a4108f41bb9fa7": ["Uppdateringen till t3@", ["version"], " återställdes."],
   "94a98eaedcb11fe4": "Servern kunde inte förbereda det.",
   "94aec532dda0da44": "Granskaren kunde inte visas",
   "94b8ad6efba40687": "Agent:",
@@ -8652,7 +8598,6 @@
   "a39913dc5792060e": "Dokument",
   "a39bd5adbd093b60": "Behöver dig",
   "a39d28427152ff07": "Den här Device Hub tillhandahåller inga fasta skärmflöden för Duo.",
-  "a39fc2719a7760d6": ["Uppdateringen till t3@", ["version"], " genomfördes."],
   "a3a757da09429992": "Bakgrundsarbete",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
   "a3bf51268bc1a6eb": "Konversationshistorik",
@@ -9224,10 +9169,6 @@
   "aef62d5995a9efb9": "Kunde inte länka relämiljön.",
   "af202eef507795c9": "Misslyckad",
   "af303641e397a79c": "Inaktivera aviseringar",
-  "af5b12bdf2165f3d": [
-    ["environment"],
-    " kör en version av T3 Code som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
-  ],
   "af67486ef9577b7b": "Uppgiften kördes tidigare mer än en gång per minut. För att spara krävs ett intervall på minst 1 minut.",
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
   "af8f2a96e9672196": [["error"], " Spara ZIP-filen för att öppna den i en annan app."],
@@ -9298,7 +9239,6 @@
   "b0dca0cc483e966f": "Enhetsströmmen har inte hittat några nätverkskandidater än. Försöker igen…",
   "b0de4bd3441de464": "Granskning",
   "b0e384c4d238a8ab": "Inställningar för modell och resonerande",
-  "b0e78051d0f50f7d": ["Uppdateringen till t3@", ["version"], " misslyckades."],
   "b0eddf61344bdb0f": ["A+ ", ["size"], " pt"],
   "b0ee53f27b5d15c8": ["Ny tråd på ", ["branch"]],
   "b0ef7fe4b1bf4c1d": "Tråden öppnas när anslutningen är klar.",
@@ -9699,7 +9639,6 @@
   ],
   "b8434f1fce7a0d70": "Markera som olöst",
   "b85b2b5b53c9a874": "En annan miljö svarade",
-  "b8621dc367f22530": "T3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "b86eb469cfb03009": [
     [
       "count",
@@ -9798,16 +9737,10 @@
   "bb2de4c542ba09b3": "Tråden har tagits bort eller är inte längre tillgänglig.",
   "bb39394924cd6ba0": "Kunde inte läsa in arbetet. Tryck för att försöka igen.",
   "bb3c61bf49621ec6": "Exporterad för T3 Code",
-  "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
   "bb45f1f3e73b1a88": "Blandat",
   "bb48cde32e9806cb": "Stäng granskaren",
   "bb53479ab88146fa": "Kunde inte ändra visningsytan",
   "bb53c53d1ef3df5f": "Avbryta den här körningen?",
-  "bb54c41bcdcd711b": [
-    "Öppna Inställningar > Delning och åtkomst på ",
-    ["host"],
-    " eller kör `t3 connect status`."
-  ],
   "bb5a5ea74c0d66a4": "Snabb och Ultrasnabb är inte tillgängliga med den här ChatGPT-anslutningen. Använd en befintlig Codex CLI-inloggning för de hastighetsalternativ ditt konto stöder.",
   "bb65b41e1b95fb8b": "Direkt",
   "bb794d9162d42d48": "Iris",
@@ -10385,7 +10318,6 @@
   "c697fb7652f28276": "Inga matchande ärenden eller ändringsbegäranden",
   "c6a62a801b7b9054": "Pusha till standardgrenen?",
   "c6b68b5251170cac": "Medan agenten körs",
-  "c6b699978e3dfc11": "Kunde inte läsa in de juridiska dokumenten",
   "c6ccd6adb1eecab8": "Sparad. Ange en ny token för att ersätta den",
   "c6cd87704b0dea55": ["inga kända priser · ", ["tokens"], " tokens"],
   "c6cf90f7bf8cd51f": "Worktree-submoduler",
@@ -10468,19 +10400,6 @@
         "other": ["Försökte lämna över till ", ["count"], " worktrees"]
       }
     ]
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " enhet"],
-        "other": [["count"], " enheter"]
-      }
-    ],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på den datorn."
   ],
   "c8bd209b000fc81d": [
     [
@@ -11183,7 +11102,6 @@
   "d64bcf904bf52374": [["location"], " finns inte i den inlästa diffen."],
   "d65b72af52d06bad": "Målet blockerat",
   "d65c9ce2327b587d": ["Avbryt inloggning i ", ["provider"]],
-  "d6707b91ee1c9dbe": "villkor",
   "d68199399de71451": "Lista schemalagda uppgifter",
   "d68415f421614d0b": ["Kunde inte länka: ", ["failure"]],
   "d69220a359d235f6": "Visa diagram",
@@ -11592,12 +11510,6 @@
   "dc00611d101531f3": "Flytta upp och Flytta ned ändrar ordning inom avsnittet. Andra åtgärder flyttar mellan avsnitt.",
   "dc07aa37cbf0c321": "Projektgruppering",
   "dc0e44a1bcde38ca": ["Sökte efter filer ", ["glob"]],
-  "dc169b011b0738a6": [
-    ["device"],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på den datorn."
-  ],
   "dc16fc958b82f0b8": [
     "Den här anslutningen kan inte ändra inställningar på ",
     {
@@ -11927,7 +11839,6 @@
   "dfcdf2554f728dcb": "Vad du kan prova",
   "dfcfe85561376db5": "Vissa miljöer uppdaterades",
   "dfe4a75c3fdd310a": "Aviseringar nekades för den här appen. Öppna Inställningar för att aktivera dem.",
-  "dfeb121b3d5b58c6": ["Uppdatera T3 Code på ", ["environment"]],
   "dfee3fb99d0ae924": "Skapa en",
   "dffc5fdf9ef947ab": "Senaste 7 dagarna",
   "dffcdfb797dc8a95": ["Alternativ för ", ["name"]],
@@ -12065,7 +11976,6 @@
     ]
   ],
   "e2b5f170e6809236": [["guestName"], " är gäst"],
-  "e2b627ac127b8f23": ["Servern returnerade status ", ["status"], "."],
   "e2c145d54ad3df58": "Ta bort agentmedförfattare vid merge",
   "e2dd1df33d37f171": "Användningsgränsen för ChatGPT har nåtts",
   "e2fb20ffcf133b45": "Ändrade filer",
@@ -12128,7 +12038,6 @@
   "e4069c27c3532b77": "Kontrollerna körs",
   "e414418592c89ec9": "Lämna submoduler tomma för ett konfigurationsskript.",
   "e415d3fa370ee1ca": "Öppna i webbläsaren",
-  "e41992e7a0c790d7": ["Kunde inte läsa in ", ["document"]],
   "e42976095384db57": [["label"], ", ", ["summary"]],
   "e43699e47fa07e86": [
     [
@@ -12352,11 +12261,6 @@
   "e97081b544864b59": "Committa",
   "e97a2d246812a23c": "Bilden är inte tillgänglig",
   "e98b74aba820f414": "Gruppera efter repo",
-  "e98d7b1583b5057c": [
-    "När appen ansluter till en dator via ",
-    ["product"],
-    " skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till T3 Code-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod."
-  ],
   "e99e4f88c2647948": "Skicka eller avvisa väntande gästmeddelanden i tråden innan du skapar en ny länk.",
   "e9a32d3bc6c4b17d": "Under takten",
   "e9ad5923798dfaa4": "Dölj filnavigatorn",
@@ -12743,7 +12647,6 @@
   "f138564b2bda6c10": "Väntar",
   "f162c234def3ab67": "Provades i den här ordningen. Lägg till en väg genom att parkoppla miljön igen med en länk från ett annat nätverk.",
   "f164c9289b344ca4": ["på ", ["label"]],
-  "f1717c61ed32a017": "Sidan kunde inte läsas in.",
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "f1a5c9265c6696b0": "Avböjt kommando",
   "f1a84eb2e1519fa6": [
@@ -12898,13 +12801,6 @@
   ],
   "f3c2b23c360a24a1": "En betydligt högre API-gräns än en personlig token eller CLI-inloggning.",
   "f3cd1ab45268f350": "läs- och skrivåtkomst till pull requests och innehåll",
-  "f3e316ff9ac84c8f": [
-    "Eller kör `t3 auth connect-device approve ",
-    ["code"],
-    "` på ",
-    ["host"],
-    "."
-  ],
   "f3ea92a83471df49": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "f3eaa973466fdb02": ["Öppna ", ["app"]],
   "f40361cc4c7c3dbf": "Tillåt och visa inloggningslänken",
@@ -13045,11 +12941,6 @@
   ],
   "f6cda4f7a8ff1ba6": "Dölj testfiler",
   "f6d06308dde2a062": "Kopiera",
-  "f6dd82054d2c8b75": [
-    "När du stoppar skickar ",
-    ["environment"],
-    " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. T3 begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."
-  ],
   "f6edcb17e2af24fe": "Ditt namn",
   "f6ee86dff72ea9ff": "Leverantör",
   "f6f26af74f5e9ec3": ["Återkallad av ", ["by"], ": ", ["reason"]],
@@ -13366,7 +13257,6 @@
   "fcaa80e9ecc2d988": "okänd författare",
   "fcac476519a8afec": "återkoppling från agenter",
   "fcac5dbd74aa519c": "Kvoten för tal på enheten har nåtts. Låt enheten vila eller ladda den och försök sedan igen.",
-  "fcb54082db0cc3b1": "integritet",
   "fcbb0fb807f28ffe": "Visa leverantörskonto",
   "fcbef7fd17c01bd5": "Enhetsalternativ",
   "fcd156036dc2d6e9": "Det gick inte att byta arbetsyta.",
@@ -13576,5 +13466,102 @@
     ]
   ],
   "fff1c3d17603f394": "Leverantören accepterar ett granskar-id men kan inte lista kandidater.",
-  "fffee9da1a1944db": "Enhetsinställningen sparades. Uppdatera äldre miljöservrar för att tillämpa inställningen där."
+  "fffee9da1a1944db": "Enhetsinställningen sparades. Uppdatera äldre miljöservrar för att tillämpa inställningen där.",
+  "6b39774da643aa8b": ["Uppdatera YHcode på ", ["environment"]],
+  "6072be55c79f7c3e": [
+    ["environment"],
+    " kör en version av YHcode som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
+  ],
+  "9a92e2ef722fb0b6": [
+    ["device"],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i YHcode på den datorn."
+  ],
+  "6f2733b18acdb6f0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " enhet"],
+        "other": [["count"], " enheter"]
+      }
+    ],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i YHcode på den datorn."
+  ],
+  "c8159f36a28c052d": [
+    ["free"],
+    " kvar där YHcode sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+  ],
+  "e1b02343a75f199d": "Uppdatera miljöns YHcode-server för att bläddra bland ärenden.",
+  "28743da53a7e3c35": "Agenter rapporterar även problem med YHcode som de själva stöter på.",
+  "003398b1408f56eb": "På en Mac klonas nya worktrees från en utcheckning som cachas i YHcode-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
+  "58f076f4d787edee": "Skickat av YHcode",
+  "f46c9139888c875f": [
+    "Öppna Inställningar > Delning och åtkomst på ",
+    ["host"],
+    " eller kör `yhcode connect status`."
+  ],
+  "79b4b4503218e394": [
+    "Eller kör `yhcode auth connect-device approve ",
+    ["code"],
+    "` på ",
+    ["host"],
+    "."
+  ],
+  "248a4d240512d167": "Den här miljöns YHcode-server väljer versioner av enhetsverktygen för sig själv och sina SSH-värdar. Uppdatera den servern för att få nyare verktygsversioner; att bara uppdatera webbläsaren eller mobilappen uppdaterar inte en fjärrserver.",
+  "fb2f32fa4eaf583b": [
+    "Kunde inte bekräfta att servern startade igen på yhcode@",
+    ["version"],
+    ". Anslut igen för att kontrollera resultatet av uppdateringen."
+  ],
+  "e42494c997fb1dd3": [
+    "Uppdateringen till yhcode@",
+    ["version"],
+    " avslutades innan servern godkände omstarten."
+  ],
+  "3d9ec7eae1f627b0": ["Uppdateringen till yhcode@", ["version"], " genomfördes."],
+  "1a1d174f0003236c": ["Uppdateringen till yhcode@", ["version"], " återställdes."],
+  "df0dd6887608d4e1": ["Uppdateringen till yhcode@", ["version"], " misslyckades."],
+  "761b897b203780fe": [
+    "När du stoppar skickar ",
+    ["environment"],
+    " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. YHcode begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."
+  ],
+  "1e13c4d011b33799": "YHcode, trådar",
+  "0773ce5e5187d084": "Hjälper YHcode-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om YHcode > Diagnostik.",
+  "ad5f64648bd0e390": [
+    ["device"],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i YHcode på varje dator."
+  ],
+  "f56f49de6160ca00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " enhet"],
+        "other": [["count"], " enheter"]
+      }
+    ],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i YHcode på varje dator."
+  ],
+  "0ac86bdb2f9af95f": [
+    "Skapa en parkopplingskod på ",
+    ["environment"],
+    ", i dess Inställningar → Delning och åtkomst eller med `yhcode auth pairing create`, och ange den här."
+  ],
+  "a91ca694b67cb093": [
+    "När appen ansluter till en dator via ",
+    ["product"],
+    " skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till YHcode-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod."
+  ],
+  "0701bc133c4ca76a": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till YHcode-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
+  "1a6db5574d92a450": "YHcode läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
+  "d83281d31b080451": "Uppdatera YHcode för att transkribera i en miljö."
 }

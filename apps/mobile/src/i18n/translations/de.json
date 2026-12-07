@@ -311,11 +311,6 @@
   "061db4286660c980": "Dieses Gerät ist offline",
   "0625920ba828a476": "Weitere Antworten laden",
   "06377b5d61f6e8ce": "Desktop",
-  "063bcb497a48e505": [
-    "Erstelle auf ",
-    ["environment"],
-    " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
-  ],
   "0645eef229b535b3": "Es wurde keine Sprache erkannt. Sprich erneut und wiederhole das Diktieren.",
   "064952735a6b1186": "Abstand",
   "064af21492c230de": "Deine Antwort konnte nicht gesendet werden. Versuche es erneut.",
@@ -483,7 +478,6 @@
   "0af77ef88b402e86": ["YHcode auf ", ["host"], " hat eine unerwartete Antwort gesendet"],
   "0b013f8eee27ce52": "Video nicht verfügbar",
   "0b03bc2c5d351a8e": "Geänderte Dateien",
-  "0b069aa27d11360d": "Erneut versuchen",
   "0b1a5063ffd91314": "Werte, durch Kommas getrennt",
   "0b2a63f4f56a2294": "Git-Status ist nicht verfügbar.",
   "0b303b3ba7026e1f": "Dateien",
@@ -549,11 +543,6 @@
   "0be5e0749250664d": "agenten-credits",
   "0bfb32fa43486ac7": "Geänderte Dateien ausblenden",
   "0bfeccb3889fefd7": "Kommentieren",
-  "0c081aa150cccda2": [
-    "Das Update auf t3@",
-    ["version"],
-    " wurde beendet, bevor der Server den Neustart angenommen hat."
-  ],
   "0c09a0edd1762e4d": "Nicht gemeldet",
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0c2ec130fcde3ee4": [["host"], " hat eine inkompatible Serverkonfiguration gesendet."],
@@ -841,7 +830,6 @@
     ]
   ],
   "128f0ff976464016": "ist ungleich",
-  "129754340233135d": "Aktualisiere den T3-Code-Server der Umgebung, um Issues zu durchsuchen.",
   "129a5cce3c991555": "Keine Aktivität entspricht diesen Filtern.",
   "12a912f709be37d3": "Die ausstehende Aufgabe konnte nicht entfernt werden.",
   "12d14d309624aefd": "Dieser Ordner existiert noch nicht. Beim Klonen wird er erstellt.",
@@ -1272,7 +1260,6 @@
   "1c044052eb832c83": ["Melde dich bei ", ["product"], " an, um diese Umgebung zu verbinden."],
   "1c0a01f61338cfd9": "Dieser Rechner hat keine verknüpften Rechner. Verknüpfe einen in den Einstellungen der Desktop- oder Web-App.",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
-  "1c3550ca6f3e631a": "Agenten melden auch selbstständig Probleme mit T3 Code, auf die sie stoßen.",
   "1c4e9b198e796a3b": "Liste",
   "1c536540feb64924": "Nachricht in der Warteschlange aktualisieren",
   "1c58480c6ab4f8f5": [
@@ -1547,7 +1534,6 @@
   "200b118f02777c45": "Hinzufügen",
   "201d23b39a70d0df": "Fortsetzen",
   "20213954e49c6e9a": "Eine mitwirkende Person mit „Nur lesen“ kann geteilte Threads verfolgen, und auf diesem Rechner läuft nichts. Ab „Lesen und forken“ kann sie hier Agenten als dein Benutzer laufen lassen. Diese Stufen sind Leitplanken für Teammitglieder, denen du vertraust, kein Schutz vor jemandem mit bösen Absichten.",
-  "202218c66cf95127": "Von T3 Code gesendet",
   "20250d0e7af62c46": "Sie werden sofort abgemeldet, verlieren jeden Thread, den du mit ihnen geteilt hast, und ihre ungenutzten Links funktionieren nicht mehr.",
   "202963f8f7fc9a31": "Das Review wird geladen, sobald die Umgebung bereit ist.",
   "2038a9d827f53f5e": "Du kannst den vorherigen Leitfaden lesen oder ihn für die neuesten Änderungen neu schreiben.",
@@ -1891,12 +1877,6 @@
     ]
   ],
   "26424b49761bacf4": "transkriptionsmodell",
-  "264a434905bff2fe": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
-  ],
   "2658f051a485969e": [
     [
       "count",
@@ -3718,7 +3698,6 @@
   "49c4cd88ca4d260a": "Keine Aktivität in diesem Zeitraum.",
   "49c9b8a07b7e7cf2": ["Verbindungsdetails für ", ["title"], " ausblenden"],
   "49cdbde045bf626b": ["Tippen, um in ", ["app"], " zu verbinden"],
-  "49cdf81a7cacba8c": "Rechtliches",
   "49d1fea9aeb4b81f": "Lokaler Ordner",
   "49d64133cd934a93": "Kosten pro Tag",
   "49e19ccac406b144": "Rechner",
@@ -3858,7 +3837,6 @@
   "4c968027a95196eb": "Leitfaden-Optionen",
   "4ca0309557e3e88e": ["Einmal, ", ["date"], " um ", ["time"]],
   "4ca6604763ab9ec4": "Zugewiesene Person",
-  "4caaafb5bd6e5556": "Rechtliches",
   "4cbc877d12a5a1c1": "Die nicht gesendete Nachricht konnte nicht wiederhergestellt werden.",
   "4cc505ac3795d0e4": "Nicht erreichbar",
   "4ccecb030c5ec9d5": [
@@ -3950,7 +3928,6 @@
   "4dd0ee6dfdf759be": "Modell wechseln",
   "4dd1e2dd1d52ded5": "Umgebungseinstellungen aktualisieren",
   "4dea9f4f2a3499b3": "pull requests",
-  "4dff75c6cde64b6e": "T3 Code, Threads",
   "4e00c150291d7944": "Dateien in den Vorschaubrowser hochladen",
   "4e0710d19dfc2e7e": "Diesen Bericht an das T3-Team senden?",
   "4e224d52b9ff3685": "Arbeitsbereich",
@@ -4218,11 +4195,6 @@
   ],
   "53f8c86c48b6c357": "Zitat des Assistenten",
   "53fefcb6e5f1ac2f": "Er hat nicht auf Stopp reagiert. Erzwungenes Stoppen beendet die Runde und beendet die Prozesse des Agenten, sofern andere arbeitende Threads sie nicht mitnutzen.",
-  "54088d2b7b56b87b": [
-    "Noch ",
-    ["free"],
-    " frei, wo T3 Code seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
-  ],
   "5409427d66947407": "Beschreibung bearbeiten",
   "542dfedb71a8bb8d": "Der Arbeitsbereich ist leer.",
   "542ece2a99201145": "Wähle zuerst eine Diff-Zeile oder einen Bereich.",
@@ -4401,7 +4373,6 @@
   "58bba35acd5e6ed1": ["Nicht unterstützter Bildtyp für „", ["name"], "“."],
   "58ca2fa0558f5710": "Fertig",
   "58d242340f308726": "Dateien des Hosts durchsuchen, Arbeitsbereiche durchsuchen und lokale Änderungen prüfen.",
-  "58df920ec2681250": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das T3-Code-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
   "58e23a6b8c7566f8": "Review-Dateien filtern",
   "58e26374ba52ebca": [["provider"], "-Konfigurationsordner"],
   "58eb132e69179c66": "Verbinde die Umgebung erneut, um das Review zu laden.",
@@ -4521,7 +4492,6 @@
   ],
   "5b31351313f09d8a": ["Gleichmäßiges Tempo: jetzt ", ["evenPace"], " % übrig"],
   "5b391681a87cebb2": "zugriff",
-  "5b447cf6a1f6c98e": "Rechtsdokument schließen",
   "5b477f9fe68cfe61": ["Gespeichert für ", ["hosts"], "."],
   "5b5ace0d962333ba": "Zwischengespeicherte Daten werden untersucht…",
   "5b5b588ee3da3387": "Benutzerdefiniertes Zurückstellen abbrechen",
@@ -5479,19 +5449,6 @@
   ],
   "6d63f6013a39f986": "Laufende Agentenaktivität",
   "6d74eb6c2c8956ee": "Angepinntes TLS (PQC)",
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
-  ],
   "6da54246fead0e8f": [
     [
       "attachments",
@@ -5633,7 +5590,6 @@
   "6f84ddbca3a40eed": "Diagnosedaten kopieren",
   "6f8e69a7f5021c9c": "Pull Request auswählen",
   "6f9212ed860d178f": "Fertig",
-  "6f99299bcc321604": "Der T3-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
   "6f9afd26b0a99540": "Rechner wählen…",
   "6fc1033f8bf7f4ed": "Intervall",
   "6fd2a4b4beb6fdc4": "Aufgabe aktiviert",
@@ -5804,7 +5760,6 @@
     ["codec"],
     "-Stream dieses Geräts nicht decodieren."
   ],
-  "73672a131f583005": "rechtliches",
   "73697a9ce78c8797": "Die Quellumgebung ist nicht verbunden.",
   "736e4e2ee18a6b47": ["Committen, pushen & ", ["shortLabel"], " erstellen"],
   "737d3906ffff5cc6": "Das DPoP-Zugriffstoken des Relays konnte nicht ausgetauscht werden:",
@@ -6458,7 +6413,6 @@
   "7e7a4e7ffc8d6526": "Diff zu groß zum Anzeigen. Tippe, um ihn zu laden.",
   "7e836a88206ce352": "Branch",
   "7ea4418c69b344ce": "Optionen",
-  "7ea577074766295f": "Im Browser öffnen",
   "7eaa841d81fefcf1": "Aufnahme des Vorschaubrowsers stoppen",
   "7eb1224f0e21c438": "Die Anmeldung wurde nicht abgeschlossen",
   "7eb7d22f232d5a47": [["item"], " ausblenden"],
@@ -6821,7 +6775,6 @@
   ],
   "851e344cd1d660bb": "Zeilenumbruch deaktivieren",
   "852568b9d5341ccc": "Doppeltippen, um die Nachricht auszublenden.",
-  "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "85308c9317c0d751": "Keine Beschreibung angegeben.",
   "8548f1e331cf7d33": [
     [
@@ -7071,7 +7024,6 @@
   "8a7a1bd1c71a8b0c": "Genehmigt",
   "8a8c007a40e085a1": "Zum Anfordern von Änderungen ist eine Zusammenfassung nötig…",
   "8a8ff278f0e01f14": "Cloud-Umgebungen aktualisieren",
-  "8aa3e3ac3bbc5255": "Aktualisiere T3 Code, um in einer Umgebung zu transkribieren.",
   "8aa55921887920b0": ["Startet bei ", ["triggers"]],
   "8ab0b82371b72126": "Wähle eine Seite aus der Seitenleiste.",
   "8abbb805af80b2a5": "Die Kopplungsdaten sind ungültig.",
@@ -7544,11 +7496,6 @@
   "8ff45796457632f4": ["Thread ", ["id"]],
   "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
   "900d7be28ea35e56": [["name"], " ist Gast. Ein neuer Link beendet den Zugriff."],
-  "90164b8a5bf68c9f": [
-    "Es konnte nicht bestätigt werden, dass der Server mit t3@",
-    ["version"],
-    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
-  ],
   "901b600a8745a9c2": [
     [
       "count",
@@ -7577,7 +7524,6 @@
   "90f531e74be9f1ea": ["Was sollen wir in ", ["project"], " bauen?"],
   "9102cb0042528fe0": "Laufzeit",
   "911cf331aff7a987": "Labels bearbeiten",
-  "911df238f32f635f": "Rechtsdokumente im externen Browser öffnen",
   "912e399e7987bff4": "Du hast das Profillimit erreicht. Lösche ein Profil oder importiere in ein bestehendes.",
   "912fa18b4e5bb780": "Erledigt aufheben",
   "9136892ded43caed": "Die Veröffentlichung der Agentenaktivität konnte nicht aktiviert werden.",
@@ -7752,7 +7698,6 @@
   ],
   "94943e6de779f985": "Der Thread konnte nicht geforkt werden",
   "94a3b12ed12fc440": "Der Thread konnte nicht zurückgestellt werden.",
-  "94a4108f41bb9fa7": ["Das Update auf t3@", ["version"], " wurde zurückgerollt."],
   "94a98eaedcb11fe4": "Der Server konnte es nicht vorbereiten.",
   "94aec532dda0da44": "Der Inspektor konnte nicht angezeigt werden",
   "94b8ad6efba40687": "Agent:",
@@ -8713,7 +8658,6 @@
   "a39913dc5792060e": "Dokument",
   "a39bd5adbd093b60": "Braucht dich",
   "a39d28427152ff07": "Dieser Device Hub stellt keine festen Duo-Display-Feeds bereit.",
-  "a39fc2719a7760d6": ["Das Update auf t3@", ["version"], " wurde übernommen."],
   "a3a757da09429992": "Hintergrundarbeit",
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
   "a3bf51268bc1a6eb": "Gesprächsverlauf",
@@ -9316,11 +9260,6 @@
   "aef62d5995a9efb9": "Die Relay-Umgebung konnte nicht verknüpft werden.",
   "af202eef507795c9": "Fehlgeschlagen",
   "af303641e397a79c": "Benachrichtigungen deaktivieren",
-  "af5b12bdf2165f3d": [
-    "Auf ",
-    ["environment"],
-    " läuft eine T3-Code-Version, die ihre localhost-Seiten nicht auf diesem Gerät öffnen kann. Aktualisiere sie dort und versuche es dann erneut."
-  ],
   "af67486ef9577b7b": "Diese Aufgabe lief bisher mehr als einmal pro Minute. Zum Speichern ist ein Intervall von mindestens 1 Minute nötig.",
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
   "af8f2a96e9672196": [
@@ -9394,7 +9333,6 @@
   "b0dca0cc483e966f": "Der Gerätestream hat noch keine Netzwerkkandidaten gefunden. Neuer Versuch…",
   "b0de4bd3441de464": "Review",
   "b0e384c4d238a8ab": "Modell- und Reasoning-Einstellungen",
-  "b0e78051d0f50f7d": ["Das Update auf t3@", ["version"], " ist fehlgeschlagen."],
   "b0eddf61344bdb0f": ["A+ ", ["size"], " pt"],
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
   "b0ef7fe4b1bf4c1d": "Der Thread wird geöffnet, sobald die Verbindung steht.",
@@ -9796,7 +9734,6 @@
   ],
   "b8434f1fce7a0d70": "Als ungelöst markieren",
   "b85b2b5b53c9a874": "Eine andere Umgebung hat geantwortet",
-  "b8621dc367f22530": "T3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "b86eb469cfb03009": [
     [
       "count",
@@ -9900,16 +9837,10 @@
   "bb2de4c542ba09b3": "Dieser Thread wurde gelöscht oder ist nicht mehr verfügbar.",
   "bb39394924cd6ba0": "Arbeit konnte nicht geladen werden. Tippe, um es erneut zu versuchen.",
   "bb3c61bf49621ec6": "Für T3 Code exportiert",
-  "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "bb45f1f3e73b1a88": "Gemischt",
   "bb48cde32e9806cb": "Inspektor schließen",
   "bb53479ab88146fa": "Der Viewport konnte nicht geändert werden",
   "bb53c53d1ef3df5f": "Diese Ausführung abbrechen?",
-  "bb54c41bcdcd711b": [
-    "Prüfe auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff oder führe `t3 connect status` aus."
-  ],
   "bb5a5ea74c0d66a4": "Fast und Ultrafast sind mit dieser ChatGPT-Verbindung nicht verfügbar. Verwende ein vorhandenes Codex-CLI-Login für die Geschwindigkeitsoptionen, die dein Konto unterstützt.",
   "bb65b41e1b95fb8b": "Direkt",
   "bb794d9162d42d48": "Iris",
@@ -10488,7 +10419,6 @@
   "c697fb7652f28276": "Keine passenden Issues oder Änderungsanfragen",
   "c6a62a801b7b9054": "In den Standard-Branch pushen?",
   "c6b68b5251170cac": "Während der Agent läuft",
-  "c6b699978e3dfc11": "Die rechtlichen Dokumente konnten nicht geladen werden",
   "c6ccd6adb1eecab8": "Gespeichert. Gib ein neues Token ein, um es zu ersetzen",
   "c6cd87704b0dea55": ["keine bekannten Tarife · ", ["tokens"], " Tokens"],
   "c6cf90f7bf8cd51f": "Worktree-Submodule",
@@ -10579,19 +10509,6 @@
         "other": ["Versucht, an ", ["count"], " Worktrees zu übergeben"]
       }
     ]
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
   ],
   "c8bd209b000fc81d": [
     [
@@ -11315,7 +11232,6 @@
   "d64bcf904bf52374": [["location"], " ist nicht im geladenen Diff."],
   "d65b72af52d06bad": "Ziel blockiert",
   "d65c9ce2327b587d": ["Anmeldung bei ", ["provider"], " abbrechen"],
-  "d6707b91ee1c9dbe": "nutzungsbedingungen",
   "d68199399de71451": "Geplante Aufgaben auflisten",
   "d68415f421614d0b": ["Verknüpfen fehlgeschlagen: ", ["failure"]],
   "d69220a359d235f6": "Diagramm anzeigen",
@@ -11731,12 +11647,6 @@
   "dc00611d101531f3": "„Nach oben“ und „Nach unten“ ordnen innerhalb dieses Bereichs neu. Andere Aktionen verschieben zwischen Bereichen.",
   "dc07aa37cbf0c321": "Projektgruppierung",
   "dc0e44a1bcde38ca": ["Dateien ", ["glob"], " gesucht"],
-  "dc169b011b0738a6": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
   "dc16fc958b82f0b8": [
     "Diese Verbindung kann keine Einstellungen auf ",
     {
@@ -12070,7 +11980,6 @@
   "dfcdf2554f728dcb": "Was du versuchen kannst",
   "dfcfe85561376db5": "Einige Umgebungen wurden aktualisiert",
   "dfe4a75c3fdd310a": "Benachrichtigungen wurden für diese App verweigert. Öffne die Einstellungen, um sie zu aktivieren.",
-  "dfeb121b3d5b58c6": ["T3 Code auf ", ["environment"], " aktualisieren"],
   "dfee3fb99d0ae924": "Erstellen",
   "dffc5fdf9ef947ab": "Letzte 7 Tage",
   "dffcdfb797dc8a95": ["Optionen für ", ["name"]],
@@ -12215,7 +12124,6 @@
     ]
   ],
   "e2b5f170e6809236": [["guestName"], " ist Gast"],
-  "e2b627ac127b8f23": ["Der Server hat Status ", ["status"], " zurückgegeben."],
   "e2c145d54ad3df58": "Agenten-Credits beim Mergen entfernen",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
   "e2fb20ffcf133b45": "Geänderte Dateien",
@@ -12278,7 +12186,6 @@
   "e4069c27c3532b77": "Checks laufen",
   "e414418592c89ec9": "Submodule für ein Setup-Skript leer lassen.",
   "e415d3fa370ee1ca": "Im Browser öffnen",
-  "e41992e7a0c790d7": [["document"], " konnte nicht geladen werden"],
   "e42976095384db57": [["label"], ", ", ["summary"]],
   "e43699e47fa07e86": [
     [
@@ -12510,11 +12417,6 @@
   "e97081b544864b59": "Committen",
   "e97a2d246812a23c": "Bild nicht verfügbar",
   "e98b74aba820f414": "Nach Repository gruppieren",
-  "e98d7b1583b5057c": [
-    "Wenn die App über ",
-    ["product"],
-    " eine Verbindung zu einem Computer herstellt, sendet sie dem T3 Code-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
-  ],
   "e99e4f88c2647948": "Sende oder verwirf ausstehende Gastnachrichten im Thread, bevor du einen neuen Link erstellst.",
   "e9a32d3bc6c4b17d": "Unter dem Tempo",
   "e9ad5923798dfaa4": "Datei-Navigator ausblenden",
@@ -12904,7 +12806,6 @@
   "f138564b2bda6c10": "Wartet",
   "f162c234def3ab67": "In dieser Reihenfolge versucht. Füge eine Route hinzu, indem du diese Umgebung erneut mit einem Link aus einem anderen Netzwerk koppelst.",
   "f164c9289b344ca4": ["auf ", ["label"]],
-  "f1717c61ed32a017": "Die Seite konnte nicht geladen werden.",
   "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
   "f1a5c9265c6696b0": "Befehl abgelehnt",
   "f1a84eb2e1519fa6": [
@@ -13059,13 +12960,6 @@
   ],
   "f3c2b23c360a24a1": "Ein deutlich höheres API-Ratenlimit als ein persönliches Token oder ein CLI-Login.",
   "f3cd1ab45268f350": "Lese- und Schreibzugriff auf Pull Requests und Inhalte",
-  "f3e316ff9ac84c8f": [
-    "Oder führe `t3 auth connect-device approve ",
-    ["code"],
-    "` auf ",
-    ["host"],
-    " aus."
-  ],
   "f3ea92a83471df49": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
   "f3eaa973466fdb02": [["app"], " öffnen"],
   "f40361cc4c7c3dbf": "Erlauben und Anmeldelink anzeigen",
@@ -13210,11 +13104,6 @@
   ],
   "f6cda4f7a8ff1ba6": "Testdateien ausblenden",
   "f6d06308dde2a062": "Kopieren",
-  "f6dd82054d2c8b75": [
-    "Wenn du stoppst, sendet ",
-    ["environment"],
-    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. T3 fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
-  ],
   "f6edcb17e2af24fe": "Dein Name",
   "f6ee86dff72ea9ff": "Anbieter",
   "f6f26af74f5e9ec3": ["Zurückgezogen von ", ["by"], ": ", ["reason"]],
@@ -13543,7 +13432,6 @@
   "fcaa80e9ecc2d988": "unbekannter Autor",
   "fcac476519a8afec": "agenten-feedback",
   "fcac5dbd74aa519c": "Kontingent für Spracherkennung auf dem Gerät erreicht. Lass das Gerät ruhen oder lade es auf und versuch es dann erneut.",
-  "fcb54082db0cc3b1": "datenschutz",
   "fcbb0fb807f28ffe": "Anbieterkonto anzeigen",
   "fcbef7fd17c01bd5": "Geräteoptionen",
   "fcd156036dc2d6e9": "Der Arbeitsordner konnte nicht geändert werden.",
@@ -13752,5 +13640,104 @@
     ]
   ],
   "fff1c3d17603f394": "Dieser Anbieter akzeptiert eine Reviewer-ID, kann aber keine Kandidaten auflisten.",
-  "fffee9da1a1944db": "Die Geräteeinstellung wurde gespeichert. Aktualisiere ältere Umgebungsserver, um die Einstellung auch dort anzuwenden."
+  "fffee9da1a1944db": "Die Geräteeinstellung wurde gespeichert. Aktualisiere ältere Umgebungsserver, um die Einstellung auch dort anzuwenden.",
+  "6b39774da643aa8b": ["YHcode auf ", ["environment"], " aktualisieren"],
+  "6072be55c79f7c3e": [
+    "Auf ",
+    ["environment"],
+    " läuft eine YHcode-Version, die ihre localhost-Seiten nicht auf diesem Gerät öffnen kann. Aktualisiere sie dort und versuche es dann erneut."
+  ],
+  "9a92e2ef722fb0b6": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne es in YHcode auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "6f2733b18acdb6f0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne sie in YHcode auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "c8159f36a28c052d": [
+    "Noch ",
+    ["free"],
+    " frei, wo YHcode seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
+  ],
+  "e1b02343a75f199d": "Aktualisiere den YHcode-Server der Umgebung, um Issues zu durchsuchen.",
+  "28743da53a7e3c35": "Agenten melden auch selbstständig Probleme mit YHcode, auf die sie stoßen.",
+  "003398b1408f56eb": "Auf einem Mac neue Worktrees aus einem im YHcode-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
+  "58f076f4d787edee": "Von YHcode gesendet",
+  "f46c9139888c875f": [
+    "Prüfe auf ",
+    ["host"],
+    " Einstellungen > Freigabe & Zugriff oder führe `yhcode connect status` aus."
+  ],
+  "79b4b4503218e394": [
+    "Oder führe `yhcode auth connect-device approve ",
+    ["code"],
+    "` auf ",
+    ["host"],
+    " aus."
+  ],
+  "248a4d240512d167": "Der YHcode-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
+  "fb2f32fa4eaf583b": [
+    "Es konnte nicht bestätigt werden, dass der Server mit yhcode@",
+    ["version"],
+    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
+  ],
+  "e42494c997fb1dd3": [
+    "Das Update auf yhcode@",
+    ["version"],
+    " wurde beendet, bevor der Server den Neustart angenommen hat."
+  ],
+  "3d9ec7eae1f627b0": ["Das Update auf yhcode@", ["version"], " wurde übernommen."],
+  "1a1d174f0003236c": ["Das Update auf yhcode@", ["version"], " wurde zurückgerollt."],
+  "df0dd6887608d4e1": ["Das Update auf yhcode@", ["version"], " ist fehlgeschlagen."],
+  "761b897b203780fe": [
+    "Wenn du stoppst, sendet ",
+    ["environment"],
+    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. YHcode fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
+  ],
+  "1e13c4d011b33799": "YHcode, Threads",
+  "0773ce5e5187d084": "Hilft dem YHcode-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über YHcode > Diagnose ändern.",
+  "ad5f64648bd0e390": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne es in YHcode auf jedem Computer unter Einstellungen → Zugriff."
+  ],
+  "f56f49de6160ca00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne sie in YHcode auf jedem Computer unter Einstellungen → Zugriff."
+  ],
+  "0ac86bdb2f9af95f": [
+    "Erstelle auf ",
+    ["environment"],
+    " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `yhcode auth pairing create`, und gib ihn hier ein."
+  ],
+  "a91ca694b67cb093": [
+    "Wenn die App über ",
+    ["product"],
+    " eine Verbindung zu einem Computer herstellt, sendet sie dem YHcode-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
+  ],
+  "0701bc133c4ca76a": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das YHcode-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
+  "1a6db5574d92a450": "YHcode liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "d83281d31b080451": "Aktualisiere YHcode, um in einer Umgebung zu transkribieren."
 }

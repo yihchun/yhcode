@@ -1,6 +1,5 @@
 {
   "0cf6f82dc50aaae5": "YHcode kunde inte starta",
-  "eb7a98801da6a8d7": "Den här T3-hemkatalogen är inte tillgänglig",
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
   "be924a534cb8ecc5": [
     "Version ",
@@ -43,39 +42,6 @@
   "a180a8504f59e69d": "YHcode använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "a02d9141cfb944e9": "Faller tillbaka på Windows-backend så att YHcode kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
-  "e89a2c6392dfdd2f": "En annan YHcode-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `yhcode` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens T3-hemkatalog till varje kommando. Öppna sedan YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
-  "c87203bd4e562b25": [
-    "YHcodes bakgrundstjänst använder den här T3-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här T3-hemkatalogen, och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "08ee1415747ed74e": [
-    "YHcodes bakgrundstjänst använder den här T3-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här T3-hemkatalogen, och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "76823034605e721d": [
-    "En annan YHcode-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Om en YHcode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "53aea8342964f2ac": [
-    "En annan YHcode-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Om en YHcode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
   "b4083a48aa3b4572": "Konfigurera Full skivåtkomst",
@@ -191,5 +157,39 @@
   "699e785bd8e7ccee": "Kopiera e-postadress",
   "7b82ecc522028dbb": "Kopiera bild",
   "a99041bf11de0677": "Skrivbordskonfiguration",
-  "4188ef53a7b02ef1": "Bilder"
+  "4188ef53a7b02ef1": "Bilder",
+  "4ecb4f443b64be5a": "Den här YHcode-hemkatalogen är inte tillgänglig",
+  "cca3c9a515f3652d": "En annan YHcode-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `yhcode update`. Om den äldre startaren inte kan uppdatera kör du `yhcode service uninstall` och installerar eventuellt om med `yhcode service install` från ett aktuellt CLI. Installera om `yhcode`-CLI:t om det saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens YHcode-hemkatalog till varje kommando. Öppna sedan YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
+  "e9e97c211e3e193c": [
+    "YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Stoppa den med `yhcode service uninstall`, med `--base-dir` satt till den här YHcode-hemkatalogen, och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "e7cbb107682f049b": [
+    "YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Stoppa den med `yhcode service uninstall`, med `--base-dir` satt till den här YHcode-hemkatalogen, och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "54846dddce44aaac": [
+    "En annan YHcode-server (till exempel `yhcode serve` eller en som startats över SSH) använder den här YHcode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Om en YHcode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "52b2e41a08e217fa": [
+    "En annan YHcode-server (till exempel `yhcode serve` eller en som startats över SSH) använder den här YHcode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Om en YHcode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ]
 }
