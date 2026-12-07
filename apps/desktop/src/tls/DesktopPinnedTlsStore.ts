@@ -192,7 +192,9 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly listEnvironmentIdsForOrigin: (
       origin: string,
     ) => Effect.Effect<ReadonlyArray<EnvironmentId>, DesktopPinnedTlsStoreError>;
-    readonly hasOriginlessPqPin: Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
+    readonly hasOriginlessPqPin: (
+      isLivePq?: (environmentId: EnvironmentId) => boolean,
+    ) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly hasPendingRollbacks: Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly clearPendingRollback: (input: {
       readonly environmentId: EnvironmentId;
@@ -546,13 +548,13 @@ const make = Effect.gen(function* () {
         }),
       );
 
-  const hasOriginlessPqPin: DesktopPinnedTlsStore["Service"]["hasOriginlessPqPin"] =
+  const hasOriginlessPqPin: DesktopPinnedTlsStore["Service"]["hasOriginlessPqPin"] = (isLivePq) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* loadUnlocked;
-        for (const entry of Object.values(current.pins)) {
+        for (const [envId, entry] of Object.entries(current.pins)) {
           if (
-            entry.pin.pqKem &&
+            (entry.pin.pqKem || isLivePq?.(envId as EnvironmentId) === true) &&
             (entry.knownOrigins === undefined || entry.knownOrigins.length === 0)
           ) {
             return true;

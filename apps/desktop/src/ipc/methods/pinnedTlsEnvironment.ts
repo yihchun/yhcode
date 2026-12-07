@@ -110,7 +110,9 @@ export const forgetPinnedTlsEnvironment = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.pinnedTls.forgetEnvironment")(function* (environmentId) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-    yield* pinnedTls.forgetEnvironment(environmentId);
+    yield* pinnedTls
+      .forgetEnvironment(environmentId)
+      .pipe(Effect.mapError(encodeIpcPinnedTlsError));
   }),
 });
 

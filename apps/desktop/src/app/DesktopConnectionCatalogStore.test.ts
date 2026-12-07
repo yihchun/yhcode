@@ -406,6 +406,23 @@ describe("DesktopConnectionCatalogStore", () => {
             assert.strictEqual(status.reason, "storage_unavailable");
           }
         }).pipe(Effect.provide(layerFor(legacyDir, false)));
+
+        // 6. R12-B2: Missing catalog with non-empty legacy savedEnvironments and encryptionAvailable ->
+        // readStatus returns ok WITHOUT writing connection-catalog.json to disk.
+        yield* Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+          assert.isFalse(yield* fileSystem.exists(catalogPath));
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "ok");
+          if (status._tag === "ok") {
+            const decoded = yield* decodeConnectionCatalog(status.raw);
+            assert.equal(decoded.profiles.length, 1);
+            assert.equal(decoded.profiles[0]?.environmentId, EnvironmentId.make("legacy-env-1"));
+          }
+          assert.isFalse(yield* fileSystem.exists(catalogPath));
+        }).pipe(Effect.provide(layerFor(legacyDir, true)));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

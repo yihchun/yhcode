@@ -533,7 +533,7 @@ export const make = Effect.gen(function* () {
     }),
   );
 
-  const migrateLegacyCatalog = Effect.gen(function* () {
+  const encodeLegacyCatalog = Effect.gen(function* () {
     if (!(yield* encryptionAvailable)) {
       return Option.none<string>();
     }
@@ -561,7 +561,15 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    yield* writeCatalog(encoded).pipe(
+    return Option.some(encoded);
+  });
+
+  const migrateLegacyCatalog = Effect.gen(function* () {
+    const encodedOpt = yield* encodeLegacyCatalog;
+    if (Option.isNone(encodedOpt)) {
+      return encodedOpt;
+    }
+    yield* writeCatalog(encodedOpt.value).pipe(
       Effect.mapError(
         (cause) =>
           new DesktopConnectionCatalogStoreMigrationError({
@@ -571,7 +579,7 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    return Option.some(encoded);
+    return encodedOpt;
   });
 
   const readStatus: Effect.Effect<DesktopConnectionCatalogReadStatus> = Effect.gen(function* () {
@@ -608,18 +616,18 @@ export const make = Effect.gen(function* () {
           ...(Result.isFailure(availableRes) ? { cause: availableRes.failure } : {}),
         };
       }
-      const migratedRes = yield* Effect.result(migrateLegacyCatalog);
-      if (Result.isFailure(migratedRes)) {
+      const encodedRes = yield* Effect.result(encodeLegacyCatalog);
+      if (Result.isFailure(encodedRes)) {
         return {
           _tag: "unreadable" as const,
           reason: "storage_unavailable" as const,
-          cause: migratedRes.failure,
+          cause: encodedRes.failure,
         };
       }
-      if (Option.isNone(migratedRes.success)) {
+      if (Option.isNone(encodedRes.success)) {
         return { _tag: "unreadable" as const, reason: "storage_unavailable" as const };
       }
-      return { _tag: "ok" as const, raw: migratedRes.success.value };
+      return { _tag: "ok" as const, raw: encodedRes.success.value };
     }
 
     const availableRes = yield* Effect.result(encryptionAvailable);

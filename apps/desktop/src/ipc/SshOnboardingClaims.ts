@@ -322,12 +322,12 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
   token: string,
   write: Effect.Effect<boolean, E, R>,
 ) {
+  const saveDone = yield* Deferred.make<void>();
   const document = documents.get(renderer);
   if (document === undefined) return false;
   const claim = document.get(token);
   if (claim === undefined || claim.saving || claim.settled) return false;
   // A detached document cannot tell whether its write reached disk.
-  const saveDone = yield* Deferred.make<void>();
   claim.saving = true;
   claim.saveDone = saveDone;
   if (claim.save !== undefined) {
