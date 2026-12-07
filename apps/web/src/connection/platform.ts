@@ -698,7 +698,7 @@ const layerCapabilities = Layer.effectContext(
               Effect.tryPromise({
                 try: () => pinnedTlsBridge.forgetEnvironment(environmentId),
                 catch: pinnedTlsGatewayError,
-              }).pipe(Effect.ignore({ log: "Warn" })),
+              }),
             syncReportedPins: (input) =>
               Effect.tryPromise({
                 try: () => pinnedTlsBridge.syncReportedPins(input),

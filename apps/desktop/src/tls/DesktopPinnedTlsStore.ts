@@ -200,6 +200,7 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly environmentId: EnvironmentId;
       readonly expectedClaimId?: string;
       readonly expectedPin?: string;
+      readonly ratchetPq?: boolean;
     }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
     readonly stagePendingRollbackBaseline: (input: {
       readonly environmentId: EnvironmentId;
@@ -594,12 +595,16 @@ const make = Effect.gen(function* () {
         if (!matchesPendingRollbackClaim(existing.pendingRollback, input.expectedClaimId)) return;
         if (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin) return;
         const { pendingRollback: _dropped, ...retained } = existing;
+        const nextEntry: StoredDesktopTlsPinEntry =
+          input.ratchetPq === true && !retained.pin.pqKem
+            ? { ...retained, pin: { ...retained.pin, pqKem: true } }
+            : retained;
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
           version: 1,
           pins: {
             ...current.pins,
-            [input.environmentId]: retained,
+            [input.environmentId]: nextEntry,
           },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });

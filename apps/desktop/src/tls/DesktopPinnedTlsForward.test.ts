@@ -12,6 +12,7 @@ import {
 import {
   AUTH_KEY_PIN_PATH,
   AuthSessionId,
+  type DesktopPinnedTlsBootstrapPairingResult,
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type TlsIdentityAlgorithm,
@@ -214,6 +215,8 @@ interface MockRemoteBoxOptions {
   readonly onKeyPinResponseSent?: () => void;
   readonly onTokenRequest?: () => Promise<void>;
   readonly sessionId?: AuthSessionId;
+  readonly sessionToken?: string;
+  readonly keyPinStatusOverride?: number;
   readonly signingSecret?: Uint8Array;
   readonly ecdhCurve?: string;
 }
@@ -281,10 +284,16 @@ async function startMockRemoteBox(options: MockRemoteBoxOptions) {
       req.on("end", () => {
         const respond = () => {
           if (res.destroyed || res.writableEnded) return;
+          if (options.keyPinStatusOverride !== undefined) {
+            res.writeHead(options.keyPinStatusOverride);
+            res.end();
+            return;
+          }
           const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
             readonly nonce?: string;
             readonly codeId?: string;
             readonly sessionId?: string;
+            readonly tokenClaims?: string;
           };
           const nonceBytes =
             typeof body.nonce === "string" ? decodeKeyPinNonce(body.nonce) : undefined;
@@ -301,6 +310,12 @@ async function startMockRemoteBox(options: MockRemoteBoxOptions) {
             }
           } else if (body.sessionId === sessionId) {
             key = deriveKeyPinKey(expectedPinKeyBytes, nonceBytes);
+          } else if (
+            typeof body.tokenClaims === "string" &&
+            options.sessionToken !== undefined &&
+            options.sessionToken.startsWith(`${body.tokenClaims}.`)
+          ) {
+            key = deriveKeyPinKey(options.sessionToken, nonceBytes);
           }
           if (key === undefined) {
             res.writeHead(401);
@@ -6770,6 +6785,600 @@ describe("DesktopPinnedTlsForward", () => {
               }),
             ),
           );
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "R13-B2, R13-B3, R13-B4, R13-NB1: preserves PQ across concurrent legacy upgrade, failed provisional origin, atomic rollback clear, and non-downgrade errors",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const rootDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-tls-r13-pq-" });
+          const p256_1 = generateSelfSignedTlsIdentity("p256", { commonName: "desktop-r13-1" });
+          const p256_2 = generateSelfSignedTlsIdentity("p256", { commonName: "desktop-r13-2" });
+          const p256_3 = generateSelfSignedTlsIdentity("p256", { commonName: "desktop-r13-3" });
+
+          // 1. R13-B2: Legacy ensureForward PQ probe succeeding while a concurrent classical pin
+          // is installed records & persists pqKem: true onto the concurrently installed pin identity.
+          const dirB2 = path.join(rootDir, "r13-b2");
+          const envB2 = EnvironmentId.make("env-r13-b2");
+          const tokenB2 = makeSignedToken(AuthSessionId.make("sess-r13-b2"));
+          const codeB2Classic = "23456789ABCDEFGHJKMR";
+          const upgradeArrived = Promise.withResolvers<void>();
+          const releaseUpgrade = Promise.withResolvers<void>();
+          const boxB2Pq = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB2,
+                identities: [p256_2],
+                sessionToken: tokenB2,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                onKeyPinRequest: async () => {
+                  upgradeArrived.resolve();
+                  await releaseUpgrade.promise;
+                },
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxB2Classic = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB2,
+                identities: [p256_1],
+                pairingCode: codeB2Classic,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensureFiber = yield* Effect.forkChild(
+              forward.ensureForward({
+                environmentId: envB2,
+                remoteHttpBaseUrl: boxB2Pq.origin,
+                bearerToken: tokenB2,
+              }),
+              { startImmediately: true },
+            );
+            yield* Effect.promise(() => upgradeArrived.promise);
+            // Concurrently install a classical pin for envB2 (p256_1) before legacy PQ probe returns.
+            const bootClassic = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB2Classic.origin,
+              pairingCode: codeB2Classic,
+              expectedEnvironmentId: envB2,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: bootClassic.forwardClaim!,
+              pairingCode: codeB2Classic,
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envB2)).pin.pqKem).toBe(false);
+
+            releaseUpgrade.resolve();
+            const ensured = yield* Fiber.join(ensureFiber);
+            // Preserves concurrently installed p256_1 identity while persisting pqKem: true from the PQ probe.
+            expect(ensured.posture.pin).toBe(computeCertPin(p256_1.certDer));
+            expect(ensured.posture.pqKem).toBe(true);
+            const storedAfter = Option.getOrThrow(yield* store.getPin(envB2));
+            expect(storedAfter.pin.pin).toBe(computeCertPin(p256_1.certDer));
+            expect(storedAfter.pin.pqKem).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(dirB2, { supportedAlgorithms: ["p256"] })));
+
+          // 2. R13-B3: Failed provisional pairing that observed PQ retains its origin so a later
+          // bootstrapPairing to the same origin WITHOUT expectedEnvironmentId enforces PQ pre-send.
+          const dirB3 = path.join(rootDir, "r13-b3");
+          const envB3 = EnvironmentId.make("env-r13-b3");
+          const codeB3 = "3456789ABCDEFGHJKMRS";
+          let abortB3Desc = true;
+          const boxB3 = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB3,
+                identities: [p256_1],
+                pairingCode: codeB3,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                onDescriptorRequest: () =>
+                  abortB3Desc
+                    ? Promise.reject(new Error("fail descriptor before pendingClaims.set"))
+                    : Promise.resolve(),
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const firstErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: boxB3.origin,
+                pairingCode: codeB3,
+              })
+              .pipe(Effect.flip);
+            expect(firstErr.reason).toBe("connect_failed");
+            expect(Option.isNone(yield* store.getPin(envB3))).toBe(true);
+            expect(boxB3.getReceivedKeyPinRequests()).toBe(1);
+
+            // Server downgrades to classical ECDHE; subsequent pairing WITHOUT expectedEnvironmentId
+            // MUST fail closed with pq_kem_required before sending /api/auth/key-pin.
+            abortB3Desc = false;
+            boxB3.replaceIdentities([p256_1], CLASSICAL_ECDH_CURVE);
+            const secondErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: boxB3.origin,
+                pairingCode: codeB3,
+              })
+              .pipe(Effect.flip);
+            expect(secondErr.reason).toBe("pq_kem_required");
+            expect(boxB3.getReceivedKeyPinRequests()).toBe(1);
+          }).pipe(Effect.provide(makeDesktopLayers(dirB3, { supportedAlgorithms: ["p256"] })));
+
+          // 3. R13-B4: clearPendingRollback atomically writes pqKem: true while clearing
+          // pendingRollback when PQ is observed during writeCatalog (zero classical-without-marker window).
+          const dirB4 = path.join(rootDir, "r13-b4");
+          const envB4 = EnvironmentId.make("env-r13-b4");
+          const codeB4A = "456789ABCDEFGHJKMRST";
+          const codeB4B = "56789ABCDEFGHJKMRSTV";
+          const codeB4Pq = "6789ABCDEFGHJKMRSTVW";
+          const boxB4A = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB4,
+                identities: [p256_1],
+                pairingCode: codeB4A,
+                sessionId: AuthSessionId.make("sess-r13-b4-a"),
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxB4B = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB4,
+                identities: [p256_2],
+                pairingCode: codeB4B,
+                sessionId: AuthSessionId.make("sess-r13-b4-b"),
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const pqDescEnteredB4 = Promise.withResolvers<void>();
+          const releasePqDescB4 = Promise.withResolvers<void>();
+          const boxB4Pq = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB4,
+                identities: [p256_3],
+                pairingCode: codeB4Pq,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                onDescriptorRequest: async () => {
+                  pqDescEnteredB4.resolve();
+                  await releasePqDescB4.promise;
+                },
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const clearCalls: Array<{
+            readonly ratchetPq: boolean | undefined;
+            readonly diskPqAfter: boolean;
+            readonly diskPendingAfter: boolean;
+          }> = [];
+          let markRatchetCallsDuringFinalize = 0;
+          let countMarkRatchet = false;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootA = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB4A.origin,
+              pairingCode: codeB4A,
+              expectedEnvironmentId: envB4,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: bootA.forwardClaim!,
+              pairingCode: codeB4A,
+            });
+            const bootB = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB4B.origin,
+              pairingCode: codeB4B,
+              expectedEnvironmentId: envB4,
+              claimForward: true,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: bootB.forwardClaim!,
+              pairingCode: codeB4B,
+            });
+            expect(yield* forward.finishForwardClaim(bootB.forwardClaim!, false)).toBe(true);
+
+            let pqBootFiber:
+              | Fiber.Fiber<
+                  DesktopPinnedTlsBootstrapPairingResult,
+                  DesktopPinnedTlsForward.DesktopPinnedTlsError
+                >
+              | undefined;
+            countMarkRatchet = true;
+            const finalized = yield* forward.finalizeForwardClaim(
+              bootA.forwardClaim!,
+              Effect.gen(function* () {
+                // Observe PQ during writeCatalog (before clearPendingRollback executes).
+                pqBootFiber = yield* Effect.forkChild(
+                  forward.bootstrapPairing({
+                    remoteHttpBaseUrl: boxB4Pq.origin,
+                    pairingCode: codeB4Pq,
+                    expectedEnvironmentId: envB4,
+                  }),
+                  { startImmediately: true },
+                );
+                yield* Effect.promise(() => pqDescEnteredB4.promise);
+                return true;
+              }),
+            );
+            countMarkRatchet = false;
+            expect(finalized).toEqual({ saved: true, retryable: false });
+            releasePqDescB4.resolve();
+            assert(pqBootFiber !== undefined);
+            const pqBoot = yield* Fiber.join(pqBootFiber);
+            expect(yield* forward.finishForwardClaim(pqBoot.forwardClaim!, false)).toBe(true);
+
+            // Exactly one clearPendingRollback call with ratchetPq: true atomically cleared
+            // pendingRollback AND set pqKem: true without any follow-up markPqKemRatcheted call.
+            expect(clearCalls).toEqual([
+              { ratchetPq: true, diskPqAfter: true, diskPendingAfter: false },
+            ]);
+            expect(markRatchetCallsDuringFinalize).toBe(0);
+            const storedFinal = Option.getOrThrow(yield* store.getPin(envB4));
+            expect(storedFinal.pin.pqKem).toBe(true);
+            expect(storedFinal.pendingRollback).toBeUndefined();
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(dirB4, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  clearPendingRollback: (input) =>
+                    Effect.gen(function* () {
+                      yield* real.clearPendingRollback(input);
+                      const after = Option.getOrThrow(yield* real.getPin(input.environmentId));
+                      clearCalls.push({
+                        ratchetPq: input.ratchetPq,
+                        diskPqAfter: after.pin.pqKem,
+                        diskPendingAfter: after.pendingRollback !== undefined,
+                      });
+                    }),
+                  markPqKemRatcheted: (input) => {
+                    if (countMarkRatchet) {
+                      markRatchetCallsDuringFinalize += 1;
+                    }
+                    return real.markPqKemRatcheted(input);
+                  },
+                }),
+              }),
+            ),
+          );
+
+          // 4. R13-NB1: Legacy ensureForward with live PQ observation preserves non-downgrade
+          // errors (rate_limited, connect_failed) while still converting old_server to pq_kem_required.
+          const dirNb1 = path.join(rootDir, "r13-nb1");
+          const envNb1 = EnvironmentId.make("env-r13-nb1");
+          const codeNb1 = "789ABCDEFGHJKMRSTVW2";
+          const boxNb1Pq = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envNb1,
+                identities: [p256_1],
+                pairingCode: codeNb1,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxNb1RateLimited = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envNb1,
+                identities: [p256_2],
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                keyPinStatusOverride: 429,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const closedPort = yield* Effect.promise(async () => {
+            const srv = NodeNet.createServer();
+            await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+            const port = (srv.address() as NodeNet.AddressInfo).port;
+            await new Promise<void>((resolve) => srv.close(() => resolve()));
+            return port;
+          });
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const bootPq = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxNb1Pq.origin,
+              pairingCode: codeNb1,
+              expectedEnvironmentId: envNb1,
+            });
+            const rateLimitedErr = yield* forward
+              .ensureForward({
+                environmentId: envNb1,
+                remoteHttpBaseUrl: boxNb1RateLimited.origin,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-r13-nb1-429")),
+              })
+              .pipe(Effect.flip);
+            expect(rateLimitedErr.reason).toBe("rate_limited");
+
+            const connectFailedErr = yield* forward
+              .ensureForward({
+                environmentId: envNb1,
+                remoteHttpBaseUrl: `http://127.0.0.1:${closedPort}`,
+                bearerToken: makeSignedToken(AuthSessionId.make("sess-r13-nb1-closed")),
+              })
+              .pipe(Effect.flip);
+            expect(connectFailedErr.reason).toBe("connect_failed");
+
+            expect(yield* forward.finishForwardClaim(bootPq.forwardClaim!, false)).toBe(true);
+          }).pipe(Effect.provide(makeDesktopLayers(dirNb1, { supportedAlgorithms: ["p256"] })));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "R13-B5, R13-B6, R13-B7: preserves unresolved PQ on failed closeAll, serializes forgetEnvironment vs provisional bind, and rejects stale syncReportedPins fallback",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const rootDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-tls-r13-ops-" });
+          const p256_1 = generateSelfSignedTlsIdentity("p256", { commonName: "desktop-r13-ops-1" });
+          const p256_2 = generateSelfSignedTlsIdentity("p256", { commonName: "desktop-r13-ops-2" });
+
+          // 1. R13-B5: Failed closeAll flush propagates DesktopPinnedTlsError, preserves unresolved
+          // PQ obligations across service reuse, and flushes cleanly once storage unlocks.
+          const dirB5 = path.join(rootDir, "r13-b5");
+          const envB5 = EnvironmentId.make("env-r13-b5");
+          const codeB5 = "23456789ABCDEFGHJKMR";
+          const boxB5Classic = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB5,
+                identities: [p256_1],
+                pairingCode: codeB5,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxB5Pq = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB5,
+                identities: [p256_2],
+                pairingCode: codeB5,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          let failRatchetB5 = false;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const boot = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB5Classic.origin,
+              pairingCode: codeB5,
+              expectedEnvironmentId: envB5,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: boot.forwardClaim!,
+              pairingCode: codeB5,
+            });
+
+            // Observe PQ while markPqKemRatcheted fails -> disk stays classical, pq task queued.
+            failRatchetB5 = true;
+            const bootPq = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB5Pq.origin,
+              pairingCode: codeB5,
+              expectedEnvironmentId: envB5,
+            });
+            expect(yield* forward.finishForwardClaim(bootPq.forwardClaim!, false)).toBe(true);
+            expect(Option.getOrThrow(yield* store.getPin(envB5)).pin.pqKem).toBe(false);
+
+            // closeAll MUST fail with storage_unavailable while preserving unresolved PQ obligation.
+            const closeErr = yield* forward.closeAll.pipe(Effect.flip);
+            expect(closeErr.reason).toBe("storage_unavailable");
+
+            // While storage is still failing, reusing the service fails closed (never classical).
+            expect((yield* forward.getPosture(envB5).pipe(Effect.flip)).reason).toBe(
+              "storage_unavailable",
+            );
+            expect(
+              (yield* forward
+                .ensureForward({ environmentId: envB5, remoteHttpBaseUrl: boxB5Classic.origin })
+                .pipe(Effect.flip)).reason,
+            ).toBe("storage_unavailable");
+
+            // Once storage unlocks, ensureRecovered flushes the preserved PQ task and enforces PQ.
+            failRatchetB5 = false;
+            const posture = yield* forward.getPosture(envB5);
+            expect(posture?.pqKem).toBe(true);
+            expect(Option.getOrThrow(yield* store.getPin(envB5)).pin.pqKem).toBe(true);
+            const ensured = yield* forward.ensureForward({
+              environmentId: envB5,
+              remoteHttpBaseUrl: boxB5Classic.origin,
+            });
+            expect(ensured.posture.pqKem).toBe(true);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(dirB5, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  markPqKemRatcheted: (input) =>
+                    failRatchetB5
+                      ? Effect.fail(
+                          new DesktopPinnedTlsStore.DesktopPinnedTlsStoreError({
+                            reason: "storage_unavailable",
+                            message: "Simulated keychain lock during closeAll flush",
+                          }),
+                        )
+                      : real.markPqKemRatcheted(input),
+                }),
+              }),
+            ),
+          );
+
+          // 2. R13-B6: forgetEnvironment serialized against provisional bind+registration leaves
+          // zero open listeners (never leaks a listener bound concurrently with forgetEnvironment).
+          const dirB6 = path.join(rootDir, "r13-b6");
+          const envB6 = EnvironmentId.make("env-r13-b6");
+          const codeB6 = "3456789ABCDEFGHJKMRS";
+          const keyPinSentB6 = Promise.withResolvers<void>();
+          let capturedB6Host: string | undefined;
+          const boxB6 = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB6,
+                identities: [p256_1],
+                pairingCode: codeB6,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+                onKeyPinResponseSent: () => {
+                  keyPinSentB6.resolve();
+                },
+                onDescriptorRequest: async (hostHeader) => {
+                  capturedB6Host = hostHeader;
+                },
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const bootFiber = yield* Effect.forkChild(
+              forward.bootstrapPairing({
+                remoteHttpBaseUrl: boxB6.origin,
+                pairingCode: codeB6,
+              }),
+              { startImmediately: true },
+            );
+            yield* Effect.promise(() => keyPinSentB6.promise);
+            yield* forward.forgetEnvironment(envB6);
+            if (capturedB6Host !== undefined) {
+              expect(
+                yield* Effect.promise(() => probeTcpConnectErrorCode(`http://${capturedB6Host}/`)),
+              ).toBe("ECONNREFUSED");
+            }
+            const bootErr = yield* Fiber.join(bootFiber).pipe(Effect.flip);
+            expect(bootErr.reason).toBe("claim_invalid");
+          }).pipe(Effect.provide(makeDesktopLayers(dirB6, { supportedAlgorithms: ["p256"] })));
+
+          // 3. R13-B7: syncReportedPins({ viaTrustedHttps: true }) whose probe fails (Option.none)
+          // MUST return null (not stale pre-probe posture) after forgetEnvironment or closeAll.
+          const dirB7 = path.join(rootDir, "r13-b7");
+          const envB7 = EnvironmentId.make("env-r13-b7");
+          const codeB7 = "456789ABCDEFGHJKMRST";
+          const boxB7 = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envB7,
+                identities: [p256_1],
+                pairingCode: codeB7,
+                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const makeGatedDropServer = () =>
+            Effect.acquireRelease(
+              Effect.promise(async () => {
+                const connected = Promise.withResolvers<void>();
+                const release = Promise.withResolvers<void>();
+                const sockets = new Set<NodeNet.Socket>();
+                const srv = NodeNet.createServer((socket) => {
+                  sockets.add(socket);
+                  socket.on("error", () => {});
+                  socket.once("close", () => sockets.delete(socket));
+                  connected.resolve();
+                  void release.promise.then(() => socket.destroy());
+                });
+                await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+                const port = (srv.address() as NodeNet.AddressInfo).port;
+                return {
+                  origin: `http://127.0.0.1:${port}`,
+                  connected: connected.promise,
+                  release: () => release.resolve(),
+                  close: () => {
+                    release.resolve();
+                    for (const s of sockets) s.destroy();
+                    return new Promise<void>((resolve) => srv.close(() => resolve()));
+                  },
+                };
+              }),
+              (srv) => Effect.promise(() => srv.close()),
+            );
+
+          const dropAfterForget = yield* makeGatedDropServer();
+          const dropAfterClose = yield* makeGatedDropServer();
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            // (a) forgetEnvironment during failing trusted-HTTPS probe -> returns null.
+            const boot1 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB7.origin,
+              pairingCode: codeB7,
+              expectedEnvironmentId: envB7,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: boot1.forwardClaim!,
+              pairingCode: codeB7,
+            });
+            const syncForgetFiber = yield* Effect.forkChild(
+              forward.syncReportedPins({
+                environmentId: envB7,
+                remoteHttpBaseUrls: [dropAfterForget.origin],
+                reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+                viaTrustedHttps: true,
+              }),
+              { startImmediately: true },
+            );
+            yield* Effect.promise(() => dropAfterForget.connected);
+            yield* forward.forgetEnvironment(envB7);
+            dropAfterForget.release();
+            expect(yield* Fiber.join(syncForgetFiber)).toBeNull();
+
+            // (b) closeAll during failing trusted-HTTPS probe -> returns null.
+            const boot2 = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxB7.origin,
+              pairingCode: codeB7,
+              expectedEnvironmentId: envB7,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({
+              forwardClaim: boot2.forwardClaim!,
+              pairingCode: codeB7,
+            });
+            const syncCloseFiber = yield* Effect.forkChild(
+              forward.syncReportedPins({
+                environmentId: envB7,
+                remoteHttpBaseUrls: [dropAfterClose.origin],
+                reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+                viaTrustedHttps: true,
+              }),
+              { startImmediately: true },
+            );
+            yield* Effect.promise(() => dropAfterClose.connected);
+            yield* forward.closeAll;
+            dropAfterClose.release();
+            expect(yield* Fiber.join(syncCloseFiber)).toBeNull();
+          }).pipe(Effect.provide(makeDesktopLayers(dirB7, { supportedAlgorithms: ["p256"] })));
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

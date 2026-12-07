@@ -2146,4 +2146,76 @@ describe("EnvironmentRegistry routes", () => {
         }).pipe(Effect.provide(harness.layer), Effect.scoped);
       }),
   );
+
+  it.effect(
+    "R13-B1: keeps environment registered and retryable when pinnedTls.forgetEnvironment fails",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(
+          [BEARER_TARGET],
+          [BEARER_PROFILE],
+          [[BEARER_TARGET.connectionId, BEARER_CREDENTIAL]],
+        );
+        let failForget = true;
+        const forgotten: Array<EnvironmentId> = [];
+        const pinnedTlsGateway: ClientCapabilities.PinnedTlsEnvironmentGatewayService = {
+          isAvailable: true,
+          bootstrapPairing: () => Effect.die("unexpected bootstrapPairing"),
+          redeemPairing: () => Effect.die("unexpected redeemPairing"),
+          releaseForwardClaim: () => Effect.void,
+          ensureForward: () => Effect.die("unexpected ensureForward"),
+          disconnect: () => Effect.void,
+          forgetEnvironment: (environmentId) =>
+            failForget
+              ? Effect.fail(
+                  new ConnectionTransientError({ reason: "transport", detail: "keychain locked" }),
+                )
+              : Effect.sync(() => {
+                  forgotten.push(environmentId);
+                }),
+          syncReportedPins: () => Effect.succeed(null),
+          getPosture: () => Effect.succeed(null),
+        };
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+
+          const err = yield* registry.remove(BEARER_TARGET.environmentId).pipe(Effect.flip);
+          expect(err._tag).toBe("ConnectionTransientError");
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).has(BEARER_TARGET.environmentId),
+          ).toBe(true);
+          expect(
+            hasRoutes(yield* Ref.get(harness.storedTargets), BEARER_TARGET.environmentId),
+          ).toBe(true);
+          expect((yield* Ref.get(harness.storedProfiles)).has(BEARER_TARGET.connectionId)).toBe(
+            true,
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).has(BEARER_TARGET.connectionId)).toBe(
+            true,
+          );
+
+          failForget = false;
+          yield* registry.remove(BEARER_TARGET.environmentId);
+          expect(forgotten).toEqual([BEARER_TARGET.environmentId]);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).has(BEARER_TARGET.environmentId),
+          ).toBe(false);
+          expect(
+            hasRoutes(yield* Ref.get(harness.storedTargets), BEARER_TARGET.environmentId),
+          ).toBe(false);
+          expect((yield* Ref.get(harness.storedProfiles)).has(BEARER_TARGET.connectionId)).toBe(
+            false,
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).has(BEARER_TARGET.connectionId)).toBe(
+            false,
+          );
+        }).pipe(
+          Effect.provide(harness.layer),
+          Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTlsGateway),
+          Effect.scoped,
+        );
+      }),
+  );
 });

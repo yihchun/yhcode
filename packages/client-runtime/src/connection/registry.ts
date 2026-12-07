@@ -979,6 +979,9 @@ export const make = Effect.gen(function* () {
       });
     }
     const entry = yield* getEntry(environmentId);
+    if (pinnedTls.isAvailable) {
+      yield* pinnedTls.forgetEnvironment(environmentId);
+    }
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
     yield* registrations.remove(environmentId);
@@ -1019,9 +1022,6 @@ export const make = Effect.gen(function* () {
       if (profile !== null && isSshConnectionProfile(profile)) {
         yield* disconnectSsh(environmentId, profile);
       }
-    }
-    if (pinnedTls.isAvailable) {
-      yield* pinnedTls.forgetEnvironment(environmentId);
     }
   });
 
