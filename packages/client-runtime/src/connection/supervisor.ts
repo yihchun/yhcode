@@ -546,7 +546,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           return { reported: event.config.directEndpoints, reportedPins: event.config.pins };
         }
         if (event.type === "discoveryUpdated") {
-          return { reported: event.payload.directEndpoints, reportedPins: latestPins };
+          return event.payload.directEndpoints === undefined
+            ? undefined
+            : { reported: event.payload.directEndpoints, reportedPins: latestPins };
         }
         return undefined;
       }),

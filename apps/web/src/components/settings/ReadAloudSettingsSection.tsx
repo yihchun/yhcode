@@ -542,6 +542,7 @@ export function ReadAloudSettingsSection() {
   const selectedEnvironment = environments.find(
     (entry) => entry.environmentId === settings.environmentId,
   );
+  const hasSelectedEnvironment = selectedEnvironment !== undefined;
 
   const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -596,7 +597,7 @@ export function ReadAloudSettingsSection() {
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch speech model and voice choices from the selected environment.
   useEffect(() => {
-    if (!remote || !prepared || !selectedEnvironment) return;
+    if (!remote || !prepared || !hasSelectedEnvironment) return;
     const abort = new AbortController();
     void runEnvironmentSpeech(
       getSpeechSynthesisModels(prepared, settings.provider as SpeechSynthesisProvider),
@@ -622,7 +623,7 @@ export function ReadAloudSettingsSection() {
       },
     );
     return () => abort.abort();
-  }, [prepared, remote, selectedEnvironment, settings.provider, catalogKey, catalogVersion]);
+  }, [prepared, remote, hasSelectedEnvironment, settings.provider, catalogKey, catalogVersion]);
   const modelEntry = catalog.models.find((entry) => entry.id === model);
   const voices =
     settings.provider === "system"
@@ -636,7 +637,10 @@ export function ReadAloudSettingsSection() {
     remote && settings.provider !== "local"
       ? (settings.provider as CloudSpeechSynthesisProvider)
       : null;
-  const [keys, refreshKeys] = useCloudRead(cloudProvider ? prepared : null, getCloudSpeechKeys);
+  const [keys, refreshKeys] = useCloudRead(
+    cloudProvider && hasSelectedEnvironment ? prepared : null,
+    getCloudSpeechKeys,
+  );
   const keyMissing =
     cloudProvider !== null &&
     AsyncResult.isSuccess(keys) &&
@@ -842,7 +846,7 @@ export function ReadAloudSettingsSection() {
       )}
       {settings.provider === "off" ? null : (
         <>
-          {prepared && localModels.length > 0 && (
+          {prepared && hasSelectedEnvironment && localModels.length > 0 && (
             <LocalSpeechModelBrowser
               prepared={prepared}
               models={localModels}
@@ -929,7 +933,7 @@ export function ReadAloudSettingsSection() {
               </Select>
             }
           />
-          {prepared && catalog.wordTimingModel && (
+          {prepared && hasSelectedEnvironment && catalog.wordTimingModel && (
             <WordTimingRow
               prepared={prepared}
               install={catalog.wordTimingModel}
@@ -959,15 +963,22 @@ export function ReadAloudSettingsSection() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() =>
-                  state.id === "read-aloud-preview" && state.status !== "error"
-                    ? readAloudController.stop()
-                    : void readAloudController.start(
-                        "read-aloud-preview",
-                        gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
-                        settings,
-                      )
+                disabled={
+                  remote &&
+                  !hasSelectedEnvironment &&
+                  !(state.id === "read-aloud-preview" && state.status !== "error")
                 }
+                onClick={() => {
+                  if (state.id === "read-aloud-preview" && state.status !== "error") {
+                    readAloudController.stop();
+                  } else if (!remote || hasSelectedEnvironment) {
+                    void readAloudController.start(
+                      "read-aloud-preview",
+                      gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
+                      settings,
+                    );
+                  }
+                }}
               >
                 {state.id === "read-aloud-preview" && state.status !== "error"
                   ? gt`Stop preview`

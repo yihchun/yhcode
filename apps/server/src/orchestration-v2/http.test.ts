@@ -1889,9 +1889,17 @@ it.effect(
           }),
       );
 
-      const runScenario = (mode: "allowed" | "unshare" | "session-revoked") =>
+      const runScenario = (
+        mode:
+          | "allowed"
+          | "unshare"
+          | "session-revoked"
+          | "unshare-during-load"
+          | "session-revoked-during-load",
+      ) =>
         Effect.gen(function* () {
           let readable = true;
+          let sessionActive = true;
           const changes = yield* PubSub.unbounded<CollaboratorChange>();
           const subscribed = yield* Deferred.make<void>();
           const recheckObserved = yield* Deferred.make<void>();
@@ -1936,6 +1944,30 @@ it.effect(
             ],
           });
 
+          const baseThreadManagement = Context.get(
+            services,
+            ThreadManagementService.ThreadManagementService,
+          );
+          const scenarioServices =
+            mode === "unshare-during-load" || mode === "session-revoked-during-load"
+              ? Context.add(services, ThreadManagementService.ThreadManagementService, {
+                  ...baseThreadManagement,
+                  getThreadSnapshot: (threadId) =>
+                    baseThreadManagement.getThreadSnapshot(threadId).pipe(
+                      Effect.tap(() =>
+                        Effect.gen(function* () {
+                          if (mode === "unshare-during-load") {
+                            readable = false;
+                          } else {
+                            sessionActive = false;
+                            yield* Deferred.succeed(sessionRevoked, undefined);
+                          }
+                        }),
+                      ),
+                    ),
+                })
+              : services;
+
           const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
             Layer.provide(OrchestrationHttp.layer),
             Layer.provide(
@@ -1958,7 +1990,7 @@ it.effect(
                 ),
               ),
             ),
-            Layer.provide(Layer.succeedContext(services)),
+            Layer.provide(Layer.succeedContext(scenarioServices)),
             Layer.provide(
               Layer.mock(ThreadAccessService)({
                 allows: () =>
@@ -1982,7 +2014,7 @@ it.effect(
               Layer.mock(SessionStore.SessionStore)({
                 cookieName: "t3_session",
                 legacyCookieName: undefined,
-                isActive: () => Effect.succeed(true),
+                isActive: () => Effect.sync(() => sessionActive),
                 awaitInvalidation: () =>
                   Deferred.await(sessionRevoked).pipe(
                     Effect.tap(() => Deferred.succeed(invalidationObserved, undefined)),
@@ -2004,6 +2036,12 @@ it.effect(
               }),
             ),
           );
+          if (mode === "unshare-during-load" || mode === "session-revoked-during-load") {
+            expect(response.status).toBe(404);
+            const errorText = yield* Effect.promise(() => response.text());
+            expect(errorText).not.toContain("chunk-0:");
+            return;
+          }
           expect(response.status).toBe(200);
           const reader = response.body!.getReader();
           const first = yield* Effect.promise(() => reader.read());
@@ -2021,6 +2059,7 @@ it.effect(
             });
             yield* Deferred.await(recheckObserved);
           } else if (mode === "session-revoked") {
+            sessionActive = false;
             yield* Deferred.succeed(sessionRevoked, undefined);
             yield* Deferred.await(invalidationObserved);
           }
@@ -2045,5 +2084,7 @@ it.effect(
       yield* runScenario("allowed");
       yield* runScenario("unshare");
       yield* runScenario("session-revoked");
+      yield* runScenario("unshare-during-load");
+      yield* runScenario("session-revoked-during-load");
     }),
 );

@@ -50,6 +50,7 @@ import {
   phaseColor,
 } from "./environmentStatus.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
+import { usesCloudRemovalCopy } from "./environmentsList.logic.ts";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -109,12 +110,12 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
   const name = presentation.entry.target.label;
   let removeIndex = 1;
   let choice: number;
-  if (hasRelayRoute(presentation.entry)) {
+  if (usesCloudRemovalCopy(presentation.entry, hasCloudPublicConfig())) {
     const registration = Discovery.relayEnvironmentRegistration(
       appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom),
       environmentId,
     );
-    const withAccount = hasCloudPublicConfig() && registration !== "unregistered";
+    const withAccount = registration !== "unregistered";
     removeIndex = withAccount ? 2 : 1;
     choice = await showAlert(
       mNow(msg("Remove from this device?")),

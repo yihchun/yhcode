@@ -11,11 +11,13 @@ import {
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
@@ -32,12 +34,10 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   collaborationServices,
-  interruptResponseWhen,
-  rawRouteThreadAccess,
   threadAccessHolds,
   withCollaborationServices,
 } from "../collaboration/collaboratorHttp.ts";
-import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { affectsCollaborator, CollaboratorService } from "../collaboration/CollaboratorService.ts";
 import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import { makeCollaboratorShellView, makeOwnerShellView } from "../collaboration/ShellView.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
@@ -353,22 +353,72 @@ export const layer = HttpApiBuilder.group(
             ),
             traceLocalHandlerWork,
           );
-          const response = HttpServerResponse.stream(body, { contentType: "application/json" });
-          if (principal.collaboratorId === undefined) return response;
-          const access = yield* rawRouteThreadAccess(
-            principal.collaboratorId,
-            args.params.threadId,
-            "read",
-          );
-          if (Option.isNone(access)) {
+          const collaboratorId = principal.collaboratorId;
+          if (collaboratorId === undefined) {
+            return HttpServerResponse.stream(body, { contentType: "application/json" });
+          }
+          const services = yield* collaborationServices;
+          if (Option.isNone(services)) {
             return yield* failEnvironmentNotFound("thread_not_found");
           }
+          const [threadAccess, collaborators] = services.value;
+          const holds = threadAccess
+            .allows(
+              { kind: "collaborator", collaboratorId, via: "client" },
+              args.params.threadId,
+              "read",
+            )
+            .pipe(Effect.orElseSucceed(() => false));
           const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
-          const sessionEnded = Option.match(sessions, {
-            onNone: () => Effect.never,
-            onSome: (store) => store.awaitInvalidation(principal.sessionId).pipe(Effect.ignore),
+          const sessionActive = Option.match(sessions, {
+            onNone: () => Effect.succeed(true),
+            onSome: (store) =>
+              store.isActive(principal.sessionId).pipe(Effect.orElseSucceed(() => false)),
           });
-          return interruptResponseWhen(response, Effect.raceFirst(access.value, sessionEnded));
+          // Re-check both thread access and session validity after loading/encoding so a
+          // revocation during preparation fails before HTTP 200 and emits zero snapshot bytes.
+          const [readable, active] = yield* Effect.all([holds, sessionActive]);
+          if (!readable || !active) {
+            return yield* failEnvironmentNotFound("thread_not_found");
+          }
+          const gatedBody = Stream.unwrap(
+            Effect.gen(function* () {
+              // Subscribe both watchers before re-checking so a revocation before chunk 0 cannot slip past.
+              const changes = yield* collaborators.subscribeChanges;
+              const accessLost = changes.pipe(
+                Stream.filter(affectsCollaborator(collaboratorId)),
+                Stream.mapEffect(() => holds),
+                Stream.filter((ok) => !ok),
+                Stream.runHead,
+                Effect.asVoid,
+              );
+              const sessionLost = Option.match(sessions, {
+                onNone: () => Effect.never,
+                onSome: (store) => store.awaitInvalidation(principal.sessionId).pipe(Effect.ignore),
+              });
+              const accessFiber = yield* Effect.forkScoped(accessLost, {
+                startImmediately: true,
+              });
+              const sessionFiber = yield* Effect.forkScoped(sessionLost, {
+                startImmediately: true,
+              });
+              const [stillReadable, stillActive] = yield* Effect.all([holds, sessionActive]);
+              if (
+                !stillReadable ||
+                !stillActive ||
+                accessFiber.pollUnsafe() !== undefined ||
+                sessionFiber.pollUnsafe() !== undefined
+              ) {
+                return Stream.empty;
+              }
+              const revoked = Effect.raceFirst(
+                Fiber.await(accessFiber),
+                Fiber.await(sessionFiber),
+              ).pipe(Effect.asVoid);
+              return body.pipe(Stream.interruptWhen(revoked));
+            }),
+          );
+          return HttpServerResponse.stream(gatedBody, { contentType: "application/json" });
         }),
       )
       .handle(

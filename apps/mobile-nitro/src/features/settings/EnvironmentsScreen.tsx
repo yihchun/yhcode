@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Fragment, useState } from "react";
@@ -19,6 +18,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { CloudEnvironmentRows, ConnectionEnvironmentRow } from "./EnvironmentRows.tsx";
+import { partitionEnvironmentsForSettings } from "./environmentsList.logic.ts";
 
 /** apps/mobile's Environments page: this device's environments, then T3 Connect's. */
 export function EnvironmentsScreen() {
@@ -29,16 +29,13 @@ export function EnvironmentsScreen() {
   const account = useAtomValue(cloudAccountAtom);
   const signedIn = hasCloudPublicConfig() && account !== null;
   const [refreshing, setRefreshing] = useState(false);
-  const pinned = presentations.filter((presentation) => presentation.entry.pinned === true);
-  const local = presentations.filter(
-    (presentation) => presentation.entry.pinned !== true && !hasRelayRoute(presentation.entry),
-  );
-  const cloud = presentations.filter(
-    (presentation) => presentation.entry.pinned !== true && hasRelayRoute(presentation.entry),
+  const { pinned, local, cloud } = partitionEnvironmentsForSettings(
+    presentations,
+    hasCloudPublicConfig(),
   );
   const open = (environmentId: EnvironmentId) => navigation.push("Environment", { environmentId });
 
-  const renderCard = (key: string, items: typeof presentations) => (
+  const renderCard = (key: string, items: ReadonlyArray<(typeof presentations)[number]>) => (
     <View
       key={key}
       layout={{ overflow: "hidden" }}

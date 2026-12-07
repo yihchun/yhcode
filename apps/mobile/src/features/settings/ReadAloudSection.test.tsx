@@ -20,6 +20,14 @@ const mocks = vi.hoisted(() => ({
   xaiKey: true,
   connection: { environmentId: "voice-host" },
   playback: { id: null, status: "idle" },
+  environments: [
+    {
+      environmentId: "voice-host",
+      label: "Voice host",
+      entry: { target: {} as { readonly collaboratorId?: string } },
+    },
+  ],
+  speechCalls: [] as Array<string>,
 }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: () => AsyncResult.success({ readAloud: mocks.settings }),
@@ -36,7 +44,7 @@ vi.mock("../../state/use-atom-command", () => ({
   },
 }));
 vi.mock("../../state/environments", () => ({
-  useEnvironments: () => ({ environments: [{ environmentId: "voice-host", label: "Voice host" }] }),
+  useEnvironments: () => ({ environments: mocks.environments }),
 }));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: () => true,
@@ -75,8 +83,18 @@ vi.mock("../../components/ui/ListSection", () => ({
   ListSection: (props: { children?: ReactNode }) => <section>{props.children}</section>,
 }));
 vi.mock("../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({ label, onPress }: { label: string; onPress(): void }) => (
-    <button onClick={onPress}>{label}</button>
+  ListActionRow: ({
+    label,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    disabled?: boolean;
+    onPress(): void;
+  }) => (
+    <button disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
   ),
 }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({
@@ -117,6 +135,7 @@ vi.mock("../../components/ui/Dialog", () => ({
 }));
 vi.mock("../voice-input/voiceDestination", () => ({
   runSpeech: async (operation: string) => {
+    mocks.speechCalls.push(operation);
     if (operation === "catalog")
       return {
         ...EMPTY_SPEECH_SYNTHESIS_CATALOG,
@@ -244,5 +263,40 @@ it("warns when the hosted provider has no key, with nothing to remove", async ()
     expect(labels).not.toContain("Remove shared API key");
   } finally {
     mocks.xaiKey = true;
+  }
+});
+
+it("excludes collaborator environments from read-aloud choices and skips remote calls for stale collaborator selections", async () => {
+  const previousEnvironments = mocks.environments;
+  mocks.environments = [
+    { environmentId: "voice-host", label: "Voice host", entry: { target: {} } },
+    {
+      environmentId: "shared-host",
+      label: "Shared host",
+      entry: { target: { collaboratorId: "collab-1" } },
+    },
+  ];
+  mocks.settings = {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "xai",
+    environmentId: EnvironmentId.make("shared-host"),
+  };
+  mocks.failures = 0;
+  mocks.pendingKey = null;
+  mocks.catalogError = "";
+  mocks.speechCalls = [];
+  try {
+    await using screen = await mount();
+    expect(mocks.speechCalls).toEqual([]);
+    const previewButton = [...screen.host.querySelectorAll("button")].find(
+      (entry) => entry.textContent === "Play preview",
+    );
+    expect(previewButton?.disabled).toBe(true);
+    await click(screen.host, "Speech provider");
+    const labels = [...screen.host.querySelectorAll("button")].map((entry) => entry.textContent);
+    expect(labels).toContain("Voice host");
+    expect(labels).not.toContain("Shared host");
+  } finally {
+    mocks.environments = previousEnvironments;
   }
 });

@@ -57,6 +57,7 @@ export function ReadAloudSection() {
   const providerEnvironment = environments.find(
     (environment) => environment.environmentId === settings.environmentId,
   );
+  const hasProviderEnvironment = providerEnvironment !== undefined;
 
   const [sheet, setSheet] = useState<"source" | "model" | "voice" | "speed" | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The preview belongs to this screen, so leaving it stops the sample.
@@ -126,7 +127,7 @@ export function ReadAloudSection() {
   useEffect(() => {
     if (
       !prepared ||
-      !providerEnvironment ||
+      !hasProviderEnvironment ||
       settings.provider === "system" ||
       settings.provider === "off"
     )
@@ -165,7 +166,7 @@ export function ReadAloudSection() {
       abort.abort();
       keyRequestVersion.current++;
     };
-  }, [prepared, providerEnvironment, settings.provider, catalogKey, catalogVersion]);
+  }, [prepared, hasProviderEnvironment, settings.provider, catalogKey, catalogVersion]);
   const selectedModel = catalog.models.find((entry) => entry.id === model);
   const install = settings.provider === "local" ? selectedModel?.install : undefined;
   // Keyed by environment and model, so switching models mid-download doesn't move the spinner.
@@ -327,20 +328,27 @@ export function ReadAloudSection() {
                   ? gt`Stop preview`
                   : gt`Play preview`
               }
-              onPress={() =>
-                state.id === "preview" && state.status !== "error"
-                  ? readAloudController.stop()
-                  : void readAloudController.start(
-                      "preview",
-                      gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
-                      settings,
-                    )
+              disabled={
+                settings.provider !== "system" &&
+                !hasProviderEnvironment &&
+                !(state.id === "preview" && state.status !== "error")
               }
+              onPress={() => {
+                if (state.id === "preview" && state.status !== "error") {
+                  readAloudController.stop();
+                } else if (settings.provider === "system" || hasProviderEnvironment) {
+                  void readAloudController.start(
+                    "preview",
+                    gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
+                    settings,
+                  );
+                }
+              }}
             />
           </>
         )}
       </ListSection>
-      {install && prepared && selectedModel && (
+      {install && prepared && hasProviderEnvironment && selectedModel && (
         <ListSection
           title={gt`Local model`}
           footer={gt`Runs on the selected environment, so replies are read without leaving it.`}
@@ -374,7 +382,7 @@ export function ReadAloudSection() {
           )}
         </ListSection>
       )}
-      {wordTiming && prepared && settings.provider !== "off" && (
+      {wordTiming && prepared && hasProviderEnvironment && settings.provider !== "off" && (
         <ListSection
           title={gt`Word timing`}
           footer={gt`Follows each spoken word exactly and starts reading right at the word you pick. Without it, the highlight is estimated. The model is for non-commercial use only.`}
@@ -419,7 +427,7 @@ export function ReadAloudSection() {
           )}
         </ListSection>
       )}
-      {cloud && prepared && canManage && (
+      {cloud && prepared && hasProviderEnvironment && canManage && (
         <ListSection
           title={gt`Speech API key`}
           footer={

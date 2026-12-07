@@ -488,7 +488,7 @@ export function setPushRegistrationSession(next: PushRegistrationSession | null)
     clearTimeout(liveActivityRetryTimer);
     liveActivityRetryTimer = null;
   }
-  if (next === null) {
+  if (effectiveNext === null) {
     stopForegroundListener?.();
     stopForegroundListener = null;
     if (Platform.OS === "android") {

@@ -742,6 +742,24 @@ describe("DesktopPinnedTlsForward", () => {
             const afterTrusted = Option.getOrThrow(yield* store.getPin(envId));
             expect(afterTrusted.pin.pin).toBe(computeCertPin(mldsa2.certDer));
             expect(afterTrusted.pinKey).toBeUndefined();
+
+            // Trusted HTTPS must also refuse ml-dsa-65 -> p256 algorithm downgrade.
+            box.replaceIdentities([p256_2]);
+            const trustedDowngradeAttempt = yield* forward.syncReportedPins({
+              environmentId: envId,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+              remoteHttpBaseUrls: [box.origin],
+              viaTrustedHttps: true,
+            });
+            expect(trustedDowngradeAttempt).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+              pin: computeCertPin(mldsa2.certDer),
+            });
+            const afterTrustedDowngrade = Option.getOrThrow(yield* store.getPin(envId));
+            expect(afterTrustedDowngrade.pin.alg).toBe("ml-dsa-65");
+            expect(afterTrustedDowngrade.pin.pin).toBe(computeCertPin(mldsa2.certDer));
           }).pipe(
             Effect.provide(
               makeDesktopLayers(baseDir, {

@@ -1125,6 +1125,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       ) {
         return postureOf(stored.pin);
       }
+      // Never downgrade the signature algorithm (e.g. ml-dsa-65 -> p256) over trusted HTTPS.
+      if (stored !== undefined && isAlgorithmDowngrade(stored.pin.alg, targetAlg)) {
+        return postureOf(stored.pin);
+      }
       if (parsedRemotes.length === 0) {
         return stored !== undefined ? postureOf(stored.pin) : null;
       }
@@ -1151,8 +1155,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           if (currentEpoch(input.environmentId) !== startEpoch) {
             return Option.isSome(latest) ? postureOf(latest.value.pin) : null;
           }
-          // Never regress a PQ KEM ratchet that engaged concurrently while probing.
-          if (Option.isSome(latest) && latest.value.pin.pqKem && !verified.value.pqKem) {
+          // Never regress a PQ KEM ratchet or signature algorithm that engaged concurrently while probing.
+          if (
+            Option.isSome(latest) &&
+            ((latest.value.pin.pqKem && !verified.value.pqKem) ||
+              isAlgorithmDowngrade(latest.value.pin.alg, verified.value.alg))
+          ) {
             return postureOf(latest.value.pin);
           }
           const saved = yield* store

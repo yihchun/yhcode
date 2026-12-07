@@ -2228,6 +2228,78 @@ describe("EnvironmentSupervisor routes", () => {
     }),
   );
 
+  it.effect(
+    "ignores discoveryUpdated events without directEndpoints even when snapshot pins were retained",
+    () =>
+      Effect.gen(function* () {
+        const relayEntry: ConnectionCatalogEntry = {
+          target: RELAY_TARGET,
+          profile: Option.none(),
+          enabled: true,
+        };
+        const reportedPins: ReadonlyArray<ServerTlsPinInfo> = [
+          { alg: "ml-dsa-65", pin: "pin-ml-dsa-65-deadbeef" },
+        ];
+        const lanEndpoint = {
+          kind: "lan" as const,
+          httpBaseUrl: "http://192.168.1.10:3773/",
+        };
+        const initialHandled = yield* Deferred.make<void>();
+        const releaseEditorDelta = yield* Deferred.make<void>();
+        const streamDone = yield* Deferred.make<void>();
+        const calls = yield* Ref.make<
+          ReadonlyArray<{
+            readonly reported: ReadonlyArray<{ readonly httpBaseUrl: string }>;
+            readonly reportedPins: ReadonlyArray<ServerTlsPinInfo> | undefined;
+          }>
+        >([]);
+        const harness = yield* makeHarness({
+          configEvents: Stream.concat(
+            Stream.make({
+              version: 1 as const,
+              type: "snapshot" as const,
+              config: {
+                directEndpoints: [lanEndpoint],
+                pins: reportedPins,
+              } as unknown as ServerConfig,
+            }),
+            Stream.fromEffect(
+              Deferred.await(releaseEditorDelta).pipe(
+                Effect.as({
+                  version: 1 as const,
+                  type: "discoveryUpdated" as const,
+                  payload: {
+                    availableEditors: [],
+                  },
+                } satisfies ServerConfigStreamEvent),
+              ),
+            ),
+          ).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
+          prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+          initialConfig: () =>
+            Effect.succeed({
+              directEndpoints: [lanEndpoint],
+              pins: reportedPins,
+            } as unknown as ServerConfig),
+        });
+        yield* EnvironmentSupervisor.make(relayEntry, {
+          initiallyDesired: true,
+          learnRoutes: ({ reported, reportedPins: pins }) =>
+            Effect.gen(function* () {
+              yield* Ref.update(calls, (all) => [...all, { reported, reportedPins: pins }]);
+              yield* Deferred.succeed(initialHandled, undefined);
+              return Option.none();
+            }),
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* Deferred.await(initialHandled);
+        yield* Deferred.succeed(releaseEditorDelta, undefined);
+        yield* Deferred.await(streamDone);
+
+        expect(yield* Ref.get(calls)).toEqual([{ reported: [lanEndpoint], reportedPins }]);
+      }),
+  );
+
   it.effect("switches to a ready alternate route when the live HTTP origin stops answering", () =>
     Effect.gen(function* () {
       const staleRoute: ConnectionRoute = {
