@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - Real HTTP backpressure test inspects raw Node HTTP headers and socket teardown.
+import * as NodeHttp from "node:http";
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   AuthSessionId,
   type AuthEnvironmentScope,
@@ -49,12 +53,14 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as Etag from "effect/http/Etag";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as ServerHttp from "../http.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import {
@@ -1902,6 +1908,7 @@ it.effect(
           | "unshare-during-session-check"
           | "unshare-pending-before-chunk-1"
           | "session-revoked-before-invalidation"
+          | "session-revoked-during-holds"
           | "backpressured-unshare-pending"
           | "backpressured-unshare-revoked",
       ) =>
@@ -1910,6 +1917,7 @@ it.effect(
             let readable = true;
             let sessionActive = true;
             let isActiveCalls = 0;
+            let revokeSessionOnNextHolds = false;
             const changes = yield* PubSub.unbounded<CollaboratorChange>();
             const subscribed = yield* Deferred.make<void>();
             const recheckObserved = yield* Deferred.make<void>();
@@ -2012,6 +2020,11 @@ it.effect(
                 Layer.mock(ThreadAccessService)({
                   allows: () =>
                     Effect.gen(function* () {
+                      if (revokeSessionOnNextHolds) {
+                        revokeSessionOnNextHolds = false;
+                        // Session revokes in SQLite right before sessionActive runs (awaitInvalidation still pending).
+                        sessionActive = false;
+                      }
                       if (!readable) {
                         yield* Deferred.succeed(recheckObserved, undefined);
                         if (
@@ -2227,6 +2240,16 @@ it.effect(
               expect(second.done).toBe(true);
               return;
             }
+            if (mode === "session-revoked-during-holds") {
+              // Revoke the session right inside chunk 1's holds check (before sessionActive runs),
+              // with awaitInvalidation still pending, proving no extra chunk can slip past.
+              revokeSessionOnNextHolds = true;
+              const second = yield* Effect.promise(() =>
+                reader.read().catch(() => ({ done: true as const, value: undefined })),
+              );
+              expect(second.done).toBe(true);
+              return;
+            }
             const decoder = new TextDecoder();
             let received = decoder.decode(first.value, { stream: true });
 
@@ -2272,7 +2295,281 @@ it.effect(
       yield* runScenario("unshare-during-session-check");
       yield* runScenario("unshare-pending-before-chunk-1");
       yield* runScenario("session-revoked-before-invalidation");
+      yield* runScenario("session-revoked-during-holds");
       yield* runScenario("backpressured-unshare-pending");
       yield* runScenario("backpressured-unshare-revoked");
     }),
+);
+
+it.effect(
+  "disables compression on collaborator threadSnapshot and aborts a backpressured Node HTTP response immediately on revocation",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("env-collab-compression-drain");
+        const collaboratorId = CollaboratorId.make("collab:drain");
+        const sessionId = AuthSessionId.make("sess-collab-drain");
+        const payloadChunk = "y".repeat(256_000);
+        // ~12 MB ensures a paused client fills loopback TCP buffers so NodeHttpServer blocks on drain.
+        const largeItems = yield* Effect.forEach(
+          Array.from({ length: 48 }, (_, index) => index),
+          (index) =>
+            decodeTurnItem({
+              id: `drain-item-${index}`,
+              threadId: thread.id,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: index,
+              type: "assistant_message",
+              status: "completed",
+              title: null,
+              messageId: MessageId.make(`drain-msg-${index}`),
+              text: `drain-chunk-${index}:${payloadChunk}`,
+              streaming: false,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            }),
+        );
+
+        const runtime = ProviderReplayHarness.layerWithRegistry(
+          { name: "thread-snapshot-compression-drain" },
+          ProviderAdapterRegistry.layerFromAdapters([]),
+          { runEffectWorker: false },
+        );
+        const services = yield* Layer.build(
+          Layer.mergeAll(
+            runtime,
+            ThreadManagementService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(runtime, CommandReceiptStore.layer, ServerSettings.layerTest({})),
+              ),
+            ),
+            OrchestrationEventStore.layer,
+            ProjectStore.layer,
+          ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+        );
+        const eventSink = Context.get(services, EventSinkV2);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("create-source-drain"),
+              type: "thread.created",
+              threadId: thread.id,
+              occurredAt: now,
+              payload: thread,
+            },
+            ...largeItems.map((item, index) => ({
+              id: EventId.make(`drain-event-${index}`),
+              type: "turn-item.updated" as const,
+              threadId: thread.id,
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: now,
+              payload: item,
+            })),
+          ],
+        });
+
+        let readable = true;
+        let trackBackpressuredStream = false;
+        const changes = yield* PubSub.unbounded<CollaboratorChange>();
+        const backpressuredSubscribed = yield* Deferred.make<void>();
+        const backpressuredStreamClosed = yield* Deferred.make<void>();
+        const sessionRevoked = yield* Deferred.make<void>();
+
+        const routes = Layer.mergeAll(
+          HttpApiBuilder.layer(TranscriptTestApi).pipe(Layer.provide(OrchestrationHttp.layer)),
+          ServerHttp.layerHttpCompression,
+        ).pipe(
+          Layer.provide(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+              Effect.suspend(() =>
+                effect.pipe(
+                  Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+                    sessionId,
+                    subject: "collaborator:drain",
+                    method: "bearer-access-token",
+                    scopes: new Set<AuthEnvironmentScope>(["orchestration:read"]),
+                    collaboratorId,
+                  }),
+                ),
+              ),
+            ),
+          ),
+          Layer.provide(Layer.succeedContext(services)),
+          Layer.provide(
+            Layer.mock(ThreadAccessService)({
+              allows: () => Effect.sync(() => readable),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(CollaboratorService)({
+              subscribeChanges: PubSub.subscribe(changes).pipe(
+                Effect.tap(() =>
+                  trackBackpressuredStream
+                    ? Deferred.succeed(backpressuredSubscribed, undefined).pipe(
+                        Effect.andThen(
+                          Effect.addFinalizer(() =>
+                            Deferred.succeed(backpressuredStreamClosed, undefined),
+                          ),
+                        ),
+                      )
+                    : Effect.void,
+                ),
+                Effect.map(Stream.fromSubscription),
+              ),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(SessionStore.SessionStore)({
+              cookieName: "t3_session",
+              legacyCookieName: undefined,
+              isActive: () => Effect.succeed(true),
+              awaitInvalidation: () => Deferred.await(sessionRevoked),
+            }),
+          ),
+          Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
+          Layer.provide(Etag.layerWeak),
+          Layer.provideMerge(NodeHttpPlatform.layer),
+          Layer.provide(NodeServices.layer),
+        );
+
+        const serverServices = yield* Layer.build(
+          HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
+            Layer.provideMerge(NodeHttpServer.layerTest),
+          ),
+        );
+        const address = Context.get(serverServices, HttpServer.HttpServer).address;
+        if (address._tag === "UnixPathAddress") return yield* Effect.die("expected TCP address");
+        const url = `http://127.0.0.1:${address.port}/api/orchestration/threads/${thread.id}`;
+
+        // 1. Collaborator threadSnapshot opts out of HTTP compression even when zstd/br/gzip are offered.
+        const allowedResult = yield* Effect.promise(
+          () =>
+            new Promise<{
+              readonly status: number;
+              readonly headers: NodeHttp.IncomingHttpHeaders;
+              readonly bytes: number;
+            }>((resolve, reject) => {
+              const req = NodeHttp.get(
+                url,
+                {
+                  agent: false,
+                  headers: {
+                    connection: "close",
+                    "accept-encoding": "zstd, br, gzip",
+                    [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+                  },
+                },
+                (res) => {
+                  let bytes = 0;
+                  res.on("data", (chunk: Buffer) => {
+                    bytes += chunk.byteLength;
+                  });
+                  res.once("error", reject);
+                  res.once("end", () => {
+                    resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes });
+                  });
+                },
+              );
+              req.once("error", reject);
+            }),
+        );
+        expect(allowedResult.status).toBe(200);
+        expect(allowedResult.headers["content-encoding"]).toBeUndefined();
+        expect(allowedResult.headers["cache-control"]).toContain("no-transform");
+        expect(allowedResult.headers["cache-control"]).toContain("no-store");
+        expect(allowedResult.bytes).toBeGreaterThan(12_000_000);
+
+        // 2. Under real TCP socket backpressure (paused client, server blocked in drainLatch.await),
+        // revoking access destroys the Node ServerResponse and closes the server stream scope
+        // immediately while the client is STILL paused — without waiting for drain.
+        trackBackpressuredStream = true;
+        const responseReceived = yield* Deferred.make<{
+          readonly res: NodeHttp.IncomingMessage;
+          readonly status: number;
+          readonly headers: NodeHttp.IncomingHttpHeaders;
+        }>();
+        let bytesReceived = 0;
+        let completedNormally = false;
+        let aborted = false;
+        const closedPromise = new Promise<void>((resolve) => {
+          const req = NodeHttp.get(
+            url,
+            {
+              agent: false,
+              headers: {
+                connection: "close",
+                "accept-encoding": "zstd, br, gzip",
+                [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+              },
+            },
+            (res) => {
+              // Keep IncomingMessage paused (do not attach a "data" listener yet) so the client
+              // stops reading from the TCP socket and forces NodeHttpServer onto drainLatch.await.
+              res.pause();
+              Deferred.doneUnsafe(
+                responseReceived,
+                Effect.succeed({ res, status: res.statusCode ?? 0, headers: res.headers }),
+              );
+              res.once("aborted", () => {
+                aborted = true;
+              });
+              res.once("end", () => {
+                completedNormally = res.complete;
+                resolve();
+              });
+              res.once("error", () => {
+                aborted = true;
+                resolve();
+              });
+              res.once("close", () => {
+                if (!res.complete) aborted = true;
+                resolve();
+              });
+            },
+          );
+          req.once("error", () => {
+            aborted = true;
+            resolve();
+          });
+        });
+
+        const first = yield* Deferred.await(responseReceived);
+        expect(first.status).toBe(200);
+        expect(first.headers["content-encoding"]).toBeUndefined();
+        expect(first.headers["cache-control"]).toContain("no-transform");
+        yield* Deferred.await(backpressuredSubscribed);
+
+        // Revoke while the client is still paused: server must destroy nodeResponse and tear down
+        // its stream scope immediately without waiting for the client to drain.
+        readable = false;
+        yield* PubSub.publish(changes, {
+          type: "shares.updated",
+          threadId: thread.id,
+          collaboratorIds: [collaboratorId],
+        });
+        yield* Deferred.await(backpressuredStreamClosed);
+
+        // Now drain whatever was already in flight in the client kernel buffer and assert abort.
+        first.res.on("data", (chunk: Buffer) => {
+          bytesReceived += chunk.byteLength;
+        });
+        first.res.resume();
+        yield* Effect.promise(() => closedPromise);
+        expect(aborted).toBe(true);
+        expect(completedNormally).toBe(false);
+        expect(bytesReceived).toBeLessThan(allowedResult.bytes / 2);
+      }),
+    ),
 );

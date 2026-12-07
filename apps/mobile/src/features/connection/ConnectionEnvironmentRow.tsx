@@ -33,6 +33,8 @@ import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import { environmentStatusText } from "./environmentStatusText";
 import type { MessageResolver } from "../../i18n/messages";
 
+const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
+
 function connectionStatusLabel(
   environment: ConnectedEnvironmentSummary,
   resolve: MessageResolver,
@@ -81,7 +83,7 @@ export function ConnectionEnvironmentRow(props: {
   const editableRoute =
     presentation !== null ? savedEditableBearerRoute(presentation.entry) : undefined;
   const editableUrl =
-    editableRoute !== undefined
+    !SHOWCASE_ENABLED && editableRoute !== undefined
       ? (routeHttpBaseUrl(editableRoute) ?? "")
       : props.environment.displayUrl;
   const showCloudManaged = hasCloudPublicConfig() && props.environment.isRelayManaged;

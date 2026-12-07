@@ -1519,7 +1519,7 @@ describe("DesktopPinnedTlsForward", () => {
             (srv) => Effect.promise(() => srv.close()),
           );
 
-          // Use CLASSICAL_ECDH_CURVE on bootstrap so claims negotiate pqKem:false against an existing pqKem:true store pin.
+          // Interleaved claim retention/rollback against a pqKem:true baseline preserves pqKem:true over PQ TLS.
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
@@ -1607,9 +1607,7 @@ describe("DesktopPinnedTlsForward", () => {
               pin: pinM0,
               pqKem: true,
             });
-          }).pipe(
-            Effect.provide(makeDesktopLayers(baseDir, { ecdhCurveOverride: CLASSICAL_ECDH_CURVE })),
-          );
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
 
           // 7. In-flight legacy ensureForward probe fails old_server after concurrent forgetEnvironment
           // bumps epoch -> MUST fail closed with pin_missing (never return old_server).
@@ -2073,10 +2071,13 @@ describe("DesktopPinnedTlsForward", () => {
             ),
           );
 
-          // 4a. redeemPairing preserves pqKem: true when an existing installed context ratchets
-          // before savePin (even if the background markPqKemRatcheted write was dropped).
+          // 4a. Once an environment has ratcheted to PQ KEM (even in memory only with background
+          // markPqKemRatcheted dropped), re-pairing (bootstrapPairing and redeemPairing) against a
+          // classical-only replacement server fails closed without exchanging credentials, while a
+          // PQ-capable replacement server succeeds over hybrid PQ TLS and persists pqKem: true.
           const envRedeemRatchet = EnvironmentId.make("env-redeem-live-ratchet");
           const redeemCode1 = "ABCDEFGHJKMNPQRSTV23";
+          const redeemCode1Retry = "BCDEFGHJKMNPQRSTVW24";
           const boxRedeemOld = yield* Effect.acquireRelease(
             Effect.promise(() =>
               startMockRemoteBox({
@@ -2139,7 +2140,40 @@ describe("DesktopPinnedTlsForward", () => {
             ).toBe(200);
             expect(Option.getOrThrow(yield* store.getPin(envRedeemRatchet)).pin.pqKem).toBe(false);
 
+            // New bootstrapPairing (with or without expectedEnvironmentId) against classical-only fails closed.
+            const bootstrapWithExpectedErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: boxRedeemNew.origin,
+                pairingCode: redeemCode1,
+                expectedEnvironmentId: envRedeemRatchet,
+              })
+              .pipe(Effect.flip);
+            expect(bootstrapWithExpectedErr.reason).toBe("pq_kem_required");
+
+            const bootstrapWithoutExpectedErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: boxRedeemNew.origin,
+                pairingCode: redeemCode1,
+              })
+              .pipe(Effect.flip);
+            expect(bootstrapWithoutExpectedErr.reason).toBe("pq_kem_required");
+
+            // redeemPairing on the pre-ratchet classical claim MUST reject classical-only BEFORE
+            // sending pairing credentials over the forward.
             assert(bootstrapped.forwardClaim !== undefined);
+            const redeemClassicalErr = yield* forward
+              .redeemPairing({
+                forwardClaim: bootstrapped.forwardClaim,
+                pairingCode: redeemCode1,
+              })
+              .pipe(Effect.flip);
+            expect(redeemClassicalErr.reason).toBe("pq_kem_required");
+            expect(Option.getOrThrow(yield* store.getPin(envRedeemRatchet)).pin.pin).toBe(
+              pin1Classical.pin,
+            );
+
+            // Once the replacement server speaks hybrid PQ KEM, redeemPairing succeeds and persists pqKem: true.
+            boxRedeemNew.replaceIdentities([p256_2], OPENSSL_HYBRID_PQ_ECDH_CURVE);
             const redeemed = yield* forward.redeemPairing({
               forwardClaim: bootstrapped.forwardClaim,
               pairingCode: redeemCode1,
@@ -2154,6 +2188,17 @@ describe("DesktopPinnedTlsForward", () => {
               pin: computeCertPin(p256_2.certDer),
               pqKem: true,
             });
+
+            // Now with pqKem: true persisted on disk, a classical-only bootstrapPairing still fails closed.
+            boxRedeemNew.replaceIdentities([p256_2], CLASSICAL_ECDH_CURVE);
+            const persistedClassicalErr = yield* forward
+              .bootstrapPairing({
+                remoteHttpBaseUrl: boxRedeemNew.origin,
+                pairingCode: redeemCode1Retry,
+                expectedEnvironmentId: envRedeemRatchet,
+              })
+              .pipe(Effect.flip);
+            expect(persistedClassicalErr.reason).toBe("pq_kem_required");
           }).pipe(
             Effect.provide(
               makeDesktopLayers(baseDir, {
@@ -2262,6 +2307,197 @@ describe("DesktopPinnedTlsForward", () => {
               }),
             ),
           );
+
+          // 4c. If pending.context itself ratchets to PQ during redeemPairing's savePin, promotion
+          // persists pqKem: true and keeps the ratcheted context instead of downgrading it.
+          const envPendingRatchet = EnvironmentId.make("env-pending-ctx-ratchet");
+          const redeemCode3 = "CDEFGHJKMNPQRSTVW234";
+          const boxPendingRatchet = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envPendingRatchet,
+                identities: [p256_2],
+                pairingCode: redeemCode3,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          let pendingForwardUrl = "";
+          let triggeredPendingRatchet = false;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxPendingRatchet.origin,
+              pairingCode: redeemCode3,
+              expectedEnvironmentId: envPendingRatchet,
+            });
+            pendingForwardUrl = bootstrapped.localHttpBaseUrl;
+            expect(bootstrapped.posture.pqKem).toBe(false);
+            assert(bootstrapped.forwardClaim !== undefined);
+
+            const redeemed = yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim,
+              pairingCode: redeemCode3,
+            });
+            expect(triggeredPendingRatchet).toBe(true);
+            expect(redeemed.posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: true,
+              pin: computeCertPin(p256_2.certDer),
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envPendingRatchet)).pin).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: true,
+            });
+
+            // Promoted context must reject classical-only ECDHE.
+            boxPendingRatchet.replaceIdentities([p256_2], CLASSICAL_ECDH_CURVE);
+            const classicalRejected = yield* Effect.promise(() =>
+              rawHttpGet(pendingForwardUrl, "/.well-known/t3/environment").then(
+                () => false,
+                () => true,
+              ),
+            );
+            expect(classicalRejected).toBe(true);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  savePin: (arg) =>
+                    real.savePin(arg).pipe(
+                      Effect.tap(() =>
+                        Effect.promise(async () => {
+                          if (
+                            arg.environmentId === envPendingRatchet &&
+                            !triggeredPendingRatchet &&
+                            pendingForwardUrl !== ""
+                          ) {
+                            triggeredPendingRatchet = true;
+                            boxPendingRatchet.replaceIdentities(
+                              [p256_2],
+                              OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                            );
+                            await rawHttpGet(pendingForwardUrl, "/.well-known/t3/environment");
+                          }
+                        }),
+                      ),
+                    ),
+                }),
+              }),
+            ),
+          );
+
+          // 4d. Overlapping claims in finishForwardClaim preserve a PQ KEM ratchet observed on
+          // Claim 1 after redemption across BOTH finish orderings (retain-then-rollback and rollback-then-retain).
+          const runOverlapPqTest = (reverseOrder: boolean) =>
+            Effect.gen(function* () {
+              const envOverlap = EnvironmentId.make(
+                reverseOrder ? "env-overlap-pq-reverse" : "env-overlap-pq-forward",
+              );
+              const code1 = reverseOrder ? "DEFGHJKMNPQRSTVW2345" : "EFGHJKMNPQRSTVW23456";
+              const code2 = reverseOrder ? "FGHJKMNPQRSTVW234567" : "GHJKMNPQRSTVW2345678";
+              const box1 = yield* Effect.acquireRelease(
+                Effect.promise(() =>
+                  startMockRemoteBox({
+                    environmentId: envOverlap,
+                    identities: [p256_1],
+                    pairingCode: code1,
+                    ecdhCurve: CLASSICAL_ECDH_CURVE,
+                  }),
+                ),
+                (b) => Effect.promise(() => b.close()),
+              );
+              const box2 = yield* Effect.acquireRelease(
+                Effect.promise(() =>
+                  startMockRemoteBox({
+                    environmentId: envOverlap,
+                    identities: [p256_2],
+                    pairingCode: code2,
+                    ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                  }),
+                ),
+                (b) => Effect.promise(() => b.close()),
+              );
+
+              yield* Effect.gen(function* () {
+                const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+                const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+
+                // Claim 1 redeems classical (claimForward: true).
+                const boot1 = yield* forward.bootstrapPairing({
+                  remoteHttpBaseUrl: box1.origin,
+                  pairingCode: code1,
+                  claimForward: true,
+                });
+                assert(boot1.forwardClaim !== undefined);
+                const redeemed1 = yield* forward.redeemPairing({
+                  forwardClaim: boot1.forwardClaim,
+                  pairingCode: code1,
+                });
+                expect(redeemed1.posture.pqKem).toBe(false);
+
+                // Claim 1's promoted context ratchets to PQ KEM after redemption.
+                box1.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+                expect(
+                  (yield* Effect.promise(() =>
+                    rawHttpGet(boot1.localHttpBaseUrl, "/.well-known/t3/environment"),
+                  )).status,
+                ).toBe(200);
+                expect((yield* forward.getPosture(envOverlap))?.pqKem).toBe(true);
+
+                // Claim 2 redeems on top (claimForward: true) over hybrid PQ TLS.
+                const boot2 = yield* forward.bootstrapPairing({
+                  remoteHttpBaseUrl: box2.origin,
+                  pairingCode: code2,
+                  expectedEnvironmentId: envOverlap,
+                  claimForward: true,
+                });
+                assert(boot2.forwardClaim !== undefined);
+                yield* forward.redeemPairing({
+                  forwardClaim: boot2.forwardClaim,
+                  pairingCode: code2,
+                });
+
+                if (reverseOrder) {
+                  yield* forward.finishForwardClaim(boot2.forwardClaim, false);
+                  yield* forward.finishForwardClaim(boot1.forwardClaim, true);
+                } else {
+                  yield* forward.finishForwardClaim(boot1.forwardClaim, true);
+                  yield* forward.finishForwardClaim(boot2.forwardClaim, false);
+                }
+
+                // Both disk and live context MUST remain on Claim 1's pin with pqKem: true.
+                expect(Option.getOrThrow(yield* store.getPin(envOverlap)).pin).toMatchObject({
+                  pin: computeCertPin(p256_1.certDer),
+                  pqKem: true,
+                });
+                expect(yield* forward.getPosture(envOverlap)).toEqual({
+                  mode: "pinned",
+                  alg: "p256",
+                  pqKem: true,
+                  pin: computeCertPin(p256_1.certDer),
+                });
+
+                box1.replaceIdentities([p256_1], CLASSICAL_ECDH_CURVE);
+                const classicalRejected = yield* Effect.promise(() =>
+                  rawHttpGet(boot1.localHttpBaseUrl, "/.well-known/t3/environment").then(
+                    () => false,
+                    () => true,
+                  ),
+                );
+                expect(classicalRejected).toBe(true);
+              }).pipe(
+                Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })),
+              );
+            });
+
+          yield* runOverlapPqTest(false);
+          yield* runOverlapPqTest(true);
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AuthOrchestrationReadScope,
   EnvironmentAuthenticatedPrincipal,
@@ -19,6 +20,7 @@ import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
@@ -382,6 +384,31 @@ export const layer = HttpApiBuilder.group(
           if (!readable || !active) {
             return yield* failEnvironmentNotFound("thread_not_found");
           }
+          const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+          const nodeResponse = Option.match(request, {
+            onNone: () => undefined,
+            onSome: (req) => {
+              try {
+                const res = NodeHttpServerRequest.toServerResponse(req);
+                return typeof res?.destroy === "function" ? res : undefined;
+              } catch {
+                return undefined;
+              }
+            },
+          });
+          const destroyNodeResponse = () => {
+            if (
+              nodeResponse !== undefined &&
+              !nodeResponse.writableEnded &&
+              !nodeResponse.destroyed
+            ) {
+              nodeResponse.destroy(
+                nodeResponse.req?.httpVersionMajor === 2
+                  ? new Error("The response was aborted")
+                  : undefined,
+              );
+            }
+          };
           const gatedBody = Stream.unwrap(
             Effect.gen(function* () {
               // Subscribe both watchers before re-checking so a revocation before chunk 0 cannot slip past.
@@ -440,36 +467,13 @@ export const layer = HttpApiBuilder.group(
                 Fiber.await(sessionFiber),
               ).pipe(Effect.asVoid);
 
-              while (true) {
-                const changesBefore = seenChanges;
-                const [stillReadable, stillActive] = yield* Effect.all([holds, sessionActive]);
-                if (
-                  !stillReadable ||
-                  !stillActive ||
-                  accessFiber.pollUnsafe() !== undefined ||
-                  sessionFiber.pollUnsafe() !== undefined
-                ) {
-                  return Stream.empty;
-                }
-                // Let accessFiber drain any event already queued in `changes`.
-                yield* Effect.yieldNow;
-                if (
-                  accessFiber.pollUnsafe() !== undefined ||
-                  sessionFiber.pollUnsafe() !== undefined
-                ) {
-                  return Stream.empty;
-                }
-                if (pendingChecks > 0) {
-                  yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
-                  if (
-                    accessFiber.pollUnsafe() !== undefined ||
-                    sessionFiber.pollUnsafe() !== undefined
-                  ) {
-                    return Stream.empty;
-                  }
-                }
-                if (seenChanges === changesBefore) break;
-              }
+              // Abort a backpressured Node ServerResponse immediately on revocation so NodeHttpServer
+              // unblocks drainLatch.await and drops buffered unsent bytes instead of waiting for drain.
+              yield* Effect.forkScoped(
+                revoked.pipe(Effect.andThen(Effect.sync(destroyNodeResponse))),
+                { startImmediately: true },
+              );
+
               const awaitSafeToEmit = Effect.gen(function* () {
                 while (true) {
                   const changesBefore = seenChanges;
@@ -477,44 +481,49 @@ export const layer = HttpApiBuilder.group(
                     accessFiber.pollUnsafe() !== undefined ||
                     sessionFiber.pollUnsafe() !== undefined
                   ) {
+                    destroyNodeResponse();
                     return false;
                   }
-                  if (pendingChecks === 0) {
-                    yield* Effect.yieldNow;
-                    if (
-                      accessFiber.pollUnsafe() !== undefined ||
-                      sessionFiber.pollUnsafe() !== undefined
-                    ) {
-                      return false;
-                    }
-                  }
-                  if (pendingChecks > 0) {
-                    yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
-                    continue;
-                  }
-                  const stillActive = yield* Effect.raceFirst(
-                    sessionActive,
-                    revoked.pipe(Effect.as(false)),
-                  );
-                  if (
-                    !stillActive ||
-                    accessFiber.pollUnsafe() !== undefined ||
-                    sessionFiber.pollUnsafe() !== undefined
-                  ) {
-                    return false;
-                  }
+                  // Let accessFiber drain any event already queued in `changes` before reading pendingChecks.
                   yield* Effect.yieldNow;
                   if (
                     accessFiber.pollUnsafe() !== undefined ||
                     sessionFiber.pollUnsafe() !== undefined
                   ) {
+                    destroyNodeResponse();
                     return false;
                   }
-                  if (seenChanges === changesBefore && pendingChecks === 0) {
-                    return true;
+                  if (pendingChecks > 0) {
+                    yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
+                    continue;
                   }
+                  // Check access then session sequentially with no intervening yield afterward so
+                  // a SQLite session revocation cannot commit between sessionActive and returning true.
+                  const checkAccessAndSession: Effect.Effect<boolean> = holds.pipe(
+                    Effect.flatMap((ok) => (ok ? sessionActive : Effect.succeed(false))),
+                  );
+                  const stillAuthorized = yield* Effect.raceFirst(
+                    checkAccessAndSession,
+                    revoked.pipe(Effect.as(false)),
+                  );
+                  if (
+                    !stillAuthorized ||
+                    accessFiber.pollUnsafe() !== undefined ||
+                    sessionFiber.pollUnsafe() !== undefined
+                  ) {
+                    destroyNodeResponse();
+                    return false;
+                  }
+                  if (seenChanges !== changesBefore || pendingChecks > 0) {
+                    continue;
+                  }
+                  return true;
                 }
               });
+
+              if (!(yield* awaitSafeToEmit)) {
+                return Stream.empty;
+              }
               // Keep takeWhileEffect downstream of interruptWhen so Channel.merge cannot buffer
               // a pre-approved chunk ahead of a backpressured HTTP writer.
               return body.pipe(
@@ -523,7 +532,12 @@ export const layer = HttpApiBuilder.group(
               );
             }),
           );
-          return HttpServerResponse.stream(gatedBody, { contentType: "application/json" });
+          // Disable compression (no-transform) so zlib/zstd/brotli cannot buffer multiple chunks
+          // ahead of the socket writer and flush them after access revocation.
+          return HttpServerResponse.stream(gatedBody, {
+            contentType: "application/json",
+            headers: { "cache-control": "private, no-store, no-transform" },
+          });
         }),
       )
       .handle(
