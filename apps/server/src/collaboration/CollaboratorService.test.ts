@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -27,6 +28,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as Collaborators from "../persistence/Collaborators.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -1055,6 +1057,149 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           { type: "shares.updated", threadId: thread, collaboratorIds: [bob.id] },
         ]);
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
+    );
+
+    it.effect(
+      "gates get(collaboratorId) while revoke is committing so reads never see a stale active collaborator",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const revokeInTx = yield* Deferred.make<void>();
+            const releaseRevokeTx = yield* Deferred.make<void>();
+            let holdNextRevoke = false;
+            let authSessionGetByIdCalls = 0;
+
+            const countingAuthSessions = Layer.effect(
+              AuthSessions.AuthSessionRepository,
+              Effect.gen(function* () {
+                const base = yield* AuthSessions.AuthSessionRepository;
+                return AuthSessions.AuthSessionRepository.of({
+                  ...base,
+                  getById: (input) =>
+                    Effect.sync(() => {
+                      authSessionGetByIdCalls += 1;
+                    }).pipe(Effect.andThen(base.getById(input))),
+                });
+              }),
+            ).pipe(Layer.provide(AuthSessions.layer));
+
+            const countingSessionStore = Layer.effect(
+              SessionStore.SessionStore,
+              SessionStore.make,
+            ).pipe(Layer.provide(countingAuthSessions));
+
+            const gatedAuth = Layer.effect(
+              EnvironmentAuth.EnvironmentAuth,
+              Effect.gen(function* () {
+                const base = yield* EnvironmentAuth.EnvironmentAuth;
+                return EnvironmentAuth.EnvironmentAuth.of({
+                  ...base,
+                  revokeByCollaboratorId: (collaboratorId) =>
+                    Effect.gen(function* () {
+                      const revoked = yield* base.revokeByCollaboratorId(collaboratorId);
+                      if (holdNextRevoke) {
+                        holdNextRevoke = false;
+                        yield* Deferred.succeed(revokeInTx, undefined);
+                        yield* Deferred.await(releaseRevokeTx);
+                      }
+                      return revoked;
+                    }),
+                });
+              }),
+            ).pipe(
+              Layer.provideMerge(
+                Layer.effect(EnvironmentAuth.EnvironmentAuth, EnvironmentAuth.make).pipe(
+                  Layer.provideMerge(countingSessionStore),
+                  Layer.provideMerge(Collaborators.layer),
+                  Layer.provide(PairingGrantStore.layer),
+                  Layer.provide(EnvironmentAuthPolicy.layer),
+                ),
+              ),
+            );
+
+            const testLayer = CollaboratorService.layer.pipe(
+              Layer.provideMerge(gatedAuth),
+              Layer.provideMerge(settingsLayer(true)),
+              Layer.provide(ManagedPolicy.layerTest()),
+              Layer.provideMerge(SqlitePersistence.layerMemory),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ServerEnvironment.layerIdentity),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-revoke-gate-" }),
+              ),
+              Layer.provide(NodePlatformCrypto.layer),
+              Layer.provide(NodeServices.layer),
+            );
+
+            yield* Effect.gen(function* () {
+              const service = yield* CollaboratorService.CollaboratorService;
+              const sessions = yield* SessionStore.SessionStore;
+              const sql = yield* SqlClient.SqlClient;
+              const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+              const bobSession = yield* sessions.issue({
+                principal: { kind: "collaborator", collaboratorId: bob.id },
+                subject: "bob-device",
+                method: "bearer-access-token",
+                ttl: Duration.hours(1),
+              });
+
+              // 1. Writer-first ordering (R9-B1): a revoke queued behind a write transaction MUST
+              // NOT acquire collaborator/session gates before owning the SQLite writer, or a
+              // transaction calling collaborators.get / sessions.isActive (like EventSink) deadlocks.
+              const writerHeld = yield* Deferred.make<void>();
+              const releaseWriter = yield* Deferred.make<void>();
+              const outerTxFiber = yield* Effect.forkScoped(
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    yield* Deferred.succeed(writerHeld, undefined);
+                    yield* Deferred.await(releaseWriter);
+                    const insideTxBob = yield* service.get(bob.id);
+                    const insideTxActive = yield* sessions.isActive(bobSession.sessionId);
+                    return { insideTxBob, insideTxActive };
+                  }),
+                ),
+                { startImmediately: true },
+              );
+              yield* Deferred.await(writerHeld);
+
+              holdNextRevoke = true;
+              const revokeFiber = yield* Effect.forkScoped(
+                service.revoke({ collaboratorId: bob.id }),
+                { startImmediately: true },
+              );
+              // revokeFiber is queued waiting on SQLite writer; outerTx must NOT deadlock on get/isActive.
+              yield* Deferred.succeed(releaseWriter, undefined);
+              const outerResult = yield* Fiber.join(outerTxFiber);
+              expect(Option.isSome(outerResult.insideTxBob)).toBe(true);
+              expect(Option.getOrThrow(outerResult.insideTxBob).revokedAt).toBeUndefined();
+              expect(outerResult.insideTxActive).toBe(true);
+
+              // 2. Once revokeFiber owns the SQLite writer inside the open tx (before commit),
+              // BOTH collaborators.get and sessions.isActive are parked on their revocation gates
+              // (with zero getById calls reaching SQLite).
+              yield* Deferred.await(revokeInTx);
+
+              const getByIdCallsBeforeGate = authSessionGetByIdCalls;
+              const getFiber = yield* Effect.forkScoped(service.get(bob.id), {
+                startImmediately: true,
+              });
+              const activeSessionFiber = yield* Effect.forkScoped(
+                sessions.isActive(bobSession.sessionId),
+                { startImmediately: true },
+              );
+              expect(authSessionGetByIdCalls).toBe(getByIdCallsBeforeGate);
+              expect(getFiber.pollUnsafe()).toBeUndefined();
+              expect(activeSessionFiber.pollUnsafe()).toBeUndefined();
+
+              yield* Deferred.succeed(releaseRevokeTx, undefined);
+              yield* Fiber.join(revokeFiber);
+              const loaded = yield* Fiber.join(getFiber);
+              expect(Option.isSome(loaded)).toBe(true);
+              expect(Option.getOrThrow(loaded).revokedAt).toBeDefined();
+              expect(yield* Fiber.join(activeSessionFiber)).toBe(false);
+            }).pipe(Effect.provide(testLayer));
+          }),
+        ),
     );
   },
 );

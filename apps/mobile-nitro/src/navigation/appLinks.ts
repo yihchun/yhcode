@@ -1,3 +1,4 @@
+import { hasCloudPublicConfig } from "../cloud/config.ts";
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
@@ -304,7 +305,7 @@ export function parseAppLink(href: string): AppLink | null {
       );
     }
     case "connect-onboarding":
-      return segments.length === 1
+      return hasCloudPublicConfig() && segments.length === 1
         ? { kind: "settings", screen: { name: "ConnectOnboarding" } }
         : null;
     case "connections":

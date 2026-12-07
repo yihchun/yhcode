@@ -121,6 +121,7 @@ export const projectServerConfigForCollaborator = (config: ServerConfig): Server
     "threadSnapshotPagination",
     "threadFind",
     "threadFindProgressive",
+    "threadFindServerSkills",
     "serverTime",
   ]),
 });

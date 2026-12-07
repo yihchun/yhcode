@@ -27,6 +27,8 @@ export interface ShellSnapshotOptions {
   readonly resumeFrom?: number;
   /** With `resumeFrom`, the collaborator directory revision the held rows were built with. */
   readonly directoryVersion?: number;
+  readonly compactShell?: boolean;
+  readonly compactIds?: boolean;
 }
 
 /** `projectIdentities` names the repository identities the snapshot carried. */
@@ -61,6 +63,8 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
       ...(input.directoryVersion === undefined
         ? {}
         : { directoryVersion: String(input.directoryVersion) }),
+      ...(input.compactShell === false ? {} : { compactShell: "1" }),
+      ...(input.compactIds === false ? {} : { compactIds: "1" }),
     },
   };
   return yield* executeAuthenticatedEnvironmentHttpRequest({

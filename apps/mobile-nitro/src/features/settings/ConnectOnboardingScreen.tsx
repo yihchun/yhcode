@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import { cloudAccountAtom, relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -19,6 +20,10 @@ import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 
 /** apps/mobile's ConnectOnboardingRouteScreen: switch on the account's T3 Connect environments. */
 export function ConnectOnboardingScreen() {
+  return hasCloudPublicConfig() ? <ConfiguredConnectOnboardingScreen /> : null;
+}
+
+function ConfiguredConnectOnboardingScreen() {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation();

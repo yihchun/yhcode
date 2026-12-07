@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { msg } from "gt-i18n";
 
-import { RELAY_URL } from "../../cloud/config.ts";
+import { hasCloudPublicConfig, RELAY_URL } from "../../cloud/config.ts";
 import { loadOrCreateDeviceId } from "../../connection/backgroundActivity.ts";
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m } from "../../i18n/messages.ts";
@@ -187,6 +187,11 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
     target._tag === "PrimaryConnectionTarget"
       ? target.wsBaseUrl
       : httpBaseUrl.replace(/^http/, "ws");
+  if (!hasCloudPublicConfig() || RELAY_URL === null) {
+    return yield* new CloudEnvironmentLinkError({
+      message: m(msg`Notifications require ${{ product: "T3 Connect" }} in this app build.`),
+    });
+  }
   const relayUrl = RELAY_URL;
 
   yield* executeConnectedEnvironmentHttpRequest({

@@ -5,12 +5,15 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as ConnectionResolver from "./resolver.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+import * as Persistence from "../platform/persistence.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
@@ -69,6 +72,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly pinnedTls?: Partial<ClientCapabilities.PinnedTlsEnvironmentGatewayService>;
+  readonly targetStore?: Layer.Layer<Persistence.ConnectionTargetStore>;
   readonly descriptorProtocolVersion?: number | null | undefined;
 }) => {
   const profiles = new Map(
@@ -203,6 +207,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
           }),
         ]
       : []),
+    ...(options?.targetStore !== undefined ? [options.targetStore] : []),
   );
 
   return Effect.succeed(ConnectionResolver.layer.pipe(Layer.provide(layerDependencies)));
@@ -541,6 +546,143 @@ describe("ConnectionResolver", () => {
         const healed = yield* broker5.prepare(catalogEntry(target, Option.some(upgradedProfile)));
         expect(healed.target._tag).toBe("PinnedTlsConnectionTarget");
         expect(healed.httpBaseUrl).toBe("http://127.0.0.1:48888");
+
+        // 6. R14-B1: Removing environments are blocked BEFORE pinnedTls/bearer resolution
+        // (never falling back to plaintext HTTP even if the pin is already deleted).
+        const removingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Effect.succeed([ENVIRONMENT_ID]),
+        });
+        const layerRemoving = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () => Effect.die("must not connect a removing environment"),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.die("must not probe a removing environment"),
+          },
+          targetStore: removingStore,
+        });
+        const brokerRemoving = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerRemoving),
+        );
+        const removingErr = yield* Effect.flip(brokerRemoving.prepare(entry));
+        expect(removingErr._tag).toBe("ConnectionBlockedError");
+
+        const failingRemovingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Effect.fail(
+            new Persistence.ConnectionPersistenceError({
+              operation: "list-targets",
+              message: "catalog unreadable",
+            }),
+          ),
+        });
+        const layerFailingRemoving = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () => Effect.die("must not connect when listRemoving fails"),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.die("must not probe when listRemoving fails"),
+          },
+          targetStore: failingRemovingStore,
+        });
+        const brokerFailingRemoving = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerFailingRemoving),
+        );
+        const storeErr = yield* Effect.flip(brokerFailingRemoving.prepare(entry));
+        expect(storeErr._tag).toBe("ConnectionBlockedError");
+
+        // 7. R15-B2: Removal starting mid-flight while getPosture or ensureForward (old_server) is
+        // in flight blocks BOTH prepareForUpdate and prepare before calling authorizeBearer.
+        const removingListRef = yield* Ref.make<ReadonlyArray<EnvironmentId>>([]);
+        const postureEntered = yield* Deferred.make<void>();
+        const releasePosture = yield* Deferred.make<void>();
+        let bearerAuthCalls = 0;
+        let ensureForwardCalls = 0;
+        const dynamicRemovingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Ref.get(removingListRef),
+        });
+        const layerInFlightPosture = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () =>
+            Effect.sync(() => {
+              bearerAuthCalls += 1;
+            }).pipe(Effect.andThen(Effect.die("must not authorize a removing environment"))),
+          pinnedTls: {
+            getPosture: () =>
+              Deferred.succeed(postureEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releasePosture)),
+                Effect.as(null),
+              ),
+            ensureForward: () =>
+              Effect.sync(() => {
+                ensureForwardCalls += 1;
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new ConnectionBlockedError({
+                      reason: "configuration",
+                      detail: "old server",
+                      failureCause: "pinned_tls_old_server",
+                    }),
+                  ),
+                ),
+              ),
+          },
+          targetStore: dynamicRemovingStore,
+        });
+        const brokerInFlightPosture = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerInFlightPosture),
+        );
+        const updateFiber = yield* Effect.forkChild(brokerInFlightPosture.prepareForUpdate(entry), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(postureEntered);
+        yield* Ref.set(removingListRef, [ENVIRONMENT_ID]);
+        yield* Deferred.succeed(releasePosture, undefined);
+        const updateErr = yield* Fiber.join(updateFiber).pipe(Effect.flip);
+        expect(updateErr._tag).toBe("ConnectionBlockedError");
+        expect(ensureForwardCalls).toBe(0);
+        expect(bearerAuthCalls).toBe(0);
+
+        // Also when removal starts while ensureForward is returning pinned_tls_old_server.
+        yield* Ref.set(removingListRef, []);
+        const forwardEntered = yield* Deferred.make<void>();
+        const releaseForward = yield* Deferred.make<void>();
+        const layerInFlightForward = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () =>
+            Effect.sync(() => {
+              bearerAuthCalls += 1;
+            }).pipe(Effect.andThen(Effect.die("must not fall back to plaintext HTTP"))),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () =>
+              Deferred.succeed(forwardEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseForward)),
+                Effect.andThen(
+                  Effect.fail(
+                    new ConnectionBlockedError({
+                      reason: "configuration",
+                      detail: "old server",
+                      failureCause: "pinned_tls_old_server",
+                    }),
+                  ),
+                ),
+              ),
+          },
+          targetStore: dynamicRemovingStore,
+        });
+        const brokerInFlightForward = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerInFlightForward),
+        );
+        const prepareFiber = yield* Effect.forkChild(brokerInFlightForward.prepare(entry), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(forwardEntered);
+        yield* Ref.set(removingListRef, [ENVIRONMENT_ID]);
+        yield* Deferred.succeed(releaseForward, undefined);
+        const prepareErr = yield* Fiber.join(prepareFiber).pipe(Effect.flip);
+        expect(prepareErr._tag).toBe("ConnectionBlockedError");
+        expect(bearerAuthCalls).toBe(0);
       }),
   );
 });

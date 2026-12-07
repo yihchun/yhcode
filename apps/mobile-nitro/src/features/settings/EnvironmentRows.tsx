@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  connectionCatalogDisplayUrl,
   connectionDiagnosisText,
   type ConnectionDiagnosis,
   type EnvironmentConnectionPhase,
   type EnvironmentPresentation,
-  hasRelayRoute,
   hasSavedBearerRoute,
   hostFreezeNotice,
   orchestrationProtocolCompatibilityError,
@@ -23,6 +21,7 @@ import { msg, type Msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
 import {
@@ -49,6 +48,7 @@ import {
   phaseColor,
 } from "./environmentStatus.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
+import { environmentRowUrlState, usesCloudRemovalCopy } from "./environmentsList.logic.ts";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -89,6 +89,10 @@ export function setEnvironmentEnabled(environmentId: EnvironmentId, enabled: boo
   void runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, { environmentId, enabled });
 }
 
+export function setEnvironmentPinned(environmentId: EnvironmentId, pinned: boolean): void {
+  void runAtomCommand(appAtomRegistry, environmentCatalog.setPinned, { environmentId, pinned });
+}
+
 const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
   registered: msg`It stays on your ${{ connect: "T3 Connect" }} account and keeps its host space. Deregister it under ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }} to free it.`,
   unregistered: msg`It's no longer on your ${{ connect: "T3 Connect" }} account.`,
@@ -104,7 +108,7 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
   const name = presentation.entry.target.label;
   let removeIndex = 1;
   let choice: number;
-  if (hasRelayRoute(presentation.entry)) {
+  if (usesCloudRemovalCopy(presentation.entry, hasCloudPublicConfig())) {
     const registration = Discovery.relayEnvironmentRegistration(
       appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom),
       environmentId,
@@ -322,9 +326,7 @@ export function ConnectionEnvironmentRow(props: {
   const entry = presentation.entry;
   const environmentId = entry.target.environmentId;
   const label = entry.target.label;
-  const displayUrl = connectionCatalogDisplayUrl(entry) ?? "";
-  const relay = hasRelayRoute(entry);
-  const [labelInput, setLabelInput] = useState(label);
+  const { mode: urlMode, displayUrl } = environmentRowUrlState(entry, hasCloudPublicConfig());
   const [urlInput, setUrlInput] = useState(displayUrl);
   const status = useConnectionStatus(presentation);
   const connection = presentation.connection;
@@ -342,7 +344,6 @@ export function ConnectionEnvironmentRow(props: {
   const save = async () => {
     const result = await runAtomCommand(appAtomRegistry, updateBearerConnection, {
       environmentId,
-      label: labelInput.trim(),
       httpBaseUrl: urlInput.trim(),
     });
     if (result._tag === "Success") {
@@ -385,7 +386,7 @@ export function ConnectionEnvironmentRow(props: {
               {label}
             </Text>
           </View>
-          {!relay && displayUrl.trim() !== "" ? (
+          {urlMode === "editable" && displayUrl.trim() !== "" ? (
             <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
               {displayUrl}
             </Text>
@@ -420,6 +421,17 @@ export function ConnectionEnvironmentRow(props: {
             </Text>
           )}
         </Pressable>
+        <Pressable
+          onPress={() => setEnvironmentPinned(environmentId, entry.pinned !== true)}
+          layout={{ minWidth: 40, minHeight: 40, alignItems: "center", justifyContent: "center" }}
+        >
+          <Icon
+            name="pin"
+            size={15}
+            color={entry.pinned === true ? theme.foreground : theme.iconMuted}
+            opacity={entry.pinned === true ? 1 : 0.45}
+          />
+        </Pressable>
         <Switch
           value={status.enabled}
           disabled={status.unsupported && !status.canRetry}
@@ -452,30 +464,22 @@ export function ConnectionEnvironmentRow(props: {
               onPress={() => copyText(traceId)}
             />
           )}
-          {relay ? (
+          {urlMode === "cloud-managed" ? (
             <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
               {m(
                 msg`Managed by ${{ product: "T3 Connect" }}. Tunnel details update automatically.`,
               )}
             </Text>
-          ) : (
-            <>
-              <FormField
-                label={m(msg({ context: "noun, environment name field" })`Label`)}
-                placeholder={m(msg("My MacBook"))}
-                defaultValue={label}
-                onChange={setLabelInput}
-              />
-              <FormField
-                label="URL"
-                placeholder="192.168.1.100:8080"
-                defaultValue={displayUrl}
-                onChange={setUrlInput}
-              />
-            </>
-          )}
+          ) : urlMode === "editable" ? (
+            <FormField
+              label="URL"
+              placeholder="192.168.1.100:8080"
+              defaultValue={displayUrl}
+              onChange={setUrlInput}
+            />
+          ) : null}
           <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            {relay ? null : (
+            {urlMode === "editable" ? (
               <Pressable
                 onPress={() => void save()}
                 layout={{
@@ -493,7 +497,7 @@ export function ConnectionEnvironmentRow(props: {
                   {m(msg("Save")).toLocaleUpperCase()}
                 </Text>
               </Pressable>
-            )}
+            ) : null}
             <SquareButton
               icon="arrow.clockwise"
               tone="neutral"
@@ -526,6 +530,8 @@ function CloudRowShell(props: {
   readonly value: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (enabled: boolean) => void;
+  readonly pinned?: boolean;
+  readonly onTogglePinned?: () => void;
   readonly onOpen?: () => void;
   readonly chevron: "open" | "dimmed" | null;
 }) {
@@ -573,6 +579,19 @@ function CloudRowShell(props: {
             : `${props.statusText} ${m(msg("Trace ID:"))} ${props.traceId}`}
         </Text>
       </Pressable>
+      {props.onTogglePinned === undefined ? null : (
+        <Pressable
+          onPress={props.onTogglePinned}
+          layout={{ minWidth: 40, minHeight: 40, alignItems: "center", justifyContent: "center" }}
+        >
+          <Icon
+            name="pin"
+            size={15}
+            color={props.pinned === true ? theme.foreground : theme.iconMuted}
+            opacity={props.pinned === true ? 1 : 0.45}
+          />
+        </Pressable>
+      )}
       <Switch value={props.value} disabled={props.disabled} onChange={props.onValueChange} />
       {props.chevron === null ? null : (
         <Pressable
@@ -623,6 +642,8 @@ function ConnectedCloudRow(props: {
       value={status.enabled}
       disabled={status.unsupported && !status.canRetry}
       onValueChange={(enabled) => setEnvironmentEnabled(environmentId, enabled)}
+      pinned={presentation.entry.pinned === true}
+      onTogglePinned={() => setEnvironmentPinned(environmentId, presentation.entry.pinned !== true)}
       {...(open === undefined ? {} : { onOpen: () => open(environmentId) })}
       chevron={open === undefined ? null : "open"}
     />
@@ -733,6 +754,14 @@ function Card(props: { readonly children: React.ReactNode; readonly padding?: nu
  * account's other linked machines, each switched on to add it here.
  */
 export function CloudEnvironmentRows(props: {
+  readonly connected: ReadonlyArray<EnvironmentPresentation>;
+  readonly onOpenEnvironment?: (environmentId: EnvironmentId) => void;
+  readonly showHeader?: boolean;
+}) {
+  return hasCloudPublicConfig() ? <ConfiguredCloudEnvironmentRows {...props} /> : null;
+}
+
+function ConfiguredCloudEnvironmentRows(props: {
   readonly connected: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenEnvironment?: (environmentId: EnvironmentId) => void;
   readonly showHeader?: boolean;

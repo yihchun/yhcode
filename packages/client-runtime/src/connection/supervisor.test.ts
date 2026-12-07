@@ -4,6 +4,7 @@ import {
   WS_METHODS,
   type ServerConfig,
   type ServerConfigStreamEvent,
+  type ServerTlsPinInfo,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { RelayClientTracer } from "@t3tools/shared/relayTracing";
@@ -891,9 +892,11 @@ describe("EnvironmentSupervisor", () => {
 
       expect(yield* Ref.get(probeCount)).toBe(1);
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+      // Thread lists wait for this answer before they count the socket as current.
       expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
         phase: "connected",
         generation: 1,
+        confirmedResumes: 1,
       });
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -1460,6 +1463,9 @@ describe("EnvironmentSupervisor", () => {
         getT3ChatLink: unused,
         createT3ChatLinkRequest: unused,
         unlinkT3Chat: unused,
+        listHostRequests: unused,
+        approveHostRequest: unused,
+        rejectHostRequest: unused,
         getEnvironmentStatus: unused,
         connectEnvironment: Effect.fn("TestConnectionHttp.connectEnvironment")(function* () {
           yield* Ref.update(bootstrapCalls, (count) => count + 1);
@@ -1960,6 +1966,7 @@ describe("EnvironmentSupervisor routes", () => {
   const directEndpointReports = [
     "initial",
     "late",
+    "late-delta",
     "withdrawn",
     "withdrawn-upgrade",
     "omitted",
@@ -2018,13 +2025,25 @@ describe("EnvironmentSupervisor routes", () => {
                   }).pipe(Stream.ensuring(Deferred.succeed(initialProcessed, undefined))),
                   Stream.fromEffect(
                     Deferred.await(finishDiscovery).pipe(
-                      Effect.as({
-                        version: 1 as const,
-                        type: "snapshot" as const,
-                        config: {
-                          directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
-                        } as unknown as ServerConfig,
-                      }),
+                      Effect.as(
+                        discovery === "late-delta"
+                          ? ({
+                              version: 1 as const,
+                              type: "discoveryUpdated" as const,
+                              payload: {
+                                directEndpoints: [
+                                  { kind: "tailnet" as const, httpBaseUrl: lateAddress },
+                                ],
+                              },
+                            } satisfies ServerConfigStreamEvent)
+                          : {
+                              version: 1 as const,
+                              type: "snapshot" as const,
+                              config: {
+                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                              } as unknown as ServerConfig,
+                            },
+                      ),
                     ),
                   ),
                 ).pipe(
@@ -2128,6 +2147,156 @@ describe("EnvironmentSupervisor routes", () => {
         expect(yield* Ref.get(learned)).toEqual([
           `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3773"}`,
         ]);
+      }),
+  );
+
+  it.effect("retains snapshot TLS pins when late directEndpoints arrive via discoveryUpdated", () =>
+    Effect.gen(function* () {
+      const relayEntry: ConnectionCatalogEntry = {
+        target: RELAY_TARGET,
+        profile: Option.none(),
+        enabled: true,
+      };
+      const reportedPins: ReadonlyArray<ServerTlsPinInfo> = [
+        { alg: "ml-dsa-65", pin: "pin-ml-dsa-65-deadbeef" },
+      ];
+      const lateEndpoint = {
+        kind: "tailnet" as const,
+        httpBaseUrl: "http://100.64.0.10:3773/",
+      };
+      const initialHandled = yield* Deferred.make<void>();
+      const releaseDiscovery = yield* Deferred.make<void>();
+      const lateHandled = yield* Deferred.make<void>();
+      const calls = yield* Ref.make<
+        ReadonlyArray<{
+          readonly reported: ReadonlyArray<{ readonly httpBaseUrl: string }>;
+          readonly reportedPins: ReadonlyArray<ServerTlsPinInfo> | undefined;
+        }>
+      >([]);
+      const harness = yield* makeHarness({
+        configEvents: Stream.concat(
+          Stream.make({
+            version: 1 as const,
+            type: "snapshot" as const,
+            config: {
+              directEndpoints: [],
+              pins: reportedPins,
+            } as unknown as ServerConfig,
+          }),
+          Stream.fromEffect(
+            Deferred.await(releaseDiscovery).pipe(
+              Effect.as({
+                version: 1 as const,
+                type: "discoveryUpdated" as const,
+                payload: {
+                  directEndpoints: [lateEndpoint],
+                },
+              } satisfies ServerConfigStreamEvent),
+            ),
+          ),
+        ),
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        initialConfig: () =>
+          Effect.succeed({
+            directEndpoints: [],
+            pins: reportedPins,
+          } as unknown as ServerConfig),
+      });
+      yield* EnvironmentSupervisor.make(relayEntry, {
+        initiallyDesired: true,
+        learnRoutes: ({ reported, reportedPins: pins }) =>
+          Effect.gen(function* () {
+            yield* Ref.update(calls, (all) => [...all, { reported, reportedPins: pins }]);
+            if (reported.length === 0) {
+              yield* Deferred.succeed(initialHandled, undefined);
+            } else {
+              yield* Deferred.succeed(lateHandled, undefined);
+            }
+            return Option.none();
+          }),
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* Deferred.await(initialHandled);
+      yield* Deferred.succeed(releaseDiscovery, undefined);
+      yield* Deferred.await(lateHandled);
+
+      const recorded = yield* Ref.get(calls);
+      expect(recorded).toEqual([
+        { reported: [], reportedPins },
+        { reported: [lateEndpoint], reportedPins },
+      ]);
+    }),
+  );
+
+  it.effect(
+    "ignores discoveryUpdated events without directEndpoints even when snapshot pins were retained",
+    () =>
+      Effect.gen(function* () {
+        const relayEntry: ConnectionCatalogEntry = {
+          target: RELAY_TARGET,
+          profile: Option.none(),
+          enabled: true,
+        };
+        const reportedPins: ReadonlyArray<ServerTlsPinInfo> = [
+          { alg: "ml-dsa-65", pin: "pin-ml-dsa-65-deadbeef" },
+        ];
+        const lanEndpoint = {
+          kind: "lan" as const,
+          httpBaseUrl: "http://192.168.1.10:3773/",
+        };
+        const initialHandled = yield* Deferred.make<void>();
+        const releaseEditorDelta = yield* Deferred.make<void>();
+        const streamDone = yield* Deferred.make<void>();
+        const calls = yield* Ref.make<
+          ReadonlyArray<{
+            readonly reported: ReadonlyArray<{ readonly httpBaseUrl: string }>;
+            readonly reportedPins: ReadonlyArray<ServerTlsPinInfo> | undefined;
+          }>
+        >([]);
+        const harness = yield* makeHarness({
+          configEvents: Stream.concat(
+            Stream.make({
+              version: 1 as const,
+              type: "snapshot" as const,
+              config: {
+                directEndpoints: [lanEndpoint],
+                pins: reportedPins,
+              } as unknown as ServerConfig,
+            }),
+            Stream.fromEffect(
+              Deferred.await(releaseEditorDelta).pipe(
+                Effect.as({
+                  version: 1 as const,
+                  type: "discoveryUpdated" as const,
+                  payload: {
+                    availableEditors: [],
+                  },
+                } satisfies ServerConfigStreamEvent),
+              ),
+            ),
+          ).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
+          prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+          initialConfig: () =>
+            Effect.succeed({
+              directEndpoints: [lanEndpoint],
+              pins: reportedPins,
+            } as unknown as ServerConfig),
+        });
+        yield* EnvironmentSupervisor.make(relayEntry, {
+          initiallyDesired: true,
+          learnRoutes: ({ reported, reportedPins: pins }) =>
+            Effect.gen(function* () {
+              yield* Ref.update(calls, (all) => [...all, { reported, reportedPins: pins }]);
+              yield* Deferred.succeed(initialHandled, undefined);
+              return Option.none();
+            }),
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* Deferred.await(initialHandled);
+        yield* Deferred.succeed(releaseEditorDelta, undefined);
+        yield* Deferred.await(streamDone);
+
+        expect(yield* Ref.get(calls)).toEqual([{ reported: [lanEndpoint], reportedPins }]);
       }),
   );
 

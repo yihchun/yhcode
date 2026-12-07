@@ -90,9 +90,12 @@ function makeAuthServerStack(
   const configLayer = makeTestConfigLayer(baseDir).pipe(Layer.provideMerge(platformLayer));
   const secretsLayer = ServerSecretStore.layer.pipe(Layer.provideMerge(configLayer));
   const tlsIdentityLayer = ServerTlsIdentity.layer.pipe(Layer.provideMerge(secretsLayer));
-  const envLayer = ServerEnvironment.layer.pipe(Layer.provideMerge(secretsLayer));
-  const sqliteLayer = SqlitePersistence.layerConfig.pipe(Layer.provideMerge(configLayer));
   const settingsLayer = ServerSettings.layerTest().pipe(Layer.provideMerge(configLayer));
+  const envLayer = ServerEnvironment.layer.pipe(
+    Layer.provideMerge(secretsLayer),
+    Layer.provideMerge(settingsLayer),
+  );
+  const sqliteLayer = SqlitePersistence.layerConfig.pipe(Layer.provideMerge(configLayer));
   const authLayer = EnvironmentAuth.layer.pipe(
     Layer.provideMerge(sqliteLayer),
     Layer.provideMerge(envLayer),
@@ -624,7 +627,11 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
         const configLayer = makeTestConfigLayer(dir).pipe(Layer.provideMerge(platformLayer));
         const secretsLayer = ServerSecretStore.layer.pipe(Layer.provideMerge(configLayer));
         const tlsIdentityLayer = ServerTlsIdentity.layer.pipe(Layer.provideMerge(secretsLayer));
-        const envLayer = ServerEnvironment.layer.pipe(Layer.provideMerge(secretsLayer));
+        const settingsLayer = ServerSettings.layerTest().pipe(Layer.provideMerge(configLayer));
+        const envLayer = ServerEnvironment.layer.pipe(
+          Layer.provideMerge(secretsLayer),
+          Layer.provideMerge(settingsLayer),
+        );
         const sqliteLayer = SqlitePersistence.layerConfig.pipe(Layer.provideMerge(configLayer));
         const authLayer = EnvironmentAuth.layer.pipe(
           Layer.provideMerge(sqliteLayer),
@@ -755,7 +762,11 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
           const makeRuntimeLayer = () => {
             const secrets = ServerSecretStore.layer.pipe(Layer.provideMerge(baseLayer));
             const sqlite = SqlitePersistence.layerConfig.pipe(Layer.provideMerge(baseLayer));
-            const env = ServerEnvironment.layer.pipe(Layer.provideMerge(secrets));
+            const settings = ServerSettings.layerTest().pipe(Layer.provideMerge(baseLayer));
+            const env = ServerEnvironment.layer.pipe(
+              Layer.provideMerge(secrets),
+              Layer.provideMerge(settings),
+            );
             const tls = ServerTlsIdentity.layer.pipe(Layer.provideMerge(secrets));
             const auth = EnvironmentAuth.layer.pipe(
               Layer.provideMerge(sqlite),

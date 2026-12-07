@@ -70,10 +70,9 @@ export declare class T3UIKit extends HybridObject {
   dismiss(): void;
 
   /**
-   * Presents `content` (with a React root already rendered into it) as a page sheet inside a
-   * navigation controller: medium and large detents, a close button and a native search field;
-   * an empty placeholder leaves the search field out.
-   * One sheet at a time; presenting again replaces the callbacks.
+   * Presents `content` (its React root already rendered) as a page sheet with medium and large
+   * detents. An empty title leaves the bar and its close button out; an empty placeholder leaves
+   * the search field out. A sheet presented over another stacks on iOS and replaces it on Android.
    */
   presentSheet(
     content: ViewController,
@@ -83,6 +82,7 @@ export declare class T3UIKit extends HybridObject {
     onDismiss: () => void,
   ): void;
 
+  /** Dismisses the topmost sheet. */
   dismissSheet(): void;
 
   /**
@@ -137,7 +137,7 @@ export declare class T3UIKit extends HybridObject {
 
   /**
    * Saves an image or video URL (remote HTTP(S) or local file) to Photos on iOS, or to
-   * Pictures/T3 Code or Movies/T3 Code on Android 10+. Shows `toastMessage` on Android when non-empty.
+   * Pictures/YHcode or Movies/YHcode on Android 10+. Shows `toastMessage` on Android when non-empty.
    */
   saveToMediaLibrary(
     url: string,
@@ -273,7 +273,10 @@ export declare class T3UIKit extends HybridObject {
   /** Removes the floating dictation pill, if shown. */
   hideVoicePill(): void;
 
-  /** Android-only: switches the bottom navigation style and syncs native chrome palette. */
+  /**
+   * Syncs the native chrome palette. Android also switches its bottom navigation style; iOS takes
+   * only the TextInput colors.
+   */
   setAndroidNavigationStyle(style: string): void;
 
   /**
