@@ -34,7 +34,7 @@ import {
   type ComposerImageAttachment,
   type ComposerThreadTarget,
 } from "../composerDraftStore";
-import { questionAttachmentDraftThreadId } from "../questionAttachments";
+import { questionAttachmentDraftThreadId } from "../questionAttachmentDraftKey";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";

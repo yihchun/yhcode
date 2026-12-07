@@ -11,7 +11,7 @@ import {
   type RuntimeRequestId,
   type ScopedThreadRef,
   type ThreadContextRecord,
-  ThreadId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { create } from "zustand";
 import { type ComposerThreadTarget, DraftId, useComposerDraftStore } from "./composerDraftStore";
@@ -25,27 +25,13 @@ import {
   carryDisplacedCustomAnswerIntoPrompt,
   threadContextsReferencedByAnswer,
 } from "./pendingUserInput";
+import { questionAttachmentDraftPrefix } from "./questionAttachmentDraftKey";
 
 /** Edited question answers, keyed by `userInputDraftKey`; suggested answers are not stored. */
 export const usePendingUserInputAnswers = create<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >(() => ({}));
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
-
-function questionAttachmentDraftPrefix(environmentId: EnvironmentId, threadId: ThreadId): string {
-  return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
-}
-
-/** The thread a question's attachment draft answers in, or null for any other draft. */
-export function questionAttachmentDraftThreadId(draftId: string): ThreadId | null {
-  const encoded = /^[^:]*:question-(%22(?:[^%]|%(?!22))*%22)-/.exec(draftId)?.[1];
-  if (encoded === undefined) return null;
-  try {
-    return ThreadId.make(JSON.parse(decodeURIComponent(encoded)));
-  } catch {
-    return null;
-  }
-}
 
 export function questionAttachmentDraftId(
   environmentId: EnvironmentId,

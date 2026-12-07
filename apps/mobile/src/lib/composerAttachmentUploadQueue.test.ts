@@ -169,6 +169,10 @@ describe("composerDraftUploadTarget", () => {
     expect(
       target(questionAttachmentDraftKey(environmentId, threadId, "request-1", "question-1")),
     ).toEqual({ threadId });
+    const quotedThreadId = ThreadId.make('thread"quoted\\end');
+    expect(
+      target(questionAttachmentDraftKey(environmentId, quotedThreadId, "request-1", "question-1")),
+    ).toEqual({ threadId: quotedThreadId });
     expect(target("new-task:draft-1", { project: { projectId } })).toEqual({ projectId });
     expect(target("pending-task:queued")).toEqual({ projectId });
     expect(target("new-task:draft-2")).toBeNull();

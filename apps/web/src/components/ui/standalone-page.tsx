@@ -23,7 +23,6 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
         <span className="flex items-baseline gap-1.5" role="img" aria-label="YHcode">
           <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
           <span className="text-lg font-medium tracking-tight">code</span>

@@ -118,7 +118,7 @@ describe("LinkEnvironmentDialog", () => {
     await using _screen = await renderDialog();
 
     await userEvent.fill(
-      page.getByPlaceholder("https://box.example.ts.net"),
+      page.getByPlaceholder("http://192.168.1.20:3773 or https://box.example.ts.net"),
       " https://vm.example.ts.net ",
     );
     await userEvent.fill(page.getByPlaceholder("From Sharing & access there, or t3 pair"), "CODE");
@@ -182,7 +182,7 @@ describe("LinkEnvironmentDialog", () => {
     await using _screen = await renderDialog();
 
     await userEvent.fill(
-      page.getByPlaceholder("https://box.example.ts.net"),
+      page.getByPlaceholder("http://192.168.1.20:3773 or https://box.example.ts.net"),
       "https://other.example",
     );
     await userEvent.fill(page.getByPlaceholder("From Sharing & access there, or t3 pair"), "CODE");

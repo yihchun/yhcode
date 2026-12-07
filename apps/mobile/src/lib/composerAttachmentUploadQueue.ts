@@ -28,7 +28,8 @@ export function queuedMessageUploadTarget(message: {
     : { threadId: message.threadId };
 }
 
-const QUESTION_DRAFT_THREAD = /^question-(%22(?:[^%]|%(?!22))*%22)-/;
+const QUESTION_DRAFT_THREAD =
+  /^question-(%22(?:%5C(?:%[0-9A-Fa-f]{2}|[^%])|[^%]|%(?!22|5[Cc]))*%22)-/;
 const QUEUED_EDIT_DRAFT_MARKER = "~queued-edit~";
 
 /** Where a draft's uploads go, read from its key; null when the key names neither. */

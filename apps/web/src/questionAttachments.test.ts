@@ -15,6 +15,7 @@ import {
   usePendingUserInputAnswers,
   useQuestionAttachmentPreparation,
 } from "./questionAttachments";
+import { questionAttachmentDraftThreadId } from "./questionAttachmentDraftKey";
 
 const release = vi.hoisted(() => vi.fn());
 vi.mock("./lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: release }));
@@ -32,6 +33,18 @@ it("keeps question files separate from the normal draft and other questions", ()
   const store = useComposerDraftStore.getState();
   const first = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
   const second = questionAttachmentDraftId(environmentId, threadId, requestId, "second");
+  expect(questionAttachmentDraftThreadId(first)).toBe(threadId);
+  for (const trickyThreadId of [
+    ThreadId.make('thread"quoted'),
+    ThreadId.make("thread\\backslash"),
+    ThreadId.make('thread\\"both'),
+  ]) {
+    expect(
+      questionAttachmentDraftThreadId(
+        questionAttachmentDraftId(environmentId, trickyThreadId, requestId, "q"),
+      ),
+    ).toBe(trickyThreadId);
+  }
   store.setPrompt({ environmentId, threadId }, "Unsent prompt");
   const image = {
     type: "image" as const,
