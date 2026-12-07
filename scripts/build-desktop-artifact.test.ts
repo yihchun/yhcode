@@ -25,6 +25,7 @@ import {
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
   parseWslRuntimeArchiveMembers,
+  renderMacEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
@@ -1024,6 +1025,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(entitlements, "keychain-access-groups");
     assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
   });
+
+  it.effect("signs macOS with Developer ID alone when no provisioning profile is configured", () =>
+    Effect.gen(function* () {
+      const entitlements = renderMacEntitlements();
+      assert.match(entitlements, /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/u);
+      assert.match(entitlements, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
+      assert.notInclude(entitlements, "com.apple.application-identifier");
+      assert.notInclude(entitlements, "associated-domains");
+
+      const config = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/tmp/entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      assert.nestedPropertyVal(config, "mac.entitlements", "/tmp/entitlements.mac.plist");
+      assert.notNestedProperty(config, "mac.provisioningProfile");
+    }),
+  );
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
     const configuration = { appId: "com.t3tools.t3code", teamId: "ABC1234567" };

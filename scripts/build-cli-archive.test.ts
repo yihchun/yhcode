@@ -106,6 +106,10 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
         const [submit] = notarySubcommands(stub.calls);
         assert.equal(submit?.[0], "submit");
         assert.isFalse(submit?.includes("--wait"));
+        // Helpers such as t3-resource-monitor need tickets too, so the whole staged dir is submitted.
+        const zip = stub.calls.find((argv) => argv[0] === "ditto");
+        assert.equal(zip?.at(-2), content.contentDir);
+        assert.equal(zip?.at(-1), (yield* Path.Path).join(content.root, ".notarize-t3.zip"));
 
         yield* withStubs(awaitCliNotarization(content.submissionFile), stub);
         assert.deepEqual(notarySubcommands(stub.calls)[1]?.slice(0, 2), ["wait", "new-id"]);

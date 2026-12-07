@@ -256,7 +256,10 @@ jobs:
     name: Build macOS arm64 Desktop & CLI
     needs: [resolve, build_bundle]
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
+    # Holds the Developer ID certificate and notarization key. Runs only from the environment's
+    # allowed branch and waits for its reviewers; without the secrets the build is unsigned.
+    environment: release
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -315,6 +318,38 @@ jobs:
           T3CODE_TELEMETRY_CHANNEL: dev
         run: node apps/server/scripts/cli.ts build-exe --verbose
 
+      - name: Import macOS signing certificate for the CLI archive
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" ]]; then
+            echo "macOS CLI signing disabled (missing CSC_LINK or CSC_KEY_PASSWORD); the archive is signed ad hoc."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/t3-cli-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$keychain_password"
+          cert_dir="$(mktemp -d "$RUNNER_TEMP/t3-cli-cert.XXXXXXXX")"
+          trap 'rm -rf "$cert_dir"' EXIT
+          cert_path="$cert_dir/signing.p12"
+          (umask 077 && printf '%s' "$CSC_LINK" | base64 --decode > "$cert_path")
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert_path" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+          if [[ -z "$identity" ]]; then
+            echo "No Developer ID Application identity found in CSC_LINK." >&2
+            exit 1
+          fi
+          echo "T3CODE_CLI_MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "macOS CLI signing enabled."
+
       - name: Stage resource monitor
         shell: bash
         run: |
@@ -323,17 +358,92 @@ jobs:
           mkdir -p "$target_dir"
           cp native/resource-monitor/target/aarch64-apple-darwin/release/t3-resource-monitor "$target_dir/t3-resource-monitor"
 
+      # Submits the signed CLI to Apple without waiting, so it is reviewed while the desktop builds.
       - name: Build macOS arm64 CLI archive
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          set -euo pipefail
+          if [[ -n "${APPLE_API_KEY:-}" ]]; then
+            key_dir="$(mktemp -d "$RUNNER_TEMP/t3-cli-notary.XXXXXXXX")"
+            trap 'rm -rf "$key_dir"' EXIT
+            key_path="$key_dir/AuthKey.p8"
+            (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
+            export APPLE_API_KEY="$key_path"
+          fi
           node scripts/build-cli-archive.ts \
             --platform mac \
             --arch arm64 \
             --version "${{ needs.resolve.outputs.version }}" \
             --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
-            --output-dir release-cli
+            --output-dir release-cli \
+            --notary-submission-file "$RUNNER_TEMP/t3-cli-notary-submission"
 
       - name: Smoke-test CLI archive
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ needs.resolve.outputs.version }}"
+
+      - name: Build macOS arm64 desktop DMG & ZIP
+        shell: bash
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          args=(
+            --platform mac
+            --target dmg
+            --arch arm64
+            --build-version "${{ needs.resolve.outputs.version }}"
+            --output-dir release-mac
+            --skip-build
+            --verbose
+          )
+          present=0
+          for value in "$CSC_LINK" "$CSC_KEY_PASSWORD" "$APPLE_API_KEY" "$APPLE_API_KEY_ID" "$APPLE_API_ISSUER"; do
+            if [[ -n "$value" ]]; then present=$((present + 1)); fi
+          done
+          if [[ "$present" -eq 5 ]]; then
+            key_dir="$(mktemp -d "$RUNNER_TEMP/t3-desktop-notary.XXXXXXXX")"
+            trap 'rm -rf "$key_dir"' EXIT
+            key_path="$key_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
+            (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
+            export APPLE_API_KEY="$key_path"
+            echo "macOS signing and notarization enabled (Developer ID, no passkey entitlements)."
+            args+=(--signed)
+          elif [[ "$present" -gt 0 ]]; then
+            echo "Only $present of the 5 macOS signing secrets are set; refusing a half-signed release." >&2
+            exit 1
+          else
+            echo "macOS signing disabled (no signing secrets)."
+          fi
+          vp run dist:desktop:artifact "${args[@]}"
+
+      # Notarization does not change the archive bytes; this only holds the upload until Apple accepts.
+      - name: Await CLI notarization
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${APPLE_API_KEY:-}" ]]; then
+            key_dir="$(mktemp -d "$RUNNER_TEMP/t3-cli-notary.XXXXXXXX")"
+            trap 'rm -rf "$key_dir"' EXIT
+            key_path="$key_dir/AuthKey.p8"
+            (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
+            export APPLE_API_KEY="$key_path"
+          fi
+          node scripts/build-cli-archive.ts await-notarization \
+            --submission-file "$RUNNER_TEMP/t3-cli-notary-submission"
 
       - name: Upload macOS arm64 CLI archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -342,20 +452,6 @@ jobs:
           path: release-cli/*
           if-no-files-found: error
           compression-level: 0
-
-      - name: Build unsigned macOS arm64 desktop DMG & ZIP
-        env:
-          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
-          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
-        run: |
-          vp run dist:desktop:artifact \
-            --platform mac \
-            --target dmg \
-            --arch arm64 \
-            --build-version "${{ needs.resolve.outputs.version }}" \
-            --output-dir release-mac \
-            --skip-build \
-            --verbose
 
       - name: Upload macOS arm64 desktop artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
