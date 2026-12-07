@@ -23078,13 +23078,6 @@
     " est introuvable après l’installation, ajoutez à votre PATH le dossier indiqué par l’installateur."
   ],
   "b7edf7efb4d6c4e4": ["Reconnecté sur yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Exécutez `",
-    ["command"],
-    "` sur ",
-    ["serverLabel"],
-    ", puis redémarrez yhcode avec vos options habituelles."
-  ],
   "e60552d711e6fc7f": [
     "Obtenez-en un via Utiliser YHcode dans une autre app (MCP), Paramètres → Partage et accès, ou",
     " ",
@@ -23133,5 +23126,12 @@
   "036abd1a5c951aa8": "HTTP non chiffré vers une autre machine ; YHcode n'y enverra pas de connexion.",
   "a96ea3527636b9cd": "Connecté. Chaque agent y accède via YHcode.",
   "31bcfb5c8e948e0a": "Serveurs que vos agents chargent depuis leur propre configuration. Ajoutez-en un à YHcode et chaque agent le reçoit, avec une seule connexion conservée par YHcode. La configuration propre de l’agent reste inchangée.",
-  "aed2438b25d432f5": "Ajouter à YHcode"
+  "aed2438b25d432f5": "Ajouter à YHcode",
+  "f408a8dc553e1ec4": [
+    "Exécutez `",
+    ["command"],
+    "` sur ",
+    ["serverLabel"],
+    ", puis redémarrez le serveur comme indiqué. Si yhcode y est absent, installez-le d’abord depuis GitHub Releases."
+  ]
 }

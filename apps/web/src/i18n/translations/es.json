@@ -22971,13 +22971,6 @@
     " después de instalarlo, añade a tu PATH la carpeta que indique el instalador."
   ],
   "b7edf7efb4d6c4e4": ["Reconectado con yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Ejecuta `",
-    ["command"],
-    "` en ",
-    ["serverLabel"],
-    " y reinicia yhcode con tus opciones habituales."
-  ],
   "e60552d711e6fc7f": [
     "Obtén uno en Usar YHcode en otra app (MCP), Ajustes → Compartir y acceso, o con",
     " ",
@@ -23026,5 +23019,12 @@
   "036abd1a5c951aa8": "HTTP sin cifrar a otra máquina; YHcode no le enviará un inicio de sesión.",
   "a96ea3527636b9cd": "Sesión iniciada. Todos los agentes lo alcanzan a través de YHcode.",
   "31bcfb5c8e948e0a": "Servidores que tus agentes cargan desde su propia configuración. Añade uno a YHcode y todos los agentes lo reciben, con un único inicio de sesión que guarda YHcode. La configuración propia del agente no cambia.",
-  "aed2438b25d432f5": "Añadir a YHcode"
+  "aed2438b25d432f5": "Añadir a YHcode",
+  "f408a8dc553e1ec4": [
+    "Ejecuta `",
+    ["command"],
+    "` en ",
+    ["serverLabel"],
+    ", y luego reinicia el servidor como indique. Si falta yhcode allí, instálalo primero desde GitHub Releases."
+  ]
 }

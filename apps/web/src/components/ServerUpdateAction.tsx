@@ -307,7 +307,7 @@ export function ServerUpdateAction({
       toastManager.add({
         type: "success",
         title: gt`Update command copied`,
-        description: gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart yhcode with your usual options.`,
+        description: gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart the server the way it prints. If yhcode is missing there, install it from GitHub Releases first.`,
       });
     },
     onError: (error) => {

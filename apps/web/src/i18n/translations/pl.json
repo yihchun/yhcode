@@ -24608,13 +24608,6 @@
     " nie zostanie znalezione po instalacji, dodaj folder wskazany przez instalator do PATH."
   ],
   "b7edf7efb4d6c4e4": ["Połączono ponownie z yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Uruchom `",
-    ["command"],
-    "` na ",
-    ["serverLabel"],
-    ", a następnie uruchom ponownie yhcode z Twoimi zwykłymi opcjami."
-  ],
   "e60552d711e6fc7f": [
     "Uzyskaj go w opcji Użyj YHcode w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
     " ",
@@ -24663,5 +24656,12 @@
   "036abd1a5c951aa8": "Nieszyfrowane HTTP do innego komputera; YHcode nie wyśle tam logowania.",
   "a96ea3527636b9cd": "Zalogowano. Każdy agent łączy się z nim przez YHcode.",
   "31bcfb5c8e948e0a": "Serwery, które Twoi agenci wczytują z własnej konfiguracji. Dodaj jeden do YHcode, a dostanie go każdy agent, z jednym logowaniem przechowywanym przez YHcode. Własna konfiguracja agenta pozostaje bez zmian.",
-  "aed2438b25d432f5": "Dodaj do YHcode"
+  "aed2438b25d432f5": "Dodaj do YHcode",
+  "f408a8dc553e1ec4": [
+    "Uruchom `",
+    ["command"],
+    "` na ",
+    ["serverLabel"],
+    ", a potem uruchom serwer ponownie w wypisany sposób. Jeśli brakuje tam yhcode, najpierw zainstaluj go z GitHub Releases."
+  ]
 }

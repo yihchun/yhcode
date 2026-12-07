@@ -22979,13 +22979,6 @@
     " não for encontrado após a instalação, adicione ao seu PATH a pasta indicada pelo instalador."
   ],
   "b7edf7efb4d6c4e4": ["Reconectado em yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Execute `",
-    ["command"],
-    "` em ",
-    ["serverLabel"],
-    " e reinicie o yhcode com as opções de sempre."
-  ],
   "e60552d711e6fc7f": [
     "Obtenha um em Usar o YHcode em outro app (MCP), Configurações → Compartilhamento ou com",
     " ",
@@ -23034,5 +23027,12 @@
   "036abd1a5c951aa8": "HTTP sem criptografia para outra máquina; o YHcode não envia login para ele.",
   "a96ea3527636b9cd": "Login feito. Todo agente o acessa pelo YHcode.",
   "31bcfb5c8e948e0a": "Servidores que seus agentes carregam da própria configuração. Adicione um ao YHcode e todo agente o recebe, com um único login mantido pelo YHcode. A configuração do próprio agente continua como está.",
-  "aed2438b25d432f5": "Adicionar ao YHcode"
+  "aed2438b25d432f5": "Adicionar ao YHcode",
+  "f408a8dc553e1ec4": [
+    "Execute `",
+    ["command"],
+    "` em ",
+    ["serverLabel"],
+    " e depois reinicie o servidor da forma indicada. Se o yhcode não estiver lá, instale-o primeiro pelo GitHub Releases."
+  ]
 }

@@ -22824,13 +22824,6 @@
     " inte hittas efter installationen, lägg till mappen som installationsprogrammet anger i din PATH."
   ],
   "b7edf7efb4d6c4e4": ["Återansluten med yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Kör `",
-    ["command"],
-    "` på ",
-    ["serverLabel"],
-    " och starta sedan om yhcode med dina vanliga alternativ."
-  ],
   "e60552d711e6fc7f": [
     "Hämta en från Använd YHcode i en annan app (MCP), Inställningar → Delning och åtkomst eller",
     " ",
@@ -22879,5 +22872,12 @@
   "036abd1a5c951aa8": "Okrypterad HTTP till en annan dator; YHcode skickar ingen inloggning dit.",
   "a96ea3527636b9cd": "Inloggad. Alla agenter når den via YHcode.",
   "31bcfb5c8e948e0a": "Servrar som dina agenter läser in från sina egna konfigurationer. Lägg till en i YHcode så får alla agenter den, med en enda inloggning som YHcode håller. Agentens egen konfiguration förblir som den är.",
-  "aed2438b25d432f5": "Lägg till i YHcode"
+  "aed2438b25d432f5": "Lägg till i YHcode",
+  "f408a8dc553e1ec4": [
+    "Kör `",
+    ["command"],
+    "` på ",
+    ["serverLabel"],
+    ", och starta sedan om servern på det sätt som skrivs ut. Om yhcode saknas där installerar du det först från GitHub Releases."
+  ]
 }

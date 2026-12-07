@@ -23034,13 +23034,6 @@
     " nach der Installation nicht gefunden wird, füge den Ordner, den das Installationsprogramm nennt, zu deinem PATH hinzu."
   ],
   "b7edf7efb4d6c4e4": ["Mit yhcode@", ["version"], " neu verbunden."],
-  "9e8fc4dd57780f99": [
-    "Führe `",
-    ["command"],
-    "` auf ",
-    ["serverLabel"],
-    " aus und starte yhcode dann mit deinen üblichen Optionen neu."
-  ],
   "e60552d711e6fc7f": [
     "Hol dir einen über „YHcode in einer anderen App verwenden (MCP)“, Einstellungen → Freigabe & Zugriff oder",
     " ",
@@ -23089,5 +23082,12 @@
   "036abd1a5c951aa8": "Unverschlüsseltes HTTP zu einem anderen Rechner; YHcode sendet keine Anmeldung dorthin.",
   "a96ea3527636b9cd": "Angemeldet. Jeder Agent erreicht ihn über YHcode.",
   "31bcfb5c8e948e0a": "Server, die deine Agenten aus ihren eigenen Konfigurationen laden. Füge einen zu YHcode hinzu, dann erhält ihn jeder Agent, mit einer Anmeldung, die YHcode verwaltet. Die eigene Konfiguration des Agenten bleibt unverändert.",
-  "aed2438b25d432f5": "Zu YHcode hinzufügen"
+  "aed2438b25d432f5": "Zu YHcode hinzufügen",
+  "f408a8dc553e1ec4": [
+    "Führe `",
+    ["command"],
+    "` auf ",
+    ["serverLabel"],
+    " aus und starte den Server dann so neu, wie er es ausgibt. Fehlt yhcode dort, installiere es zuerst aus den GitHub Releases."
+  ]
 }

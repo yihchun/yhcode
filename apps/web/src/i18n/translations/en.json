@@ -22681,13 +22681,6 @@
     " is not found after installing, add the folder the installer names to your PATH."
   ],
   "b7edf7efb4d6c4e4": ["Reconnected on yhcode@", ["version"], "."],
-  "9e8fc4dd57780f99": [
-    "Run `",
-    ["command"],
-    "` on ",
-    ["serverLabel"],
-    ", then restart yhcode with your usual options."
-  ],
   "e60552d711e6fc7f": [
     "Get one from Use YHcode in another app (MCP), Settings → Sharing & access, or",
     " ",
@@ -22736,5 +22729,12 @@
   "036abd1a5c951aa8": "Plain HTTP to another machine; YHcode won't send it a sign-in.",
   "a96ea3527636b9cd": "Signed in. Every agent reaches it through YHcode.",
   "31bcfb5c8e948e0a": "Servers your agents load from their own configs. Add one to YHcode and every agent gets it, with one sign-in kept by YHcode. The agent's own config stays as it is.",
-  "aed2438b25d432f5": "Add to YHcode"
+  "aed2438b25d432f5": "Add to YHcode",
+  "f408a8dc553e1ec4": [
+    "Run `",
+    ["command"],
+    "` on ",
+    ["serverLabel"],
+    ", then restart the server the way it prints. If yhcode is missing there, install it from GitHub Releases first."
+  ]
 }
