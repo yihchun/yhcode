@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Charger quand même",
-  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "1cddd78588e82fc5": "Discussions",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
@@ -337,13 +335,13 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "9a92e2ef722fb0b6": [
     ["device"],
     " s’est connecté via ",
     ["product"],
-    ". Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de T3 Code sur cet ordinateur."
+    ". Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de YHcode sur cet ordinateur."
   ],
-  "c8b9648b261cadc6": [
+  "6f2733b18acdb6f0": [
     [
       "count",
       "plural",
@@ -354,15 +352,15 @@
     ],
     " via ",
     ["product"],
-    ". Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de T3 Code sur cet ordinateur."
+    ". Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de YHcode sur cet ordinateur."
   ],
-  "264a434905bff2fe": [
+  "ad5f64648bd0e390": [
     ["device"],
     " s’est connecté via ",
     ["product"],
-    ". Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de T3 Code sur chaque ordinateur."
+    ". Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de YHcode sur chaque ordinateur."
   ],
-  "6d9f3fb9c7f97392": [
+  "f56f49de6160ca00": [
     [
       "count",
       "plural",
@@ -373,7 +371,7 @@
     ],
     " via ",
     ["product"],
-    ". Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de T3 Code sur chaque ordinateur."
+    ". Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de YHcode sur chaque ordinateur."
   ],
   "1b724aa461039271": "Refuser",
   "24cb27df6ff1c9fc": "Approuver",
@@ -445,11 +443,17 @@
   "e415d3fa370ee1ca": "Ouvrir dans le navigateur",
   "67e986f069cdaa44": "Ouvrir dans Safari",
   "6a46665bf291e113": "Partager",
-  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
-  "e5d6452f7cc33d19": "Enregistrer l’image",
   "803b8be95bc84f86": ["Enregistré dans ", ["folder"]],
+  "206e7ded56e57bd0": "Enregistré dans Photos",
   "adf5b34fa8c2558e": "Impossible d’enregistrer la vidéo",
   "5d9ec13a4496fad2": "Impossible d’enregistrer l’image",
+  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
+  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "fac006738a9bb6b1": "Partager le lien",
+  "155b5572ac312150": "Impossible de partager le fichier",
+  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
+  "e5d6452f7cc33d19": "Enregistrer l’image",
   "02a856cd05be1a3a": "Partager",
   "a2abf7c762846f68": "Image",
   "0b303b3ba7026e1f": "Fichiers",
@@ -473,15 +477,20 @@
   "54b1dcb4f1e09e57": "Chargement du PDF...",
   "78f92f77b25e0470": "Impossible de charger le PDF",
   "64419c6b039ed4f0": "Le PDF n’a pas pu être chargé.",
+  "3d7f0127e2fee356": "Enregistrement…",
+  "c8e72948aaef7156": "Enregistré",
+  "d7607321ec3bd1a8": "Enregistrer",
+  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "0510d67033913b3f": "Impossible de parcourir ce ZIP",
   "af8f2a96e9672196": [["error"], " Enregistrez le ZIP pour l’ouvrir dans une autre app."],
   "7fcd2323ff2d0db8": "Il est peut-être incomplet ou endommagé. Enregistrez le ZIP pour l’ouvrir dans une autre app.",
-  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
+  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "b401dc3c2f7e61bb": "Impossible de télécharger ce ZIP",
   "8c18fd07bd45995d": "Vérifiez la connexion à cet environnement et réessayez.",
   "da7046455e7d4ecb": "Ouverture du ZIP...",
   "ea130b171ebcb8cd": "Téléchargement annulé",
   "bde787813659d239": "Le ZIP n’a pas été téléchargé. Réessayez pour lister ses fichiers.",
+  "20bcb51b72f81d18": "Charger quand même",
   "fecb660d5f347ef9": "Enregistrer le ZIP",
   "1b3dad9b33723237": [
     [
@@ -508,6 +517,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Retour",
+  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
   "e484739922d1e141": [
     "Les aperçus s’arrêtent à ",
     ["size"],
@@ -677,6 +687,7 @@
       }
     ]
   ],
+  "a23adc330fb9a3a3": "Afficher moins",
   "9b51a3499fc09585": "Personnalisé…",
   "9f6b439458af058c": "Connexion",
   "6709f3d2bb833134": "Reconnexion",
@@ -816,7 +827,6 @@
   "a08dc15d5a75f0af": "Titre",
   "9c14882e16c9eef8": "Écrivez en Markdown…",
   "08e6731c7e71f01a": "Vous ne pouvez pas modifier ce ticket.",
-  "3d7f0127e2fee356": "Enregistrement…",
   "f014b8c4f111a8d0": "Impossible de modifier les libellés",
   "ceb04aa7bec4922a": "La modification des libellés nécessite un accès de triage sur ce gestionnaire de tickets.",
   "bc34dd4771eb7472": "Impossible de modifier les assignés",
@@ -918,9 +928,7 @@
   "12f9d264060c664a": "In messages",
   "97d101d919c70e1e": "Searching messages…",
   "6e8122bde65de7f1": "Rechercher des commandes, des projets et des fils…",
-  "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Ouvrir le lien",
-  "fac006738a9bb6b1": "Partager le lien",
   "1d6d1bc6b624d711": "Copier en Markdown",
   "83d282f3430621a8": "Copier l’URL de l’image",
   "63be85f17b77b3ff": "Copier les URL des images",
@@ -959,6 +967,8 @@
   "63017a5a1c6eb4e8": "Hors ligne",
   "55393098bd856131": ["Prochaine reconnexion à ", ["time"]],
   "25182e5ca205e3b4": "Se reconnecter maintenant",
+  "ef49c6f22f633457": "Épinglés",
+  "aeb972e11dbabcdc": "Autres environnements",
   "d485924edc843cf7": "Impossible de démarrer sans projet",
   "e899c19bd86a5f78": "Le dossier des fils sans projet n’a pas pu être créé.",
   "985e9f1dac7c604e": "Rechercher des projets",
@@ -1042,6 +1052,7 @@
     ["detail"]
   ],
   "80f2e896f90df81a": "L’environnement n’est pas connecté.",
+  "2e6a07a7d9171845": ["Les notifications nécessitent ", ["product"], " dans ce build de l’app."],
   "9136892ded43caed": "Impossible d’activer la publication de l’activité de l’agent.",
   "8ff401289f9af99e": [
     "Impossible d’activer la publication de l’activité de l’agent : ",
@@ -1527,7 +1538,6 @@
     ". Ouvrez une couche pour la relire ou fusionner la pile via cette couche."
   ],
   "aab252b6f21fd9e3": "Modifier",
-  "a23adc330fb9a3a3": "Afficher moins",
   "c269e209043238c5": "Afficher plus",
   "9ff8fea51677383d": "Vérifications terminées",
   "157fff4c984665e4": "Vérifications en échec",
@@ -2373,6 +2383,8 @@
   "7f5cfe1a85fac4f2": "Connectez cet environnement pour le gérer.",
   "3506f333d9e42368": "Cette connexion n’est pas autorisée à gérer l’environnement.",
   "4b600395ccdec9fc": "Connexion",
+  "58781dc210c29b9b": "Épingler",
+  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
   "3bc87e304318762a": "L’action n’a pas pu être effectuée. Réessayez.",
   "7f209eb6bb209579": "Routes",
   "f162c234def3ab67": "Essayées dans cet ordre. Ajoutez une route en appairant à nouveau cet environnement avec un lien provenant d’un autre réseau.",
@@ -2420,6 +2432,9 @@
   "0c642bfe7530bfda": "À votre demande, un court rapport vous est présenté et vous l'envoyez si vous l'approuvez.",
   "7649181bd2173f19": "Automatique",
   "1c3550ca6f3e631a": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans T3 Code.",
+  "6274c9c302ffafc6": "Barre latérale",
+  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
+  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
   "7f4410b72f4ab572": ["Bêta : ", ["feature"]],
   "1c1929d5704758d3": "Environnements associés",
   "c7bf5f50c9f01bd4": "Permet aux agents d’une machine de travailler sur vos autres machines, et aux leurs de travailler sur celle-ci. Activez l’option sur chaque machine. Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent.",
@@ -2525,6 +2540,7 @@
   "de336a36ed3702e1": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "6fd8b0f580e69288": "Shortcuts",
   "3dd3065dbcc29dd1": "Open command palette",
+  "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Regrouper par dépôt",
@@ -2537,7 +2553,6 @@
   "2d305326dda2e5da": "Par défaut du système",
   "dc07aa37cbf0c321": "Regroupement des projets",
   "8350874538c8d96b": "Utilisé par Paramètres → Projets.",
-  "6274c9c302ffafc6": "Barre latérale",
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Section En cours",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
@@ -2870,6 +2885,19 @@
   "cc219dda86f357ab": "Reprend les fils interrompus après une mise à jour ou un redémarrage.",
   "ed2b58aa84b4ca1c": "Empêcher la mise en veille pendant que les agents travaillent",
   "6422aaf10e826a7a": "Empêche l’ordinateur de se mettre en veille pendant que les agents travaillent. Fermer le capot d’un portable le met quand même en veille.",
+  "bb3c61bf49621ec6": "Exporté pour T3 Code",
+  "f337795eb256a637": [
+    "Enregistré dans ",
+    ["path"],
+    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
+  ],
+  "45f0aac81952f571": "Impossible d’exporter pour T3 Code",
+  "d49b1bb0a8fbb2bf": "Migration T3 Code",
+  "2d9eaca33814f73d": "Crée un instantané T3 Code nettoyé et compatible avec upstream en dehors de ~/.t3. Les extensions de schéma propres à YHcode, les sessions d’authentification, les liens d’appairage, les liens entre pairs et les secrets sont supprimés.",
+  "e196f8b510928ed5": ["Exporter YHcode vers T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exporter YHcode vers T3 Code",
+  "e08a045c583268a4": "Exportation…",
+  "03f880347633e6f0": "Écrire un instantané T3 Code nettoyé et RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Connexions",
   "e629567149ce1724": "Compte T3",
   "d29aa6295b2ed960": "se connecter",
@@ -2982,6 +3010,9 @@
   "1c6dd8b2bd4bc368": "garder éveillé",
   "65be55ab7a5695a0": "Labs",
   "6200e29a6517a89e": "bêta",
+  "d8869422c5aa73ba": "barre latérale classique",
+  "389e6062b31e2e28": "regrouper par projet",
+  "d9de4536f5f3e2f0": "dossiers de projet",
   "90e1ef609e516583": "environnements associés",
   "ff10e831e3611536": "checkout rapide des worktrees",
   "fcac476519a8afec": "retours des agents",
@@ -3091,6 +3122,26 @@
   "94faa9bf76c95da8": ["Associé le ", ["date"]],
   "d72c13c30407b66f": "Tunnel géré",
   "e05efae41456075d": "Publication de l’activité uniquement",
+  "f86e7e678621647e": "Impossible d'ajouter la machine",
+  "8b883c038d6b98a6": "Impossible de refuser la machine",
+  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
+  "9a4c4e1a10272353": [
+    "Indiqué : ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Vu depuis ", ["observed"]],
+  "ae12614ead202764": ["Demandé ", ["time"]],
+  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "e302302d2510a1fc": "En attente de la connexion de la machine",
+  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "f574e91662aef3a8": "Refuser",
+  "01a419e11bbdf6df": "Ajouter la machine",
   "899d14ca4313cbfc": "Impossible de désinscrire le serveur.",
   "c99e8d1021a90ea8": "Impossible de désinscrire le serveur",
   "6f56ff5d7cff7b06": [["message"], "\n\nID de trace : ", ["traceId"]],
@@ -3617,6 +3668,13 @@
   "46537f0d9f731ba8": "Impossible d’ouvrir la page de connexion.",
   "26b95e1b582381ed": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "08ace06c89b1257e": "Terminer la connexion",
+  "59663bc2895bd020": "Fil introuvable",
+  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
+  "9950fe1527269349": "Environnement non ajouté",
+  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
+  "3751256d2cd6d469": "Copier le chemin complet",
+  "a8d56811af708de0": "Copier le chemin relatif",
+  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "9fe86c1eda93d28b": ["Image indisponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Cette connexion ne peut pas lire les fichiers de l’hôte. Appairez à nouveau avec un nouveau lien pour les voir.",
   "bd07c6957afd1119": "Impossible de charger le travail du sous-agent.",
@@ -3891,14 +3949,16 @@
   "c2998382ff71411f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "e9500a8df9584e76": "Dossier actuel",
   "6984eaf8ef935d1e": "Déplacer la conversation",
+  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "db44555e00604086": ["Au travail depuis ", ["duration"]],
   "946012c2d263ccd3": "Réflexion",
-  "98766e54ad2d4470": "Aucune sortie.",
   "e49f3905197ce71b": "Impossible de charger la sortie.",
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "2a114c4f5385d50d": "Chargement de la sortie…",
+  "98766e54ad2d4470": "Aucune sortie.",
   "6c7a46304d5a10a9": ["Limite d’utilisation atteinte. Réessayez après ", ["resetTime"], "."],
   "1879b8ed43369156": "Limite d’utilisation atteinte.",
+  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "6000c9d9d237a5f1": "Saisissez un chemin d’espace de travail",
   "0cd7bc65f49511c7": "Plan enregistré dans l’espace de travail",
   "63dd1b5421a581ed": "Impossible d’enregistrer le plan",
@@ -3995,6 +4055,7 @@
   "9740d4ee4eb5763d": "Annulé",
   "efb476970bebe324": "Interrompu",
   "9e54267112d61252": "Autres",
+  "47405be6479f2642": "Fil",
   "4c363d865e9f082e": "Choisir un projet",
   "5d3ec9d6b326fe06": "Impossible de lancer le tri",
   "38f9abb166d8185b": [
@@ -4451,6 +4512,14 @@
   "4cdb2df34a972b7a": "Ramener le dernier tour de ce fil dans sa source",
   "2a91e070e09c10f2": "Commit, branches, dépôts",
   "0bd50ddaa62021e1": "Commit, fichiers, branches",
+  "13fc2481fcd9fffb": "Lecture seule",
+  "7807c8441559cd8f": "Lecture et fork",
+  "c2d98528612be675": "Envoyer des messages",
+  "3187705f9d603ce2": "Accès complet",
+  "c075c7e0dca74be7": "Peut suivre le fil. Rien ne s’exécute sur cette machine.",
+  "ebadded3b1cfc05a": "Peut le suivre et le forker dans son propre fil, qui exécute des agents sur cette machine.",
+  "6b47d4f427150993": "Peut envoyer des messages et réorienter les agents, mais pas clore, archiver ni supprimer.",
+  "4da70e80d6af81cb": "Peut faire tout ce que vous pouvez faire dans ce fil.",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
   "921d084f1108785b": "Machine",
@@ -4462,6 +4531,11 @@
   "ece7c59acc26a52f": "Résolution des deltas",
   "72ff7998c0bc5796": "Extraction des fichiers",
   "f999afca00c8768e": "Bloqué",
+  "9c1a3ba176e17403": [["organization"], " gère les mises à jour de YHcode."],
+  "70bf8273b6192848": [
+    ["organization"],
+    " gère les mises à jour de YHcode. Seules les versions stables peuvent être installées."
+  ],
   "78f24f0bffc911e5": [["organization"], " limite les fils au mode Supervisé."],
   "3d01047596ba4f86": [
     ["organization"],
@@ -4502,6 +4576,7 @@
   "173fdc5b4643db9d": "Non installé sur cette machine.",
   "844111bf06abda7b": "Nécessite l’accès au Trousseau pour lire ses cookies.",
   "5200d1e06ba2b6af": "Aucune clé de chiffrement dans votre Trousseau. Connectez-vous une fois à ce navigateur, puis réessayez.",
+  "e8cd42d2441348c2": "Accordez à YHcode l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
   "0014fd338f658c7e": "Quittez d’abord le navigateur pour que sa base de cookies puisse être lue.",
   "a9c9b92f663fa340": "L’import depuis ce navigateur n’est pas possible sur cette plateforme.",
   "d8429a8868b599d8": "Impossible d’accéder au trousseau du système. Vérifiez que le trousseau de votre bureau est lancé et déverrouillé, puis réessayez.",
@@ -4711,6 +4786,14 @@
   "20f581223726cde5": "Association impossible : l’autre environnement a refusé",
   "d68415f421614d0b": ["Association impossible : ", ["failure"]],
   "008aed57fa05dfe6": "Demande terminée",
+  "6d74eb6c2c8956ee": "TLS épinglé (PQC)",
+  "27c51f7ecd5a3d33": "TLS épinglé (échange de clés PQ, P-256)",
+  "977394631a2dcf86": "TLS épinglé (ML-DSA-65)",
+  "74c98abe36b28608": "TLS épinglé (classique)",
+  "2e7904864cb7d053": "TLS épinglé",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Local",
+  "67287dc43398c14f": "HTTP non chiffré",
   "27fa584b3d179633": "Impossible de répondre à la demande. Réessayez.",
   "19f516bedbfd712b": ["Impossible de lire ce fil via ", ["via"]],
   "7f700cec3baf64a3": [
@@ -4872,6 +4955,8 @@
     ]
   ],
   "fdd298e5952bda51": "Répondez à la question pour modifier les messages en file d’attente",
+  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
+  "15dd6ee655517763": "Impossible de reprendre la lecture.",
   "84207cfdd492fd97": "Contexte, sans code",
   "ea21c65daf87e2cb": "Saisissez un nom pour cette vue.",
   "e904762129dd1de6": ["Utilisez ", ["max"], " caractères au maximum."],
@@ -7137,15 +7222,24 @@
     ["host"],
     "."
   ],
+  "212ec43ef4d8fc15": [
+    "Ce client nécessite un serveur plus récent. Mettez à jour YHcode sur ",
+    ["host"],
+    " pour vous connecter."
+  ],
   "061db4286660c980": "Cet appareil est hors ligne",
   "7ada273df5553bca": "Cet appareil charge encore sa connexion T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " attend que quelqu’un approuve cet appareil"],
+  "097c082484566ac9": [["host"], " utilise une ancienne version de YHcode"],
   "1264a8595d7f54c0": "L’horloge de cet appareil est décalée",
   "7f1fbbeca06af652": [["host"], " n’est pas associé à votre compte T3 Connect"],
   "a74cb03733de05dd": "T3 Connect a renvoyé une erreur",
   "9cb566bb725d2984": ["Le tunnel de ", ["host"], " est encore en cours de configuration"],
   "57dea97fc7fb406f": ["T3 Connect n’est pas activé sur ", ["host"]],
+  "f219784d5331d4e5": ["Votre accès à ", ["host"], " a pris fin"],
   "ec84381209552a7a": ["Le tunnel de ", ["host"], " est hors ligne"],
+  "d0227cadfe0d6429": ["Le tunnel fonctionne, mais YHcode sur ", ["host"], " n’a pas répondu"],
+  "0af77ef88b402e86": ["YHcode sur ", ["host"], " a envoyé une réponse inattendue"],
   "1eaee247ae41504e": ["L’adresse du tunnel de ", ["host"], " n’a pas pu être résolue"],
   "e10f24b8aaffb6cc": ["La connexion sécurisée au tunnel de ", ["host"], " a échoué"],
   "89afd6fd3f7e1da0": ["Le tunnel de ", ["host"], " a refusé la connexion"],
@@ -7155,11 +7249,16 @@
   "c987a6d0235cc6c4": "Cet appareil ne parvient pas à joindre T3 Connect",
   "8f820ec6dbabefd2": ["Cet appareil ne parvient pas à joindre le tunnel de ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect n’a pas pu joindre le tunnel de ", ["host"]],
+  "2f1e968b129b3266": ["YHcode sur ", ["host"], " n’a pas accepté cet appareil"],
+  "136b56df5c3427cc": ["YHcode sur ", ["host"], " n’a pas répondu"],
   "bb54c41bcdcd711b": [
     "Sur ",
     ["host"],
     ", vérifiez Paramètres > Partage et accès ou exécutez `t3 connect status`."
   ],
+  "0e47c8c86871a0c5": "Connectez cet appareil à Internet. YHcode se reconnecte tout seul.",
+  "f4834b8d7bf5c822": "Patientez un instant. YHcode réessaie tout seul.",
+  "3c2fa5079bd5c39e": "Si l’attente se prolonge, rechargez ou redémarrez YHcode sur cet appareil.",
   "d8acbd125d2486c5": [
     "Sur un appareil déjà connecté à ",
     ["host"],
@@ -7179,6 +7278,7 @@
     ["host"],
     "."
   ],
+  "e490bd7dcdebd86d": ["Mettez à jour YHcode sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Activez la date et l’heure automatiques sur cet appareil et sur ",
     ["host"],
@@ -7190,13 +7290,23 @@
     ["host"],
     ", ouvrez Paramètres > Partage et accès et activez T3 Connect."
   ],
+  "a6bbe4ee45e63a16": "Patientez une minute. YHcode réessaie tout seul.",
+  "ba384d94116d1ed9": "Patientez quelques minutes. YHcode réessaie tout seul.",
   "e3f82d69d5f4af68": "Si l’échec persiste, copiez les diagnostics et signalez-le.",
+  "c132d996a2747dda": [
+    "Le propriétaire de ",
+    ["host"],
+    " vous a retiré ou a désactivé le partage. Demandez-lui un nouveau lien d’appairage pour revenir."
+  ],
+  "c43a579eb2e4f4f5": ["Vérifiez que ", ["host"], " est allumé et que YHcode y est lancé."],
   "39eb7a38b5f05efa": [
     "Un VPN ou un nœud de sortie Tailscale sur ",
     ["host"],
     " peut bloquer le tunnel (port 7844). Désactivez-le ou autorisez le tunnel."
   ],
+  "4a9cf5683aa3dad5": ["Ouvrez ou redémarrez YHcode sur ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Vérifiez que ", ["host"], " est allumé et en ligne."],
+  "2a64af37bfd3ac2a": "Redémarrez YHcode sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
     ["host"],
@@ -7214,8 +7324,10 @@
     ["host"],
     "."
   ],
+  "46accd2082b3c27a": ["Vérifiez que YHcode est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "febd60fc49e52e52": ["Tunnel de ", ["host"]],
+  "15a1e0360c1f0905": ["YHcode sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
   "5097e97ca9105f0b": "Tentatives",
@@ -7227,13 +7339,21 @@
   "7ce5c72d71db3d27": "Erreur",
   "66185fb44d236449": "ID de trace",
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
+  "6a7eefcdebd51956": "Les identifiants de l’environnement ne sont pas valides.",
   "f5ab5f07f6647836": ["Le profil de connexion ", ["connectionId"], " n’est pas disponible."],
   "1b71a62f4551088c": [
     "Les identifiants de connexion ",
     ["connectionId"],
     " ne sont pas disponibles."
   ],
-  "6a7eefcdebd51956": "Les identifiants de l’environnement ne sont pas valides.",
+  "0c6351625399f2eb": "Votre accès à cet environnement a pris fin.",
+  "df8127e83839b7a7": [
+    "Cette adresse exécute désormais une autre installation de YHcode (",
+    ["actual"],
+    ", et non ",
+    ["expected"],
+    "). Supprimez cette connexion et ajoutez-la à nouveau."
+  ],
   "0a923bdf389555ac": "Les identifiants de l’environnement n’accordent pas l’accès requis.",
   "b554ce38015db36b": "L’environnement a rejeté la demande d’authentification.",
   "db50d2b507e02eee": "Le point de terminaison de l’environnement est introuvable.",
@@ -7254,15 +7374,24 @@
     ],
     ")."
   ],
+  "6722b9ee16a4dc4a": ["YHcode sur ", ["host"], " était trop occupé pour répondre."],
   "8abbb805af80b2a5": "Les informations d’appairage ne sont pas valides.",
   "f0d1a3ad1f6a872f": [
     "Cette adresse mène à ",
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
+  "2a35521e83ff88a1": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Confirmez pour continuer en HTTP non chiffré ou mettez le serveur à jour.",
+  "3b2261999af320ad": "Impossible de préparer la session d’appairage TLS épinglée.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
+  "a08850a969ba66b9": [
+    "Mettez à jour YHcode sur ",
+    ["host"],
+    " manuellement ; il ne peut pas se mettre à jour seul."
+  ],
+  "ef62a58572011c75": [["host"], " n’est pas revenu sur une version compatible de YHcode."],
   "967e098b5f1cd486": "Disponible",
   "e5178e2feb17b236": "Connexion...",
   "fc6c336587b4276a": "En attente d’approbation sur l’hôte",
@@ -7272,6 +7401,7 @@
   "783fe8721ae775b4": ["Échec de la connexion. Raison : ", ["error"]],
   "9dbe8b76006179c9": "Échec de la connexion",
   "d6cc08524015978e": "En attente d’approbation",
+  "9547d15a5f00f09d": "Accès terminé",
   "1519e7e4a83d00bb": "Échec de la connexion. Reconnexion...",
   "279a88b41264b2ee": "Les préférences de routage des pull requests ne sont pas disponibles sur ce client.",
   "6321741d2a855181": "Cet environnement n’a pas de point de terminaison de connexion enregistré.",
@@ -7280,17 +7410,26 @@
     ["host"],
     ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
   ],
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
   "35ae3cbd471897be": [
     "Le profil de connexion ",
     ["connectionId"],
     " n’est pas une connexion bearer."
   ],
+  "bb04312b046498eb": [
+    "Le profil de connexion ",
+    ["connectionId"],
+    " n’est pas une connexion TLS épinglée."
+  ],
+  "9843b2b2467fc41f": "Cette connexion directe épinglée nécessite le relais TLS de l’application de bureau.",
   "da5aa1c1c5cb3638": [
     "Le profil de connexion ",
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
@@ -7416,9 +7555,15 @@
     ["reason"],
     ")."
   ],
+  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
+  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
+  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
+  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
+  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
   "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
   "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
   "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
+  "41936b6e3644c435": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez YHcode sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
   "2047a3b7ca77f365": "Impossible de charger la clé de preuve DPoP du relais.",
   "9516251633488486": "Délai dépassé pour l’échange du jeton d’accès DPoP du relais.",
   "1860144bdea16f13": "Délai dépassé pour la liste des environnements du relais.",
@@ -7435,6 +7580,9 @@
   "aac81e62cf8cd19b": "Délai dépassé pour la recherche de l’association T3 Chat du relais.",
   "fd16edb8e14be650": "Délai dépassé pour la demande d’association T3 Chat du relais.",
   "3757a7e7e6614061": "Délai dépassé pour la dissociation de T3 Chat du relais.",
+  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
+  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
+  "54466884913fc9fd": "Le refus de la machine a expiré.",
   "3972e190f347696f": "L’URL du relais doit être une origine HTTPS absolue et sécurisée.",
   "ea5ada135b0ccf17": "Impossible d’échanger le jeton d’accès DPoP du relais.",
   "737d3906ffff5cc6": "Impossible d’échanger le jeton d’accès DPoP du relais :",
@@ -7466,6 +7614,12 @@
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2574c185a04794cc": "Impossible de dissocier le compte T3 Chat.",
   "9aede2e3f482a399": "Impossible de dissocier le compte T3 Chat :",
+  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
+  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
+  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
+  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
+  "a91876ba6f77c9da": "Impossible de refuser la machine.",
+  "9d4f6d521e23b390": "Impossible de refuser la machine :",
   "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
   "5f452876d6f22e93": "Impossible de créer la preuve DPoP du jeton du relais.",
   "5ccb5d6ac62fb4c4": "Impossible de créer la preuve DPoP de la requête au relais.",
@@ -7475,6 +7629,7 @@
   "5dcd1920bf4390e5": "Connectez-vous à T3 Connect avant de désinscrire un environnement.",
   "90eecee7de5a621f": "Connectez-vous à T3 Connect avant d’associer T3 Chat.",
   "165d0f587b040a74": "Connectez-vous à T3 Connect avant de dissocier T3 Chat.",
+  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
   "4ab74e5b04bcbbdb": "Connectez-vous à T3 Connect avant de charger les données du relais.",
   "f50c2c167df8c59e": "Impossible de charger les données T3 Connect.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
@@ -7531,6 +7686,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
+  "126b64d2c3acdbfa": "Cet hôte n’a pas pu créer de lien pour ce collaborateur. Mettez-le à jour et réessayez.",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "faf9a54c3da0cfa0": "Hub d’appareils",
@@ -7804,9 +7960,12 @@
   "94e485621988ab44": ["Chemin : ", ["path"]],
   "ff56417bdb195448": ["Environnement : ", ["environment"]],
   "d4c2ae84e841347e": ["Cela retire ", ["count"], " entrées de projet regroupées."],
+  "b7a423b7f957f67b": "Ces fils et tous les fils archivés sont supprimés de YHcode. Les sessions du fournisseur sont conservées.",
+  "2347cad58f94eb56": "Tous les fils archivés sont supprimés de YHcode. Les sessions du fournisseur sont conservées.",
   "bebcd316dae945d9": "Cela retire uniquement les entrées de projet, pas les fichiers sur le disque.",
   "35dbd4fa0d95b57e": "Les autres entrées de ce projet regroupé ne sont pas affectées.",
   "0e54bead1984a4c7": "Cette action est irréversible.",
+  "15524724d4773d3b": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez YHcode.",
   "f35ed412353e4761": "L’environnement n’a pas répondu à la requête de PR.",
   "fbd8f6c6e68baa18": "L’environnement a été supprimé.",
   "d08ccb18ce9f350f": "La connexion HTTP de l’environnement n’est pas prête.",
@@ -8037,6 +8196,7 @@
   "86fd5e56fce46f08": "Hook configuré",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",
+  "ba7f5ac2f3a39be7": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. YHcode ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
   "1c7d050a23500052": [
     [
       "count",
@@ -8817,6 +8977,90 @@
       }
     ]
   ],
+  "b1ecb1f3ea693802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fils YHcode créés",
+        "declined": "Refus de créer des fils YHcode",
+        "failed": "Impossible de créer des fils YHcode",
+        "inProgress": "Création de fils YHcode",
+        "other": "Création de fils YHcode",
+        "stopped": "Arrêt de la création de fils YHcode"
+      }
+    ]
+  ],
+  "efc4f77c1590cbae": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil YHcode démarré",
+        "declined": "Refus de démarrer un fil YHcode",
+        "failed": "Impossible de démarrer un fil YHcode",
+        "inProgress": "Démarrage d’un fil YHcode",
+        "other": "Démarrage d’un fil YHcode",
+        "stopped": "Arrêt du démarrage d’un fil YHcode"
+      }
+    ]
+  ],
+  "b2026edcfbc98340": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fils YHcode listés",
+        "declined": "Refus de lister les fils YHcode",
+        "failed": "Impossible de lister les fils YHcode",
+        "inProgress": "Liste des fils YHcode",
+        "other": "Liste des fils YHcode",
+        "stopped": "Arrêt de la liste des fils YHcode"
+      }
+    ]
+  ],
+  "7a4a9f819debe6e0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil YHcode lu",
+        "declined": "Refus de lire un fil YHcode",
+        "failed": "Impossible de lire un fil YHcode",
+        "inProgress": "Lecture d’un fil YHcode",
+        "other": "Lecture d’un fil YHcode",
+        "stopped": "Arrêt de la lecture d’un fil YHcode"
+      }
+    ]
+  ],
+  "6377bb19b5401afe": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Envoyé vers un fil YHcode",
+        "declined": "Refus d’envoyer vers un fil YHcode",
+        "failed": "Impossible d’envoyer vers un fil YHcode",
+        "inProgress": "Envoi vers un fil YHcode",
+        "other": "Envoi vers un fil YHcode",
+        "stopped": "Arrêt de l’envoi vers un fil YHcode"
+      }
+    ]
+  ],
+  "dadab4a6f4d19f1c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil YHcode attendu",
+        "declined": "Refus d’attendre un fil YHcode",
+        "failed": "Impossible d’attendre un fil YHcode",
+        "inProgress": "Attente d’un fil YHcode",
+        "other": "Attente d’un fil YHcode",
+        "stopped": "Arrêt de l’attente d’un fil YHcode"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -8842,6 +9086,20 @@
         "inProgress": "Mise à jour des attentes en arrière-plan",
         "other": "Mise à jour des attentes en arrière-plan",
         "stopped": "Arrêt de la mise à jour des attentes en arrière-plan"
+      }
+    ]
+  ],
+  "ee8bafb6fd9d6219": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Interruption d’un fil YHcode demandée",
+        "declined": "Refus d’interrompre un fil YHcode",
+        "failed": "Impossible d’interrompre un fil YHcode",
+        "inProgress": "Interruption d’un fil YHcode",
+        "other": "Interruption d’un fil YHcode",
+        "stopped": "Arrêt de l’interruption d’un fil YHcode"
       }
     ]
   ],
@@ -9489,6 +9747,20 @@
       }
     ]
   ],
+  "780101188468451a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Métadonnées du fil YHcode mises à jour",
+        "declined": "Refus de mettre à jour les métadonnées d’un fil YHcode",
+        "failed": "Impossible de mettre à jour les métadonnées d’un fil YHcode",
+        "inProgress": "Mise à jour des métadonnées d’un fil YHcode",
+        "other": "Mise à jour des métadonnées d’un fil YHcode",
+        "stopped": "Arrêt de la mise à jour des métadonnées d’un fil YHcode"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -9958,7 +10230,15 @@
   "b6696b946a92478c": [["name"], " (configuration, à la clôture)"],
   "28876a1af0f91aaf": [["name"], " (configuration)"],
   "88cabe9d3d76aa3c": [["name"], " (à la clôture)"],
+  "6f196e8f92c69523": [
+    "Ce prompt dépasse ",
+    ["maxLength"],
+    " caractères, YHcode ne l’a donc pas ouvert."
+  ],
+  "4c457612e13737bc": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. YHcode ne l’a pas ouvert.",
+  "96b21f8050dde3fb": "Ce lien désigne une pull request que YHcode ne peut pas lire.",
   "7e2a2a42f64ae9aa": "Ce lien ne contient aucun prompt.",
+  "39e1cf4ffe46b437": "Ce lien désigne un dépôt que YHcode ne peut pas lire.",
   "f6dd82054d2c8b75": [
     "Une fois l’enregistrement arrêté, ",
     ["environment"],
@@ -10007,8 +10287,15 @@
   "40c8e225eed10ca7": "Mettre à jour une tâche planifiée",
   "0e50139ae52e8574": "Supprimer une tâche planifiée",
   "426e688beafeafb5": "Demander un secret",
+  "7c0f246628ba7375": "Créer des fils YHcode",
+  "6f5bf6dd31ec103b": "Démarrer un fil YHcode",
+  "c7dcaf9443cd0c6a": "Lister les fils YHcode",
+  "c90d9f638454436a": "Lire un fil YHcode",
+  "51cb1cc41a964832": "Envoyer vers un fil YHcode",
+  "0b8d545c2d12f0ed": "Attendre un fil YHcode",
   "6c0f36e93d8e8707": "Arrêter un workflow",
   "ad9eee7524568002": "Mettre à jour les attentes en arrière-plan",
+  "87ea99c4bf24fa32": "Interrompre un fil YHcode",
   "c2df5bdda884d8bc": "Transférer le fil vers un worktree git",
   "d27ed5407327d529": "Récupérer le statut du worktree du fil",
   "fc504215ae399b8d": "Récupérer le statut du navigateur d’aperçu",
@@ -10055,6 +10342,7 @@
   "b8f026420851a65e": "Rechercher dans le contenu des fils",
   "5f92fd5ae0997594": "Lire les transferts de fil",
   "51dba0dc3fafe4af": "Organiser un fil",
+  "f050ba2722c26df8": "Mettre à jour les métadonnées d’un fil YHcode",
   "bfe15d7f26aa7012": "Lister les branches de l’espace de travail",
   "509b376752a0aaac": "Lister les onglets d’aperçu",
   "289a225a6b746ff3": "Fermer un onglet d’aperçu",
@@ -10194,6 +10482,7 @@
   "83f1507db48c66df": "réinitialisation maintenant",
   "39adbae8d6cc5a6e": ["dans ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e109559ab8ad8cf9": "Collaborateurs",
   "816a5b426cba009e": "Archives",
   "16da8b4d8924a6a2": "Discussion",
   "e16a5f04ad34bea6": "Modifier la tâche planifiée",
@@ -10319,7 +10608,6 @@
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",
-  "155b5572ac312150": "Impossible de partager le fichier",
   "6c987c36a20ce867": "Veuillez réessayer.",
   "fd9d2ae3840573a0": "L’enregistrement et le partage de fichiers ne sont pas disponibles sur cet appareil.",
   "5190febb53736f24": "Impossible d’ouvrir la feuille de partage. Réessayez.",
@@ -10402,6 +10690,7 @@
   "0ace4a65809cf492": "Copier la référence du modèle",
   "9b718218125680d9": "Partager la référence du modèle",
   "a4551afb9f8ca5db": "Citer",
+  "a64fc1719e73c34e": "Lire à partir d'ici",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
   "d10c9348f818220f": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
@@ -10441,15 +10730,10 @@
   ],
   "aa738d5fa6a52e05": "Cette connexion ne peut pas modifier les pièces jointes.",
   "887ada5ce3e05577": "Retirez les pièces jointes de la zone de saisie avant de modifier ce message.",
-  "47405be6479f2642": "Fil",
   "3326a14ee3ac5341": "Ajouter à la discussion",
-  "3751256d2cd6d469": "Copier le chemin complet",
-  "a8d56811af708de0": "Copier le chemin relatif",
   "e3c66e03f487e479": "Copier l’URL",
-  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "bfea4e1c08096661": "Enregistrement de la vidéo…",
   "185e40f146327a75": "Enregistrement de l’image…",
-  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "e08b80d1dd34d864": "Échec du chargement des refs.",
   "ee22957b5fbb641a": "Cette connexion ne peut pas rechercher dans les fichiers de l’hôte.",
   "7ecfc36e54bf413d": "Ce message a déjà démarré. Votre modification est de retour dans la zone de saisie.",
@@ -10785,6 +11069,7 @@
   "25ea9413fd563724": "Échec de l’appairage avec l’environnement.",
   "ba2b444c4aebc6ec": "Cette connexion ne peut pas mettre à jour la branche du fil.",
   "9ca21d8f7622f31a": "Les pièces jointes ne sont pas prêtes",
+  "42e35a6d1296e101": "Trop de pièces jointes",
   "e8e508394f9ae7ab": "Attendez la fin des envois, ou relancez les envois échoués.",
   "7f900c33fec31cf9": [
     [
@@ -10809,7 +11094,6 @@
   "ee73f305272c8fa9": "Impossible d’enregistrer le message en file d’attente",
   "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer.",
   "452f59906fb9d03b": "Ajoutez un message",
-  "42e35a6d1296e101": "Trop de pièces jointes",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "d73ffe0a484114e2": [
     "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez ",
@@ -10908,6 +11192,9 @@
     }
   },
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
+  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
+  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
   "5db99c0d6e154509": "Les connexions de cet appareil sont gérées dans les Paramètres.",
@@ -10942,9 +11229,104 @@
   "df5bf028621064e9": "L’URL du relais n’est pas configurée.",
   "73aa965230811f18": "Impossible de charger l’ID de l’appareil mobile.",
   "aecb67f22b3e24ad": ["Impossible de charger l’ID de l’appareil mobile : ", ["detail"]],
+  "94943e6de779f985": "Impossible de forker le fil",
+  "16a9b51599028133": "Forker",
+  "5adb14a7b8a2fdfd": "Partagé avec vous en lecture",
+  "a73b11a55b28458d": "Forkez-le pour continuer dans votre propre fil.",
+  "6722b2a5b7175510": "Demandez plus d’accès à son propriétaire pour envoyer des messages.",
+  "5f142e7c32e0826e": "Partage",
+  "7490f10b5ce6c3d2": "Les personnes avec qui vous partagez des fils précis",
+  "dfcaa7a8efd41b6e": "Vous",
+  "a5a8e501ad54b35d": [["name"], " via un agent"],
+  "708020eb65cd748b": ["modifié par ", ["name"]],
+  "c1b701be558a1c60": "propriétaire",
+  "f6b0063d67277658": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre personne"],
+        "other": [["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "54d0c099d80ac898": "Impossible de créer un lien d’appairage",
+  "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
+  "20250d0e7af62c46": "Ses sessions sont fermées immédiatement, ses accès à tous les fils partagés sont retirés et ses liens inutilisés cessent de fonctionner.",
+  "c3634a39f8c033a6": "Révoquer",
+  "9f40e8d6fcc52617": "Impossible de révoquer le collaborateur",
+  "f0f7bb876bb9797b": "Votre nom dans les fils partagés",
+  "2f9e75f0dec313ef": "Les collaborateurs le voient à côté de vos messages. Vide, le nom de cette machine est utilisé.",
+  "f6edcb17e2af24fe": "Votre nom",
+  "c4b6288fd8e100ca": "Vos initiales",
+  "dccedc8ceff1d6ca": "Initiales",
+  "0453cfe8fef26bcb": "Niveaux de partage",
+  "aa682d8c1e05da67": "Les niveaux que propose Partager. Un niveau déjà attribué à un partage y reste affiché.",
+  "46cec08fc67fa384": "Ajouter un collaborateur",
+  "ce98bac5837c9151": ["Jusqu’à ", ["mode"]],
+  "1cc5cde41a380c13": [["count"], " connecté(s)"],
+  "eca2c13c50904079": "Modifier",
+  "327d060c2cf9c51c": "Lien d’appairage",
+  "fa0cf253281db034": "Lien d’appairage en lecture seule",
+  "a648ff3ea5ccb1f3": "Copie impossible",
+  "fc276e57fc0e5c99": "Impossible de partager le lien",
+  "3e1fb0fa426dd629": "Copiez-le à la place.",
+  "dffcdfb797dc8a95": ["Options de ", ["name"]],
+  "5855aecb8212c2bb": "Un code d’appairage en lecture seule. Il se saisit avec l’adresse de cette machine. Il ne fonctionne qu’une fois.",
+  "b49db92245f7316e": "Un code d’appairage. Il se saisit avec l’adresse de cette machine. Il ne fonctionne qu’une fois.",
+  "fa6e4219ac948007": [
+    "Un lien d’appairage en lecture seule pour ",
+    ["name"],
+    ". Il ne fonctionne qu’une fois."
+  ],
+  "7f7603af70066100": ["Un lien d’appairage pour ", ["name"], ". Il ne fonctionne qu’une fois."],
+  "f6d06308dde2a062": "Copier",
+  "1566d9801127dba7": "Partager",
+  "d456e15cdef65f34": "Impossible d’enregistrer le collaborateur.",
+  "68f3fe097aa6565d": "Accès par défaut",
+  "05450ef41286d54b": "Autorisation maximale des agents",
+  "cc84de5aae856d4e": "Aucune limite",
+  "338ebbdd22d6d1a0": "Activez « Partage avec des collaborateurs » pour cet environnement dans Paramètres > Labs.",
+  "50c8c3fc4b4e2d40": "Seule Lecture seule est une frontière de sécurité",
+  "20213954e49c6e9a": "Un collaborateur en Lecture seule peut suivre les fils partagés, et rien ne s’exécute sur cette machine. Lecture et fork et tous les niveaux supérieurs lui permettent de faire exécuter des agents ici sous votre utilisateur. Ces niveaux sont des garde-fous pour des coéquipiers de confiance, pas une protection contre une personne malveillante.",
+  "061c4e9fcf8ddf82": "Aucun collaborateur pour l’instant. Ajoutez-en un, puis envoyez-lui un lien d’appairage.",
+  "8c3a97b66b6ffdfe": "Les collaborateurs ne voient que les fils que vous partagez avec eux. Chaque partage a son propre niveau ; celui-ci est le niveau par défaut de Partager.",
+  "e8f11a89701b4709": "Accès par défaut",
+  "892fcbfd977e796d": "Autorisation maximale des agents",
+  "2065d35f24c2aebd": "Pas encore partagé",
+  "8c868dfa7a003d1f": "Fil emprunté",
+  "ae589d6338e686a9": "Fil partagé",
+  "9bc2939cc84a0cc7": "Personnes sur ce fil",
+  "9bfb06fb47f757bb": ["et ", ["count"], " de plus"],
+  "a320bf5ed242b277": [["summary"], ". Afficher les personnes."],
+  "064d6a512e925a91": "Partager",
+  "075bc10efc07b5a7": "Partager avec des collaborateurs",
+  "1e5d1fd552ca6231": "Impossible de partager le fil.",
+  "a2c51b539ee428c8": "Personnes ayant accès",
+  "198a510d75de350e": ["Accès de ", ["name"]],
+  "6ece53f5a6187ec8": "Retirer",
+  "f1c033f86f78c4db": "Impossible de retirer son accès.",
+  "b39dc31b9e2cc92e": "Impossible de modifier son accès.",
+  "990f3b7494d8bf58": "N’est plus collaborateur",
+  "193bbcd2d30f1987": "Ajouter quelqu’un",
+  "126c5907e392ba4e": ["Partager avec ", ["name"]],
+  "4a90d49cf72c1705": "Partager",
+  "fcde04e6e8bf5b9d": "Ils voient ce fil et ses sous-agents, jamais vos autres fils. Lecture seule n’exécute rien sur cette machine.",
+  "f12d292cd35fbe7b": "À partir de Lecture et fork, ils peuvent exécuter des agents ici sous votre utilisateur. Ne partagez ces niveaux qu’avec des coéquipiers de confiance : ce sont des garde-fous, pas une protection contre une personne malveillante.",
+  "175c54307aafa873": "Ajoutez d’abord des collaborateurs dans Paramètres, sous Collaborateurs de votre environnement.",
+  "4d66afe78d603041": "Impossible de changer le type du fil",
+  "dd0bb387d3696c34": ["Quitter « ", ["title"], " » ?"],
+  "4f76bd42ca0876d2": "Il disparaît de vos fils jusqu’à ce qu’il soit de nouveau partagé avec vous.",
+  "e10337ed8d041b75": "Quitter le fil",
+  "c065319e56bb4a85": "Impossible de quitter le fil",
+  "64423a9266da2752": "Partager avec…",
+  "110cf65cf6c909ca": "Déplacer vers Collaboration",
+  "f25a8bb5a7d08170": "Passer en Emprunté",
   "4bd35765a78a3771": ["Gérer ", ["environment"]],
   "35d3aee0a3844ea9": ["Retirer ", ["environment"], " de cet appareil"],
   "6e83fbbb615c4c51": "Appuyez longuement pour retirer de cet appareil",
+  "5ad6230195833b32": ["Désépingler ", ["environment"]],
+  "d386d27d93fd803a": ["Épingler ", ["environment"]],
   "607d719bf7cd6933": ["Activer ", ["environment"]],
   "a35685d9ad9de747": "Chargement des environnements cloud associés.",
   "91ca3ba7b2f9d6b6": "Aucun autre environnement cloud associé.",
@@ -10968,6 +11350,9 @@
   "5aecefdf7630f733": "Touchez pour scanner",
   "230a7de3117292db": "Ou utilisez le relais géré",
   "5883004554464d02": "Fermer les environnements",
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
+  "0b85e906f5622cd5": ["Votre accès à ", ["environment"], " a pris fin"],
   "83a931e05f64c696": ["Associer plusieurs machines à ", ["environment"], "…"],
   "613383a88d730855": "Associer plusieurs environnements",
   "9a39c49efb0558f8": [
@@ -11174,6 +11559,10 @@
   "f046283284b14165": "Ouvre les paramètres de l’environnement",
   "c690eb4cecfe1ee0": "Afficher les fils de tous les environnements",
   "95777969dc4e701b": "Afficher les fils de tous les projets",
+  "c411174ec107ea60": "Empruntés",
+  "ec7e77f3a271d158": ["Afficher les empruntés (", ["count"], ")"],
+  "fd847c9b3e3fcf41": "Masquer les empruntés",
+  "ffb271b18399280f": "Fils que des collaborateurs ont lancés à partir des vôtres",
   "c9490daa2b447b64": "Supprimer le brouillon ?",
   "002002033d8524aa": ["« ", ["title"], " » sera supprimé."],
   "1abf6226cbbaa6cb": "Abandonner",
@@ -11245,7 +11634,6 @@
   "f5e7433b460e2114": "Projet non ajouté",
   "3b89afbe41e33667": "Chemin du dossier",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
-  "a648ff3ea5ccb1f3": "Copie impossible",
   "3446540566683f55": "Mentionner un utilisateur",
   "1e69f6a7c7aabdb9": "Recherche d’utilisateurs...",
   "ed3ad83cd5f9a146": "Impossible de rechercher des utilisateurs sur l’hôte",
@@ -11709,6 +12097,20 @@
   "f8b4193df470d2e8": "Impossible de mettre à jour les fichiers consultés.",
   "67f3bf55b1e3c2b9": "Impossible de restaurer les brouillons de revue. Rouvrez cet écran pour réessayer.",
   "c0b63ef11f7acaf9": ["Poser une question sur #", ["number"]],
+  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Lecture à voix haute",
+  "968670dbddfefcad": "Préparation de la voix",
+  "945aec5c9eb93728": "Mettre la lecture en pause",
+  "a5f0bcfda41e0b8c": "Reprendre la lecture",
+  "ee5965c6551e270b": "Aller au passage lu",
+  "da71f3e542e592d1": "Préparation de la lecture",
+  "93efe2d31392f93f": "En pause",
+  "1651b2b4470b3502": "Lecture à voix haute",
+  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
+  "60170ec8d73e9796": "Vitesse de lecture",
+  "88e63f144acff25e": "Arrêter la lecture",
+  "912fdb97fe4427d7": "Annuler la génération vocale",
   "875071cd22e01c61": "Impossible de coller l’image",
   "3b7c21201052446a": "Ajouter un commentaire",
   "360ead52d7163dcc": "Ajouter une image",
@@ -11763,6 +12165,17 @@
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
   "ebecc712208e02ad": [["address"], " · trouvée automatiquement"],
   "369d06ab8037283f": "S’applique à la route marquée Utilisée. Les autres routes peuvent avoir des autorisations différentes et n’ont pas été vérifiées.",
+  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
+  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
+  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
+  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
+  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
+  "3b93e2367d454a12": "Code d’OpenRouter",
+  "f7fb3d2fbe739eec": "Terminer",
+  "efe494823426a7f9": "Se reconnecter",
+  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
+  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
+  "394673f8222519ae": "ou collez une clé d’API",
   "27466aeeff56956a": ["Mettre à jour ", ["environment"], " ?"],
   "c3e3275eb18a9258": [
     "Installer ",
@@ -11777,6 +12190,89 @@
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
+  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
+  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
+  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une sous Clé d’API vocale."
+  ],
+  "51193c00b6c7443c": "Cet environnement",
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Demandez à un administrateur de cet environnement d’en ajouter une."
+  ],
+  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
+  "df21c22cb39ef294": [
+    "Les réponses que vous lisez sont envoyées à ",
+    ["company"],
+    " via ",
+    ["environment"],
+    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
+  ],
+  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
+  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
+  "261386581f512a13": "Fournisseur vocal",
+  "38a217dd7e45602f": "Environnement indisponible",
+  "dae732e30148d98c": "Désactivé",
+  "16686b85fec51704": "Voix du système",
+  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
+  "53e6bb4bce806746": "environnement indisponible",
+  "b4ce3aedbbaf7da7": "Modèle",
+  "0bd010593ad7eac7": "Choisir un modèle",
+  "19e2a9ff13a49122": "Voix",
+  "3a00471c7a24c9ca": "Par défaut",
+  "b971c34c2a6001c1": "Vitesse",
+  "ba2f91d150210d07": "Lecture en arrière-plan",
+  "06159fe223ae0433": "Ignorer les blocs de code",
+  "95be9183d2878d55": "Arrêter l’aperçu",
+  "92d17671e6a4dff8": "Lire l’aperçu",
+  "197f5cc19d1412e7": "Voici YHcode. La réponse de votre agent est prête à être lue à voix haute.",
+  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
+  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
+  "f3df412f1662e110": [["percent"], " % téléchargé"],
+  "693ea2b78c273b2a": "Installé",
+  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
+  "71c234bec79ffadf": "Synchronisation des mots",
+  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
+  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
+  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
+  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
+  "c35628263e6e2ba7": "Clé d’API vocale",
+  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
+  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
+  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
+  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
+  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
+  "2f23198e53411826": [
+    "Toutes les personnes qui utilisent ",
+    ["company"],
+    " pour la dictée ou la lecture à voix haute sur ",
+    ["environment"],
+    " perdront l’accès."
+  ],
+  "3676d2dcea905d5c": "Sur un environnement",
+  "b41f90384de12038": ["Cloud via ", ["environment"]],
+  "5022f68899d7f68b": "Rechercher des modèles vocaux",
+  "191adbb054026bc0": "Voix de lecture à voix haute",
+  "95392c8b9041ca83": "Voix par défaut",
+  "97f5396b2104de65": "Rechercher des voix",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Afficher la voix",
+        "other": ["Afficher les ", ["count"], " voix"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
+  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
@@ -11853,7 +12349,6 @@
   "99d18c196f32dd0e": ["Masquer ", ["tab"]],
   "93e4cb5e21ff0d3c": ["Monter ", ["tab"]],
   "4f64e3b547e31a00": ["Descendre ", ["tab"]],
-  "2e6a07a7d9171845": ["Les notifications nécessitent ", ["product"], " dans ce build de l’app."],
   "ef321515d35aa916": "Installez un build plus récent de l’app pour activer les notifications",
   "a4003c18149ab034": "Les notifications des agents ne sont pas disponibles sur cette plateforme.",
   "5446e5374cd0f737": "Rechercher dans les licences open source",
@@ -11989,7 +12484,6 @@
   "c47dc3908b63dd1e": "Sur deux lignes",
   "e829707b333ba513": ["Afficher ", ["item"], " comme"],
   "7eb7d22f232d5a47": ["Masquer ", ["item"]],
-  "51193c00b6c7443c": "Cet environnement",
   "8fad9df87dfc16db": "Rechercher des modèles ou des langues",
   "840f960ceb691cbb": "Fermer les modèles de transcription",
   "0a70d902051d79b2": "Effacer la recherche de modèles",
@@ -12017,6 +12511,8 @@
   "1c86fec6cd534e04": ["Déplacer ", ["item"], " plus tard"],
   "7a9aecbb0df4bf6b": ["Déplacer ", ["item"], " vers ", ["line"]],
   "2c1b72057929c0eb": ["Retirer ", ["item"]],
+  "82a4527547df986a": "Partage avec des collaborateurs",
+  "13fc9c5b60f3de80": "Partagez des fils précis avec des coéquipiers qui se connectent directement. Ajoutez-les dans Collaborateurs de chaque environnement. Au-delà de « Lecture seule », les niveaux lancent des agents sous votre identité. Désactiver déconnecte les collaborateurs, qui doivent s’appairer à nouveau.",
   "c8c52fccfab3ed12": "Jours d’inactivité",
   "bd1801b4c1402c9f": "Les valeurs par défaut de clôture automatique diffèrent",
   "a39859173ceced06": "Regroupe les fils en cours et en surveillance dans une section En cours. Ils reviennent en haut de la liste quand ils ont besoin de vous. Tant que l’option est activée, les fils actifs sont triés par date et ne peuvent pas être déplacés.",
@@ -12193,10 +12689,22 @@
   "8ecb601325fea12b": ["Ouvrir ", ["title"]],
   "d9209e3f3cade31a": ["Recharger ", ["title"]],
   "12f0890f800baa7a": "Page indisponible",
+  "ca7384d32593651a": "Associer en HTTP non chiffré ?",
+  "0976199d79c4e798": "Ce pair utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Votre code d’appairage et votre jeton de liaison seront envoyés en clair.",
+  "f98a749e5ed26c6f": "Associer sans chiffrement",
+  "630d961c685107dc": "Associez une machine que cette app ne connaît pas, par son adresse (http:// ou https://).",
   "481373fbd4042755": "Seule une session qui gère les accès ici peut répondre.",
   "a5df4321e1820773": "Les agents d’ici pourront alors lancer des fils là-bas, leur envoyer des messages et les attendre. L’association apparaît sous Clients autorisés dans Partage et accès de cette machine, où elle peut être révoquée.",
   "9cab5bd6475291cf": "Vérifier cette adresse",
   "03ce9bea5f88ddbd": "Cette app ne peut pas confirmer qu’il s’agit de l’une de vos machines. Le code d’appairage que vous collez y est envoyé.",
+  "8e566b84976f6697": [
+    "Cette app n’a pour ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aucune adresse joignable par une autre machine. Saisissez son adresse (http:// ou https://)."
+  ],
   "b45e9badadee2740": [
     "Cet environnement est déjà associé à ",
     {
@@ -12326,6 +12834,8 @@
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
   "19074843c7d134dc": "Pas encore de transcription.",
+  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
+  "d026e4c5624bd14c": ["Épingler ", ["title"]],
   "49c9b8a07b7e7cf2": ["Masquer les détails de connexion de ", ["title"]],
   "c13537d20c3ff6a9": ["Afficher les détails de connexion de ", ["title"]],
   "dd4665158847ac53": "Effacer la recherche de branches",
@@ -12553,7 +13063,6 @@
   "5280dada1f877583": "Partager la réponse",
   "da64789fe051c23a": "Fichier",
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
-  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "3b3e92c2b7d50036": "Utiliser le modèle",
   "e67d305ddecc3b56": ["Utiliser le modèle ", ["name"]],
   "de47f523169f904e": "Choisir la source de la citation",
@@ -12565,7 +13074,6 @@
   "ea335a9d9bd63e36": ["Automatisation : ", ["summary"]],
   "1594d4e86e1d316e": "Touchez deux fois pour masquer le prompt.",
   "11758500a6495dbb": "Touchez deux fois pour afficher le prompt.",
-  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "30bc625b0f991ee2": [["label"], " (indisponible)"],
   "513d92d3dc60aff7": "Contexte indisponible",
   "1ce4bd0145cb2a26": "Ouvrir le contexte",
@@ -12584,8 +13092,6 @@
   "e4cc0c9d2dab4b7a": "Ce projet n’a pas encore de script enregistré",
   "ff14af278ec777a8": ["Ignorer le message de ", ["guestName"]],
   "8f08cbfce09b2162": ["Envoyer le message de ", ["guestName"]],
-  "fc276e57fc0e5c99": "Impossible de partager le lien",
-  "3e1fb0fa426dd629": "Copiez-le à la place.",
   "c0a91279ab9b7a3e": "Envoyez-le à une personne. Il est à usage unique et expire dans 24 heures.",
   "356ec2ce33231586": "L'invité voit le fil comme vous, y compris les sorties des commandes et le raisonnement de l'agent. Chaque message qu'il envoie attend votre intervention.",
   "11bb30071c8d00e4": "Le lien est à usage unique et expire dans 24 heures.",
@@ -12614,17 +13120,16 @@
   "62180f6d3648fd2f": "Aucun message en attente dans cette file.",
   "d506b798402041ab": "Envoyer maintenant",
   "93588122692ad0be": "Ouverture du fil…",
-  "9950fe1527269349": "Environnement non ajouté",
-  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
   "8f8642c009bcb299": [["environment"], " est désactivé"],
-  "59663bc2895bd020": "Fil introuvable",
   "25d88defe97b83fd": "Activez-le pour ouvrir ce fil.",
-  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
   "3736b4f57bef5d72": "Activer",
   "867fcf71df86d4e0": ["Connexion à ", ["environment"]],
   "004a7c346792b455": ["Impossible de joindre ", ["environment"]],
   "b0ef7fe4b1bf4c1d": "Le fil s’ouvrira dès la connexion.",
   "4f612bf1873cfdc6": "Nouvelle tentative…",
+  "9d34a23e813e610e": "Le propriétaire vous a retiré ou a désactivé le partage. Demandez-lui un nouveau lien d’appairage pour revenir.",
+  "ee144aabe217e3e3": "Ce fil n’est plus partagé avec vous",
+  "344ab4e4b96dd753": "Le propriétaire a cessé de le partager. Les fils encore partagés avec vous se trouvent dans votre liste.",
   "4e7c2a355bae7758": ["Sous-agent de ", ["title"]],
   "6dc6e15aee107fc5": ["Depuis ", ["origin"]],
   "41205c2f80ac7c09": "Impossible de reprendre le fil",
@@ -12806,6 +13311,10 @@
   "09c38219cc596953": "Développe les fils clos.",
   "e7de49df44a55333": "Abandonner",
   "4eee0e126aaba815": "Ignorer la notification Réveillé",
+  "84efc629c189806a": [["project"], ", a besoin de vous"],
+  "0b27c2ea7684e0ce": [["project"], ", en échec"],
+  "14f5d6a341385b4b": [["project"], ", terminé"],
+  "330909a8f9f827e3": [["project"], ", en cours"],
   "2901319785f41e37": ["Supprimer ", ["title"]],
   "6ca37631ec036fbf": "Ouvre le brouillon dans la zone de saisie de nouvelle tâche. Balayez vers la gauche pour le supprimer.",
   "2e185af8a72e4ed3": "Envoyée dès que l’environnement se reconnecte. Ouvre la tâche pour la modifier. Balayez vers la gauche pour la supprimer.",
@@ -12840,7 +13349,6 @@
   "dcdf040dcbb09692": "Relancer la préparation de l’espace de travail",
   "63023e9894d35df8": [["summary"], " : ", ["message"]],
   "7d74a624fd65f8a2": "Appuyez longuement pour copier.",
-  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "5bc8a1e94c73fec7": [["preview"], ", échec de l’appel d’outil"],
   "8c619cae0c6c6a08": [["preview"], ", connecté"],
   "366f45c9a43941f7": "Ouvre le fil de cet agent. Appuyez longuement pour copier.",
@@ -13295,6 +13803,34 @@
     ["provider"],
     " lors de l’ajout ou de la publication d’un projet"
   ],
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projet"],
+        "other": [["count"], " projets"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
+  "dd157ffd4f6faf21": [
+    ["projects"],
+    " et ",
+    ["threads"],
+    " enregistrés dans ",
+    ["path"],
+    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
+  ],
   "7b43c9e41d7bb5eb": "Nom de la nouvelle branche",
   "795d309da3ee9571": "Branche de base du worktree",
   "f85f86d550f7586e": "Nom de branche du worktree",
@@ -13386,541 +13922,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "206e7ded56e57bd0": "Enregistré dans Photos",
-  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
-  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "c8e72948aaef7156": "Enregistré",
-  "d7607321ec3bd1a8": "Enregistrer",
-  "f86e7e678621647e": "Impossible d'ajouter la machine",
-  "8b883c038d6b98a6": "Impossible de refuser la machine",
-  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
-  "9a4c4e1a10272353": [
-    "Indiqué : ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Vu depuis ", ["observed"]],
-  "ae12614ead202764": ["Demandé ", ["time"]],
-  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "e302302d2510a1fc": "En attente de la connexion de la machine",
-  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "f574e91662aef3a8": "Refuser",
-  "01a419e11bbdf6df": "Ajouter la machine",
-  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
-  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
-  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
-  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
-  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
-  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
-  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
-  "54466884913fc9fd": "Le refus de la machine a expiré.",
-  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
-  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
-  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
-  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
-  "a91876ba6f77c9da": "Impossible de refuser la machine.",
-  "9d4f6d521e23b390": "Impossible de refuser la machine :",
-  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
-  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
-  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
-  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
-  "d8869422c5aa73ba": "barre latérale classique",
-  "389e6062b31e2e28": "regrouper par projet",
-  "d9de4536f5f3e2f0": "dossiers de projet",
-  "84efc629c189806a": [["project"], ", a besoin de vous"],
-  "0b27c2ea7684e0ce": [["project"], ", en échec"],
-  "14f5d6a341385b4b": [["project"], ", terminé"],
-  "330909a8f9f827e3": [["project"], ", en cours"],
-  "ef49c6f22f633457": "Épinglés",
-  "aeb972e11dbabcdc": "Autres environnements",
-  "58781dc210c29b9b": "Épingler",
-  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
-  "5ad6230195833b32": ["Désépingler ", ["environment"]],
-  "d386d27d93fd803a": ["Épingler ", ["environment"]],
-  "3f48a92617b7e6ce": "Épinglés",
-  "f505b62311ba6476": "Autres environnements",
-  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
-  "d026e4c5624bd14c": ["Épingler ", ["title"]],
-  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
-  "15dd6ee655517763": "Impossible de reprendre la lecture.",
-  "a64fc1719e73c34e": "Lire à partir d'ici",
-  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
-  "728880184d08afe6": [["speed"], "×"],
-  "e8390228d598643b": "Lecture à voix haute",
-  "968670dbddfefcad": "Préparation de la voix",
-  "945aec5c9eb93728": "Mettre la lecture en pause",
-  "a5f0bcfda41e0b8c": "Reprendre la lecture",
-  "ee5965c6551e270b": "Aller au passage lu",
-  "da71f3e542e592d1": "Préparation de la lecture",
-  "93efe2d31392f93f": "En pause",
-  "1651b2b4470b3502": "Lecture à voix haute",
-  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
-  "60170ec8d73e9796": "Vitesse de lecture",
-  "88e63f144acff25e": "Arrêter la lecture",
-  "912fdb97fe4427d7": "Annuler la génération vocale",
-  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
-  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
-  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
-  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
-  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
-  "3b93e2367d454a12": "Code d’OpenRouter",
-  "f7fb3d2fbe739eec": "Terminer",
-  "efe494823426a7f9": "Se reconnecter",
-  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
-  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
-  "394673f8222519ae": "ou collez une clé d’API",
-  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
-  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
-  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
-  "60558c23fb38674e": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Ajoutez-en une sous Clé d’API vocale."
-  ],
-  "8bdac2b9db9ce1c8": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Demandez à un administrateur de cet environnement d’en ajouter une."
-  ],
-  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
-  "df21c22cb39ef294": [
-    "Les réponses que vous lisez sont envoyées à ",
-    ["company"],
-    " via ",
-    ["environment"],
-    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
-  ],
-  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
-  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
-  "261386581f512a13": "Fournisseur vocal",
-  "38a217dd7e45602f": "Environnement indisponible",
-  "dae732e30148d98c": "Désactivé",
-  "16686b85fec51704": "Voix du système",
-  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
-  "53e6bb4bce806746": "environnement indisponible",
-  "b4ce3aedbbaf7da7": "Modèle",
-  "0bd010593ad7eac7": "Choisir un modèle",
-  "19e2a9ff13a49122": "Voix",
-  "3a00471c7a24c9ca": "Par défaut",
-  "b971c34c2a6001c1": "Vitesse",
-  "ba2f91d150210d07": "Lecture en arrière-plan",
-  "06159fe223ae0433": "Ignorer les blocs de code",
-  "95be9183d2878d55": "Arrêter l’aperçu",
-  "92d17671e6a4dff8": "Lire l’aperçu",
-  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
-  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
-  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
-  "f3df412f1662e110": [["percent"], " % téléchargé"],
-  "693ea2b78c273b2a": "Installé",
-  "71c234bec79ffadf": "Synchronisation des mots",
-  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
-  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
-  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
-  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
-  "c35628263e6e2ba7": "Clé d’API vocale",
-  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
-  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
-  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
-  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
-  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
-  "2f23198e53411826": [
-    "Toutes les personnes qui utilisent ",
-    ["company"],
-    " pour la dictée ou la lecture à voix haute sur ",
-    ["environment"],
-    " perdront l’accès."
-  ],
-  "3676d2dcea905d5c": "Sur un environnement",
-  "b41f90384de12038": ["Cloud via ", ["environment"]],
-  "5022f68899d7f68b": "Rechercher des modèles vocaux",
-  "191adbb054026bc0": "Voix de lecture à voix haute",
-  "95392c8b9041ca83": "Voix par défaut",
-  "97f5396b2104de65": "Rechercher des voix",
-  "419f24b0e03a8fc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Afficher la voix",
-        "other": ["Afficher les ", ["count"], " voix"]
-      }
-    ]
-  ],
-  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
-  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
-  "03f880347633e6f0": "Écrire un instantané T3 Code nettoyé et RESTORE_TO_T3CODE.txt",
-  "0453cfe8fef26bcb": "Niveaux de partage",
-  "05450ef41286d54b": "Autorisation maximale des agents",
-  "061c4e9fcf8ddf82": "Aucun collaborateur pour l’instant. Ajoutez-en un, puis envoyez-lui un lien d’appairage.",
-  "064d6a512e925a91": "Partager",
-  "075bc10efc07b5a7": "Partager avec des collaborateurs",
-  "0976199d79c4e798": "Ce pair utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Votre code d’appairage et votre jeton de liaison seront envoyés en clair.",
-  "097c082484566ac9": [["host"], " utilise une ancienne version de YHcode"],
-  "0af77ef88b402e86": ["YHcode sur ", ["host"], " a envoyé une réponse inattendue"],
-  "0b85e906f5622cd5": ["Votre accès à ", ["environment"], " a pris fin"],
-  "0b8d545c2d12f0ed": "Attendre un fil YHcode",
-  "0c6351625399f2eb": "Votre accès à cet environnement a pris fin.",
-  "0e47c8c86871a0c5": "Connectez cet appareil à Internet. YHcode se reconnecte tout seul.",
-  "110cf65cf6c909ca": "Déplacer vers Collaboration",
-  "126b64d2c3acdbfa": "Cet hôte n’a pas pu créer de lien pour ce collaborateur. Mettez-le à jour et réessayez.",
-  "126c5907e392ba4e": ["Partager avec ", ["name"]],
-  "136b56df5c3427cc": ["YHcode sur ", ["host"], " n’a pas répondu"],
-  "13fc2481fcd9fffb": "Lecture seule",
-  "13fc9c5b60f3de80": "Partagez des fils précis avec des coéquipiers qui se connectent directement. Ajoutez-les dans Collaborateurs de chaque environnement. Au-delà de « Lecture seule », les niveaux lancent des agents sous votre identité. Désactiver déconnecte les collaborateurs, qui doivent s’appairer à nouveau.",
-  "15524724d4773d3b": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez YHcode.",
-  "1566d9801127dba7": "Partager",
-  "15a1e0360c1f0905": ["YHcode sur ", ["host"]],
-  "16a9b51599028133": "Forker",
-  "175c54307aafa873": "Ajoutez d’abord des collaborateurs dans Paramètres, sous Collaborateurs de votre environnement.",
-  "193bbcd2d30f1987": "Ajouter quelqu’un",
-  "198a510d75de350e": ["Accès de ", ["name"]],
-  "1cc5cde41a380c13": [["count"], " connecté(s)"],
-  "1e5d1fd552ca6231": "Impossible de partager le fil.",
-  "20213954e49c6e9a": "Un collaborateur en Lecture seule peut suivre les fils partagés, et rien ne s’exécute sur cette machine. Lecture et fork et tous les niveaux supérieurs lui permettent de faire exécuter des agents ici sous votre utilisateur. Ces niveaux sont des garde-fous pour des coéquipiers de confiance, pas une protection contre une personne malveillante.",
-  "20250d0e7af62c46": "Ses sessions sont fermées immédiatement, ses accès à tous les fils partagés sont retirés et ses liens inutilisés cessent de fonctionner.",
-  "2065d35f24c2aebd": "Pas encore partagé",
-  "212ec43ef4d8fc15": [
-    "Ce client nécessite un serveur plus récent. Mettez à jour YHcode sur ",
-    ["host"],
-    " pour vous connecter."
-  ],
-  "2347cad58f94eb56": "Tous les fils archivés sont supprimés de YHcode. Les sessions du fournisseur sont conservées.",
-  "27c51f7ecd5a3d33": "TLS épinglé (échange de clés PQ, P-256)",
-  "2a35521e83ff88a1": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Confirmez pour continuer en HTTP non chiffré ou mettez le serveur à jour.",
-  "2a64af37bfd3ac2a": "Redémarrez YHcode sur cet appareil.",
-  "2d9eaca33814f73d": "Crée un instantané T3 Code nettoyé et compatible avec upstream en dehors de ~/.t3. Les extensions de schéma propres à YHcode, les sessions d’authentification, les liens d’appairage, les liens entre pairs et les secrets sont supprimés.",
-  "2e7904864cb7d053": "TLS épinglé",
-  "2efc3a752cd1f1d3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " projet"],
-        "other": [["count"], " projets"]
-      }
-    ]
-  ],
-  "2f1e968b129b3266": ["YHcode sur ", ["host"], " n’a pas accepté cet appareil"],
-  "2f7e62bb403f3ba0": "HTTPS",
-  "2f9e75f0dec313ef": "Les collaborateurs le voient à côté de vos messages. Vide, le nom de cette machine est utilisé.",
-  "3187705f9d603ce2": "Accès complet",
-  "327d060c2cf9c51c": "Lien d’appairage",
-  "338ebbdd22d6d1a0": "Activez « Partage avec des collaborateurs » pour cet environnement dans Paramètres > Labs.",
-  "344ab4e4b96dd753": "Le propriétaire a cessé de le partager. Les fils encore partagés avec vous se trouvent dans votre liste.",
-  "39e1cf4ffe46b437": "Ce lien désigne un dépôt que YHcode ne peut pas lire.",
-  "3b2261999af320ad": "Impossible de préparer la session d’appairage TLS épinglée.",
-  "3c2fa5079bd5c39e": "Si l’attente se prolonge, rechargez ou redémarrez YHcode sur cet appareil.",
-  "41936b6e3644c435": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez YHcode sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
-  "45f0aac81952f571": "Impossible d’exporter pour T3 Code",
-  "46accd2082b3c27a": ["Vérifiez que YHcode est lancé sur ", ["host"], "."],
-  "46cec08fc67fa384": "Ajouter un collaborateur",
-  "4a90d49cf72c1705": "Partager",
-  "4a9cf5683aa3dad5": ["Ouvrez ou redémarrez YHcode sur ", ["host"], "."],
-  "4c457612e13737bc": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. YHcode ne l’a pas ouvert.",
-  "4d66afe78d603041": "Impossible de changer le type du fil",
-  "4da70e80d6af81cb": "Peut faire tout ce que vous pouvez faire dans ce fil.",
-  "4f76bd42ca0876d2": "Il disparaît de vos fils jusqu’à ce qu’il soit de nouveau partagé avec vous.",
-  "50c8c3fc4b4e2d40": "Seule Lecture seule est une frontière de sécurité",
-  "51cb1cc41a964832": "Envoyer vers un fil YHcode",
-  "54d0c099d80ac898": "Impossible de créer un lien d’appairage",
-  "5855aecb8212c2bb": "Un code d’appairage en lecture seule. Il se saisit avec l’adresse de cette machine. Il ne fonctionne qu’une fois.",
-  "5adb14a7b8a2fdfd": "Partagé avec vous en lecture",
-  "5f142e7c32e0826e": "Partage",
-  "630d961c685107dc": "Associez une machine que cette app ne connaît pas, par son adresse (http:// ou https://).",
-  "6377bb19b5401afe": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Envoyé vers un fil YHcode",
-        "declined": "Refus d’envoyer vers un fil YHcode",
-        "failed": "Impossible d’envoyer vers un fil YHcode",
-        "inProgress": "Envoi vers un fil YHcode",
-        "other": "Envoi vers un fil YHcode",
-        "stopped": "Arrêt de l’envoi vers un fil YHcode"
-      }
-    ]
-  ],
-  "64423a9266da2752": "Partager avec…",
-  "6722b2a5b7175510": "Demandez plus d’accès à son propriétaire pour envoyer des messages.",
-  "6722b9ee16a4dc4a": ["YHcode sur ", ["host"], " était trop occupé pour répondre."],
-  "67287dc43398c14f": "HTTP non chiffré",
-  "68f3fe097aa6565d": "Accès par défaut",
-  "6b47d4f427150993": "Peut envoyer des messages et réorienter les agents, mais pas clore, archiver ni supprimer.",
-  "6d74eb6c2c8956ee": "TLS épinglé (PQC)",
-  "6ece53f5a6187ec8": "Retirer",
-  "6f196e8f92c69523": [
-    "Ce prompt dépasse ",
-    ["maxLength"],
-    " caractères, YHcode ne l’a donc pas ouvert."
-  ],
-  "6f5bf6dd31ec103b": "Démarrer un fil YHcode",
-  "708020eb65cd748b": ["modifié par ", ["name"]],
-  "70bf8273b6192848": [
-    ["organization"],
-    " gère les mises à jour de YHcode. Seules les versions stables peuvent être installées."
-  ],
-  "7490f10b5ce6c3d2": "Les personnes avec qui vous partagez des fils précis",
-  "74c98abe36b28608": "TLS épinglé (classique)",
-  "780101188468451a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Métadonnées du fil YHcode mises à jour",
-        "declined": "Refus de mettre à jour les métadonnées d’un fil YHcode",
-        "failed": "Impossible de mettre à jour les métadonnées d’un fil YHcode",
-        "inProgress": "Mise à jour des métadonnées d’un fil YHcode",
-        "other": "Mise à jour des métadonnées d’un fil YHcode",
-        "stopped": "Arrêt de la mise à jour des métadonnées d’un fil YHcode"
-      }
-    ]
-  ],
-  "7807c8441559cd8f": "Lecture et fork",
-  "7a4a9f819debe6e0": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil YHcode lu",
-        "declined": "Refus de lire un fil YHcode",
-        "failed": "Impossible de lire un fil YHcode",
-        "inProgress": "Lecture d’un fil YHcode",
-        "other": "Lecture d’un fil YHcode",
-        "stopped": "Arrêt de la lecture d’un fil YHcode"
-      }
-    ]
-  ],
-  "7c0f246628ba7375": "Créer des fils YHcode",
-  "7c2eddc7cca37fd2": "Exporter YHcode vers T3 Code",
-  "7f7603af70066100": ["Un lien d’appairage pour ", ["name"], ". Il ne fonctionne qu’une fois."],
-  "82a4527547df986a": "Partage avec des collaborateurs",
-  "87ea99c4bf24fa32": "Interrompre un fil YHcode",
-  "892fcbfd977e796d": "Autorisation maximale des agents",
-  "8c3a97b66b6ffdfe": "Les collaborateurs ne voient que les fils que vous partagez avec eux. Chaque partage a son propre niveau ; celui-ci est le niveau par défaut de Partager.",
-  "8c868dfa7a003d1f": "Fil emprunté",
-  "8e566b84976f6697": [
-    "Cette app n’a pour ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " aucune adresse joignable par une autre machine. Saisissez son adresse (http:// ou https://)."
-  ],
-  "94943e6de779f985": "Impossible de forker le fil",
-  "9547d15a5f00f09d": "Accès terminé",
-  "96b21f8050dde3fb": "Ce lien désigne une pull request que YHcode ne peut pas lire.",
-  "977394631a2dcf86": "TLS épinglé (ML-DSA-65)",
-  "9843b2b2467fc41f": "Cette connexion directe épinglée nécessite le relais TLS de l’application de bureau.",
-  "990f3b7494d8bf58": "N’est plus collaborateur",
-  "9bc2939cc84a0cc7": "Personnes sur ce fil",
-  "9bfb06fb47f757bb": ["et ", ["count"], " de plus"],
-  "9c1a3ba176e17403": [["organization"], " gère les mises à jour de YHcode."],
-  "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
-  "9d05421baf6e6d4b": "Local",
-  "9d34a23e813e610e": "Le propriétaire vous a retiré ou a désactivé le partage. Demandez-lui un nouveau lien d’appairage pour revenir.",
-  "9f40e8d6fcc52617": "Impossible de révoquer le collaborateur",
-  "a08850a969ba66b9": [
-    "Mettez à jour YHcode sur ",
-    ["host"],
-    " manuellement ; il ne peut pas se mettre à jour seul."
-  ],
-  "a2c51b539ee428c8": "Personnes ayant accès",
-  "a320bf5ed242b277": [["summary"], ". Afficher les personnes."],
-  "a5a8e501ad54b35d": [["name"], " via un agent"],
-  "a6bbe4ee45e63a16": "Patientez une minute. YHcode réessaie tout seul.",
-  "a73b11a55b28458d": "Forkez-le pour continuer dans votre propre fil.",
-  "aa682d8c1e05da67": "Les niveaux que propose Partager. Un niveau déjà attribué à un partage y reste affiché.",
-  "ae589d6338e686a9": "Fil partagé",
-  "b1ecb1f3ea693802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fils YHcode créés",
-        "declined": "Refus de créer des fils YHcode",
-        "failed": "Impossible de créer des fils YHcode",
-        "inProgress": "Création de fils YHcode",
-        "other": "Création de fils YHcode",
-        "stopped": "Arrêt de la création de fils YHcode"
-      }
-    ]
-  ],
-  "b2026edcfbc98340": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fils YHcode listés",
-        "declined": "Refus de lister les fils YHcode",
-        "failed": "Impossible de lister les fils YHcode",
-        "inProgress": "Liste des fils YHcode",
-        "other": "Liste des fils YHcode",
-        "stopped": "Arrêt de la liste des fils YHcode"
-      }
-    ]
-  ],
-  "b39dc31b9e2cc92e": "Impossible de modifier son accès.",
-  "b49db92245f7316e": "Un code d’appairage. Il se saisit avec l’adresse de cette machine. Il ne fonctionne qu’une fois.",
-  "b7a423b7f957f67b": "Ces fils et tous les fils archivés sont supprimés de YHcode. Les sessions du fournisseur sont conservées.",
-  "ba384d94116d1ed9": "Patientez quelques minutes. YHcode réessaie tout seul.",
-  "ba7f5ac2f3a39be7": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. YHcode ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
-  "bb04312b046498eb": [
-    "Le profil de connexion ",
-    ["connectionId"],
-    " n’est pas une connexion TLS épinglée."
-  ],
-  "bb3c61bf49621ec6": "Exporté pour T3 Code",
-  "c065319e56bb4a85": "Impossible de quitter le fil",
-  "c075c7e0dca74be7": "Peut suivre le fil. Rien ne s’exécute sur cette machine.",
-  "c132d996a2747dda": [
-    "Le propriétaire de ",
-    ["host"],
-    " vous a retiré ou a désactivé le partage. Demandez-lui un nouveau lien d’appairage pour revenir."
-  ],
-  "c1b701be558a1c60": "propriétaire",
-  "c2d98528612be675": "Envoyer des messages",
-  "c3634a39f8c033a6": "Révoquer",
-  "c411174ec107ea60": "Empruntés",
-  "c43a579eb2e4f4f5": ["Vérifiez que ", ["host"], " est allumé et que YHcode y est lancé."],
-  "c4b6288fd8e100ca": "Vos initiales",
-  "c7dcaf9443cd0c6a": "Lister les fils YHcode",
-  "c90d9f638454436a": "Lire un fil YHcode",
-  "ca7384d32593651a": "Associer en HTTP non chiffré ?",
-  "cc84de5aae856d4e": "Aucune limite",
-  "ce98bac5837c9151": ["Jusqu’à ", ["mode"]],
-  "d0227cadfe0d6429": ["Le tunnel fonctionne, mais YHcode sur ", ["host"], " n’a pas répondu"],
-  "d456e15cdef65f34": "Impossible d’enregistrer le collaborateur.",
-  "d49b1bb0a8fbb2bf": "Migration T3 Code",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil"],
-        "other": [["count"], " fils"]
-      }
-    ]
-  ],
-  "dadab4a6f4d19f1c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil YHcode attendu",
-        "declined": "Refus d’attendre un fil YHcode",
-        "failed": "Impossible d’attendre un fil YHcode",
-        "inProgress": "Attente d’un fil YHcode",
-        "other": "Attente d’un fil YHcode",
-        "stopped": "Arrêt de l’attente d’un fil YHcode"
-      }
-    ]
-  ],
-  "dccedc8ceff1d6ca": "Initiales",
-  "dd0bb387d3696c34": ["Quitter « ", ["title"], " » ?"],
-  "dd157ffd4f6faf21": [
-    ["projects"],
-    " et ",
-    ["threads"],
-    " enregistrés dans ",
-    ["path"],
-    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
-  ],
-  "df8127e83839b7a7": [
-    "Cette adresse exécute désormais une autre installation de YHcode (",
-    ["actual"],
-    ", et non ",
-    ["expected"],
-    "). Supprimez cette connexion et ajoutez-la à nouveau."
-  ],
-  "dfcaa7a8efd41b6e": "Vous",
-  "dffcdfb797dc8a95": ["Options de ", ["name"]],
-  "e08a045c583268a4": "Exportation…",
-  "e10337ed8d041b75": "Quitter le fil",
-  "e109559ab8ad8cf9": "Collaborateurs",
-  "e196f8b510928ed5": ["Exporter YHcode vers T3 Code (", ["environment"], ")"],
-  "e490bd7dcdebd86d": ["Mettez à jour YHcode sur ", ["host"], "."],
-  "e8cd42d2441348c2": "Accordez à YHcode l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
-  "e8f11a89701b4709": "Accès par défaut",
-  "ebadded3b1cfc05a": "Peut le suivre et le forker dans son propre fil, qui exécute des agents sur cette machine.",
-  "ec7e77f3a271d158": ["Afficher les empruntés (", ["count"], ")"],
-  "eca2c13c50904079": "Modifier",
-  "ee144aabe217e3e3": "Ce fil n’est plus partagé avec vous",
-  "ee8bafb6fd9d6219": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Interruption d’un fil YHcode demandée",
-        "declined": "Refus d’interrompre un fil YHcode",
-        "failed": "Impossible d’interrompre un fil YHcode",
-        "inProgress": "Interruption d’un fil YHcode",
-        "other": "Interruption d’un fil YHcode",
-        "stopped": "Arrêt de l’interruption d’un fil YHcode"
-      }
-    ]
-  ],
-  "ef62a58572011c75": [["host"], " n’est pas revenu sur une version compatible de YHcode."],
-  "efc4f77c1590cbae": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil YHcode démarré",
-        "declined": "Refus de démarrer un fil YHcode",
-        "failed": "Impossible de démarrer un fil YHcode",
-        "inProgress": "Démarrage d’un fil YHcode",
-        "other": "Démarrage d’un fil YHcode",
-        "stopped": "Arrêt du démarrage d’un fil YHcode"
-      }
-    ]
-  ],
-  "f050ba2722c26df8": "Mettre à jour les métadonnées d’un fil YHcode",
-  "f0f7bb876bb9797b": "Votre nom dans les fils partagés",
-  "f12d292cd35fbe7b": "À partir de Lecture et fork, ils peuvent exécuter des agents ici sous votre utilisateur. Ne partagez ces niveaux qu’avec des coéquipiers de confiance : ce sont des garde-fous, pas une protection contre une personne malveillante.",
-  "f1c033f86f78c4db": "Impossible de retirer son accès.",
-  "f219784d5331d4e5": ["Votre accès à ", ["host"], " a pris fin"],
-  "f25a8bb5a7d08170": "Passer en Emprunté",
-  "f337795eb256a637": [
-    "Enregistré dans ",
-    ["path"],
-    ". Suivez RESTORE_TO_T3CODE.txt dans ce dossier après avoir quitté T3 Code."
-  ],
-  "f4834b8d7bf5c822": "Patientez un instant. YHcode réessaie tout seul.",
-  "f6b0063d67277658": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " autre personne"],
-        "other": [["count"], " autres personnes"]
-      }
-    ]
-  ],
-  "f6d06308dde2a062": "Copier",
-  "f6edcb17e2af24fe": "Votre nom",
-  "f98a749e5ed26c6f": "Associer sans chiffrement",
-  "fa0cf253281db034": "Lien d’appairage en lecture seule",
-  "fa6e4219ac948007": [
-    "Un lien d’appairage en lecture seule pour ",
-    ["name"],
-    ". Il ne fonctionne qu’une fois."
-  ],
-  "fcde04e6e8bf5b9d": "Ils voient ce fil et ses sous-agents, jamais vos autres fils. Lecture seule n’exécute rien sur cette machine.",
-  "fd847c9b3e3fcf41": "Masquer les empruntés",
-  "ffb271b18399280f": "Fils que des collaborateurs ont lancés à partir des vôtres",
-  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
-  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
-  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Läs in ändå",
-  "ff043b6f11a3c75e": "Filen är för stor för att förhandsgranska.",
   "1cddd78588e82fc5": "Chattar",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Ärenden",
@@ -333,13 +331,13 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "9a92e2ef722fb0b6": [
     ["device"],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på den datorn."
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i YHcode på den datorn."
   ],
-  "c8b9648b261cadc6": [
+  "6f2733b18acdb6f0": [
     [
       "count",
       "plural",
@@ -350,15 +348,15 @@
     ],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på den datorn."
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i YHcode på den datorn."
   ],
-  "264a434905bff2fe": [
+  "ad5f64648bd0e390": [
     ["device"],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på varje dator."
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i YHcode på varje dator."
   ],
-  "6d9f3fb9c7f97392": [
+  "f56f49de6160ca00": [
     [
       "count",
       "plural",
@@ -369,7 +367,7 @@
     ],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på varje dator."
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i YHcode på varje dator."
   ],
   "1b724aa461039271": "Neka",
   "24cb27df6ff1c9fc": "Godkänn",
@@ -441,11 +439,17 @@
   "e415d3fa370ee1ca": "Öppna i webbläsaren",
   "67e986f069cdaa44": "Öppna i Safari",
   "6a46665bf291e113": "Dela",
-  "aaa8d2ef5b9ce1ab": "Spara video",
-  "e5d6452f7cc33d19": "Spara bild",
   "803b8be95bc84f86": ["Sparad i ", ["folder"]],
+  "206e7ded56e57bd0": "Sparat i Bilder",
   "adf5b34fa8c2558e": "Kunde inte spara videon",
   "5d9ec13a4496fad2": "Kunde inte spara bilden",
+  "3ddbe29369a0f958": "Videon är för stor för att delas som fil",
+  "83eb023509d8d7e6": "Videor över 50 MB kan inte delas direkt. Spara den i Bilder i stället eller dela en tillfällig länk (mottagarna måste kunna nå den här servern).",
+  "9c628cb3fde9da73": "Videor över 50 MB kan inte delas direkt. Spara den på enheten i stället eller dela en tillfällig länk (mottagarna måste kunna nå den här servern).",
+  "fac006738a9bb6b1": "Dela länk",
+  "155b5572ac312150": "Kunde inte dela filen",
+  "aaa8d2ef5b9ce1ab": "Spara video",
+  "e5d6452f7cc33d19": "Spara bild",
   "02a856cd05be1a3a": "Dela",
   "a2abf7c762846f68": "Bild",
   "0b303b3ba7026e1f": "Filer",
@@ -469,15 +473,20 @@
   "54b1dcb4f1e09e57": "Läser in PDF...",
   "78f92f77b25e0470": "Kunde inte läsa in PDF-filen",
   "64419c6b039ed4f0": "PDF-filen kunde inte läsas in.",
+  "3d7f0127e2fee356": "Sparar…",
+  "c8e72948aaef7156": "Sparad",
+  "d7607321ec3bd1a8": "Spara",
+  "4a9289e77a1b2b26": "Öppnar delningsbladet…",
   "0510d67033913b3f": "Kunde inte bläddra i ZIP-filen",
   "af8f2a96e9672196": [["error"], " Spara ZIP-filen för att öppna den i en annan app."],
   "7fcd2323ff2d0db8": "Den kan vara ofullständig eller skadad. Spara ZIP-filen för att öppna den i en annan app.",
-  "c93f1b3dfbe58a92": "För stor för att bläddra i här",
+  "ff043b6f11a3c75e": "Filen är för stor för att förhandsgranska.",
   "b401dc3c2f7e61bb": "Kunde inte ladda ned ZIP-filen",
   "8c18fd07bd45995d": "Kontrollera anslutningen till miljön och försök igen.",
   "da7046455e7d4ecb": "Öppnar ZIP...",
   "ea130b171ebcb8cd": "Nedladdningen avbröts",
   "bde787813659d239": "ZIP-filen laddades inte ned. Försök igen för att lista dess filer.",
+  "20bcb51b72f81d18": "Läs in ändå",
   "fecb660d5f347ef9": "Spara ZIP",
   "1b3dad9b33723237": [
     [
@@ -504,6 +513,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Tillbaka",
+  "c93f1b3dfbe58a92": "För stor för att bläddra i här",
   "e484739922d1e141": [
     "Förhandsvisningar stannar vid ",
     ["size"],
@@ -668,6 +678,7 @@
       }
     ]
   ],
+  "a23adc330fb9a3a3": "Visa mindre",
   "9b51a3499fc09585": "Anpassat…",
   "9f6b439458af058c": "Ansluter",
   "6709f3d2bb833134": "Återansluter",
@@ -803,7 +814,6 @@
   "a08dc15d5a75f0af": "Titel",
   "9c14882e16c9eef8": "Skriv i Markdown…",
   "08e6731c7e71f01a": "Du kan inte redigera det här ärendet.",
-  "3d7f0127e2fee356": "Sparar…",
   "f014b8c4f111a8d0": "Kunde inte ändra etiketter",
   "ceb04aa7bec4922a": "Att ändra etiketter kräver triageåtkomst i den här ärendehanteraren.",
   "bc34dd4771eb7472": "Kunde inte ändra tilldelade",
@@ -905,9 +915,7 @@
   "12f9d264060c664a": "In messages",
   "97d101d919c70e1e": "Searching messages…",
   "6e8122bde65de7f1": "Sök kommandon, projekt och trådar…",
-  "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Öppna länk",
-  "fac006738a9bb6b1": "Dela länk",
   "1d6d1bc6b624d711": "Kopiera som Markdown",
   "83d282f3430621a8": "Kopiera bild-URL",
   "63be85f17b77b3ff": "Kopiera bild-URL:er",
@@ -946,6 +954,8 @@
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Nästa återanslutning kl. ", ["time"]],
   "25182e5ca205e3b4": "Återanslut nu",
+  "ef49c6f22f633457": "Fästa",
+  "aeb972e11dbabcdc": "Andra miljöer",
   "d485924edc843cf7": "Kunde inte starta utan ett projekt",
   "e899c19bd86a5f78": "Mappen för trådar utan projekt kunde inte skapas.",
   "985e9f1dac7c604e": "Sök projekt",
@@ -1029,6 +1039,7 @@
     ["detail"]
   ],
   "80f2e896f90df81a": "Miljön är inte ansluten.",
+  "2e6a07a7d9171845": ["Aviseringar kräver ", ["product"], " i den här appversionen."],
   "9136892ded43caed": "Det gick inte att aktivera publicering av agentaktivitet.",
   "8ff401289f9af99e": ["Det gick inte att aktivera publicering av agentaktivitet: ", ["detail"]],
   "f8df23da823ee450": "Kunde inte hämta bevis för miljölänken.",
@@ -1504,7 +1515,6 @@
     ". Öppna ett lager för att granska det eller merga stacken genom det lagret."
   ],
   "aab252b6f21fd9e3": "Redigera",
-  "a23adc330fb9a3a3": "Visa mindre",
   "c269e209043238c5": "Visa mer",
   "9ff8fea51677383d": "Kontrollerna är klara",
   "157fff4c984665e4": "Kontroller misslyckas",
@@ -2346,6 +2356,8 @@
   "7f5cfe1a85fac4f2": "Anslut miljön för att hantera den.",
   "3506f333d9e42368": "Den här anslutningen har inte behörighet att hantera miljön.",
   "4b600395ccdec9fc": "Anslutning",
+  "58781dc210c29b9b": "Fäst",
+  "7e5ae6b7615b70f6": "Fästa miljöer visas först i miljöväljare.",
   "3bc87e304318762a": "Åtgärden kunde inte slutföras. Försök igen.",
   "7f209eb6bb209579": "Rutter",
   "f162c234def3ab67": "Provades i den här ordningen. Lägg till en väg genom att parkoppla miljön igen med en länk från ett annat nätverk.",
@@ -2389,6 +2401,9 @@
   "0c642bfe7530bfda": "När du ber om det visas en kort rapport som du kan godkänna och skicka.",
   "7649181bd2173f19": "Automatisk",
   "1c3550ca6f3e631a": "Agenter rapporterar även problem med T3 Code som de själva stöter på.",
+  "6274c9c302ffafc6": "Sidofält",
+  "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
+  "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "1c1929d5704758d3": "Länkade miljöer",
   "c7bf5f50c9f01bd4": "Låt agenter på en dator arbeta på dina andra datorer, och deras på den. Aktivera det på varje dator. När det är av startar inget nytt via en länk; pågående uppgifter slutförs.",
@@ -2490,6 +2505,7 @@
   "de336a36ed3702e1": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
   "6fd8b0f580e69288": "Shortcuts",
   "3dd3065dbcc29dd1": "Open command palette",
+  "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Gruppera efter repo",
@@ -2502,7 +2518,6 @@
   "2d305326dda2e5da": "Systemstandard",
   "dc07aa37cbf0c321": "Projektgruppering",
   "8350874538c8d96b": "Används av Inställningar → Projekt.",
-  "6274c9c302ffafc6": "Sidofält",
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Avsnittet Arbetar",
   "bd96d1be6b0a3e4e": "Nya trådar",
@@ -2827,6 +2842,19 @@
   "cc219dda86f357ab": "Återuppta avbrutna trådar efter en uppdatering eller omstart.",
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
   "6422aaf10e826a7a": "Hindra datorn från att gå i viloläge medan agenter arbetar. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
+  "bb3c61bf49621ec6": "Exporterad för T3 Code",
+  "f337795eb256a637": [
+    "Sparad i ",
+    ["path"],
+    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
+  ],
+  "45f0aac81952f571": "Kunde inte exportera för T3 Code",
+  "d49b1bb0a8fbb2bf": "T3 Code-migrering",
+  "2d9eaca33814f73d": "Skapar en rensad, upstream-kompatibel T3 Code-ögonblicksbild utanför ~/.t3. YHcode-specifika schematillägg, auth-sessioner, parkopplingslänkar, peer-länkar och hemligheter tas bort.",
+  "e196f8b510928ed5": ["Exportera YHcode tillbaka till T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Exportera YHcode tillbaka till T3 Code",
+  "e08a045c583268a4": "Exporterar…",
+  "03f880347633e6f0": "Skriv en rensad T3 Code-ögonblicksbild och RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Anslutningar",
   "e629567149ce1724": "T3-konto",
   "d29aa6295b2ed960": "logga in",
@@ -2939,6 +2967,9 @@
   "1c6dd8b2bd4bc368": "håll vaken",
   "65be55ab7a5695a0": "Labs",
   "6200e29a6517a89e": "beta",
+  "d8869422c5aa73ba": "enkelt sidofält",
+  "389e6062b31e2e28": "gruppera per projekt",
+  "d9de4536f5f3e2f0": "projektmappar",
   "90e1ef609e516583": "länkade miljöer",
   "ff10e831e3611536": "snabb utcheckning av worktree",
   "fcac476519a8afec": "återkoppling från agenter",
@@ -3048,6 +3079,26 @@
   "94faa9bf76c95da8": ["Länkad ", ["date"]],
   "d72c13c30407b66f": "Hanterad tunnel",
   "e05efae41456075d": "Endast aktivitetspublicering",
+  "f86e7e678621647e": "Det gick inte att lägga till datorn",
+  "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
+  "c8b8bfa02ce2575d": "Datorer som väntar på att ansluta",
+  "9a4c4e1a10272353": [
+    "Rapporterat: ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Sett från ", ["observed"]],
+  "ae12614ead202764": ["Begärd ", ["time"]],
+  "7edc09b5a4d33940": "Lägg bara till den om datorn visar den här koden.",
+  "e302302d2510a1fc": "Väntar på att datorn ansluter",
+  "b62ac288a6997417": "Nyckeln i begäran matchar inte. Avvisa den.",
+  "f574e91662aef3a8": "Avvisa",
+  "01a419e11bbdf6df": "Lägg till dator",
   "899d14ca4313cbfc": "Kunde inte avregistrera servern.",
   "c99e8d1021a90ea8": "Kunde inte avregistrera servern",
   "6f56ff5d7cff7b06": [["message"], "\n\nSpårnings-id: ", ["traceId"]],
@@ -3570,6 +3621,13 @@
   "46537f0d9f731ba8": "Kunde inte öppna inloggningssidan.",
   "26b95e1b582381ed": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
   "08ace06c89b1257e": "Slutför inloggningen",
+  "59663bc2895bd020": "Tråden hittades inte",
+  "c7e754bdace59255": ["Den kan vara borttagen eller inte finnas på ", ["environment"], "."],
+  "9950fe1527269349": "Miljön är inte tillagd",
+  "1ff116090cdf42cb": "Lägg till den för att öppna tråden.",
+  "3751256d2cd6d469": "Kopiera fullständig sökväg",
+  "a8d56811af708de0": "Kopiera relativ sökväg",
+  "dc739255cb39d311": "Öppna i filvisaren",
   "9fe86c1eda93d28b": ["Bilden är inte tillgänglig. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Den här anslutningen kan inte läsa värdens filer. Parkoppla igen med en ny länk för att visa den.",
   "bd07c6957afd1119": "Kunde inte läsa in underagentens arbete.",
@@ -3844,14 +3902,16 @@
   "c2998382ff71411f": "Konversationen följer med tråden. Filerna ligger kvar i den nuvarande mappen.",
   "e9500a8df9584e76": "Nuvarande mapp",
   "6984eaf8ef935d1e": "Flytta tråd",
+  "bb39394924cd6ba0": "Kunde inte läsa in arbetet. Tryck för att försöka igen.",
   "db44555e00604086": ["Har arbetat i ", ["duration"]],
   "946012c2d263ccd3": "Tänker",
-  "98766e54ad2d4470": "Inga utdata.",
   "e49f3905197ce71b": "Kunde inte läsa in utdata.",
   "cebc83d08a9ca1ac": "Utdata är inte längre tillgängliga.",
   "2a114c4f5385d50d": "Läser in utdata…",
+  "98766e54ad2d4470": "Inga utdata.",
   "6c7a46304d5a10a9": ["Användningsgränsen har nåtts. Försök igen efter ", ["resetTime"], "."],
   "1879b8ed43369156": "Användningsgränsen har nåtts.",
+  "8657b4fbc05cc08e": "Verifiera Google-konto",
   "6000c9d9d237a5f1": "Ange en sökväg i arbetsytan",
   "0cd7bc65f49511c7": "Planen sparades i arbetsytan",
   "63dd1b5421a581ed": "Kunde inte spara planen",
@@ -3944,6 +4004,7 @@
   "9740d4ee4eb5763d": "Avbruten",
   "efb476970bebe324": "Avbruten",
   "9e54267112d61252": "Övrigt",
+  "47405be6479f2642": "Tråd",
   "4c363d865e9f082e": "Välj ett projekt",
   "5d3ec9d6b326fe06": "Kunde inte starta felsökningen",
   "38f9abb166d8185b": [
@@ -4397,6 +4458,14 @@
   "4cdb2df34a972b7a": "För in trådens senaste omgång i dess källa",
   "2a91e070e09c10f2": "Commit, grenar, repon",
   "0bd50ddaa62021e1": "Commit, filer, grenar",
+  "13fc2481fcd9fffb": "Endast läsa",
+  "7807c8441559cd8f": "Läsa och forka",
+  "c2d98528612be675": "Skicka meddelanden",
+  "3187705f9d603ce2": "Full åtkomst",
+  "c075c7e0dca74be7": "Kan följa tråden. Inget körs på den här datorn.",
+  "ebadded3b1cfc05a": "Kan följa den och forka den till en egen tråd, som kör agenter på den här datorn.",
+  "6b47d4f427150993": "Kan skicka meddelanden och styra om agenter, men inte markera som klar, arkivera eller ta bort.",
+  "4da70e80d6af81cb": "Kan göra allt du kan i den här tråden.",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
   "921d084f1108785b": "Dator",
@@ -4408,6 +4477,11 @@
   "ece7c59acc26a52f": "Löser deltan",
   "72ff7998c0bc5796": "Checkar ut filer",
   "f999afca00c8768e": "Har stannat",
+  "9c1a3ba176e17403": [["organization"], " hanterar uppdateringar av YHcode."],
+  "70bf8273b6192848": [
+    ["organization"],
+    " hanterar uppdateringar av YHcode. Bara stabila versioner kan installeras."
+  ],
   "78f24f0bffc911e5": [["organization"], " begränsar trådar till Övervakat."],
   "3d01047596ba4f86": [["organization"], " begränsar trådar till Godkänn ändringar automatiskt."],
   "82c17aed007413e9": [["organization"], " begränsar trådar till Auto."],
@@ -4444,6 +4518,7 @@
   "173fdc5b4643db9d": "Inte installerad på den här datorn.",
   "844111bf06abda7b": "Behöver åtkomst till nyckelringen för att läsa sina cookies.",
   "5200d1e06ba2b6af": "Ingen krypteringsnyckel i nyckelringen. Logga in i webbläsaren en gång och försök sedan igen.",
+  "e8cd42d2441348c2": "Ge YHcode Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
   "0014fd338f658c7e": "Avsluta webbläsaren först så att dess cookie-databas kan läsas.",
   "a9c9b92f663fa340": "Import från den här webbläsaren går inte på den här plattformen.",
   "d8429a8868b599d8": "Systemets nyckelring kunde inte nås. Kontrollera att skrivbordets nyckelring körs och är upplåst och försök sedan igen.",
@@ -4650,6 +4725,14 @@
   "20f581223726cde5": "Kunde inte länka: den andra miljön nekade",
   "d68415f421614d0b": ["Kunde inte länka: ", ["failure"]],
   "008aed57fa05dfe6": "Begäran avslutades",
+  "6d74eb6c2c8956ee": "Fäst TLS (PQC)",
+  "27c51f7ecd5a3d33": "Fäst TLS (PQ-nyckelutbyte, P-256)",
+  "977394631a2dcf86": "Fäst TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Fäst TLS (klassisk)",
+  "2e7904864cb7d053": "Fäst TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokal",
+  "67287dc43398c14f": "Okrypterad HTTP",
   "27fa584b3d179633": "Kunde inte svara på begäran. Försök igen.",
   "19f516bedbfd712b": ["Det gick inte att läsa den här tråden via ", ["via"]],
   "7f700cec3baf64a3": [["via"], " kan behöva uppdateras innan den kan läsa länkade trådar."],
@@ -4808,6 +4891,8 @@
     ]
   ],
   "fdd298e5952bda51": "Svara på frågan för att redigera köade meddelanden",
+  "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
+  "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
   "84207cfdd492fd97": "Kontext, ingen kod",
   "ea21c65daf87e2cb": "Ange ett namn för den här vyn.",
   "e904762129dd1de6": ["Använd högst ", ["max"], " tecken."],
@@ -7075,15 +7160,24 @@
     ["host"],
     "."
   ],
+  "212ec43ef4d8fc15": [
+    "Den här klienten kräver en nyare server. Uppdatera YHcode på ",
+    ["host"],
+    " för att ansluta."
+  ],
   "061db4286660c980": "Den här enheten är offline",
   "7ada273df5553bca": "Den här enheten läser fortfarande in sin T3 Connect-inloggning",
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
+  "097c082484566ac9": [["host"], " kör en äldre YHcode"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
   "7f1fbbeca06af652": [["host"], " är inte länkad till ditt T3 Connect-konto"],
   "a74cb03733de05dd": "T3 Connect returnerade ett fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
   "57dea97fc7fb406f": ["T3 Connect är inte aktiverat för ", ["host"]],
+  "f219784d5331d4e5": ["Din åtkomst till ", ["host"], " har upphört"],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
+  "d0227cadfe0d6429": ["Tunneln fungerar, men YHcode på ", ["host"], " svarade inte"],
+  "0af77ef88b402e86": ["YHcode på ", ["host"], " skickade ett oväntat svar"],
   "1eaee247ae41504e": ["Tunneladressen för ", ["host"], " kunde inte slås upp"],
   "e10f24b8aaffb6cc": ["Den säkra anslutningen till tunneln för ", ["host"], " misslyckades"],
   "89afd6fd3f7e1da0": ["Tunneln för ", ["host"], " nekade anslutningen"],
@@ -7093,11 +7187,16 @@
   "c987a6d0235cc6c4": "Den här enheten når inte T3 Connect",
   "8f820ec6dbabefd2": ["Den här enheten når inte tunneln för ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect kunde inte nå tunneln för ", ["host"]],
+  "2f1e968b129b3266": ["YHcode på ", ["host"], " godtog inte den här enheten"],
+  "136b56df5c3427cc": ["YHcode på ", ["host"], " svarade inte"],
   "bb54c41bcdcd711b": [
     "Öppna Inställningar > Delning och åtkomst på ",
     ["host"],
     " eller kör `t3 connect status`."
   ],
+  "0e47c8c86871a0c5": "Anslut den här enheten till internet. YHcode återansluter av sig själv.",
+  "f4834b8d7bf5c822": "Vänta en stund. YHcode försöker igen av sig själv.",
+  "3c2fa5079bd5c39e": "Om den fortsätter att vänta, läs in igen eller starta om YHcode på den här enheten.",
   "d8acbd125d2486c5": [
     "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till ",
     ["host"],
@@ -7117,6 +7216,7 @@
     ["host"],
     "."
   ],
+  "e490bd7dcdebd86d": ["Uppdatera YHcode på ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Aktivera automatiskt datum och tid på den här enheten och på ",
     ["host"],
@@ -7128,13 +7228,23 @@
     ["host"],
     " och aktivera T3 Connect."
   ],
+  "a6bbe4ee45e63a16": "Vänta en minut. YHcode försöker igen av sig själv.",
+  "ba384d94116d1ed9": "Vänta några minuter. YHcode försöker igen av sig själv.",
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
+  "c132d996a2747dda": [
+    "Ägaren till ",
+    ["host"],
+    " har tagit bort dig eller stängt av delningen. Be om en ny parkopplingslänk för att komma in igen."
+  ],
+  "c43a579eb2e4f4f5": ["Se till att ", ["host"], " är vaken och att YHcode körs på den."],
   "39eb7a38b5f05efa": [
     "Ett VPN eller en Tailscale-exitnod på ",
     ["host"],
     " kan blockera tunneln (port 7844). Stäng av det eller tillåt tunneln."
   ],
+  "4a9cf5683aa3dad5": ["Öppna eller starta om YHcode på ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Se till att ", ["host"], " är vaken och online."],
+  "2a64af37bfd3ac2a": "Starta om YHcode på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
     ["host"],
@@ -7152,8 +7262,10 @@
     ["host"],
     "."
   ],
+  "46accd2082b3c27a": ["Se till att YHcode körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "febd60fc49e52e52": ["Tunnel för ", ["host"]],
+  "15a1e0360c1f0905": ["YHcode på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
   "5097e97ca9105f0b": "Försök",
@@ -7165,13 +7277,21 @@
   "7ce5c72d71db3d27": "Fel",
   "66185fb44d236449": "Spårnings-ID",
   "1a0b465bc6ae14a6": [["host"], " svarade inte på någon sparad rutt."],
+  "6a7eefcdebd51956": "Miljöns autentiseringsuppgift är ogiltig.",
   "f5ab5f07f6647836": ["Anslutningsprofilen ", ["connectionId"], " är inte tillgänglig."],
   "1b71a62f4551088c": [
     "Autentiseringsuppgiften för anslutningen ",
     ["connectionId"],
     " är inte tillgänglig."
   ],
-  "6a7eefcdebd51956": "Miljöns autentiseringsuppgift är ogiltig.",
+  "0c6351625399f2eb": "Din åtkomst till den här miljön har upphört.",
+  "df8127e83839b7a7": [
+    "Den här adressen kör nu en annan YHcode-installation (",
+    ["actual"],
+    ", inte ",
+    ["expected"],
+    "). Ta bort anslutningen och lägg till den igen."
+  ],
   "0a923bdf389555ac": "Miljöns autentiseringsuppgift ger inte den åtkomst som krävs.",
   "b554ce38015db36b": "Miljön avvisade autentiseringsbegäran.",
   "db50d2b507e02eee": "Miljöns slutpunkt hittades inte.",
@@ -7192,15 +7312,24 @@
     ],
     ")."
   ],
+  "6722b9ee16a4dc4a": ["YHcode på ", ["host"], " var för upptagen för att svara."],
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": [
     "Den adressen leder till ",
     ["host"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
+  "2a35521e83ff88a1": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Bekräfta för att fortsätta över okrypterad HTTP eller uppgradera servern.",
+  "3b2261999af320ad": "Det gick inte att förbereda parkopplingssessionen för fäst TLS.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
+  "a08850a969ba66b9": [
+    "Uppdatera YHcode på ",
+    ["host"],
+    " manuellt; det kan inte uppdatera sig självt."
+  ],
+  "ef62a58572011c75": [["host"], " kom inte tillbaka med en kompatibel version av YHcode."],
   "967e098b5f1cd486": "Tillgänglig",
   "e5178e2feb17b236": "Ansluter...",
   "fc6c336587b4276a": "Väntar på godkännande på värden",
@@ -7210,6 +7339,7 @@
   "783fe8721ae775b4": ["Anslutningen misslyckades. Orsak: ", ["error"]],
   "9dbe8b76006179c9": "Anslutningen misslyckades",
   "d6cc08524015978e": "Väntar på godkännande",
+  "9547d15a5f00f09d": "Åtkomst upphörd",
   "1519e7e4a83d00bb": "Det gick inte att ansluta. Återansluter...",
   "279a88b41264b2ee": "Inställningar för routning av pull requests är inte tillgängliga i den här klienten.",
   "6321741d2a855181": "Den här miljön har ingen sparad anslutningsslutpunkt.",
@@ -7218,9 +7348,18 @@
     ["host"],
     ", som redan är sparad. Lägg till den som en rutt från den miljöns inställningar i stället."
   ],
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
+  "bb04312b046498eb": [
+    "Anslutningsprofilen ",
+    ["connectionId"],
+    " är inte en fäst TLS-anslutning."
+  ],
+  "9843b2b2467fc41f": "Den här fästa direktanslutningen kräver skrivbordsappens TLS-vidarebefordran.",
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",
   "8e52844c1ee827e5": ["Anslutningen till ", ["host"], " misslyckades oväntat."],
@@ -7326,9 +7465,15 @@
     ["reason"],
     ")."
   ],
+  "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
+  "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
+  "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
+  "c68e969fff89a16e": "Den här datorbegäran har redan hanterats.",
+  "6fc38d4f0413a5d5": "För många datorer väntar på den här adressen.",
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
+  "41936b6e3644c435": "Har varit offline ett tag, så dess T3 Connect-tunnel togs bort. Starta YHcode på den datorn och uppdatera till den senaste versionen för att återansluta.",
   "2047a3b7ca77f365": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "9516251633488486": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "1860144bdea16f13": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -7345,6 +7490,9 @@
   "aac81e62cf8cd19b": "Tidsgränsen nåddes vid uppslag av T3 Chat-länk hos reläet.",
   "fd16edb8e14be650": "Tidsgränsen nåddes för begäran om T3 Chat-länk hos reläet.",
   "3757a7e7e6614061": "Tidsgränsen nåddes vid borttagning av T3 Chat-länk hos reläet.",
+  "ee5ae0984a30bebf": "Tidsgränsen nåddes när datorbegäranden lästes in.",
+  "d9496b9763a7f3b3": "Tidsgränsen nåddes när datorn lades till.",
+  "54466884913fc9fd": "Tidsgränsen nåddes när datorn avvisades.",
   "3972e190f347696f": "Reläets URL måste vara ett säkert, absolut HTTPS-ursprung.",
   "ea5ada135b0ccf17": "Kunde inte byta ut reläets DPoP-åtkomsttoken.",
   "737d3906ffff5cc6": "Kunde inte byta ut reläets DPoP-åtkomsttoken:",
@@ -7376,6 +7524,12 @@
   "2a84feba2a5a0f50": "Kunde inte starta länkning av T3 Chat:",
   "2574c185a04794cc": "Kunde inte ta bort länken till T3 Chat-kontot.",
   "9aede2e3f482a399": "Kunde inte ta bort länken till T3 Chat-kontot:",
+  "3fee85a44fb6e14e": "Det gick inte att läsa in datorbegäranden.",
+  "56aab9a5adf8bd92": "Det gick inte att läsa in datorbegäranden:",
+  "64d07c90396d11ae": "Det gick inte att lägga till datorn.",
+  "d94081fe7365f85b": "Det gick inte att lägga till datorn:",
+  "a91876ba6f77c9da": "Det gick inte att avvisa datorn.",
+  "9d4f6d521e23b390": "Det gick inte att avvisa datorn:",
   "732a89aba392f0e2": "Reläet beviljade oväntade omfång för DPoP-åtkomsttoken.",
   "5f452876d6f22e93": "Kunde inte skapa DPoP-bevis för relätoken.",
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
@@ -7385,6 +7539,7 @@
   "5dcd1920bf4390e5": "Logga in på T3 Connect innan du avregistrerar en miljö.",
   "90eecee7de5a621f": "Logga in på T3 Connect innan du länkar T3 Chat.",
   "165d0f587b040a74": "Logga in på T3 Connect innan du tar bort länken till T3 Chat.",
+  "92ec6fee3f2afee1": "Logga in på T3 Connect innan du lägger till eller avvisar en dator.",
   "4ab74e5b04bcbbdb": "Logga in på T3 Connect innan du läser in reläets data.",
   "f50c2c167df8c59e": "Kunde inte läsa in data från T3 Connect.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
@@ -7431,6 +7586,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["”", ["name"], "” överskrider gränsen på ", ["size"], " för bilagor."],
+  "126b64d2c3acdbfa": "Den här värden kunde inte skapa en länk för medarbetaren. Uppdatera den och försök igen.",
   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
@@ -7696,9 +7852,12 @@
   "94e485621988ab44": ["Sökväg: ", ["path"]],
   "ff56417bdb195448": ["Miljö: ", ["environment"]],
   "d4c2ae84e841347e": ["Det här tar bort ", ["count"], " grupperade projektposter."],
+  "b7a423b7f957f67b": "De trådarna och eventuella arkiverade trådar tas bort från YHcode. Leverantörssessioner behålls.",
+  "2347cad58f94eb56": "Eventuella arkiverade trådar tas bort från YHcode. Leverantörssessioner behålls.",
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
+  "15524724d4773d3b": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna YHcode igen.",
   "f35ed412353e4761": "Miljön svarade inte på PR-begäran.",
   "fbd8f6c6e68baa18": "Miljön togs bort.",
   "d08ccb18ce9f350f": "Miljöns HTTP-anslutning är inte klar.",
@@ -7929,6 +8088,7 @@
   "86fd5e56fce46f08": "Konfigurerad hook",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
+  "ba7f5ac2f3a39be7": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. YHcode kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
   "1c7d050a23500052": [
     [
       "count",
@@ -8705,6 +8865,90 @@
       }
     ]
   ],
+  "b1ecb1f3ea693802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skapade YHcode-trådar",
+        "declined": "Avböjde att skapa YHcode-trådar",
+        "failed": "Kunde inte skapa YHcode-trådar",
+        "inProgress": "Skapar YHcode-trådar",
+        "other": "Skapar YHcode-trådar",
+        "stopped": "Slutade skapa YHcode-trådar"
+      }
+    ]
+  ],
+  "efc4f77c1590cbae": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Startade en YHcode-tråd",
+        "declined": "Avböjde att starta en YHcode-tråd",
+        "failed": "Kunde inte starta en YHcode-tråd",
+        "inProgress": "Startar en YHcode-tråd",
+        "other": "Startar en YHcode-tråd",
+        "stopped": "Slutade starta en YHcode-tråd"
+      }
+    ]
+  ],
+  "b2026edcfbc98340": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listade YHcode-trådar",
+        "declined": "Avböjde att lista YHcode-trådar",
+        "failed": "Kunde inte lista YHcode-trådar",
+        "inProgress": "Listar YHcode-trådar",
+        "other": "Listar YHcode-trådar",
+        "stopped": "Slutade lista YHcode-trådar"
+      }
+    ]
+  ],
+  "7a4a9f819debe6e0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Läste en YHcode-tråd",
+        "declined": "Avböjde att läsa en YHcode-tråd",
+        "failed": "Kunde inte läsa en YHcode-tråd",
+        "inProgress": "Läser en YHcode-tråd",
+        "other": "Läser en YHcode-tråd",
+        "stopped": "Slutade läsa en YHcode-tråd"
+      }
+    ]
+  ],
+  "6377bb19b5401afe": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skickade till en YHcode-tråd",
+        "declined": "Avböjde att skicka till en YHcode-tråd",
+        "failed": "Kunde inte skicka till en YHcode-tråd",
+        "inProgress": "Skickar till en YHcode-tråd",
+        "other": "Skickar till en YHcode-tråd",
+        "stopped": "Slutade skicka till en YHcode-tråd"
+      }
+    ]
+  ],
+  "dadab4a6f4d19f1c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Väntade på en YHcode-tråd",
+        "declined": "Avböjde att vänta på en YHcode-tråd",
+        "failed": "Kunde inte vänta på en YHcode-tråd",
+        "inProgress": "Väntar på en YHcode-tråd",
+        "other": "Väntar på en YHcode-tråd",
+        "stopped": "Slutade vänta på en YHcode-tråd"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -8730,6 +8974,20 @@
         "inProgress": "Uppdaterar bakgrundsväntan",
         "other": "Uppdaterar bakgrundsväntan",
         "stopped": "Slutade uppdatera bakgrundsväntan"
+      }
+    ]
+  ],
+  "ee8bafb6fd9d6219": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Begärde avbrott av en YHcode-tråd",
+        "declined": "Avböjde att avbryta en YHcode-tråd",
+        "failed": "Kunde inte avbryta en YHcode-tråd",
+        "inProgress": "Avbryter en YHcode-tråd",
+        "other": "Avbryter en YHcode-tråd",
+        "stopped": "Slutade försöka avbryta en YHcode-tråd"
       }
     ]
   ],
@@ -9377,6 +9635,20 @@
       }
     ]
   ],
+  "780101188468451a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade YHcode-trådens metadata",
+        "declined": "Avböjde att uppdatera YHcode-trådens metadata",
+        "failed": "Kunde inte uppdatera YHcode-trådens metadata",
+        "inProgress": "Uppdaterar YHcode-trådens metadata",
+        "other": "Uppdaterar YHcode-trådens metadata",
+        "stopped": "Slutade uppdatera YHcode-trådens metadata"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -9846,7 +10118,15 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
+  "6f196e8f92c69523": [
+    "Den här prompten är längre än ",
+    ["maxLength"],
+    " tecken, så YHcode öppnade den inte."
+  ],
+  "4c457612e13737bc": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. YHcode öppnade den inte.",
+  "96b21f8050dde3fb": "Den här länken pekar på en pull request som YHcode inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
+  "39e1cf4ffe46b437": "Den här länken pekar på ett repo som YHcode inte kan läsa.",
   "f6dd82054d2c8b75": [
     "När du stoppar skickar ",
     ["environment"],
@@ -9895,8 +10175,15 @@
   "40c8e225eed10ca7": "Uppdatera en schemalagd uppgift",
   "0e50139ae52e8574": "Ta bort en schemalagd uppgift",
   "426e688beafeafb5": "Be om en hemlighet",
+  "7c0f246628ba7375": "Skapa YHcode-trådar",
+  "6f5bf6dd31ec103b": "Starta en YHcode-tråd",
+  "c7dcaf9443cd0c6a": "Lista YHcode-trådar",
+  "c90d9f638454436a": "Läs en YHcode-tråd",
+  "51cb1cc41a964832": "Skicka till en YHcode-tråd",
+  "0b8d545c2d12f0ed": "Vänta på en YHcode-tråd",
   "6c0f36e93d8e8707": "Stoppa ett arbetsflöde",
   "ad9eee7524568002": "Uppdatera bakgrundsväntan",
+  "87ea99c4bf24fa32": "Avbryt en YHcode-tråd",
   "c2df5bdda884d8bc": "Lämna över tråden till en git-worktree",
   "d27ed5407327d529": "Hämta trådens worktree-status",
   "fc504215ae399b8d": "Hämta förhandsvisningswebbläsarens status",
@@ -9943,6 +10230,7 @@
   "b8f026420851a65e": "Sök i trådinnehåll",
   "5f92fd5ae0997594": "Läs trådöverföringar",
   "51dba0dc3fafe4af": "Organisera en tråd",
+  "f050ba2722c26df8": "Uppdatera YHcode-trådens metadata",
   "bfe15d7f26aa7012": "Lista arbetsytans grenar",
   "509b376752a0aaac": "Lista förhandsvisningsflikar",
   "289a225a6b746ff3": "Stäng en förhandsvisningsflik",
@@ -10074,6 +10362,7 @@
   "83f1507db48c66df": "återställs nu",
   "39adbae8d6cc5a6e": ["om ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e109559ab8ad8cf9": "Medarbetare",
   "816a5b426cba009e": "Arkiv",
   "16da8b4d8924a6a2": "Chatt",
   "e16a5f04ad34bea6": "Redigera schemalagd uppgift",
@@ -10195,7 +10484,6 @@
   "8d312dd412580772": "Återanslut till den här miljön och försök igen.",
   "5cc512fd5cc02f57": "Den lokala filen är inte tillgänglig.",
   "42c2b330d1501e1d": "Bilagan är inte tillgänglig.",
-  "155b5572ac312150": "Kunde inte dela filen",
   "6c987c36a20ce867": "Försök igen.",
   "fd9d2ae3840573a0": "Att spara och dela filer är inte tillgängligt på den här enheten.",
   "5190febb53736f24": "Kunde inte öppna delningsbladet. Försök igen.",
@@ -10270,6 +10558,7 @@
   "0ace4a65809cf492": "Kopiera modellreferens",
   "9b718218125680d9": "Dela modellreferens",
   "a4551afb9f8ca5db": "Citera",
+  "a64fc1719e73c34e": "Läs upp härifrån",
   "121f65863c7ba81c": "Kopiera",
   "7e1af7e45a4afe12": "Kopiera kod",
   "d10c9348f818220f": "Diagramrenderaren kunde inte läsas in.",
@@ -10309,15 +10598,10 @@
   ],
   "aa738d5fa6a52e05": "Den här anslutningen kan inte ändra bilagor.",
   "887ada5ce3e05577": "Ta bort bilagor från inmatningsfältet innan du redigerar meddelandet.",
-  "47405be6479f2642": "Tråd",
   "3326a14ee3ac5341": "Lägg till i chatten",
-  "3751256d2cd6d469": "Kopiera fullständig sökväg",
-  "a8d56811af708de0": "Kopiera relativ sökväg",
   "e3c66e03f487e479": "Kopiera URL",
-  "dc739255cb39d311": "Öppna i filvisaren",
   "bfea4e1c08096661": "Sparar videon…",
   "185e40f146327a75": "Sparar bilden…",
-  "4a9289e77a1b2b26": "Öppnar delningsbladet…",
   "e08b80d1dd34d864": "Det gick inte att läsa in refs.",
   "ee22957b5fbb641a": "Den här anslutningen kan inte söka i värdens filer.",
   "7ecfc36e54bf413d": "Meddelandet har redan startat. Din redigering finns kvar i inmatningsfältet.",
@@ -10653,6 +10937,7 @@
   "25ea9413fd563724": "Kunde inte parkoppla med miljön.",
   "ba2b444c4aebc6ec": "Den här anslutningen kan inte uppdatera trådens gren.",
   "9ca21d8f7622f31a": "Bilagorna är inte klara",
+  "42e35a6d1296e101": "För många bilagor",
   "e8e508394f9ae7ab": "Vänta tills uppladdningarna är klara, eller försök igen med misslyckade uppladdningar.",
   "7f900c33fec31cf9": [
     [
@@ -10677,7 +10962,6 @@
   "ee73f305272c8fa9": "Kunde inte spara det köade meddelandet",
   "023ea5007bca3f66": "Vänta tills ändringarna i utkastet är klara innan du sparar.",
   "452f59906fb9d03b": "Lägg till ett meddelande",
-  "42e35a6d1296e101": "För många bilagor",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
   "d73ffe0a484114e2": [
     "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort ",
@@ -10776,6 +11060,9 @@
     }
   },
   "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
+  "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
+  "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
+  "60886391b6fa0380": "Nyckeln i begäran matchar inte. Avvisa den.",
   "303f9e0e53a6ce33": ["Åtgärder för ", ["environment"]],
   "380ac33a4ff9f22e": "Läser in miljöer",
   "5db99c0d6e154509": "Anslutningar på den här enheten hanteras i Inställningar.",
@@ -10806,9 +11093,104 @@
   "df5bf028621064e9": "Reläets URL är inte konfigurerad.",
   "73aa965230811f18": "Kunde inte läsa in den mobila enhetens id.",
   "aecb67f22b3e24ad": ["Kunde inte läsa in den mobila enhetens id: ", ["detail"]],
+  "94943e6de779f985": "Det gick inte att forka tråden",
+  "16a9b51599028133": "Forka",
+  "5adb14a7b8a2fdfd": "Delad med dig för läsning",
+  "a73b11a55b28458d": "Forka den för att fortsätta i en egen tråd.",
+  "6722b2a5b7175510": "Be ägaren om mer åtkomst för att skicka meddelanden.",
+  "5f142e7c32e0826e": "Delning",
+  "7490f10b5ce6c3d2": "Personer du delar enskilda trådar med",
+  "dfcaa7a8efd41b6e": "Du",
+  "a5a8e501ad54b35d": [["name"], " via agent"],
+  "708020eb65cd748b": ["redigerad av ", ["name"]],
+  "c1b701be558a1c60": "ägare",
+  "f6b0063d67277658": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person till"],
+        "other": [["count"], " personer till"]
+      }
+    ]
+  ],
+  "54d0c099d80ac898": "Det gick inte att skapa en parkopplingslänk",
+  "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
+  "20250d0e7af62c46": "De loggas ut direkt, förlorar alla trådar du har delat med dem och deras oanvända länkar slutar fungera.",
+  "c3634a39f8c033a6": "Återkalla",
+  "9f40e8d6fcc52617": "Det gick inte att återkalla medarbetaren",
+  "f0f7bb876bb9797b": "Ditt namn i delade trådar",
+  "2f9e75f0dec313ef": "Medarbetare ser det bredvid dina meddelanden. Tomt använder den här datorns namn.",
+  "f6edcb17e2af24fe": "Ditt namn",
+  "c4b6288fd8e100ca": "Dina initialer",
+  "dccedc8ceff1d6ca": "Initialer",
+  "0453cfe8fef26bcb": "Delningsnivåer",
+  "aa682d8c1e05da67": "Nivåerna som Dela erbjuder. En nivå som redan finns på en delning visas fortfarande där.",
+  "46cec08fc67fa384": "Lägg till medarbetare",
+  "ce98bac5837c9151": ["Upp till ", ["mode"]],
+  "1cc5cde41a380c13": [["count"], " inloggade"],
+  "eca2c13c50904079": "Redigera",
+  "327d060c2cf9c51c": "Parkopplingslänk",
+  "fa0cf253281db034": "Parkopplingslänk för endast läsning",
+  "a648ff3ea5ccb1f3": "Kunde inte kopiera",
+  "fc276e57fc0e5c99": "Kunde inte dela länken",
+  "3e1fb0fa426dd629": "Kopiera den i stället.",
+  "dffcdfb797dc8a95": ["Alternativ för ", ["name"]],
+  "5855aecb8212c2bb": "En skrivskyddad parkopplingskod. De anger den med den här datorns adress. Den fungerar en gång.",
+  "b49db92245f7316e": "En parkopplingskod. De anger den med den här datorns adress. Den fungerar en gång.",
+  "fa6e4219ac948007": [
+    "En skrivskyddad parkopplingslänk för ",
+    ["name"],
+    ". Den fungerar en gång."
+  ],
+  "7f7603af70066100": ["En parkopplingslänk för ", ["name"], ". Den fungerar en gång."],
+  "f6d06308dde2a062": "Kopiera",
+  "1566d9801127dba7": "Dela",
+  "d456e15cdef65f34": "Det gick inte att spara medarbetaren.",
+  "68f3fe097aa6565d": "Standardåtkomst",
+  "05450ef41286d54b": "Högsta agentbehörighet",
+  "cc84de5aae856d4e": "Ingen gräns",
+  "338ebbdd22d6d1a0": "Slå på ”Delning med medarbetare” för den här miljön under Inställningar > Labs.",
+  "50c8c3fc4b4e2d40": "Bara Endast läsa är en säkerhetsgräns",
+  "20213954e49c6e9a": "En medarbetare med Endast läsa kan följa delade trådar och inget körs på den här datorn. Läsa och forka och alla högre nivåer låter hen få agenter att köra här som din användare. De nivåerna är skyddsräcken för kollegor du litar på, inte ett skydd mot någon med onda avsikter.",
+  "061c4e9fcf8ddf82": "Inga medarbetare än. Lägg till en och skicka sedan en parkopplingslänk.",
+  "8c3a97b66b6ffdfe": "Medarbetare ser bara trådar du delar med dem. Varje delning har sin egen nivå; den här är standard för Dela.",
+  "e8f11a89701b4709": "Standardåtkomst",
+  "892fcbfd977e796d": "Högsta agentbehörighet",
+  "2065d35f24c2aebd": "Inte delad än",
+  "8c868dfa7a003d1f": "Lånad tråd",
+  "ae589d6338e686a9": "Delad tråd",
+  "9bc2939cc84a0cc7": "Personer i tråden",
+  "9bfb06fb47f757bb": ["och ", ["count"], " till"],
+  "a320bf5ed242b277": [["summary"], ". Visa personer."],
+  "064d6a512e925a91": "Dela",
+  "075bc10efc07b5a7": "Dela med medarbetare",
+  "1e5d1fd552ca6231": "Det gick inte att dela tråden.",
+  "a2c51b539ee428c8": "Personer med åtkomst",
+  "198a510d75de350e": ["Åtkomst för ", ["name"]],
+  "6ece53f5a6187ec8": "Ta bort",
+  "f1c033f86f78c4db": "Det gick inte att ta bort deras åtkomst.",
+  "b39dc31b9e2cc92e": "Det gick inte att ändra deras åtkomst.",
+  "990f3b7494d8bf58": "Inte längre medarbetare",
+  "193bbcd2d30f1987": "Lägg till någon",
+  "126c5907e392ba4e": ["Dela med ", ["name"]],
+  "4a90d49cf72c1705": "Dela",
+  "fcde04e6e8bf5b9d": "De ser den här tråden och dess subagenter, aldrig dina andra trådar. Endast läsa kör inget på den här datorn.",
+  "f12d292cd35fbe7b": "Från Läsa och forka och uppåt kan de köra agenter här som din användare. Dela de nivåerna bara med kollegor du litar på: de är skyddsräcken, inte ett skydd mot någon med onda avsikter.",
+  "175c54307aafa873": "Lägg först till medarbetare i Inställningar, under Medarbetare för din miljö.",
+  "4d66afe78d603041": "Det gick inte att ändra trådens typ",
+  "dd0bb387d3696c34": ["Lämna ”", ["title"], "”?"],
+  "4f76bd42ca0876d2": "Den försvinner från dina trådar tills den delas med dig igen.",
+  "e10337ed8d041b75": "Lämna tråden",
+  "c065319e56bb4a85": "Det gick inte att lämna tråden",
+  "64423a9266da2752": "Dela med…",
+  "110cf65cf6c909ca": "Flytta till Samarbete",
+  "f25a8bb5a7d08170": "Byt till Lånad",
   "4bd35765a78a3771": ["Hantera ", ["environment"]],
   "35d3aee0a3844ea9": ["Ta bort ", ["environment"], " från den här enheten"],
   "6e83fbbb615c4c51": "Tryck länge för att ta bort från den här enheten",
+  "5ad6230195833b32": ["Lossa ", ["environment"]],
+  "d386d27d93fd803a": ["Fäst ", ["environment"]],
   "607d719bf7cd6933": ["Aktivera ", ["environment"]],
   "a35685d9ad9de747": "Läser in länkade molnmiljöer.",
   "91ca3ba7b2f9d6b6": "Inga ytterligare länkade molnmiljöer.",
@@ -10832,6 +11214,9 @@
   "5aecefdf7630f733": "Tryck för att skanna",
   "230a7de3117292db": "Eller använd det hanterade reläet",
   "5883004554464d02": "Stäng miljöer",
+  "3f48a92617b7e6ce": "Fästa",
+  "f505b62311ba6476": "Andra miljöer",
+  "0b85e906f5622cd5": ["Din åtkomst till ", ["environment"], " har upphört"],
   "83a931e05f64c696": ["Länka flera datorer till ", ["environment"], "…"],
   "613383a88d730855": "Länka flera miljöer",
   "9a39c49efb0558f8": [
@@ -11039,6 +11424,10 @@
   "f046283284b14165": "Öppnar miljöinställningar",
   "c690eb4cecfe1ee0": "Visa trådar från alla miljöer",
   "95777969dc4e701b": "Visa trådar från alla projekt",
+  "c411174ec107ea60": "Lånade",
+  "ec7e77f3a271d158": ["Visa lånade (", ["count"], ")"],
+  "fd847c9b3e3fcf41": "Dölj lånade",
+  "ffb271b18399280f": "Trådar som medarbetare har startat från dina",
   "c9490daa2b447b64": "Kasta utkastet?",
   "002002033d8524aa": ["”", ["title"], "” tas bort."],
   "1abf6226cbbaa6cb": "Kasta",
@@ -11114,7 +11503,6 @@
   "f5e7433b460e2114": "Projektet lades inte till",
   "3b89afbe41e33667": "Sökväg till mappen",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
-  "a648ff3ea5ccb1f3": "Kunde inte kopiera",
   "3446540566683f55": "Nämn en användare",
   "1e69f6a7c7aabdb9": "Söker användare...",
   "ed3ad83cd5f9a146": "Kunde inte söka efter användare på värden",
@@ -11559,6 +11947,20 @@
   "f8b4193df470d2e8": "Kunde inte uppdatera visade filer.",
   "67f3bf55b1e3c2b9": "Kunde inte återställa granskningsutkast. Öppna skärmen igen för att försöka på nytt.",
   "c0b63ef11f7acaf9": ["Fråga om #", ["number"]],
+  "96596a9c1cf43dcc": "Det gick inte att läsa upp",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Läs upp",
+  "968670dbddfefcad": "Förbereder tal",
+  "945aec5c9eb93728": "Pausa uppläsningen",
+  "a5f0bcfda41e0b8c": "Fortsätt läsa upp",
+  "ee5965c6551e270b": "Gå till aktuell plats",
+  "da71f3e542e592d1": "Förbereder uppläsning",
+  "93efe2d31392f93f": "Pausad",
+  "1651b2b4470b3502": "Läser upp",
+  "49c5e715b09877f2": ["Uppspelningshastighet: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Uppspelningshastighet",
+  "88e63f144acff25e": "Sluta läsa upp",
+  "912fdb97fe4427d7": "Avbryt talgenereringen",
   "875071cd22e01c61": "Kunde inte klistra in bilden",
   "3b7c21201052446a": "Lägg till kommentar",
   "360ead52d7163dcc": "Lägg till bild",
@@ -11613,6 +12015,17 @@
   "3d4be11b053efa4a": ["Rutt ", ["position"], " av ", ["count"]],
   "ebecc712208e02ad": [["address"], " · hittad automatiskt"],
   "369d06ab8037283f": "Gäller rutten som är markerad Används. Andra rutter kan ha andra behörigheter och har inte kontrollerats.",
+  "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
+  "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
+  "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",
+  "e395a22746810e5d": "Den här OpenRouter-inloggningen har gått ut. Logga in igen.",
+  "f4abbd30baa9742f": "OpenRouter godtog inte den här koden. Logga in igen.",
+  "3b93e2367d454a12": "Kod från OpenRouter",
+  "f7fb3d2fbe739eec": "Slutför",
+  "efe494823426a7f9": "Logga in igen",
+  "fa06965dfd9ea0d0": "Logga in med OpenRouter",
+  "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
+  "394673f8222519ae": "eller klistra in en API-nyckel",
   "27466aeeff56956a": ["Uppdatera ", ["environment"], "?"],
   "c3e3275eb18a9258": [
     "Installera ",
@@ -11627,6 +12040,89 @@
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
+  "e26f668651d90a25": "Det gick inte att läsa in talmodeller. Kontrollera miljöns anslutning och talserverns konfiguration.",
+  "d36051f565e7adbe": "Det gick inte att ladda ned modellen. Kontrollera miljöns anslutning och diskutrymme.",
+  "0a75e07822f0a9dc": "Det gick inte att ändra modellen. Försök igen.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " har ingen API-nyckel för ",
+    ["company"],
+    ". Lägg till en under API-nyckel för tal."
+  ],
+  "51193c00b6c7443c": "Den här miljön",
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " har ingen API-nyckel för ",
+    ["company"],
+    ". Be en administratör där att lägga till en."
+  ],
+  "06b1ecea7b15828d": ["Läsa upp svar med ", ["name"], "?"],
+  "df21c22cb39ef294": [
+    "Svar som du spelar upp skickas till ",
+    ["company"],
+    " via ",
+    ["environment"],
+    ", som debiterar dess API-nyckel. Nyckeln delas med diktering."
+  ],
+  "2c4482a559531ded": "Det gick inte att ta bort API-nyckeln.",
+  "086ef2384b10a2f5": "Värdbaserade leverantörer tar emot svarstexten via den valda miljön, debiteras via API och delar nycklar med dikteringen. En lokal modell körs på den miljön. Uppspelningen stoppas när du lämnar tråden.",
+  "261386581f512a13": "Talleverantör",
+  "38a217dd7e45602f": "Otillgänglig miljö",
+  "dae732e30148d98c": "Av",
+  "16686b85fec51704": "Systemröster",
+  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
+  "53e6bb4bce806746": "otillgänglig miljö",
+  "b4ce3aedbbaf7da7": "Modell",
+  "0bd010593ad7eac7": "Välj en modell",
+  "19e2a9ff13a49122": "Röst",
+  "3a00471c7a24c9ca": "Standard",
+  "b971c34c2a6001c1": "Hastighet",
+  "ba2f91d150210d07": "Uppspelning i bakgrunden",
+  "06159fe223ae0433": "Hoppa över kodblock",
+  "95be9183d2878d55": "Stoppa förhandsvisningen",
+  "92d17671e6a4dff8": "Spela upp förhandsvisning",
+  "197f5cc19d1412e7": "Det här är YHcode. Agentens svar är redo att läsas upp.",
+  "8ed56457c94b3078": "Körs på den valda miljön, så svar läses upp utan att lämna den.",
+  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
+  "f3df412f1662e110": [["percent"], " % nedladdat"],
+  "693ea2b78c273b2a": "Installerad",
+  "61a3d1ef248832b0": ["Ladda ned ", ["name"]],
+  "71c234bec79ffadf": "Ordsynkronisering",
+  "3c7e71927fd34fac": "Följer varje uppläst ord exakt och börjar läsa precis vid ordet du väljer. Utan den är markeringen uppskattad. Modellen får endast användas icke-kommersiellt.",
+  "6824eba4ad58e35a": "Avbryt nedladdningen av ordsynkronisering",
+  "6914a3bab90407f8": "Ta bort modellen för ordsynkronisering",
+  "b505803356e13d70": "Ladda ned modellen för ordsynkronisering",
+  "c35628263e6e2ba7": "API-nyckel för tal",
+  "c44bc64b55144f60": "Lämna tomt för att fortsätta använda nyckeln som redan sparats för diktering.",
+  "1aa522c85e766100": "API-nyckel för uppläsning",
+  "c15ce71d3ff93003": "Det gick inte att spara API-nyckeln.",
+  "0f1e41a02b11074e": "Ta bort delad API-nyckel",
+  "822380c2ff0a8309": ["Ta bort nyckeln för ", ["company"], "?"],
+  "2f23198e53411826": [
+    "Alla som använder ",
+    ["company"],
+    " för diktering eller uppläsning på ",
+    ["environment"],
+    " förlorar åtkomsten."
+  ],
+  "3676d2dcea905d5c": "På en miljö",
+  "b41f90384de12038": ["Moln via ", ["environment"]],
+  "5022f68899d7f68b": "Sök talmodeller",
+  "191adbb054026bc0": "Uppläsningsröst",
+  "95392c8b9041ca83": "Standardröst",
+  "97f5396b2104de65": "Sök röster",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Visa alla ", ["count"], " röster"],
+        "other": ["Visa alla ", ["count"], " röster"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Ingen talmodell matchar.",
+  "15cf1e5f6faf65ee": "Ingen röst matchar.",
   "fb3e47fd490abb12": "Rensa trådsökningen",
   "73c444d8a301d049": "Öppna ett formulär för schemalagd uppgift först.",
   "82d19e72f239570e": "Inga matchande trådar",
@@ -11703,7 +12199,6 @@
   "99d18c196f32dd0e": ["Dölj ", ["tab"]],
   "93e4cb5e21ff0d3c": ["Flytta upp ", ["tab"]],
   "4f64e3b547e31a00": ["Flytta ned ", ["tab"]],
-  "2e6a07a7d9171845": ["Aviseringar kräver ", ["product"], " i den här appversionen."],
   "ef321515d35aa916": "Installera en nyare appversion för att aktivera aviseringar",
   "a4003c18149ab034": "Agentaviseringar är inte tillgängliga på den här plattformen.",
   "5446e5374cd0f737": "Sök licenser för öppen källkod",
@@ -11839,7 +12334,6 @@
   "c47dc3908b63dd1e": "Radbryt till två rader",
   "e829707b333ba513": ["Visa ", ["item"], " som"],
   "7eb7d22f232d5a47": ["Dölj ", ["item"]],
-  "51193c00b6c7443c": "Den här miljön",
   "8fad9df87dfc16db": "Sök modeller eller språk",
   "840f960ceb691cbb": "Stäng transkriberingsmodeller",
   "0a70d902051d79b2": "Rensa modellsökningen",
@@ -11867,6 +12361,8 @@
   "1c86fec6cd534e04": ["Flytta ", ["item"], " senare"],
   "7a9aecbb0df4bf6b": ["Flytta ", ["item"], " till ", ["line"]],
   "2c1b72057929c0eb": ["Ta bort ", ["item"]],
+  "82a4527547df986a": "Delning med medarbetare",
+  "13fc9c5b60f3de80": "Dela enskilda trådar med kollegor som ansluter direkt. Lägg till dem under Medarbetare för varje miljö. Nivåer över ”Endast läsa” kör agenter som du. Av loggar ut medarbetare; de måste parkoppla igen.",
   "c8c52fccfab3ed12": "Inaktiva dagar",
   "bd1801b4c1402c9f": "Standardvärdena för automatisk markering som klar skiljer sig åt",
   "a39859173ceced06": "Fäll in arbetande och övervakande trådar i avsnittet Arbetar. De återvänder överst i listan när de behöver dig. När detta är på sorteras aktiva trådar efter tid och kan inte flyttas.",
@@ -12043,10 +12539,22 @@
   "8ecb601325fea12b": ["Öppna ", ["title"]],
   "d9209e3f3cade31a": ["Läs in ", ["title"], " igen"],
   "12f0890f800baa7a": "Sidan är inte tillgänglig",
+  "ca7384d32593651a": "Länka över okrypterad HTTP?",
+  "0976199d79c4e798": "Den här noden använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Din parkopplingskod och länkningstoken skickas i klartext.",
+  "f98a749e5ed26c6f": "Länka okrypterat",
+  "630d961c685107dc": "Länka en dator som appen inte känner till, via dess adress (http:// eller https://).",
   "481373fbd4042755": "Bara en session som hanterar åtkomst här kan svara på det här.",
   "a5df4321e1820773": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar där. Den visas under Auktoriserade klienter i datorns Delning och åtkomst, där den kan återkallas.",
   "9cab5bd6475291cf": "Kontrollera den här adressen",
   "03ce9bea5f88ddbd": "Appen kan inte bekräfta att det är en av dina datorer. Parkopplingskoden du klistrar in skickas dit.",
+  "8e566b84976f6697": [
+    "Den här appen har ingen adress till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som en annan dator kan nå. Ange dess adress (http:// eller https://)."
+  ],
   "b45e9badadee2740": [
     "Den här miljön är redan länkad till ",
     {
@@ -12176,6 +12684,8 @@
   "292cccd1075abd6e": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
   "9c1ae7fa9c9b2d0d": "Tidigare steg visas inte.",
   "19074843c7d134dc": "Ingen transkription än.",
+  "3b4b7b3a42fdd919": ["Lossa ", ["title"]],
+  "d026e4c5624bd14c": ["Fäst ", ["title"]],
   "49c9b8a07b7e7cf2": ["Dölj anslutningsdetaljer för ", ["title"]],
   "c13537d20c3ff6a9": ["Visa anslutningsdetaljer för ", ["title"]],
   "dd4665158847ac53": "Rensa grensökningen",
@@ -12403,7 +12913,6 @@
   "5280dada1f877583": "Dela svar",
   "da64789fe051c23a": "Fil",
   "bd1803359fc85c16": "Bilagan kunde inte öppnas.",
-  "61a3d1ef248832b0": ["Ladda ned ", ["name"]],
   "3b3e92c2b7d50036": "Använd mall",
   "e67d305ddecc3b56": ["Använd mallen ", ["name"]],
   "de47f523169f904e": "Välj källa för citatet",
@@ -12415,7 +12924,6 @@
   "ea335a9d9bd63e36": ["Automatisering: ", ["summary"]],
   "1594d4e86e1d316e": "Dubbeltryck för att dölja prompten.",
   "11758500a6495dbb": "Dubbeltryck för att visa prompten.",
-  "bb39394924cd6ba0": "Kunde inte läsa in arbetet. Tryck för att försöka igen.",
   "30bc625b0f991ee2": [["label"], " (inte tillgänglig)"],
   "513d92d3dc60aff7": "Kontexten är inte tillgänglig",
   "1ce4bd0145cb2a26": "Öppna kontext",
@@ -12434,8 +12942,6 @@
   "e4cc0c9d2dab4b7a": "Projektet har inga sparade skript än",
   "ff14af278ec777a8": ["Avvisa meddelande från ", ["guestName"]],
   "8f08cbfce09b2162": ["Skicka meddelande från ", ["guestName"]],
-  "fc276e57fc0e5c99": "Kunde inte dela länken",
-  "3e1fb0fa426dd629": "Kopiera den i stället.",
   "c0a91279ab9b7a3e": "Skicka den till en person. Länken kan användas en gång och går ut om 24 timmar.",
   "356ec2ce33231586": "Gästen ser tråden på samma sätt som du, inklusive kommandoutdata och agentens resonemang. Varje meddelande som gästen skickar väntar på att du hanterar det.",
   "11bb30071c8d00e4": "Länken kan användas en gång och går ut om 24 timmar.",
@@ -12464,17 +12970,16 @@
   "62180f6d3648fd2f": "Inga meddelanden väntar i kön.",
   "d506b798402041ab": "Skicka nu",
   "93588122692ad0be": "Öppnar tråden…",
-  "9950fe1527269349": "Miljön är inte tillagd",
-  "1ff116090cdf42cb": "Lägg till den för att öppna tråden.",
   "8f8642c009bcb299": [["environment"], " är avstängd"],
-  "59663bc2895bd020": "Tråden hittades inte",
   "25d88defe97b83fd": "Slå på den för att öppna tråden.",
-  "c7e754bdace59255": ["Den kan vara borttagen eller inte finnas på ", ["environment"], "."],
   "3736b4f57bef5d72": "Slå på",
   "867fcf71df86d4e0": ["Ansluter till ", ["environment"]],
   "004a7c346792b455": ["Kan inte nå ", ["environment"]],
   "b0ef7fe4b1bf4c1d": "Tråden öppnas när anslutningen är klar.",
   "4f612bf1873cfdc6": "Försöker igen…",
+  "9d34a23e813e610e": "Ägaren har tagit bort dig eller stängt av delningen. Be om en ny parkopplingslänk för att komma in igen.",
+  "ee144aabe217e3e3": "Den här tråden delas inte längre med dig",
+  "344ab4e4b96dd753": "Ägaren slutade dela den. Trådar som fortfarande delas med dig finns i din lista.",
   "4e7c2a355bae7758": ["Subagent till ", ["title"]],
   "6dc6e15aee107fc5": ["Från ", ["origin"]],
   "41205c2f80ac7c09": "Kunde inte återuppta tråden",
@@ -12648,6 +13153,10 @@
   "09c38219cc596953": "Fäller ut de klara trådarna.",
   "e7de49df44a55333": "Kasta",
   "4eee0e126aaba815": "Stäng aviseringen Väckt",
+  "84efc629c189806a": [["project"], ", behöver dig"],
+  "0b27c2ea7684e0ce": [["project"], ", misslyckades"],
+  "14f5d6a341385b4b": [["project"], ", klar"],
+  "330909a8f9f827e3": [["project"], ", arbetar"],
   "2901319785f41e37": ["Kasta ", ["title"]],
   "6ca37631ec036fbf": "Öppnar utkastet i inmatningsfältet för ny uppgift. Svep åt vänster för att kasta.",
   "2e185af8a72e4ed3": "Skickas när miljön återansluter. Öppnar uppgiften för redigering. Svep åt vänster för att ta bort.",
@@ -12682,7 +13191,6 @@
   "dcdf040dcbb09692": "Försök förbereda arbetsytan igen",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Tryck länge för att kopiera.",
-  "8657b4fbc05cc08e": "Verifiera Google-konto",
   "5bc8a1e94c73fec7": [["preview"], ", verktygsanropet misslyckades"],
   "8c619cae0c6c6a08": [["preview"], ", inloggad"],
   "366f45c9a43941f7": "Öppnar agentens tråd. Tryck länge för att kopiera.",
@@ -13108,6 +13616,35 @@
   "0c6a492b49c4667c": ["Hantera ", ["provider"]],
   "bd8c6798c25a4b73": ["Leverantörer för versionshantering · ", ["environment"]],
   "c73b6841a79e2e6d": ["Erbjud ", ["provider"], " när ett projekt läggs till eller publiceras"],
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projekt"],
+        "other": [["count"], " projekt"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
+  "dd157ffd4f6faf21": [
+    "Sparade ",
+    ["projects"],
+    " och ",
+    ["threads"],
+    " i ",
+    ["path"],
+    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
+  ],
   "7b43c9e41d7bb5eb": "Namn på ny gren",
   "795d309da3ee9571": "Basgren för worktree",
   "f85f86d550f7586e": "Grennamn för worktree",
@@ -13199,542 +13736,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "206e7ded56e57bd0": "Sparat i Bilder",
-  "3ddbe29369a0f958": "Videon är för stor för att delas som fil",
-  "83eb023509d8d7e6": "Videor över 50 MB kan inte delas direkt. Spara den i Bilder i stället eller dela en tillfällig länk (mottagarna måste kunna nå den här servern).",
-  "9c628cb3fde9da73": "Videor över 50 MB kan inte delas direkt. Spara den på enheten i stället eller dela en tillfällig länk (mottagarna måste kunna nå den här servern).",
-  "c8e72948aaef7156": "Sparad",
-  "d7607321ec3bd1a8": "Spara",
-  "f86e7e678621647e": "Det gick inte att lägga till datorn",
-  "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
-  "c8b8bfa02ce2575d": "Datorer som väntar på att ansluta",
-  "9a4c4e1a10272353": [
-    "Rapporterat: ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Sett från ", ["observed"]],
-  "ae12614ead202764": ["Begärd ", ["time"]],
-  "7edc09b5a4d33940": "Lägg bara till den om datorn visar den här koden.",
-  "e302302d2510a1fc": "Väntar på att datorn ansluter",
-  "b62ac288a6997417": "Nyckeln i begäran matchar inte. Avvisa den.",
-  "f574e91662aef3a8": "Avvisa",
-  "01a419e11bbdf6df": "Lägg till dator",
-  "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
-  "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
-  "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
-  "c68e969fff89a16e": "Den här datorbegäran har redan hanterats.",
-  "6fc38d4f0413a5d5": "För många datorer väntar på den här adressen.",
-  "ee5ae0984a30bebf": "Tidsgränsen nåddes när datorbegäranden lästes in.",
-  "d9496b9763a7f3b3": "Tidsgränsen nåddes när datorn lades till.",
-  "54466884913fc9fd": "Tidsgränsen nåddes när datorn avvisades.",
-  "3fee85a44fb6e14e": "Det gick inte att läsa in datorbegäranden.",
-  "56aab9a5adf8bd92": "Det gick inte att läsa in datorbegäranden:",
-  "64d07c90396d11ae": "Det gick inte att lägga till datorn.",
-  "d94081fe7365f85b": "Det gick inte att lägga till datorn:",
-  "a91876ba6f77c9da": "Det gick inte att avvisa datorn.",
-  "9d4f6d521e23b390": "Det gick inte att avvisa datorn:",
-  "92ec6fee3f2afee1": "Logga in på T3 Connect innan du lägger till eller avvisar en dator.",
-  "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
-  "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
-  "60886391b6fa0380": "Nyckeln i begäran matchar inte. Avvisa den.",
-  "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
-  "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
-  "d8869422c5aa73ba": "enkelt sidofält",
-  "389e6062b31e2e28": "gruppera per projekt",
-  "d9de4536f5f3e2f0": "projektmappar",
-  "84efc629c189806a": [["project"], ", behöver dig"],
-  "0b27c2ea7684e0ce": [["project"], ", misslyckades"],
-  "14f5d6a341385b4b": [["project"], ", klar"],
-  "330909a8f9f827e3": [["project"], ", arbetar"],
-  "ef49c6f22f633457": "Fästa",
-  "aeb972e11dbabcdc": "Andra miljöer",
-  "58781dc210c29b9b": "Fäst",
-  "7e5ae6b7615b70f6": "Fästa miljöer visas först i miljöväljare.",
-  "5ad6230195833b32": ["Lossa ", ["environment"]],
-  "d386d27d93fd803a": ["Fäst ", ["environment"]],
-  "3f48a92617b7e6ce": "Fästa",
-  "f505b62311ba6476": "Andra miljöer",
-  "3b4b7b3a42fdd919": ["Lossa ", ["title"]],
-  "d026e4c5624bd14c": ["Fäst ", ["title"]],
-  "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
-  "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
-  "a64fc1719e73c34e": "Läs upp härifrån",
-  "96596a9c1cf43dcc": "Det gick inte att läsa upp",
-  "728880184d08afe6": [["speed"], "×"],
-  "e8390228d598643b": "Läs upp",
-  "968670dbddfefcad": "Förbereder tal",
-  "945aec5c9eb93728": "Pausa uppläsningen",
-  "a5f0bcfda41e0b8c": "Fortsätt läsa upp",
-  "ee5965c6551e270b": "Gå till aktuell plats",
-  "da71f3e542e592d1": "Förbereder uppläsning",
-  "93efe2d31392f93f": "Pausad",
-  "1651b2b4470b3502": "Läser upp",
-  "49c5e715b09877f2": ["Uppspelningshastighet: ", ["speed"], "×"],
-  "60170ec8d73e9796": "Uppspelningshastighet",
-  "88e63f144acff25e": "Sluta läsa upp",
-  "912fdb97fe4427d7": "Avbryt talgenereringen",
-  "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
-  "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
-  "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",
-  "e395a22746810e5d": "Den här OpenRouter-inloggningen har gått ut. Logga in igen.",
-  "f4abbd30baa9742f": "OpenRouter godtog inte den här koden. Logga in igen.",
-  "3b93e2367d454a12": "Kod från OpenRouter",
-  "f7fb3d2fbe739eec": "Slutför",
-  "efe494823426a7f9": "Logga in igen",
-  "fa06965dfd9ea0d0": "Logga in med OpenRouter",
-  "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
-  "394673f8222519ae": "eller klistra in en API-nyckel",
-  "e26f668651d90a25": "Det gick inte att läsa in talmodeller. Kontrollera miljöns anslutning och talserverns konfiguration.",
-  "d36051f565e7adbe": "Det gick inte att ladda ned modellen. Kontrollera miljöns anslutning och diskutrymme.",
-  "0a75e07822f0a9dc": "Det gick inte att ändra modellen. Försök igen.",
-  "60558c23fb38674e": [
-    ["environment"],
-    " har ingen API-nyckel för ",
-    ["company"],
-    ". Lägg till en under API-nyckel för tal."
-  ],
-  "8bdac2b9db9ce1c8": [
-    ["environment"],
-    " har ingen API-nyckel för ",
-    ["company"],
-    ". Be en administratör där att lägga till en."
-  ],
-  "06b1ecea7b15828d": ["Läsa upp svar med ", ["name"], "?"],
-  "df21c22cb39ef294": [
-    "Svar som du spelar upp skickas till ",
-    ["company"],
-    " via ",
-    ["environment"],
-    ", som debiterar dess API-nyckel. Nyckeln delas med diktering."
-  ],
-  "2c4482a559531ded": "Det gick inte att ta bort API-nyckeln.",
-  "086ef2384b10a2f5": "Värdbaserade leverantörer tar emot svarstexten via den valda miljön, debiteras via API och delar nycklar med dikteringen. En lokal modell körs på den miljön. Uppspelningen stoppas när du lämnar tråden.",
-  "261386581f512a13": "Talleverantör",
-  "38a217dd7e45602f": "Otillgänglig miljö",
-  "dae732e30148d98c": "Av",
-  "16686b85fec51704": "Systemröster",
-  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
-  "53e6bb4bce806746": "otillgänglig miljö",
-  "b4ce3aedbbaf7da7": "Modell",
-  "0bd010593ad7eac7": "Välj en modell",
-  "19e2a9ff13a49122": "Röst",
-  "3a00471c7a24c9ca": "Standard",
-  "b971c34c2a6001c1": "Hastighet",
-  "ba2f91d150210d07": "Uppspelning i bakgrunden",
-  "06159fe223ae0433": "Hoppa över kodblock",
-  "95be9183d2878d55": "Stoppa förhandsvisningen",
-  "92d17671e6a4dff8": "Spela upp förhandsvisning",
-  "184c28e16922152d": "Det här är T3 Code. Agentens svar är redo att läsas upp.",
-  "8ed56457c94b3078": "Körs på den valda miljön, så svar läses upp utan att lämna den.",
-  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
-  "f3df412f1662e110": [["percent"], " % nedladdat"],
-  "693ea2b78c273b2a": "Installerad",
-  "71c234bec79ffadf": "Ordsynkronisering",
-  "3c7e71927fd34fac": "Följer varje uppläst ord exakt och börjar läsa precis vid ordet du väljer. Utan den är markeringen uppskattad. Modellen får endast användas icke-kommersiellt.",
-  "6824eba4ad58e35a": "Avbryt nedladdningen av ordsynkronisering",
-  "6914a3bab90407f8": "Ta bort modellen för ordsynkronisering",
-  "b505803356e13d70": "Ladda ned modellen för ordsynkronisering",
-  "c35628263e6e2ba7": "API-nyckel för tal",
-  "c44bc64b55144f60": "Lämna tomt för att fortsätta använda nyckeln som redan sparats för diktering.",
-  "1aa522c85e766100": "API-nyckel för uppläsning",
-  "c15ce71d3ff93003": "Det gick inte att spara API-nyckeln.",
-  "0f1e41a02b11074e": "Ta bort delad API-nyckel",
-  "822380c2ff0a8309": ["Ta bort nyckeln för ", ["company"], "?"],
-  "2f23198e53411826": [
-    "Alla som använder ",
-    ["company"],
-    " för diktering eller uppläsning på ",
-    ["environment"],
-    " förlorar åtkomsten."
-  ],
-  "3676d2dcea905d5c": "På en miljö",
-  "b41f90384de12038": ["Moln via ", ["environment"]],
-  "5022f68899d7f68b": "Sök talmodeller",
-  "191adbb054026bc0": "Uppläsningsröst",
-  "95392c8b9041ca83": "Standardröst",
-  "97f5396b2104de65": "Sök röster",
-  "419f24b0e03a8fc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Visa alla ", ["count"], " röster"],
-        "other": ["Visa alla ", ["count"], " röster"]
-      }
-    ]
-  ],
-  "172bd168010e1783": "Ingen talmodell matchar.",
-  "15cf1e5f6faf65ee": "Ingen röst matchar.",
-  "03f880347633e6f0": "Skriv en rensad T3 Code-ögonblicksbild och RESTORE_TO_T3CODE.txt",
-  "0453cfe8fef26bcb": "Delningsnivåer",
-  "05450ef41286d54b": "Högsta agentbehörighet",
-  "061c4e9fcf8ddf82": "Inga medarbetare än. Lägg till en och skicka sedan en parkopplingslänk.",
-  "064d6a512e925a91": "Dela",
-  "075bc10efc07b5a7": "Dela med medarbetare",
-  "0976199d79c4e798": "Den här noden använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Din parkopplingskod och länkningstoken skickas i klartext.",
-  "097c082484566ac9": [["host"], " kör en äldre YHcode"],
-  "0af77ef88b402e86": ["YHcode på ", ["host"], " skickade ett oväntat svar"],
-  "0b85e906f5622cd5": ["Din åtkomst till ", ["environment"], " har upphört"],
-  "0b8d545c2d12f0ed": "Vänta på en YHcode-tråd",
-  "0c6351625399f2eb": "Din åtkomst till den här miljön har upphört.",
-  "0e47c8c86871a0c5": "Anslut den här enheten till internet. YHcode återansluter av sig själv.",
-  "110cf65cf6c909ca": "Flytta till Samarbete",
-  "126b64d2c3acdbfa": "Den här värden kunde inte skapa en länk för medarbetaren. Uppdatera den och försök igen.",
-  "126c5907e392ba4e": ["Dela med ", ["name"]],
-  "136b56df5c3427cc": ["YHcode på ", ["host"], " svarade inte"],
-  "13fc2481fcd9fffb": "Endast läsa",
-  "13fc9c5b60f3de80": "Dela enskilda trådar med kollegor som ansluter direkt. Lägg till dem under Medarbetare för varje miljö. Nivåer över ”Endast läsa” kör agenter som du. Av loggar ut medarbetare; de måste parkoppla igen.",
-  "15524724d4773d3b": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna YHcode igen.",
-  "1566d9801127dba7": "Dela",
-  "15a1e0360c1f0905": ["YHcode på ", ["host"]],
-  "16a9b51599028133": "Forka",
-  "175c54307aafa873": "Lägg först till medarbetare i Inställningar, under Medarbetare för din miljö.",
-  "193bbcd2d30f1987": "Lägg till någon",
-  "198a510d75de350e": ["Åtkomst för ", ["name"]],
-  "1cc5cde41a380c13": [["count"], " inloggade"],
-  "1e5d1fd552ca6231": "Det gick inte att dela tråden.",
-  "20213954e49c6e9a": "En medarbetare med Endast läsa kan följa delade trådar och inget körs på den här datorn. Läsa och forka och alla högre nivåer låter hen få agenter att köra här som din användare. De nivåerna är skyddsräcken för kollegor du litar på, inte ett skydd mot någon med onda avsikter.",
-  "20250d0e7af62c46": "De loggas ut direkt, förlorar alla trådar du har delat med dem och deras oanvända länkar slutar fungera.",
-  "2065d35f24c2aebd": "Inte delad än",
-  "212ec43ef4d8fc15": [
-    "Den här klienten kräver en nyare server. Uppdatera YHcode på ",
-    ["host"],
-    " för att ansluta."
-  ],
-  "2347cad58f94eb56": "Eventuella arkiverade trådar tas bort från YHcode. Leverantörssessioner behålls.",
-  "27c51f7ecd5a3d33": "Fäst TLS (PQ-nyckelutbyte, P-256)",
-  "2a35521e83ff88a1": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Bekräfta för att fortsätta över okrypterad HTTP eller uppgradera servern.",
-  "2a64af37bfd3ac2a": "Starta om YHcode på den här enheten.",
-  "2d9eaca33814f73d": "Skapar en rensad, upstream-kompatibel T3 Code-ögonblicksbild utanför ~/.t3. YHcode-specifika schematillägg, auth-sessioner, parkopplingslänkar, peer-länkar och hemligheter tas bort.",
-  "2e7904864cb7d053": "Fäst TLS",
-  "2efc3a752cd1f1d3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " projekt"],
-        "other": [["count"], " projekt"]
-      }
-    ]
-  ],
-  "2f1e968b129b3266": ["YHcode på ", ["host"], " godtog inte den här enheten"],
-  "2f7e62bb403f3ba0": "HTTPS",
-  "2f9e75f0dec313ef": "Medarbetare ser det bredvid dina meddelanden. Tomt använder den här datorns namn.",
-  "3187705f9d603ce2": "Full åtkomst",
-  "327d060c2cf9c51c": "Parkopplingslänk",
-  "338ebbdd22d6d1a0": "Slå på ”Delning med medarbetare” för den här miljön under Inställningar > Labs.",
-  "344ab4e4b96dd753": "Ägaren slutade dela den. Trådar som fortfarande delas med dig finns i din lista.",
-  "39e1cf4ffe46b437": "Den här länken pekar på ett repo som YHcode inte kan läsa.",
-  "3b2261999af320ad": "Det gick inte att förbereda parkopplingssessionen för fäst TLS.",
-  "3c2fa5079bd5c39e": "Om den fortsätter att vänta, läs in igen eller starta om YHcode på den här enheten.",
-  "41936b6e3644c435": "Har varit offline ett tag, så dess T3 Connect-tunnel togs bort. Starta YHcode på den datorn och uppdatera till den senaste versionen för att återansluta.",
-  "45f0aac81952f571": "Kunde inte exportera för T3 Code",
-  "46accd2082b3c27a": ["Se till att YHcode körs på ", ["host"], "."],
-  "46cec08fc67fa384": "Lägg till medarbetare",
-  "4a90d49cf72c1705": "Dela",
-  "4a9cf5683aa3dad5": ["Öppna eller starta om YHcode på ", ["host"], "."],
-  "4c457612e13737bc": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. YHcode öppnade den inte.",
-  "4d66afe78d603041": "Det gick inte att ändra trådens typ",
-  "4da70e80d6af81cb": "Kan göra allt du kan i den här tråden.",
-  "4f76bd42ca0876d2": "Den försvinner från dina trådar tills den delas med dig igen.",
-  "50c8c3fc4b4e2d40": "Bara Endast läsa är en säkerhetsgräns",
-  "51cb1cc41a964832": "Skicka till en YHcode-tråd",
-  "54d0c099d80ac898": "Det gick inte att skapa en parkopplingslänk",
-  "5855aecb8212c2bb": "En skrivskyddad parkopplingskod. De anger den med den här datorns adress. Den fungerar en gång.",
-  "5adb14a7b8a2fdfd": "Delad med dig för läsning",
-  "5f142e7c32e0826e": "Delning",
-  "630d961c685107dc": "Länka en dator som appen inte känner till, via dess adress (http:// eller https://).",
-  "6377bb19b5401afe": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skickade till en YHcode-tråd",
-        "declined": "Avböjde att skicka till en YHcode-tråd",
-        "failed": "Kunde inte skicka till en YHcode-tråd",
-        "inProgress": "Skickar till en YHcode-tråd",
-        "other": "Skickar till en YHcode-tråd",
-        "stopped": "Slutade skicka till en YHcode-tråd"
-      }
-    ]
-  ],
-  "64423a9266da2752": "Dela med…",
-  "6722b2a5b7175510": "Be ägaren om mer åtkomst för att skicka meddelanden.",
-  "6722b9ee16a4dc4a": ["YHcode på ", ["host"], " var för upptagen för att svara."],
-  "67287dc43398c14f": "Okrypterad HTTP",
-  "68f3fe097aa6565d": "Standardåtkomst",
-  "6b47d4f427150993": "Kan skicka meddelanden och styra om agenter, men inte markera som klar, arkivera eller ta bort.",
-  "6d74eb6c2c8956ee": "Fäst TLS (PQC)",
-  "6ece53f5a6187ec8": "Ta bort",
-  "6f196e8f92c69523": [
-    "Den här prompten är längre än ",
-    ["maxLength"],
-    " tecken, så YHcode öppnade den inte."
-  ],
-  "6f5bf6dd31ec103b": "Starta en YHcode-tråd",
-  "708020eb65cd748b": ["redigerad av ", ["name"]],
-  "70bf8273b6192848": [
-    ["organization"],
-    " hanterar uppdateringar av YHcode. Bara stabila versioner kan installeras."
-  ],
-  "7490f10b5ce6c3d2": "Personer du delar enskilda trådar med",
-  "74c98abe36b28608": "Fäst TLS (klassisk)",
-  "780101188468451a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Uppdaterade YHcode-trådens metadata",
-        "declined": "Avböjde att uppdatera YHcode-trådens metadata",
-        "failed": "Kunde inte uppdatera YHcode-trådens metadata",
-        "inProgress": "Uppdaterar YHcode-trådens metadata",
-        "other": "Uppdaterar YHcode-trådens metadata",
-        "stopped": "Slutade uppdatera YHcode-trådens metadata"
-      }
-    ]
-  ],
-  "7807c8441559cd8f": "Läsa och forka",
-  "7a4a9f819debe6e0": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Läste en YHcode-tråd",
-        "declined": "Avböjde att läsa en YHcode-tråd",
-        "failed": "Kunde inte läsa en YHcode-tråd",
-        "inProgress": "Läser en YHcode-tråd",
-        "other": "Läser en YHcode-tråd",
-        "stopped": "Slutade läsa en YHcode-tråd"
-      }
-    ]
-  ],
-  "7c0f246628ba7375": "Skapa YHcode-trådar",
-  "7c2eddc7cca37fd2": "Exportera YHcode tillbaka till T3 Code",
-  "7f7603af70066100": ["En parkopplingslänk för ", ["name"], ". Den fungerar en gång."],
-  "82a4527547df986a": "Delning med medarbetare",
-  "87ea99c4bf24fa32": "Avbryt en YHcode-tråd",
-  "892fcbfd977e796d": "Högsta agentbehörighet",
-  "8c3a97b66b6ffdfe": "Medarbetare ser bara trådar du delar med dem. Varje delning har sin egen nivå; den här är standard för Dela.",
-  "8c868dfa7a003d1f": "Lånad tråd",
-  "8e566b84976f6697": [
-    "Den här appen har ingen adress till ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som en annan dator kan nå. Ange dess adress (http:// eller https://)."
-  ],
-  "94943e6de779f985": "Det gick inte att forka tråden",
-  "9547d15a5f00f09d": "Åtkomst upphörd",
-  "96b21f8050dde3fb": "Den här länken pekar på en pull request som YHcode inte kan läsa.",
-  "977394631a2dcf86": "Fäst TLS (ML-DSA-65)",
-  "9843b2b2467fc41f": "Den här fästa direktanslutningen kräver skrivbordsappens TLS-vidarebefordran.",
-  "990f3b7494d8bf58": "Inte längre medarbetare",
-  "9bc2939cc84a0cc7": "Personer i tråden",
-  "9bfb06fb47f757bb": ["och ", ["count"], " till"],
-  "9c1a3ba176e17403": [["organization"], " hanterar uppdateringar av YHcode."],
-  "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
-  "9d05421baf6e6d4b": "Lokal",
-  "9d34a23e813e610e": "Ägaren har tagit bort dig eller stängt av delningen. Be om en ny parkopplingslänk för att komma in igen.",
-  "9f40e8d6fcc52617": "Det gick inte att återkalla medarbetaren",
-  "a08850a969ba66b9": [
-    "Uppdatera YHcode på ",
-    ["host"],
-    " manuellt; det kan inte uppdatera sig självt."
-  ],
-  "a2c51b539ee428c8": "Personer med åtkomst",
-  "a320bf5ed242b277": [["summary"], ". Visa personer."],
-  "a5a8e501ad54b35d": [["name"], " via agent"],
-  "a6bbe4ee45e63a16": "Vänta en minut. YHcode försöker igen av sig själv.",
-  "a73b11a55b28458d": "Forka den för att fortsätta i en egen tråd.",
-  "aa682d8c1e05da67": "Nivåerna som Dela erbjuder. En nivå som redan finns på en delning visas fortfarande där.",
-  "ae589d6338e686a9": "Delad tråd",
-  "b1ecb1f3ea693802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skapade YHcode-trådar",
-        "declined": "Avböjde att skapa YHcode-trådar",
-        "failed": "Kunde inte skapa YHcode-trådar",
-        "inProgress": "Skapar YHcode-trådar",
-        "other": "Skapar YHcode-trådar",
-        "stopped": "Slutade skapa YHcode-trådar"
-      }
-    ]
-  ],
-  "b2026edcfbc98340": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Listade YHcode-trådar",
-        "declined": "Avböjde att lista YHcode-trådar",
-        "failed": "Kunde inte lista YHcode-trådar",
-        "inProgress": "Listar YHcode-trådar",
-        "other": "Listar YHcode-trådar",
-        "stopped": "Slutade lista YHcode-trådar"
-      }
-    ]
-  ],
-  "b39dc31b9e2cc92e": "Det gick inte att ändra deras åtkomst.",
-  "b49db92245f7316e": "En parkopplingskod. De anger den med den här datorns adress. Den fungerar en gång.",
-  "b7a423b7f957f67b": "De trådarna och eventuella arkiverade trådar tas bort från YHcode. Leverantörssessioner behålls.",
-  "ba384d94116d1ed9": "Vänta några minuter. YHcode försöker igen av sig själv.",
-  "ba7f5ac2f3a39be7": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. YHcode kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
-  "bb04312b046498eb": [
-    "Anslutningsprofilen ",
-    ["connectionId"],
-    " är inte en fäst TLS-anslutning."
-  ],
-  "bb3c61bf49621ec6": "Exporterad för T3 Code",
-  "c065319e56bb4a85": "Det gick inte att lämna tråden",
-  "c075c7e0dca74be7": "Kan följa tråden. Inget körs på den här datorn.",
-  "c132d996a2747dda": [
-    "Ägaren till ",
-    ["host"],
-    " har tagit bort dig eller stängt av delningen. Be om en ny parkopplingslänk för att komma in igen."
-  ],
-  "c1b701be558a1c60": "ägare",
-  "c2d98528612be675": "Skicka meddelanden",
-  "c3634a39f8c033a6": "Återkalla",
-  "c411174ec107ea60": "Lånade",
-  "c43a579eb2e4f4f5": ["Se till att ", ["host"], " är vaken och att YHcode körs på den."],
-  "c4b6288fd8e100ca": "Dina initialer",
-  "c7dcaf9443cd0c6a": "Lista YHcode-trådar",
-  "c90d9f638454436a": "Läs en YHcode-tråd",
-  "ca7384d32593651a": "Länka över okrypterad HTTP?",
-  "cc84de5aae856d4e": "Ingen gräns",
-  "ce98bac5837c9151": ["Upp till ", ["mode"]],
-  "d0227cadfe0d6429": ["Tunneln fungerar, men YHcode på ", ["host"], " svarade inte"],
-  "d456e15cdef65f34": "Det gick inte att spara medarbetaren.",
-  "d49b1bb0a8fbb2bf": "T3 Code-migrering",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tråd"],
-        "other": [["count"], " trådar"]
-      }
-    ]
-  ],
-  "dadab4a6f4d19f1c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Väntade på en YHcode-tråd",
-        "declined": "Avböjde att vänta på en YHcode-tråd",
-        "failed": "Kunde inte vänta på en YHcode-tråd",
-        "inProgress": "Väntar på en YHcode-tråd",
-        "other": "Väntar på en YHcode-tråd",
-        "stopped": "Slutade vänta på en YHcode-tråd"
-      }
-    ]
-  ],
-  "dccedc8ceff1d6ca": "Initialer",
-  "dd0bb387d3696c34": ["Lämna ”", ["title"], "”?"],
-  "dd157ffd4f6faf21": [
-    "Sparade ",
-    ["projects"],
-    " och ",
-    ["threads"],
-    " i ",
-    ["path"],
-    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
-  ],
-  "df8127e83839b7a7": [
-    "Den här adressen kör nu en annan YHcode-installation (",
-    ["actual"],
-    ", inte ",
-    ["expected"],
-    "). Ta bort anslutningen och lägg till den igen."
-  ],
-  "dfcaa7a8efd41b6e": "Du",
-  "dffcdfb797dc8a95": ["Alternativ för ", ["name"]],
-  "e08a045c583268a4": "Exporterar…",
-  "e10337ed8d041b75": "Lämna tråden",
-  "e109559ab8ad8cf9": "Medarbetare",
-  "e196f8b510928ed5": ["Exportera YHcode tillbaka till T3 Code (", ["environment"], ")"],
-  "e490bd7dcdebd86d": ["Uppdatera YHcode på ", ["host"], "."],
-  "e8cd42d2441348c2": "Ge YHcode Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
-  "e8f11a89701b4709": "Standardåtkomst",
-  "ebadded3b1cfc05a": "Kan följa den och forka den till en egen tråd, som kör agenter på den här datorn.",
-  "ec7e77f3a271d158": ["Visa lånade (", ["count"], ")"],
-  "eca2c13c50904079": "Redigera",
-  "ee144aabe217e3e3": "Den här tråden delas inte längre med dig",
-  "ee8bafb6fd9d6219": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Begärde avbrott av en YHcode-tråd",
-        "declined": "Avböjde att avbryta en YHcode-tråd",
-        "failed": "Kunde inte avbryta en YHcode-tråd",
-        "inProgress": "Avbryter en YHcode-tråd",
-        "other": "Avbryter en YHcode-tråd",
-        "stopped": "Slutade försöka avbryta en YHcode-tråd"
-      }
-    ]
-  ],
-  "ef62a58572011c75": [["host"], " kom inte tillbaka med en kompatibel version av YHcode."],
-  "efc4f77c1590cbae": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Startade en YHcode-tråd",
-        "declined": "Avböjde att starta en YHcode-tråd",
-        "failed": "Kunde inte starta en YHcode-tråd",
-        "inProgress": "Startar en YHcode-tråd",
-        "other": "Startar en YHcode-tråd",
-        "stopped": "Slutade starta en YHcode-tråd"
-      }
-    ]
-  ],
-  "f050ba2722c26df8": "Uppdatera YHcode-trådens metadata",
-  "f0f7bb876bb9797b": "Ditt namn i delade trådar",
-  "f12d292cd35fbe7b": "Från Läsa och forka och uppåt kan de köra agenter här som din användare. Dela de nivåerna bara med kollegor du litar på: de är skyddsräcken, inte ett skydd mot någon med onda avsikter.",
-  "f1c033f86f78c4db": "Det gick inte att ta bort deras åtkomst.",
-  "f219784d5331d4e5": ["Din åtkomst till ", ["host"], " har upphört"],
-  "f25a8bb5a7d08170": "Byt till Lånad",
-  "f337795eb256a637": [
-    "Sparad i ",
-    ["path"],
-    ". Följ RESTORE_TO_T3CODE.txt i den mappen efter att du avslutat T3 Code."
-  ],
-  "f4834b8d7bf5c822": "Vänta en stund. YHcode försöker igen av sig själv.",
-  "f6b0063d67277658": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " person till"],
-        "other": [["count"], " personer till"]
-      }
-    ]
-  ],
-  "f6d06308dde2a062": "Kopiera",
-  "f6edcb17e2af24fe": "Ditt namn",
-  "f98a749e5ed26c6f": "Länka okrypterat",
-  "fa0cf253281db034": "Parkopplingslänk för endast läsning",
-  "fa6e4219ac948007": [
-    "En skrivskyddad parkopplingslänk för ",
-    ["name"],
-    ". Den fungerar en gång."
-  ],
-  "fcde04e6e8bf5b9d": "De ser den här tråden och dess subagenter, aldrig dina andra trådar. Endast läsa kör inget på den här datorn.",
-  "fd847c9b3e3fcf41": "Dölj lånade",
-  "ffb271b18399280f": "Trådar som medarbetare har startat från dina",
-  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
-  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
-  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

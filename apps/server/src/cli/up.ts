@@ -503,15 +503,15 @@ export const connectCommand = Command.make("connect", {
   ...hostRequestFlags,
 }).pipe(
   Command.withDescription(
-    "Set up T3 Connect for this machine. Same as `t3 up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+    "Set up T3 Connect for this machine. Same as `yhcode up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
   ),
   Command.withExamples([
-    { command: "t3 connect", description: "Sign in here and turn on T3 Connect." },
+    { command: "yhcode connect", description: "Sign in here and turn on T3 Connect." },
     {
-      command: "t3 connect --for you@example.com --json",
+      command: "yhcode connect --for you@example.com --json",
       description: "Ask to join that account. Approve from a signed-in device, even hours later.",
     },
-    { command: "t3 connect request status", description: "Check that request." },
+    { command: "yhcode connect request status", description: "Check that request." },
   ]),
   Command.withHandler((flags) =>
     runCloudCommand(

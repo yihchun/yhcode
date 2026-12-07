@@ -2924,7 +2924,9 @@
     ["host"],
     ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
   ],
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
   "35ae3cbd471897be": [
     "Le profil de connexion ",
     ["connectionId"],
@@ -2941,6 +2943,7 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
@@ -8829,6 +8832,7 @@
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
   "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
+  "255e7403a8bdcc67": "Too many concurrent updates to the local connection catalog.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -12044,7 +12048,7 @@
   "8b883c038d6b98a6": "Impossible de refuser la machine",
   "d87189f4efe88d9a": "Réessayez dans un instant.",
   "cd54512f1e4f9f95": "Machines en attente d'ajout",
-  "d0f0ffdbc8828415": [
+  "2ae1f483d663290b": [
     "Indiqué : ",
     {
       "i": 1,
@@ -12055,7 +12059,7 @@
       "i": 2,
       "v": "v"
     },
-    ", T3 Code ",
+    ", YHcode ",
     {
       "i": 3,
       "v": "v"
@@ -18876,7 +18880,7 @@
   "a7ed9f047a895afc": "Ignorer les blocs de code pendant la lecture",
   "c4bc14284dfb850e": "Aperçu",
   "327315889483ee44": "Lit un court extrait avec le fournisseur vocal sélectionné.",
-  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
+  "197f5cc19d1412e7": "Voici YHcode. La réponse de votre agent est prête à être lue à voix haute.",
   "95be9183d2878d55": "Arrêter l’aperçu",
   "92d17671e6a4dff8": "Lire l’aperçu",
   "41713934f94f2521": [
@@ -18922,7 +18926,7 @@
   "172bd168010e1783": "Aucun modèle vocal ne correspond.",
   "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "add9fe899cdbb545": "Connectez-vous à cet environnement pour le renommer.",
-  "b628f596e7e9e45d": "Mettez à jour T3 Code dans cet environnement pour le renommer.",
+  "46a055ae37243b5b": "Mettez à jour YHcode dans cet environnement pour le renommer.",
   "d9b307729a2ddeaf": "Nom de la machine",
   "7a5b4572ef7aeae7": "Renommer l’environnement",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -21272,14 +21276,15 @@
   "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
   "ed16b7112186fcee": "Trouvés dans vos agents",
   "ac0e43322ffe0fa7": "Afficher les serveurs de",
-  "79a8700babd53540": "Déjà dans T3 Code.",
-  "4d1ac47e59ac5c68": "Utilise SSE, qui n'est pas pris en charge par T3 Code.",
+  "c3a126ca36f5e69b": "Déjà dans YHcode.",
+  "178054ab70763475": "Utilise SSE, qui n'est pas pris en charge par YHcode.",
+  "a3401194bbea65f7": ["Ajouter ", ["server"], " à YHcode"],
   "62f675cebd956a18": "Désactivé",
-  "e2ee6e4a9f2bcaaa": "Désactivé dans les paramètres. T3 Code conserve sa connexion.",
+  "91a0b14a2b07d89d": "Désactivé dans les paramètres. YHcode conserve sa connexion.",
   "0462bb0803bc46c8": "Local",
-  "cc1a9b02fe13c9a9": "S'exécute sur cette machine. T3 Code conserve sa connexion.",
+  "a3d367b4859688c0": "S'exécute sur cette machine. YHcode conserve sa connexion.",
   "4fb23f60717d69d3": "HTTP simple",
-  "507dc2d8e54de112": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion. T3 Code conserve sa connexion.",
+  "b3ee90f602889ac7": "HTTP non chiffré vers une autre machine ; YHcode n'y enverra pas de connexion. YHcode conserve sa connexion.",
   "eb18941d08cbd941": "Injoignable",
   "56f2dbd498ad43c7": "Impossible de le joindre pour vérifier s’il demande une connexion.",
   "6e26e63dc5feafca": "Utilise des en-têtes",
@@ -21287,7 +21292,7 @@
   "599789f783e8fee1": "Sans connexion",
   "9eac33b5dfe37339": "Aucune connexion requise. Chaque agent le reçoit.",
   "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
-  "9707bea3eb79cb1a": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion.",
+  "cdff85247b2abfef": "HTTP non chiffré vers une autre machine ; YHcode n'y enverra pas de connexion.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
@@ -21304,9 +21309,9 @@
   "09699211838572a5": "Connexion requise",
   "4cfc9c05b5b568d7": "Autres serveurs",
   "ce3e67b64d87bb9c": "Déconnexion…",
-  "b8754f7527d78d38": "Les agents ne le reçoivent plus de T3 Code, et T3 Code s’y déconnecte.",
-  "e1c877654d08f0ac": "Les agents ne le reçoivent plus de T3 Code.",
-  "871c4d2ef9412bb1": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans T3 Code sans modifier leurs fichiers.",
+  "6d033587bd5d0c9e": "Les agents ne le reçoivent plus de YHcode, et YHcode s’y déconnecte.",
+  "7832d1b3e8c06483": "Les agents ne le reçoivent plus de YHcode.",
+  "a2855d0bcd631136": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans YHcode sans modifier leurs fichiers.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
   "afa0931235ed3081": "Aucun serveur MCP trouvé",
@@ -21314,9 +21319,9 @@
   "3a47c1420ef44a91": "Tous les agents",
   "e9f4c03a60bb16e0": "Source",
   "1c5d25b5c3efcf91": "Transport SSE",
-  "21e94917129d1ec8": "Ajouté",
+  "5f3814edd8d569f7": "Ajouté",
   "3b7f35692d960ae2": "Non pris en charge",
-  "954a6cf2ca4a8afd": "Ajouter",
+  "3a075625c46781e9": "Ajouter",
   "885c3f0f158e54e3": "Monospace du système",
   "fcb3d30a4941a9ff": "Réinitialiser la police de l’interface à la valeur par défaut",
   "cd06083d34011f56": "Tout ce qui est hors des blocs de code et du terminal.",
@@ -23462,9 +23467,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
-  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
-  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
-  "255e7403a8bdcc67": "Too many concurrent updates to the local connection catalog."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

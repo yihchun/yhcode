@@ -3561,7 +3561,9 @@
     ["host"],
     ", który jest już zapisany. Dodaj go zamiast tego jako trasę z ustawień tego środowiska."
   ],
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
   "dbd54874f8c4c135": "Kolejność tras musi zawierać każdą zapisaną trasę dokładnie raz.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
   "bb04312b046498eb": [
     "Profil połączenia ",
@@ -3570,6 +3572,7 @@
   ],
   "9843b2b2467fc41f": "To bezpośrednie połączenie z przypiętym certyfikatem wymaga tunelu TLS aplikacji desktopowej.",
   "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Zdalny link",
   "8e52844c1ee827e5": ["Połączenie z ", ["host"], " nieoczekiwanie się nie powiodło."],
@@ -9694,6 +9697,7 @@
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
+  "255e7403a8bdcc67": "Too many concurrent updates to the local connection catalog.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -13017,7 +13021,7 @@
   "8b883c038d6b98a6": "Nie udało się odrzucić komputera",
   "d87189f4efe88d9a": "Spróbuj ponownie za chwilę.",
   "cd54512f1e4f9f95": "Komputery czekające na dołączenie",
-  "d0f0ffdbc8828415": [
+  "2ae1f483d663290b": [
     "Zgłoszone: ",
     {
       "i": 1,
@@ -13028,7 +13032,7 @@
       "i": 2,
       "v": "v"
     },
-    ", T3 Code ",
+    ", YHcode ",
     {
       "i": 3,
       "v": "v"
@@ -20210,7 +20214,7 @@
   "a7ed9f047a895afc": "Pomijaj bloki kodu podczas czytania",
   "c4bc14284dfb850e": "Podgląd",
   "327315889483ee44": "Odtwórz krótką próbkę z użyciem wybranego dostawcy mowy.",
-  "184c28e16922152d": "To jest T3 Code. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "197f5cc19d1412e7": "To jest YHcode. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
   "95be9183d2878d55": "Zatrzymaj podgląd",
   "92d17671e6a4dff8": "Odtwórz podgląd",
   "41713934f94f2521": [
@@ -20256,7 +20260,7 @@
   "172bd168010e1783": "Żaden model mowy nie pasuje.",
   "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
   "add9fe899cdbb545": "Połącz się z tym środowiskiem, aby zmienić jego nazwę.",
-  "b628f596e7e9e45d": "Zaktualizuj T3 Code w tym środowisku, aby zmienić jego nazwę.",
+  "46a055ae37243b5b": "Zaktualizuj YHcode w tym środowisku, aby zmienić jego nazwę.",
   "d9b307729a2ddeaf": "Nazwa komputera",
   "7a5b4572ef7aeae7": "Zmień nazwę środowiska",
   "5316e9d9a5da0eb9": [["value"], "s"],
@@ -22662,14 +22666,15 @@
   "68175de4e6df4d1d": ["Usunąć ", ["server"], "?"],
   "ed16b7112186fcee": "Znalezione u Twoich agentów",
   "ac0e43322ffe0fa7": "Pokaż serwery z",
-  "79a8700babd53540": "Już w T3 Code.",
-  "4d1ac47e59ac5c68": "Używa SSE, którego T3 Code nie obsługuje.",
+  "c3a126ca36f5e69b": "Już w YHcode.",
+  "178054ab70763475": "Używa SSE, którego YHcode nie obsługuje.",
+  "a3401194bbea65f7": ["Dodaj ", ["server"], " do YHcode"],
   "62f675cebd956a18": "Wyłączony",
-  "e2ee6e4a9f2bcaaa": "Wyłączony w ustawieniach. T3 Code nadal przechowuje logowanie.",
+  "91a0b14a2b07d89d": "Wyłączony w ustawieniach. YHcode nadal przechowuje logowanie.",
   "0462bb0803bc46c8": "Lokalny",
-  "cc1a9b02fe13c9a9": "Działa na tym komputerze. T3 Code nadal przechowuje logowanie.",
+  "a3d367b4859688c0": "Działa na tym komputerze. YHcode nadal przechowuje logowanie.",
   "4fb23f60717d69d3": "Zwykłe HTTP",
-  "507dc2d8e54de112": "Nieszyfrowane HTTP do innego komputera; T3 Code nie wyśle tam logowania. T3 Code nadal przechowuje logowanie.",
+  "b3ee90f602889ac7": "Nieszyfrowane HTTP do innego komputera; YHcode nie wyśle tam logowania. YHcode nadal przechowuje logowanie.",
   "eb18941d08cbd941": "Nieosiągalny",
   "56f2dbd498ad43c7": "Nie udało się z nim połączyć, aby sprawdzić logowanie.",
   "6e26e63dc5feafca": "Używa nagłówków",
@@ -22677,7 +22682,7 @@
   "599789f783e8fee1": "Bez logowania",
   "9eac33b5dfe37339": "Nie wymaga logowania. Każdy agent go dostaje.",
   "df44fd2648fe2216": "Działa na tym komputerze; agenci uruchamiają go sami.",
-  "9707bea3eb79cb1a": "Nieszyfrowane HTTP do innego komputera; T3 Code nie wyśle tam logowania.",
+  "cdff85247b2abfef": "Nieszyfrowane HTTP do innego komputera; YHcode nie wyśle tam logowania.",
   "87f474254f5564fe": "Wyłączony w ustawieniach.",
   "d7bf7c4fdd617190": "Sprawdzanie serwerów MCP…",
   "0b5843cf39b250c2": "Nie udało się sprawdzić serwerów MCP",
@@ -22694,9 +22699,9 @@
   "09699211838572a5": "Wymagają logowania",
   "4cfc9c05b5b568d7": "Inne serwery",
   "ce3e67b64d87bb9c": "Wylogowywanie…",
-  "b8754f7527d78d38": "Agenci przestają go dostawać od T3 Code, a T3 Code się z niego wylogowuje.",
-  "e1c877654d08f0ac": "Agenci przestają go dostawać od T3 Code.",
-  "871c4d2ef9412bb1": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do T3 Code bez zmieniania ich plików.",
+  "6d033587bd5d0c9e": "Agenci przestają go dostawać od YHcode, a YHcode się z niego wylogowuje.",
+  "7832d1b3e8c06483": "Agenci przestają go dostawać od YHcode.",
+  "a2855d0bcd631136": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do YHcode bez zmieniania ich plików.",
   "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
   "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
   "afa0931235ed3081": "Nie znaleziono serwerów MCP",
@@ -22704,9 +22709,9 @@
   "3a47c1420ef44a91": "Wszyscy agenci",
   "e9f4c03a60bb16e0": "Źródło",
   "1c5d25b5c3efcf91": "Transport SSE",
-  "21e94917129d1ec8": "Dodano",
+  "5f3814edd8d569f7": "Dodano",
   "3b7f35692d960ae2": "Nieobsługiwany",
-  "954a6cf2ca4a8afd": "Dodaj",
+  "3a075625c46781e9": "Dodaj",
   "885c3f0f158e54e3": "Systemowy monospace",
   "fcb3d30a4941a9ff": "Zresetuj czcionkę interfejsu do domyślnej",
   "cd06083d34011f56": "Wszystko poza blokami kodu i terminalem.",
@@ -25000,9 +25005,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
-  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
-  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
-  "255e7403a8bdcc67": "Too many concurrent updates to the local connection catalog."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

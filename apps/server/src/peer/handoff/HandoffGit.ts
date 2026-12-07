@@ -172,10 +172,10 @@ export class HandoffGit extends Context.Service<
 >()("t3/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
-  GIT_AUTHOR_NAME: "T3 Code",
-  GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "T3 Code",
-  GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
+  GIT_AUTHOR_NAME: "YHcode",
+  GIT_AUTHOR_EMAIL: "yhcode@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "YHcode",
+  GIT_COMMITTER_EMAIL: "yhcode@users.noreply.github.com",
 };
 
 interface SubmoduleDeclaration {
@@ -993,7 +993,7 @@ const make = Effect.gen(function* () {
           "-p",
           tip,
           "-m",
-          `T3 Code handoff ${input.handoffId}`,
+          `YHcode handoff ${input.handoffId}`,
         ],
         { env },
       )).stdout.trim();
@@ -1030,7 +1030,7 @@ const make = Effect.gen(function* () {
         return null;
       return (yield* git(
         topLevel,
-        [...NO_HOOKS_ARGS, "commit-tree", tree, "-p", tip, "-m", `T3 Code handoff index`],
+        [...NO_HOOKS_ARGS, "commit-tree", tree, "-p", tip, "-m", `YHcode handoff index`],
         { env },
       )).stdout.trim();
     }).pipe(

@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Wczytaj mimo to",
-  "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
   "1cddd78588e82fc5": "Czaty",
   "b6bcd5a674924f68": "Pull requesty",
   "fa6d4078ba835d1f": "Zgłoszenia",
@@ -344,13 +342,13 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "9a92e2ef722fb0b6": [
     ["device"],
     " połączyło się przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na tym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w YHcode na tym komputerze."
   ],
-  "c8b9648b261cadc6": [
+  "6f2733b18acdb6f0": [
     [
       "count",
       "plural",
@@ -363,15 +361,15 @@
     ],
     " przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na tym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w YHcode na tym komputerze."
   ],
-  "264a434905bff2fe": [
+  "ad5f64648bd0e390": [
     ["device"],
     " połączyło się przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w YHcode na każdym komputerze."
   ],
-  "6d9f3fb9c7f97392": [
+  "f56f49de6160ca00": [
     [
       "count",
       "plural",
@@ -384,7 +382,7 @@
     ],
     " przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w YHcode na każdym komputerze."
   ],
   "1b724aa461039271": "Odmów",
   "24cb27df6ff1c9fc": "Zatwierdź",
@@ -456,11 +454,17 @@
   "e415d3fa370ee1ca": "Otwórz w przeglądarce",
   "67e986f069cdaa44": "Otwórz w Safari",
   "6a46665bf291e113": "Udostępnij",
-  "aaa8d2ef5b9ce1ab": "Zapisz film",
-  "e5d6452f7cc33d19": "Zapisz obraz",
   "803b8be95bc84f86": ["Zapisano w ", ["folder"]],
+  "206e7ded56e57bd0": "Zapisano w Zdjęciach",
   "adf5b34fa8c2558e": "Nie udało się zapisać filmu",
   "5d9ec13a4496fad2": "Nie udało się zapisać obrazu",
+  "3ddbe29369a0f958": "Wideo jest za duże, aby udostępnić je jako plik",
+  "83eb023509d8d7e6": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je w Zdjęciach lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
+  "9c628cb3fde9da73": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je na urządzeniu lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
+  "fac006738a9bb6b1": "Udostępnij link",
+  "155b5572ac312150": "Nie udało się udostępnić pliku",
+  "aaa8d2ef5b9ce1ab": "Zapisz film",
+  "e5d6452f7cc33d19": "Zapisz obraz",
   "02a856cd05be1a3a": "Udostępnij",
   "a2abf7c762846f68": "Obraz",
   "0b303b3ba7026e1f": "Pliki",
@@ -484,15 +488,20 @@
   "54b1dcb4f1e09e57": "Ładowanie PDF...",
   "78f92f77b25e0470": "Nie udało się wczytać PDF",
   "64419c6b039ed4f0": "Nie udało się wczytać pliku PDF.",
+  "3d7f0127e2fee356": "Zapisywanie…",
+  "c8e72948aaef7156": "Zapisano",
+  "d7607321ec3bd1a8": "Zapisz",
+  "4a9289e77a1b2b26": "Otwieranie arkusza udostępniania…",
   "0510d67033913b3f": "Nie udało się przeglądać tego ZIP-a",
   "af8f2a96e9672196": [["error"], " Zapisz ZIP, aby otworzyć go w innej aplikacji."],
   "7fcd2323ff2d0db8": "Może być niekompletny lub uszkodzony. Zapisz ZIP, aby otworzyć go w innej aplikacji.",
-  "c93f1b3dfbe58a92": "Za duży, aby przeglądać tutaj",
+  "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
   "b401dc3c2f7e61bb": "Nie udało się pobrać tego ZIP-a",
   "8c18fd07bd45995d": "Sprawdź połączenie z tym środowiskiem i spróbuj ponownie.",
   "da7046455e7d4ecb": "Otwieranie ZIP-a...",
   "ea130b171ebcb8cd": "Pobieranie anulowane",
   "bde787813659d239": "ZIP nie został pobrany. Spróbuj ponownie, aby wyświetlić listę jego plików.",
+  "20bcb51b72f81d18": "Wczytaj mimo to",
   "fecb660d5f347ef9": "Zapisz ZIP",
   "1b3dad9b33723237": [
     [
@@ -523,6 +532,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Wstecz",
+  "c93f1b3dfbe58a92": "Za duży, aby przeglądać tutaj",
   "e484739922d1e141": [
     "Podglądy kończą się na ",
     ["size"],
@@ -742,6 +752,7 @@
       }
     ]
   ],
+  "a23adc330fb9a3a3": "Pokaż mniej",
   "9b51a3499fc09585": "Niestandardowe…",
   "9f6b439458af058c": "Łączenie",
   "6709f3d2bb833134": "Łączenie ponownie",
@@ -883,7 +894,6 @@
   "a08dc15d5a75f0af": "Tytuł",
   "9c14882e16c9eef8": "Pisz w Markdown…",
   "08e6731c7e71f01a": "Nie możesz edytować tego zgłoszenia.",
-  "3d7f0127e2fee356": "Zapisywanie…",
   "f014b8c4f111a8d0": "Nie udało się zmienić etykiet",
   "ceb04aa7bec4922a": "Zmiana etykiet wymaga dostępu do triage na tym trackerze.",
   "bc34dd4771eb7472": "Nie udało się zmienić przydzielonych",
@@ -987,9 +997,7 @@
   "12f9d264060c664a": "In messages",
   "97d101d919c70e1e": "Searching messages…",
   "6e8122bde65de7f1": "Szukaj poleceń, projektów i wątków…",
-  "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Otwórz link",
-  "fac006738a9bb6b1": "Udostępnij link",
   "1d6d1bc6b624d711": "Skopiuj jako Markdown",
   "83d282f3430621a8": "Skopiuj adres URL obrazu",
   "63be85f17b77b3ff": "Copy Image URLs",
@@ -1028,6 +1036,8 @@
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Następne ponowne połączenie o ", ["time"]],
   "25182e5ca205e3b4": "Połącz ponownie",
+  "ef49c6f22f633457": "Przypięte",
+  "aeb972e11dbabcdc": "Pozostałe środowiska",
   "d485924edc843cf7": "Nie udało się uruchomić bez projektu",
   "e899c19bd86a5f78": "Nie udało się utworzyć folderu dla wątków bez projektu.",
   "985e9f1dac7c604e": "Wyszukaj projekty",
@@ -1113,6 +1123,7 @@
     ["detail"]
   ],
   "80f2e896f90df81a": "Środowisko nie jest połączone.",
+  "2e6a07a7d9171845": ["Powiadomienia wymagają ", ["product"], " w tej wersji aplikacji."],
   "9136892ded43caed": "Nie udało się włączyć publikowania aktywności agenta.",
   "8ff401289f9af99e": ["Nie udało się włączyć publikowania aktywności agenta: ", ["detail"]],
   "f8df23da823ee450": "Nie udało się uzyskać dowodu połączenia środowiska.",
@@ -1600,7 +1611,6 @@
     ". Open a layer to review it or merge the stack through that layer."
   ],
   "aab252b6f21fd9e3": "Edytuj",
-  "a23adc330fb9a3a3": "Pokaż mniej",
   "c269e209043238c5": "Pokaż więcej",
   "9ff8fea51677383d": "Kontrole zakończone",
   "157fff4c984665e4": "Kontrole nie przechodzą",
@@ -2469,6 +2479,8 @@
   "7f5cfe1a85fac4f2": "Połącz to środowisko, aby nim zarządzać.",
   "3506f333d9e42368": "To połączenie nie ma uprawnienia do zarządzania środowiskiem.",
   "4b600395ccdec9fc": "Połączenie",
+  "58781dc210c29b9b": "Przypnij",
+  "7e5ae6b7615b70f6": "Przypięte środowiska są pierwsze w selektorach środowisk.",
   "3bc87e304318762a": "Nie udało się ukończyć akcji. Spróbuj ponownie.",
   "7f209eb6bb209579": "Trasy",
   "f162c234def3ab67": "Tried in this order. Add a route by pairing this environment again with a link from another network.",
@@ -2512,6 +2524,9 @@
   "0c642bfe7530bfda": "Gdy zapytasz, widzisz krótki raport i wysyłasz go po zatwierdzeniu.",
   "7649181bd2173f19": "Automatycznie",
   "1c3550ca6f3e631a": "Agenci zgłaszają też samodzielnie problemy T3 Code, na które trafiają.",
+  "6274c9c302ffafc6": "Pasek boczny",
+  "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
+  "ccc1e5c173b087a2": "Nieciekawy panel boczny (grupowanie po projekcie)",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "1c1929d5704758d3": "Powiązane środowiska",
   "c7bf5f50c9f01bd4": "Pozwól agentom na maszynie pracować na Twoich innych maszynach, a ich agentom na niej. Włącz to dla każdej maszyny. Gdy wyłączone, nic nowego nie startuje przez łącze; działające zadania się kończą.",
@@ -2608,6 +2623,7 @@
   "de336a36ed3702e1": "Dotyczy kompozytora, gdy podłączona jest klawiatura sprzętowa.",
   "6fd8b0f580e69288": "Shortcuts",
   "3dd3065dbcc29dd1": "Open command palette",
+  "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Grupuj według repozytorium",
@@ -2620,7 +2636,6 @@
   "2d305326dda2e5da": "Domyślne systemowe",
   "dc07aa37cbf0c321": "Grupowanie projektów",
   "8350874538c8d96b": "Used by Settings → Projects.",
-  "6274c9c302ffafc6": "Pasek boczny",
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Sekcja robocza",
   "bd96d1be6b0a3e4e": "Nowe wątki",
@@ -2944,6 +2959,19 @@
   "cc219dda86f357ab": "Wznawiaj przerwane wątki po aktualizacji lub ponownym uruchomieniu.",
   "ed2b58aa84b4ca1c": "Nie usypiaj, gdy pracują agenci",
   "6422aaf10e826a7a": "Powstrzymuj komputer przed usypianiem, gdy pracują agenci. Zamknięcie pokrywy laptopa nadal go usypia.",
+  "bb3c61bf49621ec6": "Wyeksportowano dla T3 Code",
+  "f337795eb256a637": [
+    "Zapisano w ",
+    ["path"],
+    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
+  ],
+  "45f0aac81952f571": "Nie udało się wyeksportować dla T3 Code",
+  "d49b1bb0a8fbb2bf": "Migracja T3 Code",
+  "2d9eaca33814f73d": "Tworzy oczyszczoną, zgodną z upstream migawkę T3 Code poza ~/.t3. Rozszerzenia schematu specyficzne dla YHcode, sesje uwierzytelniania, linki parowania, linki peer i sekrety są usuwane.",
+  "e196f8b510928ed5": ["Eksportuj YHcode z powrotem do T3 Code (", ["environment"], ")"],
+  "7c2eddc7cca37fd2": "Eksportuj YHcode z powrotem do T3 Code",
+  "e08a045c583268a4": "Eksportowanie…",
+  "03f880347633e6f0": "Zapisz oczyszczoną migawkę T3 Code oraz RESTORE_TO_T3CODE.txt",
   "b35682794f0edef1": "Połączenia",
   "e629567149ce1724": "Konto T3",
   "d29aa6295b2ed960": "zaloguj się",
@@ -3056,6 +3084,9 @@
   "1c6dd8b2bd4bc368": "keep awake",
   "65be55ab7a5695a0": "Labs",
   "6200e29a6517a89e": "beta",
+  "d8869422c5aa73ba": "nieciekawy panel boczny",
+  "389e6062b31e2e28": "grupowanie po projekcie",
+  "d9de4536f5f3e2f0": "foldery projektów",
   "90e1ef609e516583": "powiązane środowiska",
   "ff10e831e3611536": "szybki checkout worktree",
   "fcac476519a8afec": "feedback agentów",
@@ -3165,6 +3196,26 @@
   "94faa9bf76c95da8": ["Połączono ", ["date"]],
   "d72c13c30407b66f": "Zarządzany tunel",
   "e05efae41456075d": "Tylko publikowanie aktywności",
+  "f86e7e678621647e": "Nie udało się dodać komputera",
+  "8b883c038d6b98a6": "Nie udało się odrzucić komputera",
+  "c8b8bfa02ce2575d": "Komputery czekające na dołączenie",
+  "9a4c4e1a10272353": [
+    "Zgłoszone: ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Widziane z ", ["observed"]],
+  "ae12614ead202764": ["Żądanie ", ["time"]],
+  "7edc09b5a4d33940": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
+  "e302302d2510a1fc": "Oczekiwanie na połączenie komputera",
+  "b62ac288a6997417": "Klucz tego żądania się nie zgadza. Odrzuć je.",
+  "f574e91662aef3a8": "Odrzuć",
+  "01a419e11bbdf6df": "Dodaj komputer",
   "899d14ca4313cbfc": "Nie udało się wyrejestrować serwera.",
   "c99e8d1021a90ea8": "Nie udało się wyrejestrować serwera",
   "6f56ff5d7cff7b06": [["message"], "\n\nIdentyfikator trace'a: ", ["traceId"]],
@@ -3711,6 +3762,13 @@
   "46537f0d9f731ba8": "Nie udało się otworzyć strony logowania.",
   "26b95e1b582381ed": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
   "08ace06c89b1257e": "Dokończ logowanie",
+  "59663bc2895bd020": "Nie znaleziono wątku",
+  "c7e754bdace59255": ["Mógł zostać usunięty albo nie ma go na ", ["environment"], "."],
+  "9950fe1527269349": "Nie dodano środowiska",
+  "1ff116090cdf42cb": "Dodaj je, aby otworzyć ten wątek.",
+  "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
+  "a8d56811af708de0": "Skopiuj ścieżkę względną",
+  "dc739255cb39d311": "Otwórz w przeglądarce plików",
   "9fe86c1eda93d28b": ["Obraz niedostępny. ", ["detail"]],
   "b0869ddd3f0cf8c2": "To połączenie nie może odczytać plików hosta. Sparuj ponownie z nowym linkiem, aby go wyświetlić.",
   "bd07c6957afd1119": "Nie udało się wczytać pracy podagenta.",
@@ -3984,14 +4042,16 @@
   "c2998382ff71411f": "Historia rozmowy zostanie w wątku. Pliki pozostaną w bieżącym folderze.",
   "e9500a8df9584e76": "Bieżący folder",
   "6984eaf8ef935d1e": "Przenieś wątek",
+  "bb39394924cd6ba0": "Nie udało się załadować pracy. Dotknij, aby ponowić.",
   "db44555e00604086": ["Działa od ", ["duration"]],
   "946012c2d263ccd3": "Myślenie",
-  "98766e54ad2d4470": "Brak wyjścia.",
   "e49f3905197ce71b": "Couldn't load output.",
   "cebc83d08a9ca1ac": "Wyjście nie jest już dostępne.",
   "2a114c4f5385d50d": "Ładowanie wyjścia…",
+  "98766e54ad2d4470": "Brak wyjścia.",
   "6c7a46304d5a10a9": ["Osiągnięto limit użycia. Ponów po ", ["resetTime"], "."],
   "1879b8ed43369156": "Osiągnięto limit użycia.",
+  "8657b4fbc05cc08e": "Zweryfikuj konto Google",
   "6000c9d9d237a5f1": "Podaj ścieżkę obszaru roboczego",
   "0cd7bc65f49511c7": "Plan zapisany w obszarze roboczym",
   "63dd1b5421a581ed": "Nie udało się zapisać planu",
@@ -4090,6 +4150,7 @@
   "9740d4ee4eb5763d": "Anulowano",
   "efb476970bebe324": "Przerwano",
   "9e54267112d61252": "Inne",
+  "47405be6479f2642": "Wątek",
   "4c363d865e9f082e": "Wybierz projekt",
   "5d3ec9d6b326fe06": "Nie udało się uruchomić triage",
   "38f9abb166d8185b": [["message"], " Uruchom ", ["command"], " w terminalu na tej maszynie."],
@@ -4550,6 +4611,14 @@
   "4cdb2df34a972b7a": "Przenieś najnowszą wymianę tego wątku do jej źródła",
   "2a91e070e09c10f2": "Commit, gałęzie, repozytoria",
   "0bd50ddaa62021e1": "Commit, pliki, gałęzie",
+  "13fc2481fcd9fffb": "Tylko odczyt",
+  "7807c8441559cd8f": "Odczyt i fork",
+  "c2d98528612be675": "Wysyłanie wiadomości",
+  "3187705f9d603ce2": "Pełny dostęp",
+  "c075c7e0dca74be7": "Może oglądać wątek. Na tym komputerze nic się nie uruchamia.",
+  "ebadded3b1cfc05a": "Może oglądać wątek i sforkować go do własnego wątku, który uruchamia agentów na tym komputerze.",
+  "6b47d4f427150993": "Może wysyłać wiadomości i sterować agentami, ale nie może kończyć, archiwizować ani usuwać.",
+  "4da70e80d6af81cb": "Może w tym wątku wszystko, co ty.",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],
   "921d084f1108785b": "Maszyna",
@@ -4561,6 +4630,11 @@
   "ece7c59acc26a52f": "Rozwiązywanie delt",
   "72ff7998c0bc5796": "Wykonywanie checkoutu plików",
   "f999afca00c8768e": "Zastój",
+  "9c1a3ba176e17403": [["organization"], " zarządza aktualizacjami YHcode."],
+  "70bf8273b6192848": [
+    ["organization"],
+    " zarządza aktualizacjami YHcode. Instalować można tylko stabilne wydania."
+  ],
   "78f24f0bffc911e5": [["organization"], " ogranicza wątki do trybu Nadzorowany."],
   "3d01047596ba4f86": [
     ["organization"],
@@ -4601,6 +4675,7 @@
   "173fdc5b4643db9d": "Nie zainstalowano na tej maszynie.",
   "844111bf06abda7b": "Potrzebuje dostępu do Keychain, aby odczytać swoje pliki cookie.",
   "5200d1e06ba2b6af": "Brak klucza szyfrowania w Twoim Keychain. Zaloguj się raz w tej przeglądarce, a potem spróbuj ponownie.",
+  "e8cd42d2441348c2": "Nadaj YHcode pełny dostęp do dysku w Ustawieniach systemowych → Poufność i bezpieczeństwo, a potem spróbuj ponownie.",
   "0014fd338f658c7e": "Najpierw zamknij przeglądarkę, aby można było odczytać jej bazę plików cookie.",
   "a9c9b92f663fa340": "Import z tej przeglądarki nie jest możliwy na tej platformie.",
   "d8429a8868b599d8": "Nie udało się uzyskać dostępu do systemowego magazynu kluczy. Upewnij się, że magazyn kluczy pulpitu działa i jest odblokowany, a potem spróbuj ponownie.",
@@ -4818,6 +4893,14 @@
   "20f581223726cde5": "Nie udało się połączyć: drugie środowisko odmówiło",
   "d68415f421614d0b": ["Nie udało się połączyć: ", ["failure"]],
   "008aed57fa05dfe6": "Żądanie zakończone",
+  "6d74eb6c2c8956ee": "Przypięty TLS (PQC)",
+  "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
+  "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
+  "74c98abe36b28608": "Przypięty TLS (klasyczny)",
+  "2e7904864cb7d053": "Przypięty TLS",
+  "2f7e62bb403f3ba0": "HTTPS",
+  "9d05421baf6e6d4b": "Lokalny",
+  "67287dc43398c14f": "Nieszyfrowane HTTP",
   "27fa584b3d179633": "Nie udało się odpowiedzieć na żądanie. Spróbuj ponownie.",
   "19f516bedbfd712b": ["Nie udało się odczytać tego wątku przez ", ["via"]],
   "7f700cec3baf64a3": [
@@ -4988,6 +5071,8 @@
     ]
   ],
   "fdd298e5952bda51": "Odpowiedz na pytanie, aby edytować wiadomości w kolejce",
+  "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
+  "15dd6ee655517763": "Nie udało się wznowić mowy.",
   "84207cfdd492fd97": "Kontekst, bez kodu",
   "ea21c65daf87e2cb": "Podaj nazwę tego widoku.",
   "e904762129dd1de6": ["Użyj co najwyżej ", ["max"], " znaków."],
@@ -7822,15 +7907,24 @@
     ["host"],
     "."
   ],
+  "212ec43ef4d8fc15": [
+    "Ten klient wymaga nowszego serwera. Zaktualizuj YHcode na ",
+    ["host"],
+    ", aby się połączyć."
+  ],
   "061db4286660c980": "To urządzenie jest offline",
   "7ada273df5553bca": "To urządzenie nadal wczytuje swoje logowanie T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " czeka, aż ktoś zatwierdzi to urządzenie"],
+  "097c082484566ac9": [["host"], " uruchamia starszy YHcode"],
   "1264a8595d7f54c0": "Zegar tego urządzenia się rozjechał",
   "7f1fbbeca06af652": [["host"], " nie jest połączony z Twoim kontem T3 Connect"],
   "a74cb03733de05dd": "T3 Connect zwrócił błąd",
   "9cb566bb725d2984": ["Tunel ", ["host"], " jest nadal konfigurowany"],
   "57dea97fc7fb406f": ["T3 Connect nie jest włączony dla ", ["host"]],
+  "f219784d5331d4e5": ["Twój dostęp do ", ["host"], " się zakończył"],
   "ec84381209552a7a": ["Tunel ", ["host"], " jest offline"],
+  "d0227cadfe0d6429": ["Tunel działa, ale YHcode na ", ["host"], " nie odpowiedział"],
+  "0af77ef88b402e86": ["YHcode na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
   "1eaee247ae41504e": ["Adres tunelu ", ["host"], " nie został rozstrzygnięty"],
   "e10f24b8aaffb6cc": ["Bezpieczne połączenie z tunelem ", ["host"], " nie powiodło się"],
   "89afd6fd3f7e1da0": ["Tunel ", ["host"], " odrzucił połączenie"],
@@ -7840,11 +7934,16 @@
   "c987a6d0235cc6c4": "To urządzenie nie może się połączyć z T3 Connect",
   "8f820ec6dbabefd2": ["To urządzenie nie może się połączyć z tunelem ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect nie mógł połączyć się z tunelem ", ["host"]],
+  "2f1e968b129b3266": ["YHcode na ", ["host"], " nie zaakceptował tego urządzenia"],
+  "136b56df5c3427cc": ["YHcode na ", ["host"], " nie odpowiedział"],
   "bb54c41bcdcd711b": [
     "Na ",
     ["host"],
     " sprawdź Ustawienia > Udostępnianie i dostęp lub uruchom `t3 connect status`."
   ],
+  "0e47c8c86871a0c5": "Połącz to urządzenie z internetem. YHcode połączy się ponownie sam.",
+  "f4834b8d7bf5c822": "Odczekaj chwilę. YHcode ponowi próbę sam.",
+  "3c2fa5079bd5c39e": "Jeśli będzie dalej czekać, odśwież lub zrestartuj YHcode na tym urządzeniu.",
   "d8acbd125d2486c5": [
     "Na urządzeniu już połączonym z ",
     ["host"],
@@ -7864,6 +7963,7 @@
     ["host"],
     "."
   ],
+  "e490bd7dcdebd86d": ["Zaktualizuj YHcode na ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Włącz automatyczną datę i godzinę na tym urządzeniu oraz na ",
     ["host"],
@@ -7875,13 +7975,23 @@
     ["host"],
     " otwórz Ustawienia > Udostępnianie i dostęp i włącz T3 Connect."
   ],
+  "a6bbe4ee45e63a16": "Odczekaj minutę. YHcode ponowi próbę sam.",
+  "ba384d94116d1ed9": "Odczekaj kilka minut. YHcode ponowi próbę sam.",
   "e3f82d69d5f4af68": "Jeśli problem się powtarza, skopiuj diagnostykę i zgłoś to.",
+  "c132d996a2747dda": [
+    "Właściciel ",
+    ["host"],
+    " usunął cię lub wyłączył udostępnianie. Poproś go o nowy link parowania, aby wrócić."
+  ],
+  "c43a579eb2e4f4f5": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim YHcode."],
   "39eb7a38b5f05efa": [
     "VPN lub węzeł wyjściowy Tailscale na ",
     ["host"],
     " może blokować tunel (port 7844). Wyłącz go albo zezwól na tunel."
   ],
+  "4a9cf5683aa3dad5": ["Otwórz lub zrestartuj YHcode na ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Upewnij się, że ", ["host"], " nie śpi i jest online."],
+  "2a64af37bfd3ac2a": "Zrestartuj YHcode na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli problem się powtarza, usuń ",
     ["host"],
@@ -7899,8 +8009,10 @@
     ["host"],
     "."
   ],
+  "46accd2082b3c27a": ["Upewnij się, że YHcode działa na ", ["host"], "."],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli problem się powtarza, skopiuj diagnostykę.",
   "febd60fc49e52e52": ["Tunel ", ["host"]],
+  "15a1e0360c1f0905": ["YHcode na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
   "142615b813f083e3": "Status HTTP",
   "5097e97ca9105f0b": "Próby",
@@ -7912,9 +8024,17 @@
   "7ce5c72d71db3d27": "Błąd",
   "66185fb44d236449": "Identyfikator trace'a",
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
+  "6a7eefcdebd51956": "Poświadczenie środowiska jest nieprawidłowe.",
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
-  "6a7eefcdebd51956": "Poświadczenie środowiska jest nieprawidłowe.",
+  "0c6351625399f2eb": "Twój dostęp do tego środowiska się zakończył.",
+  "df8127e83839b7a7": [
+    "Ten adres prowadzi teraz do innej instalacji YHcode (",
+    ["actual"],
+    ", nie ",
+    ["expected"],
+    "). Usuń to połączenie i dodaj je ponownie."
+  ],
   "0a923bdf389555ac": "Poświadczenie środowiska nie przyznaje wymaganego dostępu.",
   "b554ce38015db36b": "Środowisko odrzuciło żądanie uwierzytelnienia.",
   "db50d2b507e02eee": "Nie udało się znaleźć punktu końcowego środowiska.",
@@ -7937,15 +8057,24 @@
     ],
     ")."
   ],
+  "6722b9ee16a4dc4a": ["YHcode na ", ["host"], " był zbyt zajęty, żeby odpowiedzieć."],
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": [
     "Ten adres prowadzi do ",
     ["host"],
     ", innej maszyny. Dodaj go jako osobne środowisko."
   ],
+  "2a35521e83ff88a1": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Potwierdź, aby kontynuować przez nieszyfrowane HTTP, lub zaktualizuj serwer.",
+  "3b2261999af320ad": "Nie udało się przygotować sesji parowania z przypiętym TLS.",
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
+  "a08850a969ba66b9": [
+    "Zaktualizuj YHcode na ",
+    ["host"],
+    " ręcznie; nie może zaktualizować się sam."
+  ],
+  "ef62a58572011c75": [["host"], " nie wrócił na zgodnej wersji YHcode."],
   "967e098b5f1cd486": "Dostępny",
   "e5178e2feb17b236": "Łączenie...",
   "fc6c336587b4276a": "Oczekiwanie na zatwierdzenie na hoście",
@@ -7955,6 +8084,7 @@
   "783fe8721ae775b4": ["Połączenie nie powiodło się. Powód: ", ["error"]],
   "9dbe8b76006179c9": "Połączenie nie powiodło się",
   "d6cc08524015978e": "Oczekiwanie na zatwierdzenie",
+  "9547d15a5f00f09d": "Dostęp zakończony",
   "1519e7e4a83d00bb": "Nie udało się połączyć. Łączenie ponownie...",
   "279a88b41264b2ee": "Preferencje routingu pull requestów są niedostępne na tym kliencie.",
   "6321741d2a855181": "To środowisko nie ma zapisanego punktu końcowego połączenia.",
@@ -7963,9 +8093,18 @@
     ["host"],
     ", który jest już zapisany. Dodaj go jako trasę w ustawieniach tego środowiska."
   ],
+  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
   "dbd54874f8c4c135": "Kolejność tras musi wymieniać każdą zapisaną trasę raz.",
+  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
+  "bb04312b046498eb": [
+    "Profil połączenia ",
+    ["connectionId"],
+    " nie jest połączeniem z przypiętym TLS."
+  ],
+  "9843b2b2467fc41f": "To bezpośrednie połączenie z przypiętym certyfikatem wymaga tunelu TLS aplikacji desktopowej.",
   "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
+  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Zdalny link",
   "8e52844c1ee827e5": ["Połączenie z ", ["host"], " nieoczekiwanie nie powiodło się."],
@@ -8083,9 +8222,15 @@
   ],
   "0711643f9d3fb731": "Relay odrzucił wygasły dowód publikacji aktywności agenta.",
   "57a2b2f0a8bbe64e": ["Relay odrzucił dowód publikacji aktywności agenta (", ["reason"], ")."],
+  "60b223a4ed49fb07": "Klucz tego komputera się zmienił. Odśwież i ponownie porównaj kod.",
+  "93cd1976850fed52": ["Relay odrzucił żądanie komputera (", ["reason"], ")."],
+  "2bd26446508bc312": "To żądanie komputera już nie istnieje.",
+  "c68e969fff89a16e": "To żądanie komputera zostało już obsłużone.",
+  "6fc38d4f0413a5d5": "Na ten adres czeka zbyt wiele komputerów.",
   "95690dfe04bff138": ["Relay napotkał błąd wewnętrzny (", ["reason"], ")."],
   "451052f59781a678": "Relay przekroczył limit czasu przed zakończeniem żądania (HTTP 504). Spróbuj ponownie za kilka minut. Jeśli problem się powtarza, skopiuj identyfikator trace'a przy zgłaszaniu.",
   "cd1b7f7fe4209f60": ["Relay zwrócił nieoczekiwany HTTP ", ["status"], "."],
+  "41936b6e3644c435": "Był offline przez jakiś czas, więc jego tunel T3 Connect został usunięty. Uruchom YHcode na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć ponownie.",
   "2047a3b7ca77f365": "Nie udało się wczytać klucza dowodu DPoP relaya.",
   "9516251633488486": "Przekroczono limit czasu wymiany tokena dostępu DPoP relaya.",
   "1860144bdea16f13": "Przekroczono limit czasu wypisywania środowisk relaya.",
@@ -8102,6 +8247,9 @@
   "aac81e62cf8cd19b": "Przekroczono limit czasu wyszukiwania linku T3 Chat relaya.",
   "fd16edb8e14be650": "Przekroczono limit czasu żądania linku T3 Chat relaya.",
   "3757a7e7e6614061": "Przekroczono limit czasu odłączania T3 Chat od relaya.",
+  "ee5ae0984a30bebf": "Przekroczono czas wczytywania żądań komputerów.",
+  "d9496b9763a7f3b3": "Przekroczono czas dodawania komputera.",
+  "54466884913fc9fd": "Przekroczono czas odrzucania komputera.",
   "3972e190f347696f": "URL relaya musi być bezpiecznym bezwzględnym originem HTTPS.",
   "ea5ada135b0ccf17": "Nie udało się wymienić tokena dostępu DPoP relaya.",
   "737d3906ffff5cc6": "Nie udało się wymienić tokena dostępu DPoP relaya:",
@@ -8133,6 +8281,12 @@
   "2a84feba2a5a0f50": "Nie udało się rozpocząć łączenia T3 Chat:",
   "2574c185a04794cc": "Nie udało się odłączyć konta T3 Chat.",
   "9aede2e3f482a399": "Nie udało się odłączyć konta T3 Chat:",
+  "3fee85a44fb6e14e": "Nie udało się wczytać żądań komputerów.",
+  "56aab9a5adf8bd92": "Nie udało się wczytać żądań komputerów:",
+  "64d07c90396d11ae": "Nie udało się dodać komputera.",
+  "d94081fe7365f85b": "Nie udało się dodać komputera:",
+  "a91876ba6f77c9da": "Nie udało się odrzucić komputera.",
+  "9d4f6d521e23b390": "Nie udało się odrzucić komputera:",
   "732a89aba392f0e2": "Relay nadał nieoczekiwane zakresy tokena dostępu DPoP.",
   "5f452876d6f22e93": "Nie udało się utworzyć dowodu DPoP tokena relaya.",
   "5ccb5d6ac62fb4c4": "Nie udało się utworzyć dowodu DPoP żądania relaya.",
@@ -8142,6 +8296,7 @@
   "5dcd1920bf4390e5": "Zaloguj się do T3 Connect przed wyrejestrowaniem środowiska.",
   "90eecee7de5a621f": "Zaloguj się do T3 Connect przed połączeniem T3 Chat.",
   "165d0f587b040a74": "Zaloguj się do T3 Connect przed odłączeniem T3 Chat.",
+  "92ec6fee3f2afee1": "Zaloguj się do T3 Connect, zanim dodasz lub odrzucisz komputer.",
   "4ab74e5b04bcbbdb": "Zaloguj się do T3 Connect przed wczytaniem danych relaya.",
   "f50c2c167df8c59e": "Nie udało się wczytać danych T3 Connect.",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
@@ -8200,6 +8355,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' przekracza limit załącznika ", ["size"], "."],
+  "126b64d2c3acdbfa": "Ten host nie mógł utworzyć linku dla tego współpracownika. Zaktualizuj go i spróbuj ponownie.",
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
   "2cab5cc58b8bf952": "Wersje narzędzi urządzenia nie zostały sprawdzone.",
   "faf9a54c3da0cfa0": "Centrum urządzeń",
@@ -8478,9 +8634,12 @@
   "94e485621988ab44": ["Ścieżka: ", ["path"]],
   "ff56417bdb195448": ["Środowisko: ", ["environment"]],
   "d4c2ae84e841347e": ["To usuwa ", ["count"], " zgrupowanych wpisów projektów."],
+  "b7a423b7f957f67b": "Te wątki i wszystkie zarchiwizowane wątki zostają usunięte z YHcode. Sesje dostawców są zachowane.",
+  "2347cad58f94eb56": "Wszystkie zarchiwizowane wątki zostają usunięte z YHcode. Sesje dostawców są zachowane.",
   "bebcd316dae945d9": "To usuwa tylko wpisy projektów, a nie pliki na dysku.",
   "35dbd4fa0d95b57e": "Inne wpisy w tym zgrupowanym projekcie pozostają bez zmian.",
   "0e54bead1984a4c7": "Tej akcji nie można cofnąć.",
+  "15524724d4773d3b": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę albo wyjdź i otwórz ponownie YHcode.",
   "f35ed412353e4761": "Środowisko nie odpowiedziało na żądanie PR.",
   "fbd8f6c6e68baa18": "Środowisko zostało usunięte.",
   "d08ccb18ce9f350f": "Połączenie HTTP środowiska nie jest gotowe.",
@@ -8733,6 +8892,7 @@
   "86fd5e56fce46f08": "Skonfigurowany hook",
   "983f531acc51c3c2": "Dlaczego pojawiło się to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby zatrzymać te monity.",
+  "ba7f5ac2f3a39be7": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, np. usunięcie, którego ścieżki nie może zweryfikować. YHcode nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli tego oczekujesz.",
   "1c7d050a23500052": [
     [
       "count",
@@ -9535,6 +9695,90 @@
       }
     ]
   ],
+  "b1ecb1f3ea693802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Utworzono wątki YHcode",
+        "declined": "Odmówiono utworzenia wątków YHcode",
+        "failed": "Nie udało się utworzyć wątków YHcode",
+        "inProgress": "Tworzenie wątków YHcode",
+        "other": "Tworzenie wątków YHcode",
+        "stopped": "Zatrzymano tworzenie wątków YHcode"
+      }
+    ]
+  ],
+  "efc4f77c1590cbae": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uruchomiono wątek YHcode",
+        "declined": "Odmówiono uruchomienia wątku YHcode",
+        "failed": "Nie udało się uruchomić wątku YHcode",
+        "inProgress": "Uruchamianie wątku YHcode",
+        "other": "Uruchamianie wątku YHcode",
+        "stopped": "Zatrzymano uruchamianie wątku YHcode"
+      }
+    ]
+  ],
+  "b2026edcfbc98340": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wyświetlono listę wątków YHcode",
+        "declined": "Odmówiono wyświetlenia listy wątków YHcode",
+        "failed": "Nie udało się wyświetlić listy wątków YHcode",
+        "inProgress": "Wyświetlanie listy wątków YHcode",
+        "other": "Wyświetlanie listy wątków YHcode",
+        "stopped": "Zatrzymano wyświetlanie listy wątków YHcode"
+      }
+    ]
+  ],
+  "7a4a9f819debe6e0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Przeczytano wątek YHcode",
+        "declined": "Odmówiono przeczytania wątku YHcode",
+        "failed": "Nie udało się przeczytać wątku YHcode",
+        "inProgress": "Czytanie wątku YHcode",
+        "other": "Czytanie wątku YHcode",
+        "stopped": "Zatrzymano czytanie wątku YHcode"
+      }
+    ]
+  ],
+  "6377bb19b5401afe": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wysłano do wątku YHcode",
+        "declined": "Odmówiono wysłania do wątku YHcode",
+        "failed": "Nie udało się wysłać do wątku YHcode",
+        "inProgress": "Wysyłanie do wątku YHcode",
+        "other": "Wysyłanie do wątku YHcode",
+        "stopped": "Zatrzymano wysyłanie do wątku YHcode"
+      }
+    ]
+  ],
+  "dadab4a6f4d19f1c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Oczekiwano na wątek YHcode",
+        "declined": "Odmówiono oczekiwania na wątek YHcode",
+        "failed": "Nie udało się doczekać na wątek YHcode",
+        "inProgress": "Oczekiwanie na wątek YHcode",
+        "other": "Oczekiwanie na wątek YHcode",
+        "stopped": "Zatrzymano oczekiwanie na wątek YHcode"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -9560,6 +9804,20 @@
         "inProgress": "Aktualizowanie oczekiwań w tle",
         "other": "Aktualizowanie oczekiwań w tle",
         "stopped": "Zatrzymano aktualizowanie oczekiwań w tle"
+      }
+    ]
+  ],
+  "ee8bafb6fd9d6219": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zażądano przerwania wątku YHcode",
+        "declined": "Odmówiono przerwania wątku YHcode",
+        "failed": "Nie udało się przerwać wątku YHcode",
+        "inProgress": "Przerywanie wątku YHcode",
+        "other": "Przerywanie wątku YHcode",
+        "stopped": "Zatrzymano przerywanie wątku YHcode"
       }
     ]
   ],
@@ -10207,6 +10465,20 @@
       }
     ]
   ],
+  "780101188468451a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano metadane wątku YHcode",
+        "declined": "Odmówiono zaktualizowania metadanych wątku YHcode",
+        "failed": "Nie udało się zaktualizować metadanych wątku YHcode",
+        "inProgress": "Aktualizowanie metadanych wątku YHcode",
+        "other": "Aktualizowanie metadanych wątku YHcode",
+        "stopped": "Zatrzymano aktualizowanie metadanych wątku YHcode"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -10676,7 +10948,15 @@
   "b6696b946a92478c": [["name"], " (konfiguracja, przy dokończeniu)"],
   "28876a1af0f91aaf": [["name"], " (konfiguracja)"],
   "88cabe9d3d76aa3c": [["name"], " (przy dokończeniu)"],
+  "6f196e8f92c69523": [
+    "Ten prompt ma więcej niż ",
+    ["maxLength"],
+    " znaków, więc YHcode go nie otworzyło."
+  ],
+  "4c457612e13737bc": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. YHcode go nie otworzyło.",
+  "96b21f8050dde3fb": "Ten link wskazuje pull request, którego YHcode nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
+  "39e1cf4ffe46b437": "Ten link wskazuje repozytorium, którego YHcode nie może odczytać.",
   "f6dd82054d2c8b75": [
     "Po zatrzymaniu ",
     ["environment"],
@@ -10725,8 +11005,15 @@
   "40c8e225eed10ca7": "Zaktualizuj zaplanowane zadanie",
   "0e50139ae52e8574": "Usuń zaplanowane zadanie",
   "426e688beafeafb5": "Poproś o sekret",
+  "7c0f246628ba7375": "Utwórz wątki YHcode",
+  "6f5bf6dd31ec103b": "Uruchom wątek YHcode",
+  "c7dcaf9443cd0c6a": "Wyświetl listę wątków YHcode",
+  "c90d9f638454436a": "Przeczytaj wątek YHcode",
+  "51cb1cc41a964832": "Wyślij do wątku YHcode",
+  "0b8d545c2d12f0ed": "Czekaj na wątek YHcode",
   "6c0f36e93d8e8707": "Zatrzymaj workflowa",
   "ad9eee7524568002": "Zaktualizuj oczekiwania w tle",
+  "87ea99c4bf24fa32": "Przerwij wątek YHcode",
   "c2df5bdda884d8bc": "Przekaż wątek do worktree gita",
   "d27ed5407327d529": "Pobierz status worktree wątku",
   "fc504215ae399b8d": "Pobierz status przeglądarki podglądu",
@@ -10773,6 +11060,7 @@
   "b8f026420851a65e": "Przeszukaj treść wątku",
   "5f92fd5ae0997594": "Przeczytaj transfery wątku",
   "51dba0dc3fafe4af": "Zorganizuj wątek",
+  "f050ba2722c26df8": "Zaktualizuj metadane wątku YHcode",
   "bfe15d7f26aa7012": "Wyświetl listę gałęzi obszaru roboczego",
   "509b376752a0aaac": "Wyświetl listę kart podglądu",
   "289a225a6b746ff3": "Zamknij kartę podglądu",
@@ -10917,6 +11205,7 @@
   "83f1507db48c66df": "resetuje się teraz",
   "39adbae8d6cc5a6e": ["za ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e109559ab8ad8cf9": "Współpracownicy",
   "816a5b426cba009e": "Archiwum",
   "16da8b4d8924a6a2": "Czat",
   "e16a5f04ad34bea6": "Edytuj zaplanowane zadanie",
@@ -11043,7 +11332,6 @@
   "8d312dd412580772": "Połącz się ponownie z tym środowiskiem i spróbuj ponownie.",
   "5cc512fd5cc02f57": "Lokalny plik jest niedostępny.",
   "42c2b330d1501e1d": "Załącznik jest niedostępny.",
-  "155b5572ac312150": "Nie udało się udostępnić pliku",
   "6c987c36a20ce867": "Spróbuj ponownie.",
   "fd9d2ae3840573a0": "Zapisywanie i udostępnianie plików jest niedostępne na tym urządzeniu.",
   "5190febb53736f24": "Nie udało się otworzyć arkusza udostępniania. Spróbuj ponownie.",
@@ -11120,6 +11408,7 @@
   "0ace4a65809cf492": "Skopiuj odwołanie do modelu",
   "9b718218125680d9": "Udostępnij odwołanie do modelu",
   "a4551afb9f8ca5db": "Cytuj",
+  "a64fc1719e73c34e": "Czytaj od tego miejsca",
   "121f65863c7ba81c": "Skopiuj",
   "7e1af7e45a4afe12": "Skopiuj kod",
   "d10c9348f818220f": "Nie udało się wczytać renderera diagramów.",
@@ -11159,15 +11448,10 @@
   ],
   "aa738d5fa6a52e05": "To połączenie nie może zmieniać załączników.",
   "887ada5ce3e05577": "Usuń załączniki z kompozytora przed edytowaniem tej wiadomości.",
-  "47405be6479f2642": "Wątek",
   "3326a14ee3ac5341": "Dodaj do czatu",
-  "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
-  "a8d56811af708de0": "Skopiuj ścieżkę względną",
   "e3c66e03f487e479": "Skopiuj URL",
-  "dc739255cb39d311": "Otwórz w przeglądarce plików",
   "bfea4e1c08096661": "Zapisywanie filmu…",
   "185e40f146327a75": "Zapisywanie obrazu…",
-  "4a9289e77a1b2b26": "Otwieranie arkusza udostępniania…",
   "e08b80d1dd34d864": "Nie udało się wczytać refów.",
   "ee22957b5fbb641a": "To połączenie nie może przeszukiwać plików hosta.",
   "7ecfc36e54bf413d": "Ta wiadomość już się zaczęła. Twoja edycja wróciła do kompozytora.",
@@ -11683,6 +11967,7 @@
   "25ea9413fd563724": "Nie udało się sparować ze środowiskiem.",
   "ba2b444c4aebc6ec": "To połączenie nie może zaktualizować gałęzi wątku.",
   "9ca21d8f7622f31a": "Załączniki nie są gotowe",
+  "42e35a6d1296e101": "Za dużo załączników",
   "e8e508394f9ae7ab": "Poczekaj, aż wysyłki się zakończą, albo ponów nieudane wysyłki.",
   "7f900c33fec31cf9": [
     [
@@ -11723,7 +12008,6 @@
   "ee73f305272c8fa9": "Nie udało się zapisać wiadomości w kolejce",
   "023ea5007bca3f66": "Przed zapisaniem poczekaj na zakończenie zmian w wersji roboczej.",
   "452f59906fb9d03b": "Dodaj wiadomość",
-  "42e35a6d1296e101": "Za dużo załączników",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
   "d73ffe0a484114e2": [
     "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń ",
@@ -11822,6 +12106,9 @@
     }
   },
   "bb42e5259b4a0da4": "Pomaga zespołowi T3 Code naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O T3 Code > Diagnostyka.",
+  "53d86c6c1d6bd54c": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
+  "ed5a32eddd489a9d": "Oczekiwanie na połączenie komputera",
+  "60886391b6fa0380": "Klucz tego żądania się nie zgadza. Odrzuć je.",
   "303f9e0e53a6ce33": ["Akcje dla ", ["environment"]],
   "380ac33a4ff9f22e": "Wczytywanie środowisk",
   "5db99c0d6e154509": "Połączenia na tym urządzeniu są zarządzane w Ustawieniach.",
@@ -11851,9 +12138,102 @@
   "df5bf028621064e9": "URL Relay nie jest skonfigurowany.",
   "73aa965230811f18": "Nie udało się wczytać identyfikatora urządzenia mobilnego.",
   "aecb67f22b3e24ad": ["Nie udało się wczytać identyfikatora urządzenia mobilnego: ", ["detail"]],
+  "94943e6de779f985": "Nie udało się sforkować wątku",
+  "16a9b51599028133": "Sforkuj",
+  "5adb14a7b8a2fdfd": "Udostępniony ci do odczytu",
+  "a73b11a55b28458d": "Sforkuj go, aby kontynuować we własnym wątku.",
+  "6722b2a5b7175510": "Poproś właściciela o szerszy dostęp, aby wysyłać wiadomości.",
+  "5f142e7c32e0826e": "Udostępnianie",
+  "7490f10b5ce6c3d2": "Osoby, którym udostępniasz pojedyncze wątki",
+  "dfcaa7a8efd41b6e": "Ty",
+  "a5a8e501ad54b35d": [["name"], " przez agenta"],
+  "708020eb65cd748b": ["edytowane przez: ", ["name"]],
+  "c1b701be558a1c60": "właściciel",
+  "f6b0063d67277658": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["jeszcze ", ["count"], " osoby"],
+        "many": ["jeszcze ", ["count"], " osób"],
+        "one": ["jeszcze ", ["count"], " osoba"],
+        "other": ["jeszcze ", ["count"], " osoby"]
+      }
+    ]
+  ],
+  "54d0c099d80ac898": "Nie udało się utworzyć linku parowania",
+  "9cadf972da80c2d7": ["Unieważnić ", ["name"], "?"],
+  "20250d0e7af62c46": "Zostaną od razu wylogowani, stracą dostęp do każdego udostępnionego im wątku, a ich niewykorzystane linki przestaną działać.",
+  "c3634a39f8c033a6": "Unieważnij",
+  "9f40e8d6fcc52617": "Nie udało się cofnąć dostępu współpracownika",
+  "f0f7bb876bb9797b": "Twoje imię w udostępnionych wątkach",
+  "2f9e75f0dec313ef": "Współpracownicy widzą je obok twoich wiadomości. Puste pole oznacza nazwę tego komputera.",
+  "f6edcb17e2af24fe": "Twoje imię",
+  "c4b6288fd8e100ca": "Twoje inicjały",
+  "dccedc8ceff1d6ca": "Inicjały",
+  "0453cfe8fef26bcb": "Poziomy udostępniania",
+  "aa682d8c1e05da67": "Poziomy, które oferuje Udostępnij. Poziom przypisany już do udostępnienia nadal się tam wyświetla.",
+  "46cec08fc67fa384": "Dodaj współpracownika",
+  "ce98bac5837c9151": ["Do: ", ["mode"]],
+  "1cc5cde41a380c13": ["Zalogowani: ", ["count"]],
+  "eca2c13c50904079": "Edytuj",
+  "327d060c2cf9c51c": "Link parowania",
+  "fa0cf253281db034": "Link parowania tylko do odczytu",
+  "a648ff3ea5ccb1f3": "Nie udało się skopiować",
+  "fc276e57fc0e5c99": "Nie udało się udostępnić linku",
+  "3e1fb0fa426dd629": "Skopiuj go zamiast tego.",
+  "dffcdfb797dc8a95": ["Opcje ", ["name"]],
+  "5855aecb8212c2bb": "Kod parowania tylko do odczytu. Wpisuje się go razem z adresem tego komputera. Działa raz.",
+  "b49db92245f7316e": "Kod parowania. Wpisuje się go razem z adresem tego komputera. Działa raz.",
+  "fa6e4219ac948007": ["Link parowania tylko do odczytu dla: ", ["name"], ". Działa raz."],
+  "7f7603af70066100": ["Link parowania dla: ", ["name"], ". Działa raz."],
+  "f6d06308dde2a062": "Kopiuj",
+  "1566d9801127dba7": "Udostępnij",
+  "d456e15cdef65f34": "Nie udało się zapisać współpracownika.",
+  "68f3fe097aa6565d": "Domyślny dostęp",
+  "05450ef41286d54b": "Najwyższe uprawnienie agenta",
+  "cc84de5aae856d4e": "Bez limitu",
+  "338ebbdd22d6d1a0": "Włącz „Udostępnianie współpracownikom” dla tego środowiska w Ustawienia > Labs.",
+  "50c8c3fc4b4e2d40": "Tylko Tylko odczyt jest granicą bezpieczeństwa",
+  "20213954e49c6e9a": "Współpracownik z poziomem Tylko odczyt może oglądać udostępnione wątki i nic nie uruchamia się na tym komputerze. Odczyt i fork oraz każdy wyższy poziom pozwalają mu uruchamiać tu agentów jako twój użytkownik. Te poziomy to zabezpieczenia dla zaufanych członków zespołu, nie ochrona przed kimś działającym w złej wierze.",
+  "061c4e9fcf8ddf82": "Nie ma jeszcze współpracowników. Dodaj kogoś, a potem wyślij mu link parowania.",
+  "8c3a97b66b6ffdfe": "Współpracownicy widzą tylko wątki, które im udostępnisz. Każde udostępnienie ma własny poziom; ten jest domyślny w Udostępnij.",
+  "e8f11a89701b4709": "Domyślny dostęp",
+  "892fcbfd977e796d": "Najwyższe uprawnienie agenta",
+  "2065d35f24c2aebd": "Jeszcze nie udostępniono",
+  "8c868dfa7a003d1f": "Pożyczony wątek",
+  "ae589d6338e686a9": "Udostępniony wątek",
+  "9bc2939cc84a0cc7": "Osoby w tym wątku",
+  "9bfb06fb47f757bb": ["i ", ["count"], " więcej"],
+  "a320bf5ed242b277": [["summary"], ". Pokaż osoby."],
+  "064d6a512e925a91": "Udostępnij",
+  "075bc10efc07b5a7": "Udostępnij współpracownikom",
+  "1e5d1fd552ca6231": "Nie udało się udostępnić wątku.",
+  "a2c51b539ee428c8": "Osoby z dostępem",
+  "198a510d75de350e": ["Dostęp dla: ", ["name"]],
+  "6ece53f5a6187ec8": "Usuń",
+  "f1c033f86f78c4db": "Nie udało się odebrać dostępu.",
+  "b39dc31b9e2cc92e": "Nie udało się zmienić dostępu.",
+  "990f3b7494d8bf58": "Już nie jest współpracownikiem",
+  "193bbcd2d30f1987": "Dodaj kogoś",
+  "126c5907e392ba4e": ["Udostępnij: ", ["name"]],
+  "4a90d49cf72c1705": "Udostępnij",
+  "fcde04e6e8bf5b9d": "Widzą ten wątek i jego podagentów, nigdy twoich innych wątków. Tylko odczyt niczego nie uruchamia na tym komputerze.",
+  "f12d292cd35fbe7b": "Od poziomu Odczyt i fork wzwyż mogą uruchamiać tu agentów jako twój użytkownik. Udostępniaj te poziomy tylko zaufanym członkom zespołu: to zabezpieczenia pracy, nie ochrona przed kimś działającym w złej wierze.",
+  "175c54307aafa873": "Najpierw dodaj współpracowników w Ustawieniach, w sekcji Współpracownicy swojego środowiska.",
+  "4d66afe78d603041": "Nie udało się zmienić rodzaju wątku",
+  "dd0bb387d3696c34": ["Opuścić „", ["title"], "”?"],
+  "4f76bd42ca0876d2": "Zniknie z Twoich wątków, dopóki ktoś znów Ci go nie udostępni.",
+  "e10337ed8d041b75": "Opuść wątek",
+  "c065319e56bb4a85": "Nie udało się opuścić wątku",
+  "64423a9266da2752": "Udostępnij…",
+  "110cf65cf6c909ca": "Przenieś do współpracy",
+  "f25a8bb5a7d08170": "Przełącz na pożyczony",
   "4bd35765a78a3771": ["Zarządzaj ", ["environment"]],
   "35d3aee0a3844ea9": ["Usuń ", ["environment"], " z tego urządzenia"],
   "6e83fbbb615c4c51": "Przytrzymaj długo, aby usunąć z tego urządzenia",
+  "5ad6230195833b32": ["Odepnij ", ["environment"]],
+  "d386d27d93fd803a": ["Przypnij ", ["environment"]],
   "607d719bf7cd6933": ["Włącz ", ["environment"]],
   "a35685d9ad9de747": "Wczytywanie połączonych środowisk chmurowych.",
   "91ca3ba7b2f9d6b6": "Brak dodatkowych połączonych środowisk chmurowych.",
@@ -11877,6 +12257,9 @@
   "5aecefdf7630f733": "Dotknij, aby zeskanować",
   "230a7de3117292db": "Albo skorzystaj z zarządzanego Relay",
   "5883004554464d02": "Zamknij środowiska",
+  "3f48a92617b7e6ce": "Przypięte",
+  "f505b62311ba6476": "Pozostałe środowiska",
+  "0b85e906f5622cd5": ["Twój dostęp do ", ["environment"], " się zakończył"],
   "83a931e05f64c696": ["Połącz kilka maszyn z ", ["environment"], "…"],
   "613383a88d730855": "Połącz kilka środowisk",
   "9a39c49efb0558f8": [
@@ -12090,6 +12473,10 @@
   "f046283284b14165": "Otwiera ustawienia środowiska",
   "c690eb4cecfe1ee0": "Pokazuj wątki z każdego środowiska",
   "95777969dc4e701b": "Pokazuj wątki z każdego projektu",
+  "c411174ec107ea60": "Pożyczone",
+  "ec7e77f3a271d158": ["Pokaż pożyczone (", ["count"], ")"],
+  "fd847c9b3e3fcf41": "Ukryj pożyczone",
+  "ffb271b18399280f": "Wątki rozpoczęte przez współpracowników z Twoich",
   "c9490daa2b447b64": "Odrzucić szkic?",
   "002002033d8524aa": ["“", ["title"], "” zostanie usunięty."],
   "1abf6226cbbaa6cb": "Odrzuć",
@@ -12165,7 +12552,6 @@
   "f5e7433b460e2114": "Projekt nie został dodany",
   "3b89afbe41e33667": "Ścieżka folderu",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
-  "a648ff3ea5ccb1f3": "Nie udało się skopiować",
   "3446540566683f55": "Wspomnij użytkownika",
   "1e69f6a7c7aabdb9": "Szukanie użytkowników...",
   "ed3ad83cd5f9a146": "Nie udało się przeszukać użytkowników na hoście",
@@ -12655,6 +13041,20 @@
   "f8b4193df470d2e8": "Nie udało się zaktualizować obejrzanych plików.",
   "67f3bf55b1e3c2b9": "Nie udało się przywrócić szkiców przeglądu. Otwórz ponownie ten ekran, aby spróbować ponownie.",
   "c0b63ef11f7acaf9": ["Zapytaj o #", ["number"]],
+  "96596a9c1cf43dcc": "Nie udało się przeczytać na głos",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Czytaj na głos",
+  "968670dbddfefcad": "Przygotowywanie mowy",
+  "945aec5c9eb93728": "Wstrzymaj czytanie",
+  "a5f0bcfda41e0b8c": "Wznów czytanie",
+  "ee5965c6551e270b": "Przejdź do bieżącego miejsca",
+  "da71f3e542e592d1": "Przygotowywanie do czytania",
+  "93efe2d31392f93f": "Wstrzymano",
+  "1651b2b4470b3502": "Czytanie na głos",
+  "49c5e715b09877f2": ["Szybkość odtwarzania: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Szybkość odtwarzania",
+  "88e63f144acff25e": "Zatrzymaj czytanie",
+  "912fdb97fe4427d7": "Anuluj generowanie mowy",
   "875071cd22e01c61": "Nie udało się wkleić obrazu",
   "3b7c21201052446a": "Dodaj komentarz",
   "360ead52d7163dcc": "Dodaj obraz",
@@ -12710,6 +13110,17 @@
   "3d4be11b053efa4a": ["Trasa ", ["position"], " z ", ["count"]],
   "ebecc712208e02ad": [["address"], " · znaleziono automatycznie"],
   "369d06ab8037283f": "Dotyczy trasy oznaczonej W użyciu. Inne trasy mogą mieć inne uprawnienia i nie zostały sprawdzone.",
+  "09b131a81b2a523b": "Nie udało się rozpocząć logowania przez OpenRouter. Spróbuj ponownie.",
+  "02157f2744ed96c4": "OpenRouter nie zaakceptował tego logowania. Zaloguj się ponownie.",
+  "293d38ac52586556": "Nie udało się połączyć z OpenRouter. Spróbuj ponownie.",
+  "e395a22746810e5d": "To logowanie przez OpenRouter wygasło. Zaloguj się ponownie.",
+  "f4abbd30baa9742f": "OpenRouter nie zaakceptował tego kodu. Zaloguj się ponownie.",
+  "3b93e2367d454a12": "Kod z OpenRouter",
+  "f7fb3d2fbe739eec": "Zakończ",
+  "efe494823426a7f9": "Zaloguj się ponownie",
+  "fa06965dfd9ea0d0": "Zaloguj się przez OpenRouter",
+  "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
+  "394673f8222519ae": "lub wklej klucz API",
   "27466aeeff56956a": ["Zaktualizować ", ["environment"], "?"],
   "c3e3275eb18a9258": [
     "Instaluje ",
@@ -12724,6 +13135,91 @@
   "29ae57a173db626e": "Nowsza wersja nie jest jeszcze dostępna.",
   "4e75e24839ff0af8": ["Usuń ", ["name"], " z projektu"],
   "37e80263a4e725ab": "Usuń",
+  "e26f668651d90a25": "Nie udało się wczytać modeli mowy. Sprawdź połączenie ze środowiskiem i konfigurację serwera mowy.",
+  "d36051f565e7adbe": "Nie udało się pobrać modelu. Sprawdź połączenie środowiska i wolne miejsce na dysku.",
+  "0a75e07822f0a9dc": "Nie udało się zmienić modelu. Spróbuj ponownie.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " nie ma klucza API ",
+    ["company"],
+    ". Dodaj go w sekcji Klucz API mowy."
+  ],
+  "51193c00b6c7443c": "To środowisko",
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " nie ma klucza API ",
+    ["company"],
+    ". Poproś administratora tego środowiska o jego dodanie."
+  ],
+  "06b1ecea7b15828d": ["Czytać odpowiedzi na głos za pomocą ", ["name"], "?"],
+  "df21c22cb39ef294": [
+    "Odtwarzane odpowiedzi są wysyłane do ",
+    ["company"],
+    " przez ",
+    ["environment"],
+    ", które płaci za nie swoim kluczem API. Klucz jest współdzielony z dyktowaniem."
+  ],
+  "2c4482a559531ded": "Nie udało się usunąć klucza API.",
+  "086ef2384b10a2f5": "Dostawcy hostowani otrzymują tekst odpowiedzi przez wybrane środowisko, korzystają z rozliczeń API i współdzielą klucze z dyktowaniem. Model lokalny działa w tym środowisku. Odtwarzanie zatrzymuje się po opuszczeniu wątku.",
+  "261386581f512a13": "Dostawca mowy",
+  "38a217dd7e45602f": "Niedostępne środowisko",
+  "dae732e30148d98c": "Wyłączone",
+  "16686b85fec51704": "Głosy systemowe",
+  "1b2183fa95a0b204": [["provider"], " przez ", ["environment"]],
+  "53e6bb4bce806746": "niedostępne środowisko",
+  "b4ce3aedbbaf7da7": "Model",
+  "0bd010593ad7eac7": "Wybierz model",
+  "19e2a9ff13a49122": "Głos",
+  "3a00471c7a24c9ca": "Domyślny",
+  "b971c34c2a6001c1": "Szybkość",
+  "ba2f91d150210d07": "Odtwarzanie w tle",
+  "06159fe223ae0433": "Pomijaj bloki kodu",
+  "95be9183d2878d55": "Zatrzymaj podgląd",
+  "92d17671e6a4dff8": "Odtwórz podgląd",
+  "197f5cc19d1412e7": "To jest YHcode. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "8ed56457c94b3078": "Działa w wybranym środowisku, więc odpowiedzi są czytane bez opuszczania go.",
+  "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
+  "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
+  "693ea2b78c273b2a": "Zainstalowano",
+  "61a3d1ef248832b0": ["Pobierz ", ["name"]],
+  "71c234bec79ffadf": "Synchronizacja słów",
+  "3c7e71927fd34fac": "Dokładnie śledzi każde wypowiadane słowo i zaczyna czytać od wybranego słowa. Bez niego podświetlenie jest szacowane. Model jest przeznaczony wyłącznie do użytku niekomercyjnego.",
+  "6824eba4ad58e35a": "Anuluj pobieranie modelu synchronizacji słów",
+  "6914a3bab90407f8": "Usuń model synchronizacji słów",
+  "b505803356e13d70": "Pobierz model synchronizacji słów",
+  "c35628263e6e2ba7": "Klucz API mowy",
+  "c44bc64b55144f60": "Zostaw puste, aby nadal używać klucza zapisanego już dla dyktowania.",
+  "1aa522c85e766100": "Klucz API do czytania na głos",
+  "c15ce71d3ff93003": "Nie udało się zapisać klucza API.",
+  "0f1e41a02b11074e": "Usuń współdzielony klucz API",
+  "822380c2ff0a8309": ["Usunąć klucz ", ["company"], "?"],
+  "2f23198e53411826": [
+    "Wszyscy, którzy używają ",
+    ["company"],
+    " do dyktowania lub czytania na głos w ",
+    ["environment"],
+    ", stracą dostęp."
+  ],
+  "3676d2dcea905d5c": "W środowisku",
+  "b41f90384de12038": ["Chmura przez ", ["environment"]],
+  "5022f68899d7f68b": "Szukaj modeli mowy",
+  "191adbb054026bc0": "Głos do czytania na głos",
+  "95392c8b9041ca83": "Domyślny głos",
+  "97f5396b2104de65": "Szukaj głosów",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokaż wszystkie ", ["count"], " głosy"],
+        "many": ["Pokaż wszystkie ", ["count"], " głosów"],
+        "one": ["Pokaż ", ["count"], " głos"],
+        "other": ["Pokaż wszystkie ", ["count"], " głosu"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Żaden model mowy nie pasuje.",
+  "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "73c444d8a301d049": "Najpierw otwórz formularz zaplanowanego zadania.",
   "82d19e72f239570e": "Brak pasujących wątków",
@@ -12800,7 +13296,6 @@
   "99d18c196f32dd0e": ["Ukryj ", ["tab"]],
   "93e4cb5e21ff0d3c": ["Przenieś ", ["tab"], " wyżej"],
   "4f64e3b547e31a00": ["Przenieś ", ["tab"], " niżej"],
-  "2e6a07a7d9171845": ["Powiadomienia wymagają ", ["product"], " w tej wersji aplikacji."],
   "ef321515d35aa916": "Zainstaluj nowszą wersję aplikacji, aby włączyć powiadomienia",
   "a4003c18149ab034": "Powiadomienia agenta są niedostępne na tej platformie.",
   "5446e5374cd0f737": "Szukaj licencji open source",
@@ -12941,7 +13436,6 @@
   "c47dc3908b63dd1e": "Zawijaj do dwóch linii",
   "e829707b333ba513": ["Pokaż ", ["item"], " jako"],
   "7eb7d22f232d5a47": ["Ukryj: ", ["item"]],
-  "51193c00b6c7443c": "To środowisko",
   "8fad9df87dfc16db": "Szukaj modeli lub języków",
   "840f960ceb691cbb": "Zamknij modele transkrypcji",
   "0a70d902051d79b2": "Wyczyść wyszukiwanie modeli",
@@ -12969,6 +13463,8 @@
   "1c86fec6cd534e04": ["Przesuń ", ["item"], " dalej"],
   "7a9aecbb0df4bf6b": ["Przenieś ", ["item"], " do: ", ["line"]],
   "2c1b72057929c0eb": ["Usuń: ", ["item"]],
+  "82a4527547df986a": "Udostępnianie współpracownikom",
+  "13fc9c5b60f3de80": "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji Współpracownicy danego środowiska. Poziomy powyżej „Tylko odczyt” uruchamiają agentów jako Ty. Wyłączenie wylogowuje współpracowników; muszą sparować się ponownie.",
   "c8c52fccfab3ed12": "Dni bezczynności",
   "bd1801b4c1402c9f": "Domyślne automatyczne dokańczanie różni się",
   "a39859173ceced06": "Składaj wątki robocze i monitorujące do Sekcji roboczej. Wracają na górę listy, gdy Cię potrzebują. Gdy to jest włączone, aktywne wątki są uporządkowane według czasu i nie można ich przenosić.",
@@ -13147,10 +13643,22 @@
   "8ecb601325fea12b": ["Otwórz ", ["title"]],
   "d9209e3f3cade31a": ["Odśwież ", ["title"]],
   "12f0890f800baa7a": "Strona niedostępna",
+  "ca7384d32593651a": "Połączyć przez nieszyfrowane HTTP?",
+  "0976199d79c4e798": "Ten host używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Kod parowania i token powiązania zostaną przesłane otwartym tekstem.",
+  "f98a749e5ed26c6f": "Połącz bez szyfrowania",
+  "630d961c685107dc": "Połącz maszynę, której ta aplikacja nie zna, podając jej adres (http:// lub https://).",
   "481373fbd4042755": "Tylko sesja zarządzająca dostępem tutaj może na to odpowiedzieć.",
   "a5df4321e1820773": "Agenci w tym środowisku mogą wtedy uruchamiać wątki tam, wysyłać do nich wiadomości i czekać na wynik. Ta aplikacja pojawi się w sekcji Autoryzowani klienci w Udostępnianiu i dostępie tej maszyny, gdzie można odwołać ten dostęp.",
   "9cab5bd6475291cf": "Sprawdź ten adres",
   "03ce9bea5f88ddbd": "Ta aplikacja nie może potwierdzić, że to jedna z Twoich maszyn. Kod parowania, który wkleisz, zostanie tam wysłany.",
+  "8e566b84976f6697": [
+    "Ta aplikacja nie ma adresu dla ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " osiągalnego z innego komputera. Podaj jej adres (http:// lub https://)."
+  ],
   "b45e9badadee2740": [
     "To środowisko jest już połączone z ",
     {
@@ -13281,6 +13789,8 @@
   "292cccd1075abd6e": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
   "9c1ae7fa9c9b2d0d": "Wcześniejsze kroki nie są wyświetlane.",
   "19074843c7d134dc": "Brak transkrypcji.",
+  "3b4b7b3a42fdd919": ["Odepnij ", ["title"]],
+  "d026e4c5624bd14c": ["Przypnij ", ["title"]],
   "49c9b8a07b7e7cf2": ["Ukryj szczegóły połączenia dla ", ["title"]],
   "c13537d20c3ff6a9": ["Pokaż szczegóły połączenia dla ", ["title"]],
   "dd4665158847ac53": "Wyczyść wyszukiwanie gałęzi",
@@ -13529,7 +14039,6 @@
   "5280dada1f877583": "Udostępnij odpowiedź",
   "da64789fe051c23a": "Plik",
   "bd1803359fc85c16": "Nie udało się otworzyć załącznika.",
-  "61a3d1ef248832b0": ["Pobierz ", ["name"]],
   "3b3e92c2b7d50036": "Użyj szablonu",
   "e67d305ddecc3b56": ["Użyj szablonu ", ["name"]],
   "de47f523169f904e": "Wybierz źródło cytatu",
@@ -13541,7 +14050,6 @@
   "ea335a9d9bd63e36": ["Automatyzacja: ", ["summary"]],
   "1594d4e86e1d316e": "Dotknij dwukrotnie, aby ukryć prompt.",
   "11758500a6495dbb": "Dotknij dwukrotnie, aby pokazać prompt.",
-  "bb39394924cd6ba0": "Nie udało się załadować pracy. Dotknij, aby ponowić.",
   "30bc625b0f991ee2": [["label"], " (niedostępne)"],
   "513d92d3dc60aff7": "Kontekst niedostępny",
   "1ce4bd0145cb2a26": "Otwórz kontekst",
@@ -13560,8 +14068,6 @@
   "e4cc0c9d2dab4b7a": "Ten projekt nie ma jeszcze zapisanych skryptów",
   "ff14af278ec777a8": ["Odrzuć wiadomość od ", ["guestName"]],
   "8f08cbfce09b2162": ["Wyślij wiadomość od ", ["guestName"]],
-  "fc276e57fc0e5c99": "Nie udało się udostępnić linku",
-  "3e1fb0fa426dd629": "Skopiuj go zamiast tego.",
   "c0a91279ab9b7a3e": "Wyślij go jednej osobie. Działa raz i wygasa po 24 godzinach.",
   "356ec2ce33231586": "Gość widzi wątek tak jak Ty, łącznie z wyjściem poleceń i rozumowaniem agenta. Każda wiadomość, którą wyśle, czeka na Ciebie.",
   "11bb30071c8d00e4": "Link działa raz i wygasa po 24 godzinach.",
@@ -13590,17 +14096,16 @@
   "62180f6d3648fd2f": "Brak wiadomości czekających w tej kolejce.",
   "d506b798402041ab": "Wyślij teraz",
   "93588122692ad0be": "Otwieranie wątku…",
-  "9950fe1527269349": "Nie dodano środowiska",
-  "1ff116090cdf42cb": "Dodaj je, aby otworzyć ten wątek.",
   "8f8642c009bcb299": [["environment"], " jest wyłączone"],
-  "59663bc2895bd020": "Nie znaleziono wątku",
   "25d88defe97b83fd": "Włącz je, aby otworzyć ten wątek.",
-  "c7e754bdace59255": ["Mógł zostać usunięty albo nie ma go na ", ["environment"], "."],
   "3736b4f57bef5d72": "Włącz",
   "867fcf71df86d4e0": ["Łączenie z ", ["environment"]],
   "004a7c346792b455": ["Nie można połączyć się z ", ["environment"]],
   "b0ef7fe4b1bf4c1d": "Wątek otworzy się po nawiązaniu połączenia.",
   "4f612bf1873cfdc6": "Ponawianie…",
+  "9d34a23e813e610e": "Właściciel usunął cię lub wyłączył udostępnianie. Poproś go o nowy link parowania, aby wrócić.",
+  "ee144aabe217e3e3": "Ten wątek nie jest już Ci udostępniony",
+  "344ab4e4b96dd753": "Właściciel przestał go udostępniać. Wątki nadal Ci udostępnione są na Twojej liście.",
   "4e7c2a355bae7758": ["Subagent wątku ", ["title"]],
   "6dc6e15aee107fc5": ["Z ", ["origin"]],
   "41205c2f80ac7c09": "Nie udało się wznowić wątku",
@@ -13797,6 +14302,10 @@
   "09c38219cc596953": "Rozwija dokończone wątki.",
   "e7de49df44a55333": "Porzuć",
   "4eee0e126aaba815": "Odrzuć powiadomienie o obudzeniu",
+  "84efc629c189806a": [["project"], ", potrzebuje Ciebie"],
+  "0b27c2ea7684e0ce": [["project"], ", niepowodzenie"],
+  "14f5d6a341385b4b": [["project"], ", gotowe"],
+  "330909a8f9f827e3": [["project"], ", pracuje"],
   "2901319785f41e37": ["Porzuć ", ["title"]],
   "6ca37631ec036fbf": "Otwiera szkic w composerze nowego zadania. Przesuń w lewo, aby porzucić.",
   "2e185af8a72e4ed3": "Wyśle po ponownym połączeniu środowiska. Otwiera zadanie do edycji. Przesuń w lewo, aby usunąć.",
@@ -13833,7 +14342,6 @@
   "dcdf040dcbb09692": "Ponów przygotowanie obszaru roboczego",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Przytrzymaj, aby skopiować.",
-  "8657b4fbc05cc08e": "Zweryfikuj konto Google",
   "5bc8a1e94c73fec7": [["preview"], ", wywołanie narzędzia nie powiodło się"],
   "8c619cae0c6c6a08": [["preview"], ", zalogowano"],
   "366f45c9a43941f7": "Otwiera wątek tego agenta. Przytrzymaj, aby skopiować.",
@@ -14299,6 +14807,39 @@
   "0c6a492b49c4667c": ["Zarządzaj ", ["provider"]],
   "bd8c6798c25a4b73": ["Dostawcy kontroli wersji · ", ["environment"]],
   "c73b6841a79e2e6d": ["Proponuj ", ["provider"], " przy dodawaniu lub publikowaniu projektu"],
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projekt"],
+        "few": [["count"], " projekty"],
+        "many": [["count"], " projektów"],
+        "other": [["count"], " projektów"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wątek"],
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "other": [["count"], " wątków"]
+      }
+    ]
+  ],
+  "dd157ffd4f6faf21": [
+    "Zapisano ",
+    ["projects"],
+    " i ",
+    ["threads"],
+    " w ",
+    ["path"],
+    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
+  ],
   "7b43c9e41d7bb5eb": "Nazwa nowej gałęzi",
   "795d309da3ee9571": "Gałąź bazowa worktree",
   "f85f86d550f7586e": "Nazwa gałęzi worktree",
@@ -14394,546 +14935,5 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "206e7ded56e57bd0": "Zapisano w Zdjęciach",
-  "3ddbe29369a0f958": "Wideo jest za duże, aby udostępnić je jako plik",
-  "83eb023509d8d7e6": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je w Zdjęciach lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
-  "9c628cb3fde9da73": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je na urządzeniu lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
-  "c8e72948aaef7156": "Zapisano",
-  "d7607321ec3bd1a8": "Zapisz",
-  "f86e7e678621647e": "Nie udało się dodać komputera",
-  "8b883c038d6b98a6": "Nie udało się odrzucić komputera",
-  "c8b8bfa02ce2575d": "Komputery czekające na dołączenie",
-  "9a4c4e1a10272353": [
-    "Zgłoszone: ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Widziane z ", ["observed"]],
-  "ae12614ead202764": ["Żądanie ", ["time"]],
-  "7edc09b5a4d33940": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
-  "e302302d2510a1fc": "Oczekiwanie na połączenie komputera",
-  "b62ac288a6997417": "Klucz tego żądania się nie zgadza. Odrzuć je.",
-  "f574e91662aef3a8": "Odrzuć",
-  "01a419e11bbdf6df": "Dodaj komputer",
-  "60b223a4ed49fb07": "Klucz tego komputera się zmienił. Odśwież i ponownie porównaj kod.",
-  "93cd1976850fed52": ["Relay odrzucił żądanie komputera (", ["reason"], ")."],
-  "2bd26446508bc312": "To żądanie komputera już nie istnieje.",
-  "c68e969fff89a16e": "To żądanie komputera zostało już obsłużone.",
-  "6fc38d4f0413a5d5": "Na ten adres czeka zbyt wiele komputerów.",
-  "ee5ae0984a30bebf": "Przekroczono czas wczytywania żądań komputerów.",
-  "d9496b9763a7f3b3": "Przekroczono czas dodawania komputera.",
-  "54466884913fc9fd": "Przekroczono czas odrzucania komputera.",
-  "3fee85a44fb6e14e": "Nie udało się wczytać żądań komputerów.",
-  "56aab9a5adf8bd92": "Nie udało się wczytać żądań komputerów:",
-  "64d07c90396d11ae": "Nie udało się dodać komputera.",
-  "d94081fe7365f85b": "Nie udało się dodać komputera:",
-  "a91876ba6f77c9da": "Nie udało się odrzucić komputera.",
-  "9d4f6d521e23b390": "Nie udało się odrzucić komputera:",
-  "92ec6fee3f2afee1": "Zaloguj się do T3 Connect, zanim dodasz lub odrzucisz komputer.",
-  "53d86c6c1d6bd54c": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
-  "ed5a32eddd489a9d": "Oczekiwanie na połączenie komputera",
-  "60886391b6fa0380": "Klucz tego żądania się nie zgadza. Odrzuć je.",
-  "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
-  "ccc1e5c173b087a2": "Nieciekawy panel boczny (grupowanie po projekcie)",
-  "d8869422c5aa73ba": "nieciekawy panel boczny",
-  "389e6062b31e2e28": "grupowanie po projekcie",
-  "d9de4536f5f3e2f0": "foldery projektów",
-  "84efc629c189806a": [["project"], ", potrzebuje Ciebie"],
-  "0b27c2ea7684e0ce": [["project"], ", niepowodzenie"],
-  "14f5d6a341385b4b": [["project"], ", gotowe"],
-  "330909a8f9f827e3": [["project"], ", pracuje"],
-  "ef49c6f22f633457": "Przypięte",
-  "aeb972e11dbabcdc": "Pozostałe środowiska",
-  "58781dc210c29b9b": "Przypnij",
-  "7e5ae6b7615b70f6": "Przypięte środowiska są pierwsze w selektorach środowisk.",
-  "5ad6230195833b32": ["Odepnij ", ["environment"]],
-  "d386d27d93fd803a": ["Przypnij ", ["environment"]],
-  "3f48a92617b7e6ce": "Przypięte",
-  "f505b62311ba6476": "Pozostałe środowiska",
-  "3b4b7b3a42fdd919": ["Odepnij ", ["title"]],
-  "d026e4c5624bd14c": ["Przypnij ", ["title"]],
-  "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
-  "15dd6ee655517763": "Nie udało się wznowić mowy.",
-  "a64fc1719e73c34e": "Czytaj od tego miejsca",
-  "96596a9c1cf43dcc": "Nie udało się przeczytać na głos",
-  "728880184d08afe6": [["speed"], "×"],
-  "e8390228d598643b": "Czytaj na głos",
-  "968670dbddfefcad": "Przygotowywanie mowy",
-  "945aec5c9eb93728": "Wstrzymaj czytanie",
-  "a5f0bcfda41e0b8c": "Wznów czytanie",
-  "ee5965c6551e270b": "Przejdź do bieżącego miejsca",
-  "da71f3e542e592d1": "Przygotowywanie do czytania",
-  "93efe2d31392f93f": "Wstrzymano",
-  "1651b2b4470b3502": "Czytanie na głos",
-  "49c5e715b09877f2": ["Szybkość odtwarzania: ", ["speed"], "×"],
-  "60170ec8d73e9796": "Szybkość odtwarzania",
-  "88e63f144acff25e": "Zatrzymaj czytanie",
-  "912fdb97fe4427d7": "Anuluj generowanie mowy",
-  "09b131a81b2a523b": "Nie udało się rozpocząć logowania przez OpenRouter. Spróbuj ponownie.",
-  "02157f2744ed96c4": "OpenRouter nie zaakceptował tego logowania. Zaloguj się ponownie.",
-  "293d38ac52586556": "Nie udało się połączyć z OpenRouter. Spróbuj ponownie.",
-  "e395a22746810e5d": "To logowanie przez OpenRouter wygasło. Zaloguj się ponownie.",
-  "f4abbd30baa9742f": "OpenRouter nie zaakceptował tego kodu. Zaloguj się ponownie.",
-  "3b93e2367d454a12": "Kod z OpenRouter",
-  "f7fb3d2fbe739eec": "Zakończ",
-  "efe494823426a7f9": "Zaloguj się ponownie",
-  "fa06965dfd9ea0d0": "Zaloguj się przez OpenRouter",
-  "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
-  "394673f8222519ae": "lub wklej klucz API",
-  "e26f668651d90a25": "Nie udało się wczytać modeli mowy. Sprawdź połączenie ze środowiskiem i konfigurację serwera mowy.",
-  "d36051f565e7adbe": "Nie udało się pobrać modelu. Sprawdź połączenie środowiska i wolne miejsce na dysku.",
-  "0a75e07822f0a9dc": "Nie udało się zmienić modelu. Spróbuj ponownie.",
-  "60558c23fb38674e": [
-    ["environment"],
-    " nie ma klucza API ",
-    ["company"],
-    ". Dodaj go w sekcji Klucz API mowy."
-  ],
-  "8bdac2b9db9ce1c8": [
-    ["environment"],
-    " nie ma klucza API ",
-    ["company"],
-    ". Poproś administratora tego środowiska o jego dodanie."
-  ],
-  "06b1ecea7b15828d": ["Czytać odpowiedzi na głos za pomocą ", ["name"], "?"],
-  "df21c22cb39ef294": [
-    "Odtwarzane odpowiedzi są wysyłane do ",
-    ["company"],
-    " przez ",
-    ["environment"],
-    ", które płaci za nie swoim kluczem API. Klucz jest współdzielony z dyktowaniem."
-  ],
-  "2c4482a559531ded": "Nie udało się usunąć klucza API.",
-  "086ef2384b10a2f5": "Dostawcy hostowani otrzymują tekst odpowiedzi przez wybrane środowisko, korzystają z rozliczeń API i współdzielą klucze z dyktowaniem. Model lokalny działa w tym środowisku. Odtwarzanie zatrzymuje się po opuszczeniu wątku.",
-  "261386581f512a13": "Dostawca mowy",
-  "38a217dd7e45602f": "Niedostępne środowisko",
-  "dae732e30148d98c": "Wyłączone",
-  "16686b85fec51704": "Głosy systemowe",
-  "1b2183fa95a0b204": [["provider"], " przez ", ["environment"]],
-  "53e6bb4bce806746": "niedostępne środowisko",
-  "b4ce3aedbbaf7da7": "Model",
-  "0bd010593ad7eac7": "Wybierz model",
-  "19e2a9ff13a49122": "Głos",
-  "3a00471c7a24c9ca": "Domyślny",
-  "b971c34c2a6001c1": "Szybkość",
-  "ba2f91d150210d07": "Odtwarzanie w tle",
-  "06159fe223ae0433": "Pomijaj bloki kodu",
-  "95be9183d2878d55": "Zatrzymaj podgląd",
-  "92d17671e6a4dff8": "Odtwórz podgląd",
-  "184c28e16922152d": "To jest T3 Code. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
-  "8ed56457c94b3078": "Działa w wybranym środowisku, więc odpowiedzi są czytane bez opuszczania go.",
-  "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
-  "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
-  "693ea2b78c273b2a": "Zainstalowano",
-  "71c234bec79ffadf": "Synchronizacja słów",
-  "3c7e71927fd34fac": "Dokładnie śledzi każde wypowiadane słowo i zaczyna czytać od wybranego słowa. Bez niego podświetlenie jest szacowane. Model jest przeznaczony wyłącznie do użytku niekomercyjnego.",
-  "6824eba4ad58e35a": "Anuluj pobieranie modelu synchronizacji słów",
-  "6914a3bab90407f8": "Usuń model synchronizacji słów",
-  "b505803356e13d70": "Pobierz model synchronizacji słów",
-  "c35628263e6e2ba7": "Klucz API mowy",
-  "c44bc64b55144f60": "Zostaw puste, aby nadal używać klucza zapisanego już dla dyktowania.",
-  "1aa522c85e766100": "Klucz API do czytania na głos",
-  "c15ce71d3ff93003": "Nie udało się zapisać klucza API.",
-  "0f1e41a02b11074e": "Usuń współdzielony klucz API",
-  "822380c2ff0a8309": ["Usunąć klucz ", ["company"], "?"],
-  "2f23198e53411826": [
-    "Wszyscy, którzy używają ",
-    ["company"],
-    " do dyktowania lub czytania na głos w ",
-    ["environment"],
-    ", stracą dostęp."
-  ],
-  "3676d2dcea905d5c": "W środowisku",
-  "b41f90384de12038": ["Chmura przez ", ["environment"]],
-  "5022f68899d7f68b": "Szukaj modeli mowy",
-  "191adbb054026bc0": "Głos do czytania na głos",
-  "95392c8b9041ca83": "Domyślny głos",
-  "97f5396b2104de65": "Szukaj głosów",
-  "419f24b0e03a8fc0": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Pokaż wszystkie ", ["count"], " głosy"],
-        "many": ["Pokaż wszystkie ", ["count"], " głosów"],
-        "one": ["Pokaż ", ["count"], " głos"],
-        "other": ["Pokaż wszystkie ", ["count"], " głosu"]
-      }
-    ]
-  ],
-  "172bd168010e1783": "Żaden model mowy nie pasuje.",
-  "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
-  "03f880347633e6f0": "Zapisz oczyszczoną migawkę T3 Code oraz RESTORE_TO_T3CODE.txt",
-  "0453cfe8fef26bcb": "Poziomy udostępniania",
-  "05450ef41286d54b": "Najwyższe uprawnienie agenta",
-  "061c4e9fcf8ddf82": "Nie ma jeszcze współpracowników. Dodaj kogoś, a potem wyślij mu link parowania.",
-  "064d6a512e925a91": "Udostępnij",
-  "075bc10efc07b5a7": "Udostępnij współpracownikom",
-  "0976199d79c4e798": "Ten host używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Kod parowania i token powiązania zostaną przesłane otwartym tekstem.",
-  "097c082484566ac9": [["host"], " uruchamia starszy YHcode"],
-  "0af77ef88b402e86": ["YHcode na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
-  "0b85e906f5622cd5": ["Twój dostęp do ", ["environment"], " się zakończył"],
-  "0b8d545c2d12f0ed": "Czekaj na wątek YHcode",
-  "0c6351625399f2eb": "Twój dostęp do tego środowiska się zakończył.",
-  "0e47c8c86871a0c5": "Połącz to urządzenie z internetem. YHcode połączy się ponownie sam.",
-  "110cf65cf6c909ca": "Przenieś do współpracy",
-  "126b64d2c3acdbfa": "Ten host nie mógł utworzyć linku dla tego współpracownika. Zaktualizuj go i spróbuj ponownie.",
-  "126c5907e392ba4e": ["Udostępnij: ", ["name"]],
-  "136b56df5c3427cc": ["YHcode na ", ["host"], " nie odpowiedział"],
-  "13fc2481fcd9fffb": "Tylko odczyt",
-  "13fc9c5b60f3de80": "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji Współpracownicy danego środowiska. Poziomy powyżej „Tylko odczyt” uruchamiają agentów jako Ty. Wyłączenie wylogowuje współpracowników; muszą sparować się ponownie.",
-  "15524724d4773d3b": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę albo wyjdź i otwórz ponownie YHcode.",
-  "1566d9801127dba7": "Udostępnij",
-  "15a1e0360c1f0905": ["YHcode na ", ["host"]],
-  "16a9b51599028133": "Sforkuj",
-  "175c54307aafa873": "Najpierw dodaj współpracowników w Ustawieniach, w sekcji Współpracownicy swojego środowiska.",
-  "193bbcd2d30f1987": "Dodaj kogoś",
-  "198a510d75de350e": ["Dostęp dla: ", ["name"]],
-  "1cc5cde41a380c13": ["Zalogowani: ", ["count"]],
-  "1e5d1fd552ca6231": "Nie udało się udostępnić wątku.",
-  "20213954e49c6e9a": "Współpracownik z poziomem Tylko odczyt może oglądać udostępnione wątki i nic nie uruchamia się na tym komputerze. Odczyt i fork oraz każdy wyższy poziom pozwalają mu uruchamiać tu agentów jako twój użytkownik. Te poziomy to zabezpieczenia dla zaufanych członków zespołu, nie ochrona przed kimś działającym w złej wierze.",
-  "20250d0e7af62c46": "Zostaną od razu wylogowani, stracą dostęp do każdego udostępnionego im wątku, a ich niewykorzystane linki przestaną działać.",
-  "2065d35f24c2aebd": "Jeszcze nie udostępniono",
-  "212ec43ef4d8fc15": [
-    "Ten klient wymaga nowszego serwera. Zaktualizuj YHcode na ",
-    ["host"],
-    ", aby się połączyć."
-  ],
-  "2347cad58f94eb56": "Wszystkie zarchiwizowane wątki zostają usunięte z YHcode. Sesje dostawców są zachowane.",
-  "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
-  "2a35521e83ff88a1": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Potwierdź, aby kontynuować przez nieszyfrowane HTTP, lub zaktualizuj serwer.",
-  "2a64af37bfd3ac2a": "Zrestartuj YHcode na tym urządzeniu.",
-  "2d9eaca33814f73d": "Tworzy oczyszczoną, zgodną z upstream migawkę T3 Code poza ~/.t3. Rozszerzenia schematu specyficzne dla YHcode, sesje uwierzytelniania, linki parowania, linki peer i sekrety są usuwane.",
-  "2e7904864cb7d053": "Przypięty TLS",
-  "2efc3a752cd1f1d3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " projekt"],
-        "few": [["count"], " projekty"],
-        "many": [["count"], " projektów"],
-        "other": [["count"], " projektów"]
-      }
-    ]
-  ],
-  "2f1e968b129b3266": ["YHcode na ", ["host"], " nie zaakceptował tego urządzenia"],
-  "2f7e62bb403f3ba0": "HTTPS",
-  "2f9e75f0dec313ef": "Współpracownicy widzą je obok twoich wiadomości. Puste pole oznacza nazwę tego komputera.",
-  "3187705f9d603ce2": "Pełny dostęp",
-  "327d060c2cf9c51c": "Link parowania",
-  "338ebbdd22d6d1a0": "Włącz „Udostępnianie współpracownikom” dla tego środowiska w Ustawienia > Labs.",
-  "344ab4e4b96dd753": "Właściciel przestał go udostępniać. Wątki nadal Ci udostępnione są na Twojej liście.",
-  "39e1cf4ffe46b437": "Ten link wskazuje repozytorium, którego YHcode nie może odczytać.",
-  "3b2261999af320ad": "Nie udało się przygotować sesji parowania z przypiętym TLS.",
-  "3c2fa5079bd5c39e": "Jeśli będzie dalej czekać, odśwież lub zrestartuj YHcode na tym urządzeniu.",
-  "41936b6e3644c435": "Był offline przez jakiś czas, więc jego tunel T3 Connect został usunięty. Uruchom YHcode na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć ponownie.",
-  "45f0aac81952f571": "Nie udało się wyeksportować dla T3 Code",
-  "46accd2082b3c27a": ["Upewnij się, że YHcode działa na ", ["host"], "."],
-  "46cec08fc67fa384": "Dodaj współpracownika",
-  "4a90d49cf72c1705": "Udostępnij",
-  "4a9cf5683aa3dad5": ["Otwórz lub zrestartuj YHcode na ", ["host"], "."],
-  "4c457612e13737bc": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. YHcode go nie otworzyło.",
-  "4d66afe78d603041": "Nie udało się zmienić rodzaju wątku",
-  "4da70e80d6af81cb": "Może w tym wątku wszystko, co ty.",
-  "4f76bd42ca0876d2": "Zniknie z Twoich wątków, dopóki ktoś znów Ci go nie udostępni.",
-  "50c8c3fc4b4e2d40": "Tylko Tylko odczyt jest granicą bezpieczeństwa",
-  "51cb1cc41a964832": "Wyślij do wątku YHcode",
-  "54d0c099d80ac898": "Nie udało się utworzyć linku parowania",
-  "5855aecb8212c2bb": "Kod parowania tylko do odczytu. Wpisuje się go razem z adresem tego komputera. Działa raz.",
-  "5adb14a7b8a2fdfd": "Udostępniony ci do odczytu",
-  "5f142e7c32e0826e": "Udostępnianie",
-  "630d961c685107dc": "Połącz maszynę, której ta aplikacja nie zna, podając jej adres (http:// lub https://).",
-  "6377bb19b5401afe": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Wysłano do wątku YHcode",
-        "declined": "Odmówiono wysłania do wątku YHcode",
-        "failed": "Nie udało się wysłać do wątku YHcode",
-        "inProgress": "Wysyłanie do wątku YHcode",
-        "other": "Wysyłanie do wątku YHcode",
-        "stopped": "Zatrzymano wysyłanie do wątku YHcode"
-      }
-    ]
-  ],
-  "64423a9266da2752": "Udostępnij…",
-  "6722b2a5b7175510": "Poproś właściciela o szerszy dostęp, aby wysyłać wiadomości.",
-  "6722b9ee16a4dc4a": ["YHcode na ", ["host"], " był zbyt zajęty, żeby odpowiedzieć."],
-  "67287dc43398c14f": "Nieszyfrowane HTTP",
-  "68f3fe097aa6565d": "Domyślny dostęp",
-  "6b47d4f427150993": "Może wysyłać wiadomości i sterować agentami, ale nie może kończyć, archiwizować ani usuwać.",
-  "6d74eb6c2c8956ee": "Przypięty TLS (PQC)",
-  "6ece53f5a6187ec8": "Usuń",
-  "6f196e8f92c69523": [
-    "Ten prompt ma więcej niż ",
-    ["maxLength"],
-    " znaków, więc YHcode go nie otworzyło."
-  ],
-  "6f5bf6dd31ec103b": "Uruchom wątek YHcode",
-  "708020eb65cd748b": ["edytowane przez: ", ["name"]],
-  "70bf8273b6192848": [
-    ["organization"],
-    " zarządza aktualizacjami YHcode. Instalować można tylko stabilne wydania."
-  ],
-  "7490f10b5ce6c3d2": "Osoby, którym udostępniasz pojedyncze wątki",
-  "74c98abe36b28608": "Przypięty TLS (klasyczny)",
-  "780101188468451a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Zaktualizowano metadane wątku YHcode",
-        "declined": "Odmówiono zaktualizowania metadanych wątku YHcode",
-        "failed": "Nie udało się zaktualizować metadanych wątku YHcode",
-        "inProgress": "Aktualizowanie metadanych wątku YHcode",
-        "other": "Aktualizowanie metadanych wątku YHcode",
-        "stopped": "Zatrzymano aktualizowanie metadanych wątku YHcode"
-      }
-    ]
-  ],
-  "7807c8441559cd8f": "Odczyt i fork",
-  "7a4a9f819debe6e0": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Przeczytano wątek YHcode",
-        "declined": "Odmówiono przeczytania wątku YHcode",
-        "failed": "Nie udało się przeczytać wątku YHcode",
-        "inProgress": "Czytanie wątku YHcode",
-        "other": "Czytanie wątku YHcode",
-        "stopped": "Zatrzymano czytanie wątku YHcode"
-      }
-    ]
-  ],
-  "7c0f246628ba7375": "Utwórz wątki YHcode",
-  "7c2eddc7cca37fd2": "Eksportuj YHcode z powrotem do T3 Code",
-  "7f7603af70066100": ["Link parowania dla: ", ["name"], ". Działa raz."],
-  "82a4527547df986a": "Udostępnianie współpracownikom",
-  "87ea99c4bf24fa32": "Przerwij wątek YHcode",
-  "892fcbfd977e796d": "Najwyższe uprawnienie agenta",
-  "8c3a97b66b6ffdfe": "Współpracownicy widzą tylko wątki, które im udostępnisz. Każde udostępnienie ma własny poziom; ten jest domyślny w Udostępnij.",
-  "8c868dfa7a003d1f": "Pożyczony wątek",
-  "8e566b84976f6697": [
-    "Ta aplikacja nie ma adresu dla ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " osiągalnego z innego komputera. Podaj jej adres (http:// lub https://)."
-  ],
-  "94943e6de779f985": "Nie udało się sforkować wątku",
-  "9547d15a5f00f09d": "Dostęp zakończony",
-  "96b21f8050dde3fb": "Ten link wskazuje pull request, którego YHcode nie może odczytać.",
-  "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
-  "9843b2b2467fc41f": "To bezpośrednie połączenie z przypiętym certyfikatem wymaga tunelu TLS aplikacji desktopowej.",
-  "990f3b7494d8bf58": "Już nie jest współpracownikiem",
-  "9bc2939cc84a0cc7": "Osoby w tym wątku",
-  "9bfb06fb47f757bb": ["i ", ["count"], " więcej"],
-  "9c1a3ba176e17403": [["organization"], " zarządza aktualizacjami YHcode."],
-  "9cadf972da80c2d7": ["Unieważnić ", ["name"], "?"],
-  "9d05421baf6e6d4b": "Lokalny",
-  "9d34a23e813e610e": "Właściciel usunął cię lub wyłączył udostępnianie. Poproś go o nowy link parowania, aby wrócić.",
-  "9f40e8d6fcc52617": "Nie udało się cofnąć dostępu współpracownika",
-  "a08850a969ba66b9": [
-    "Zaktualizuj YHcode na ",
-    ["host"],
-    " ręcznie; nie może zaktualizować się sam."
-  ],
-  "a2c51b539ee428c8": "Osoby z dostępem",
-  "a320bf5ed242b277": [["summary"], ". Pokaż osoby."],
-  "a5a8e501ad54b35d": [["name"], " przez agenta"],
-  "a6bbe4ee45e63a16": "Odczekaj minutę. YHcode ponowi próbę sam.",
-  "a73b11a55b28458d": "Sforkuj go, aby kontynuować we własnym wątku.",
-  "aa682d8c1e05da67": "Poziomy, które oferuje Udostępnij. Poziom przypisany już do udostępnienia nadal się tam wyświetla.",
-  "ae589d6338e686a9": "Udostępniony wątek",
-  "b1ecb1f3ea693802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Utworzono wątki YHcode",
-        "declined": "Odmówiono utworzenia wątków YHcode",
-        "failed": "Nie udało się utworzyć wątków YHcode",
-        "inProgress": "Tworzenie wątków YHcode",
-        "other": "Tworzenie wątków YHcode",
-        "stopped": "Zatrzymano tworzenie wątków YHcode"
-      }
-    ]
-  ],
-  "b2026edcfbc98340": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Wyświetlono listę wątków YHcode",
-        "declined": "Odmówiono wyświetlenia listy wątków YHcode",
-        "failed": "Nie udało się wyświetlić listy wątków YHcode",
-        "inProgress": "Wyświetlanie listy wątków YHcode",
-        "other": "Wyświetlanie listy wątków YHcode",
-        "stopped": "Zatrzymano wyświetlanie listy wątków YHcode"
-      }
-    ]
-  ],
-  "b39dc31b9e2cc92e": "Nie udało się zmienić dostępu.",
-  "b49db92245f7316e": "Kod parowania. Wpisuje się go razem z adresem tego komputera. Działa raz.",
-  "b7a423b7f957f67b": "Te wątki i wszystkie zarchiwizowane wątki zostają usunięte z YHcode. Sesje dostawców są zachowane.",
-  "ba384d94116d1ed9": "Odczekaj kilka minut. YHcode ponowi próbę sam.",
-  "ba7f5ac2f3a39be7": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, np. usunięcie, którego ścieżki nie może zweryfikować. YHcode nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli tego oczekujesz.",
-  "bb04312b046498eb": [
-    "Profil połączenia ",
-    ["connectionId"],
-    " nie jest połączeniem z przypiętym TLS."
-  ],
-  "bb3c61bf49621ec6": "Wyeksportowano dla T3 Code",
-  "c065319e56bb4a85": "Nie udało się opuścić wątku",
-  "c075c7e0dca74be7": "Może oglądać wątek. Na tym komputerze nic się nie uruchamia.",
-  "c132d996a2747dda": [
-    "Właściciel ",
-    ["host"],
-    " usunął cię lub wyłączył udostępnianie. Poproś go o nowy link parowania, aby wrócić."
-  ],
-  "c1b701be558a1c60": "właściciel",
-  "c2d98528612be675": "Wysyłanie wiadomości",
-  "c3634a39f8c033a6": "Unieważnij",
-  "c411174ec107ea60": "Pożyczone",
-  "c43a579eb2e4f4f5": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim YHcode."],
-  "c4b6288fd8e100ca": "Twoje inicjały",
-  "c7dcaf9443cd0c6a": "Wyświetl listę wątków YHcode",
-  "c90d9f638454436a": "Przeczytaj wątek YHcode",
-  "ca7384d32593651a": "Połączyć przez nieszyfrowane HTTP?",
-  "cc84de5aae856d4e": "Bez limitu",
-  "ce98bac5837c9151": ["Do: ", ["mode"]],
-  "d0227cadfe0d6429": ["Tunel działa, ale YHcode na ", ["host"], " nie odpowiedział"],
-  "d456e15cdef65f34": "Nie udało się zapisać współpracownika.",
-  "d49b1bb0a8fbb2bf": "Migracja T3 Code",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " wątek"],
-        "few": [["count"], " wątki"],
-        "many": [["count"], " wątków"],
-        "other": [["count"], " wątków"]
-      }
-    ]
-  ],
-  "dadab4a6f4d19f1c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Oczekiwano na wątek YHcode",
-        "declined": "Odmówiono oczekiwania na wątek YHcode",
-        "failed": "Nie udało się doczekać na wątek YHcode",
-        "inProgress": "Oczekiwanie na wątek YHcode",
-        "other": "Oczekiwanie na wątek YHcode",
-        "stopped": "Zatrzymano oczekiwanie na wątek YHcode"
-      }
-    ]
-  ],
-  "dccedc8ceff1d6ca": "Inicjały",
-  "dd0bb387d3696c34": ["Opuścić „", ["title"], "”?"],
-  "dd157ffd4f6faf21": [
-    "Zapisano ",
-    ["projects"],
-    " i ",
-    ["threads"],
-    " w ",
-    ["path"],
-    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
-  ],
-  "df8127e83839b7a7": [
-    "Ten adres prowadzi teraz do innej instalacji YHcode (",
-    ["actual"],
-    ", nie ",
-    ["expected"],
-    "). Usuń to połączenie i dodaj je ponownie."
-  ],
-  "dfcaa7a8efd41b6e": "Ty",
-  "dffcdfb797dc8a95": ["Opcje ", ["name"]],
-  "e08a045c583268a4": "Eksportowanie…",
-  "e10337ed8d041b75": "Opuść wątek",
-  "e109559ab8ad8cf9": "Współpracownicy",
-  "e196f8b510928ed5": ["Eksportuj YHcode z powrotem do T3 Code (", ["environment"], ")"],
-  "e490bd7dcdebd86d": ["Zaktualizuj YHcode na ", ["host"], "."],
-  "e8cd42d2441348c2": "Nadaj YHcode pełny dostęp do dysku w Ustawieniach systemowych → Poufność i bezpieczeństwo, a potem spróbuj ponownie.",
-  "e8f11a89701b4709": "Domyślny dostęp",
-  "ebadded3b1cfc05a": "Może oglądać wątek i sforkować go do własnego wątku, który uruchamia agentów na tym komputerze.",
-  "ec7e77f3a271d158": ["Pokaż pożyczone (", ["count"], ")"],
-  "eca2c13c50904079": "Edytuj",
-  "ee144aabe217e3e3": "Ten wątek nie jest już Ci udostępniony",
-  "ee8bafb6fd9d6219": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Zażądano przerwania wątku YHcode",
-        "declined": "Odmówiono przerwania wątku YHcode",
-        "failed": "Nie udało się przerwać wątku YHcode",
-        "inProgress": "Przerywanie wątku YHcode",
-        "other": "Przerywanie wątku YHcode",
-        "stopped": "Zatrzymano przerywanie wątku YHcode"
-      }
-    ]
-  ],
-  "ef62a58572011c75": [["host"], " nie wrócił na zgodnej wersji YHcode."],
-  "efc4f77c1590cbae": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Uruchomiono wątek YHcode",
-        "declined": "Odmówiono uruchomienia wątku YHcode",
-        "failed": "Nie udało się uruchomić wątku YHcode",
-        "inProgress": "Uruchamianie wątku YHcode",
-        "other": "Uruchamianie wątku YHcode",
-        "stopped": "Zatrzymano uruchamianie wątku YHcode"
-      }
-    ]
-  ],
-  "f050ba2722c26df8": "Zaktualizuj metadane wątku YHcode",
-  "f0f7bb876bb9797b": "Twoje imię w udostępnionych wątkach",
-  "f12d292cd35fbe7b": "Od poziomu Odczyt i fork wzwyż mogą uruchamiać tu agentów jako twój użytkownik. Udostępniaj te poziomy tylko zaufanym członkom zespołu: to zabezpieczenia pracy, nie ochrona przed kimś działającym w złej wierze.",
-  "f1c033f86f78c4db": "Nie udało się odebrać dostępu.",
-  "f219784d5331d4e5": ["Twój dostęp do ", ["host"], " się zakończył"],
-  "f25a8bb5a7d08170": "Przełącz na pożyczony",
-  "f337795eb256a637": [
-    "Zapisano w ",
-    ["path"],
-    ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."
-  ],
-  "f4834b8d7bf5c822": "Odczekaj chwilę. YHcode ponowi próbę sam.",
-  "f6b0063d67277658": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["jeszcze ", ["count"], " osoby"],
-        "many": ["jeszcze ", ["count"], " osób"],
-        "one": ["jeszcze ", ["count"], " osoba"],
-        "other": ["jeszcze ", ["count"], " osoby"]
-      }
-    ]
-  ],
-  "f6d06308dde2a062": "Kopiuj",
-  "f6edcb17e2af24fe": "Twoje imię",
-  "f98a749e5ed26c6f": "Połącz bez szyfrowania",
-  "fa0cf253281db034": "Link parowania tylko do odczytu",
-  "fa6e4219ac948007": ["Link parowania tylko do odczytu dla: ", ["name"], ". Działa raz."],
-  "fcde04e6e8bf5b9d": "Widzą ten wątek i jego podagentów, nigdy twoich innych wątków. Tylko odczyt niczego nie uruchamia na tym komputerze.",
-  "fd847c9b3e3fcf41": "Ukryj pożyczone",
-  "ffb271b18399280f": "Wątki rozpoczęte przez współpracowników z Twoich",
-  "88acaf33cb9e8768": "This environment is being removed and its routes cannot be changed. Finish removing it or pair it again.",
-  "c22e1ee07bed93cb": "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
-  "f1ae5d42ec6d596e": "This environment is being removed and cannot be connected. Finish removing it or pair it again."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

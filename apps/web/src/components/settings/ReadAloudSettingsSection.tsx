@@ -974,7 +974,7 @@ export function ReadAloudSettingsSection() {
                   } else if (!remote || hasSelectedEnvironment) {
                     void readAloudController.start(
                       "read-aloud-preview",
-                      gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
+                      gt`This is YHcode. Your agent’s response is ready to read aloud.`,
                       settings,
                     );
                   }
