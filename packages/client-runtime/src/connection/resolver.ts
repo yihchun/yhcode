@@ -20,6 +20,7 @@ import {
 } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+import * as Persistence from "../platform/persistence.ts";
 import {
   BearerConnectionCredential,
   BearerConnectionProfile,
@@ -444,6 +445,9 @@ export const make = Effect.gen(function* () {
   const capabilities = clientCapabilities(
     (yield* ClientCapabilities.ClientPresentation).collaboratorAccess,
   );
+  const targetStore = Option.getOrUndefined(
+    yield* Effect.serviceOption(Persistence.ConnectionTargetStore),
+  );
   const primary = yield* makePrimaryBroker();
   const pinnedTls = yield* makePinnedTlsBroker();
   const bearer = yield* makeBearerBroker(pinnedTls);
@@ -459,6 +463,24 @@ export const make = Effect.gen(function* () {
       "connection.environment.id": target.environmentId,
       "connection.target.kind": target._tag,
     });
+    if (targetStore !== undefined) {
+      const removing = yield* targetStore.listRemoving.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ConnectionBlockedError({
+              reason: "configuration",
+              detail: cause.message,
+            }),
+        ),
+      );
+      if (removing.includes(target.environmentId)) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          detail:
+            "This environment is being removed and cannot be connected. Finish removing it or pair it again.",
+        });
+      }
+    }
     const authorized: PreparedConnection & {
       readonly descriptor?: ExecutionEnvironmentDescriptor;
     } = yield* (() => {

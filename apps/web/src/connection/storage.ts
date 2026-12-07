@@ -9,6 +9,7 @@ import {
   decodeOrDiscardOrchestrationCache,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
+  markConnectionRemovingInCatalog,
   removeCatalogValue,
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
@@ -810,6 +811,10 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.removedEnvironmentIds ?? []),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
       ),
+      listRemoving: catalog.readStored.pipe(
+        Effect.map((document) => document.removingEnvironmentIds ?? []),
+        Effect.mapError((cause) => persistenceError("list-targets", cause)),
+      ),
       listPinned: catalog.read.pipe(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((cause) => persistenceError("list-pinned-targets", cause)),
@@ -831,6 +836,13 @@ export const layer = Layer.effectContext(
           return catalog
             .update((document) => setRoutesInCatalog(document, environmentId, routes))
             .pipe(Effect.mapError((cause) => persistenceError("set-connection-routes", cause)));
+        },
+      ),
+      markRemoving: Effect.fn("Persistence.ConnectionRegistrationStore.markRemoving")(
+        function (environmentId) {
+          return catalog
+            .update((document) => markConnectionRemovingInCatalog(document, environmentId))
+            .pipe(Effect.mapError((cause) => persistenceError("remove-connection", cause)));
         },
       ),
       remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")(

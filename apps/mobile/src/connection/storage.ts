@@ -1,6 +1,7 @@
 import {
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
+  markConnectionRemovingInCatalog,
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
@@ -67,6 +68,10 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.removedEnvironmentIds ?? []),
         Effect.mapError((error) => targetPersistenceError("list-targets", error)),
       ),
+      listRemoving: catalog.read.pipe(
+        Effect.map((document) => document.removingEnvironmentIds ?? []),
+        Effect.mapError((error) => targetPersistenceError("list-targets", error)),
+      ),
       listPinned: catalog.read.pipe(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((error) => targetPersistenceError("list-pinned-targets", error)),
@@ -86,6 +91,12 @@ export const layer = Layer.effectContext(
             .pipe(
               Effect.mapError((error) => targetPersistenceError("set-connection-routes", error)),
             ),
+      ),
+      markRemoving: Effect.fn("Persistence.ConnectionRegistrationStore.markRemoving")(
+        (environmentId) =>
+          catalog
+            .update((document) => markConnectionRemovingInCatalog(document, environmentId))
+            .pipe(Effect.mapError((error) => targetPersistenceError("remove-connection", error))),
       ),
       remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")(
         (environmentId, options) =>

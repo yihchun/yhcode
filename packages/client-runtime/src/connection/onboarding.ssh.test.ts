@@ -54,6 +54,7 @@ describe("SSH route onboarding", () => {
         Layer.mock(Persistence.ConnectionTargetStore)({
           list: Effect.succeed([saved]),
           listDisabled: Effect.succeed([]),
+          listRemoving: Effect.succeed([]),
           listPinned: Effect.succeed([]),
         }),
         Layer.mock(Persistence.ConnectionRegistrationStore)({

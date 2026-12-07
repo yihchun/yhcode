@@ -11,6 +11,7 @@ import * as Ref from "effect/Ref";
 
 import * as ConnectionResolver from "./resolver.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+import * as Persistence from "../platform/persistence.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
@@ -69,6 +70,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly pinnedTls?: Partial<ClientCapabilities.PinnedTlsEnvironmentGatewayService>;
+  readonly targetStore?: Layer.Layer<Persistence.ConnectionTargetStore>;
   readonly descriptorProtocolVersion?: number | null | undefined;
 }) => {
   const profiles = new Map(
@@ -203,6 +205,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
           }),
         ]
       : []),
+    ...(options?.targetStore !== undefined ? [options.targetStore] : []),
   );
 
   return Effect.succeed(ConnectionResolver.layer.pipe(Layer.provide(layerDependencies)));
@@ -541,6 +544,49 @@ describe("ConnectionResolver", () => {
         const healed = yield* broker5.prepare(catalogEntry(target, Option.some(upgradedProfile)));
         expect(healed.target._tag).toBe("PinnedTlsConnectionTarget");
         expect(healed.httpBaseUrl).toBe("http://127.0.0.1:48888");
+
+        // 6. R14-B1: Removing environments are blocked BEFORE pinnedTls/bearer resolution
+        // (never falling back to plaintext HTTP even if the pin is already deleted).
+        const removingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Effect.succeed([ENVIRONMENT_ID]),
+        });
+        const layerRemoving = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () => Effect.die("must not connect a removing environment"),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.die("must not probe a removing environment"),
+          },
+          targetStore: removingStore,
+        });
+        const brokerRemoving = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerRemoving),
+        );
+        const removingErr = yield* Effect.flip(brokerRemoving.prepare(entry));
+        expect(removingErr._tag).toBe("ConnectionBlockedError");
+
+        const failingRemovingStore = Layer.mock(Persistence.ConnectionTargetStore)({
+          listRemoving: Effect.fail(
+            new Persistence.ConnectionPersistenceError({
+              operation: "list-targets",
+              message: "catalog unreadable",
+            }),
+          ),
+        });
+        const layerFailingRemoving = yield* makeDependencies({
+          credentials: [["lan-1", new BearerConnectionCredential({ token: "legacy-bearer" })]],
+          authorizeBearer: () => Effect.die("must not connect when listRemoving fails"),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: () => Effect.die("must not probe when listRemoving fails"),
+          },
+          targetStore: failingRemovingStore,
+        });
+        const brokerFailingRemoving = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerFailingRemoving),
+        );
+        const storeErr = yield* Effect.flip(brokerFailingRemoving.prepare(entry));
+        expect(storeErr._tag).toBe("ConnectionBlockedError");
       }),
   );
 });

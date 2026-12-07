@@ -267,6 +267,7 @@ export const make = Effect.gen(function* () {
   const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
+  const initialRemovingEnvironmentIds = new Set(yield* storage.listRemoving);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
@@ -305,7 +306,9 @@ export const make = Effect.gen(function* () {
             {
               target: first.target,
               profile: first.profile,
-              enabled: !disabledEnvironmentIds.has(environmentId),
+              enabled:
+                !disabledEnvironmentIds.has(environmentId) &&
+                !initialRemovingEnvironmentIds.has(environmentId),
               ...(initialPinnedEnvironmentIds.has(environmentId) ? { pinned: true } : {}),
             },
             routes,
@@ -327,6 +330,9 @@ export const make = Effect.gen(function* () {
   );
   const pinnedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     initialPinnedEnvironmentIds,
+  );
+  const removingEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
+    initialRemovingEnvironmentIds,
   );
   interface LeaseLock {
     readonly semaphore: Semaphore.Semaphore;
@@ -567,6 +573,12 @@ export const make = Effect.gen(function* () {
     }
 
     yield* closeServiceScope(target.environmentId);
+    yield* Ref.update(removingEnvironmentIds, (current) => {
+      if (!current.has(target.environmentId)) return current;
+      const next = new Set(current);
+      next.delete(target.environmentId);
+      return next;
+    });
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.set(target.environmentId, entry);
@@ -663,10 +675,11 @@ export const make = Effect.gen(function* () {
         let entry: ConnectionCatalogEntry = pinned ? { ...registered, pinned: true } : registered;
         // A credential for another principal replaces the old routes rather than joining them,
         // so one environment never mixes owner and collaborator sessions or their cached rows.
+        const wasRemoving = (yield* Ref.get(removingEnvironmentIds)).has(environmentId);
         const principalChanged =
           previous !== undefined &&
           connectionActorKey(previous.target) !== connectionActorKey(registered.target);
-        if (principalChanged) {
+        if (principalChanged || (previous !== undefined && wasRemoving)) {
           yield* forgetRoutingTrust(environmentId, "register-connection");
           yield* clearEnvironmentCache(environmentId, previous.target).pipe(
             Effect.catch((error) =>
@@ -979,12 +992,27 @@ export const make = Effect.gen(function* () {
       });
     }
     const entry = yield* getEntry(environmentId);
+    yield* registrations.markRemoving(environmentId);
+    yield* Ref.update(removingEnvironmentIds, (current) => new Set(current).add(environmentId));
+    const disabledEntry: ConnectionCatalogEntry = { ...entry, enabled: false };
+    yield* SubscriptionRef.update(entries, (current) => {
+      const next = new Map(current);
+      next.set(environmentId, disabledEntry);
+      return next;
+    });
+    yield* closeServiceScope(environmentId);
     if (pinnedTls.isAvailable) {
       yield* pinnedTls.forgetEnvironment(environmentId);
     }
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
     yield* registrations.remove(environmentId);
+    yield* Ref.update(removingEnvironmentIds, (current) => {
+      if (!current.has(environmentId)) return current;
+      const next = new Set(current);
+      next.delete(environmentId);
+      return next;
+    });
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
       next.delete(environmentId);
@@ -996,7 +1024,6 @@ export const make = Effect.gen(function* () {
       next.delete(environmentId);
       return next;
     });
-    yield* closeServiceScope(environmentId);
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.delete(environmentId);
@@ -1381,6 +1408,13 @@ export const make = Effect.gen(function* () {
       environmentId,
       Effect.gen(function* () {
         const entry = yield* getEntry(environmentId);
+        if (enabled && (yield* Ref.get(removingEnvironmentIds)).has(environmentId)) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            detail:
+              "This environment is being removed and cannot be re-enabled. Finish removing it or pair it again.",
+          });
+        }
         const retryUnsupported = enabled && entry.unsupportedReason !== undefined;
         if (retryUnsupported && !hasSavedBearerRoute(entry)) {
           return yield* new ConnectionBlockedError({

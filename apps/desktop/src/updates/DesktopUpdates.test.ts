@@ -541,41 +541,79 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("R13-B5: aborts quitAndInstall and runs recovery when pinnedTls.closeAll fails", () => {
-    const harness = makeHarness();
-    const failingPinnedTls = Layer.mock(DesktopPinnedTlsForward.DesktopPinnedTlsForward, {
-      closeAll: Effect.fail(
-        new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-          reason: "storage_unavailable",
-          message: "Could not flush PQ TLS ratchet before update install.",
+  it.effect(
+    "R13-B5 & R14-B7: aborts quitAndInstall before stopping backends when pinnedTls.closeAll fails",
+    () => {
+      let stopCalls = 0;
+      let startCalls = 0;
+      let desiredRunning = true;
+      let ready = true;
+      const backendInstance: DesktopBackendPool.DesktopBackendInstance = {
+        id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
+        label: Effect.succeed("Primary"),
+        start: Effect.sync(() => {
+          startCalls += 1;
+          desiredRunning = true;
+          ready = true;
         }),
-      ),
-    });
+        stop: () =>
+          Effect.sync(() => {
+            stopCalls += 1;
+            desiredRunning = false;
+            ready = false;
+          }),
+        currentConfig: Effect.succeedNone,
+        snapshot: Effect.sync(() => ({
+          desiredRunning,
+          ready,
+          activePid: Option.none(),
+          restartAttempt: 0,
+          restartScheduled: false,
+        })),
+        waitForReady: () => Effect.succeed(ready),
+      };
+      const harness = makeHarness({ backendInstances: [backendInstance] });
+      const failingPinnedTls = Layer.mock(DesktopPinnedTlsForward.DesktopPinnedTlsForward, {
+        closeAll: Effect.fail(
+          new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+            reason: "storage_unavailable",
+            message: "Could not flush PQ TLS ratchet before update install.",
+          }),
+        ),
+      });
 
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-downloaded", { version: "1.2.4" });
-        yield* flushCallbacks;
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
 
-        const result = yield* updates.install;
-        assert.isTrue(result.accepted);
-        assert.isFalse(result.completed);
-        assert.equal(result.state.errorContext, "install");
-        assert.equal(result.state.message, "Could not flush PQ TLS ratchet before update install.");
-        assert.equal(harness.quitAndInstalls(), 0);
-        assert.isFalse(yield* Ref.get(desktopState.quitting));
-        assert.isTrue(harness.installSteps.includes("startBackend"));
-        assert.isFalse(harness.installSteps.includes("quitAndInstall"));
-        assert.equal(harness.updateRestartMarkers.size, 0);
-        assert.isUndefined(harness.updateInProgressMarker());
-        assert.equal(harness.installRecords.size, 0);
-        assert.equal((yield* updates.getState).errorContext, "install");
-      }),
-    ).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), harness.layer, failingPinnedTls)));
-  });
+          const result = yield* updates.install;
+          assert.isTrue(result.accepted);
+          assert.isFalse(result.completed);
+          assert.equal(result.state.errorContext, "install");
+          assert.equal(
+            result.state.message,
+            "Could not flush PQ TLS ratchet before update install.",
+          );
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.equal(stopCalls, 0);
+          assert.equal(startCalls, 0);
+          assert.isTrue(ready);
+          assert.isTrue(desiredRunning);
+          assert.isFalse(yield* Ref.get(desktopState.quitting));
+          assert.isFalse(harness.installSteps.includes("closeSshTunnels"));
+          assert.isFalse(harness.installSteps.includes("quitAndInstall"));
+          assert.equal(harness.updateRestartMarkers.size, 0);
+          assert.isUndefined(harness.updateInProgressMarker());
+          assert.equal(harness.installRecords.size, 0);
+          assert.equal((yield* updates.getState).errorContext, "install");
+        }),
+      ).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), harness.layer, failingPinnedTls)));
+    },
+  );
 
   it.effect("restores only desired-running instances after an installer error event", () => {
     const starts: string[] = [];

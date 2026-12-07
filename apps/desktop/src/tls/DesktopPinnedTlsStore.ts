@@ -184,6 +184,7 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly markPqKemRatcheted: (input: {
       readonly environmentId: EnvironmentId;
       readonly expectedPin?: string;
+      readonly origins?: ReadonlyArray<string>;
     }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly recordKnownOrigin: (input: {
       readonly environmentId: EnvironmentId;
@@ -201,7 +202,11 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly expectedClaimId?: string;
       readonly expectedPin?: string;
       readonly ratchetPq?: boolean;
-    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+      readonly origins?: ReadonlyArray<string>;
+    }) => Effect.Effect<
+      { readonly cleared: boolean; readonly pqKemDurable: boolean },
+      DesktopPinnedTlsStoreError
+    >;
     readonly stagePendingRollbackBaseline: (input: {
       readonly environmentId: EnvironmentId;
       readonly expectedClaimId: string;
@@ -489,7 +494,11 @@ const make = Effect.gen(function* () {
         ) {
           return false;
         }
-        if (existing.pin.pqKem) {
+        const mergedOrigins = mergeKnownOrigins(existing.knownOrigins, input.origins);
+        const originsChanged =
+          mergedOrigins !== undefined &&
+          mergedOrigins.some((origin) => existing.knownOrigins?.includes(origin) !== true);
+        if (existing.pin.pqKem && !originsChanged) {
           return true;
         }
         const nowMs = yield* Clock.currentTimeMillis;
@@ -499,7 +508,8 @@ const make = Effect.gen(function* () {
             ...current.pins,
             [input.environmentId]: {
               ...existing,
-              pin: { ...existing.pin, pqKem: true },
+              pin: existing.pin.pqKem ? existing.pin : { ...existing.pin, pqKem: true },
+              ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
             },
           },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
@@ -591,14 +601,37 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const current = yield* loadUnlocked;
         const existing = current.pins[input.environmentId];
-        if (existing === undefined || existing.pendingRollback === undefined) return;
-        if (!matchesPendingRollbackClaim(existing.pendingRollback, input.expectedClaimId)) return;
-        if (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin) return;
+        if (existing === undefined) {
+          return { cleared: false, pqKemDurable: false };
+        }
+        if (existing.pendingRollback === undefined) {
+          const allOriginsPresent =
+            input.origins === undefined ||
+            input.origins.every((origin) => {
+              const trimmed = origin.trim();
+              return trimmed.length === 0 || existing.knownOrigins?.includes(trimmed) === true;
+            });
+          return { cleared: false, pqKemDurable: existing.pin.pqKem && allOriginsPresent };
+        }
+        if (!matchesPendingRollbackClaim(existing.pendingRollback, input.expectedClaimId)) {
+          return { cleared: false, pqKemDurable: false };
+        }
+        if (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin) {
+          return { cleared: false, pqKemDurable: false };
+        }
         const { pendingRollback: _dropped, ...retained } = existing;
-        const nextEntry: StoredDesktopTlsPinEntry =
-          input.ratchetPq === true && !retained.pin.pqKem
-            ? { ...retained, pin: { ...retained.pin, pqKem: true } }
-            : retained;
+        const mergedOrigins =
+          input.ratchetPq === true
+            ? mergeKnownOrigins(retained.knownOrigins, input.origins)
+            : retained.knownOrigins;
+        const nextEntry: StoredDesktopTlsPinEntry = {
+          ...retained,
+          pin:
+            input.ratchetPq === true && !retained.pin.pqKem
+              ? { ...retained.pin, pqKem: true }
+              : retained.pin,
+          ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
+        };
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
           version: 1,
@@ -608,6 +641,7 @@ const make = Effect.gen(function* () {
           },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });
+        return { cleared: true, pqKemDurable: nextEntry.pin.pqKem };
       }),
     );
 

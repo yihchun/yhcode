@@ -27,6 +27,7 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   catalogRoutes,
   decodeConnectionCatalogDocumentRecoverable,
+  markConnectionRemovingInCatalog,
   setRoutesInCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
@@ -493,4 +494,34 @@ describe("ConnectionCatalogDocument", () => {
         expect(recovered.document.pinnedEnvironmentIds).toEqual([platformEnvId]);
       }),
   );
+
+  it("R14-B1: marks environments as removing and disabled, and clears the marker on remove or re-register", () => {
+    const registration = new BearerConnectionRegistration({
+      target: BEARER_TARGET,
+      profile: BEARER_PROFILE,
+      credential: BEARER_CREDENTIAL,
+    });
+    const registered = registerConnectionInCatalog(EMPTY_CONNECTION_CATALOG_DOCUMENT, registration);
+    const removing = markConnectionRemovingInCatalog(registered, ENVIRONMENT_ID);
+
+    expect(removing.removingEnvironmentIds).toEqual([ENVIRONMENT_ID]);
+    expect(removing.disabledEnvironmentIds).toEqual([ENVIRONMENT_ID]);
+    // Idempotent when called repeatedly.
+    expect(markConnectionRemovingInCatalog(removing, ENVIRONMENT_ID)).toBe(removing);
+
+    // Round-trip through strict schema preserves removingEnvironmentIds.
+    const encoded = encodeCatalogDocumentSync(removing);
+    expect(decodeCatalogDocument(encoded).removingEnvironmentIds).toEqual([ENVIRONMENT_ID]);
+
+    // Completing removal clears removingEnvironmentIds (omitting the key) and disables nothing.
+    const removed = removeConnectionFromCatalog(removing, ENVIRONMENT_ID);
+    expect("removingEnvironmentIds" in removed).toBe(false);
+    expect(removed.disabledEnvironmentIds).toEqual([]);
+    expect(removed.removedEnvironmentIds).toEqual([ENVIRONMENT_ID]);
+
+    // Re-registering clears both removingEnvironmentIds and disabledEnvironmentIds.
+    const reregistered = registerConnectionInCatalog(removing, registration);
+    expect("removingEnvironmentIds" in reregistered).toBe(false);
+    expect(reregistered.disabledEnvironmentIds).toEqual([]);
+  });
 });

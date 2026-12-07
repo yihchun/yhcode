@@ -164,7 +164,11 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
       target: ConnectionTarget,
     ) => Effect.Effect<ConnectionBlockedError | undefined>;
     readonly initialDisabled?: ReadonlyArray<EnvironmentId>;
+    readonly initialRemoving?: ReadonlyArray<EnvironmentId>;
     readonly initialPinned?: ReadonlyArray<EnvironmentId>;
+    readonly beforeMarkRemoving?: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
     readonly directEndpoints?: ServerConfig["directEndpoints"];
     readonly configEvents?: Stream.Stream<ServerConfigStreamEvent>;
     readonly beforeProfilePut?: Effect.Effect<void, ConnectionTransientError>;
@@ -207,6 +211,9 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     new Set(options?.initialDisabled ?? []),
   );
   const storedRemoved = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const storedRemoving = yield* Ref.make<ReadonlySet<EnvironmentId>>(
+    new Set(options?.initialRemoving ?? []),
+  );
   const storedPinned = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(options?.initialPinned ?? []),
   );
@@ -214,6 +221,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     list: Ref.get(storedTargets),
     listDisabled: Ref.get(storedDisabled).pipe(Effect.map((ids) => [...ids])),
     listRemoved: Ref.get(storedRemoved).pipe(Effect.map((ids) => [...ids])),
+    listRemoving: Ref.get(storedRemoving).pipe(Effect.map((ids) => [...ids])),
     listPinned: Ref.get(storedPinned).pipe(Effect.map((ids) => [...ids])),
   });
   const registrationStore = Persistence.ConnectionRegistrationStore.of({
@@ -225,6 +233,19 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           next.delete(registration.target.environmentId);
           return next;
         });
+        const wasRemoving = (yield* Ref.get(storedRemoving)).has(registration.target.environmentId);
+        if (wasRemoving) {
+          yield* Ref.update(storedRemoving, (current) => {
+            const next = new Set(current);
+            next.delete(registration.target.environmentId);
+            return next;
+          });
+          yield* Ref.update(storedDisabled, (current) => {
+            const next = new Set(current);
+            next.delete(registration.target.environmentId);
+            return next;
+          });
+        }
         yield* Ref.update(storedTargets, (current) =>
           replaceRoutes(current, registration.target.environmentId, routes),
         );
@@ -252,9 +273,27 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           Ref.update(storedTargets, (current) => replaceRoutes(current, environmentId, routes)),
         ),
       ),
+    markRemoving: (environmentId) =>
+      Effect.gen(function* () {
+        yield* options?.beforeMarkRemoving?.(environmentId) ?? Effect.void;
+        yield* Ref.update(storedDisabled, (current) => new Set(current).add(environmentId));
+        yield* Ref.update(storedRemoving, (current) => new Set(current).add(environmentId));
+      }),
     remove: (environmentId, removeOptions) =>
       Effect.gen(function* () {
         yield* options?.beforeRegistrationRemove?.(environmentId) ?? Effect.void;
+        yield* Ref.update(storedRemoving, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Set(current);
+          next.delete(environmentId);
+          return next;
+        });
+        yield* Ref.update(storedDisabled, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Set(current);
+          next.delete(environmentId);
+          return next;
+        });
         yield* Ref.update(storedRemoved, (current) => new Set(current).add(environmentId));
         const removed = (yield* Ref.get(storedTargets)).filter(
           (target) => target.environmentId === environmentId,
@@ -530,6 +569,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     storedCredentials,
     storedRemoteTokens,
     storedDisabled,
+    storedRemoving,
     storedPinned,
     disconnectedSshTargets,
     networkStatus,
@@ -2216,6 +2256,139 @@ describe("EnvironmentRegistry routes", () => {
           Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTlsGateway),
           Effect.scoped,
         );
+      }),
+  );
+
+  it.effect(
+    "R14-B1: persists removingEnvironmentIds and closes supervisor before forgetEnvironment, blocks re-enable on partial failure, and clears on retry or re-register",
+    () =>
+      Effect.gen(function* () {
+        let failRemove = true;
+        const events: Array<string> = [];
+        const harness = yield* makeHarness(
+          [BEARER_TARGET],
+          [BEARER_PROFILE],
+          [[BEARER_TARGET.connectionId, BEARER_CREDENTIAL]],
+          {
+            beforeMarkRemoving: () =>
+              Effect.sync(() => {
+                events.push("markRemoving");
+              }),
+            beforeRegistrationRemove: () =>
+              Effect.gen(function* () {
+                events.push("registrations.remove");
+                if (failRemove) {
+                  return yield* new Persistence.ConnectionPersistenceError({
+                    operation: "remove-connection",
+                    message: "catalog write failed after pin forget",
+                  });
+                }
+              }),
+          },
+        );
+        const pinnedTlsGateway: ClientCapabilities.PinnedTlsEnvironmentGatewayService = {
+          isAvailable: true,
+          bootstrapPairing: () => Effect.die("unexpected bootstrapPairing"),
+          redeemPairing: () => Effect.die("unexpected redeemPairing"),
+          releaseForwardClaim: () => Effect.void,
+          ensureForward: () => Effect.die("unexpected ensureForward"),
+          disconnect: () => Effect.void,
+          forgetEnvironment: () =>
+            Effect.gen(function* () {
+              // Supervisor scope MUST already be released before forgetEnvironment runs.
+              expect(yield* Ref.get(harness.releasedSessions)).toBe(1);
+              expect(
+                (yield* Ref.get(harness.storedRemoving)).has(BEARER_TARGET.environmentId),
+              ).toBe(true);
+              events.push("pinnedTls.forgetEnvironment");
+            }),
+          syncReportedPins: () => Effect.succeed(null),
+          getPosture: () => Effect.succeed(null),
+        };
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+
+          // Partial failure after forgetEnvironment leaves removing marker persisted & entry disabled.
+          const removeErr = yield* registry.remove(BEARER_TARGET.environmentId).pipe(Effect.flip);
+          expect(removeErr._tag).toBe("ConnectionPersistenceError");
+          expect(events).toEqual([
+            "markRemoving",
+            "pinnedTls.forgetEnvironment",
+            "registrations.remove",
+          ]);
+          expect((yield* Ref.get(harness.storedRemoving)).has(BEARER_TARGET.environmentId)).toBe(
+            true,
+          );
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(BEARER_TARGET.environmentId)
+              ?.enabled,
+          ).toBe(false);
+
+          // Re-enabling a removing environment is blocked.
+          const enableErr = yield* registry
+            .setEnabled(BEARER_TARGET.environmentId, true)
+            .pipe(Effect.flip);
+          expect(enableErr._tag).toBe("ConnectionBlockedError");
+
+          // Retrying removal once storage recovers finishes cleanly and clears the marker.
+          failRemove = false;
+          yield* registry.remove(BEARER_TARGET.environmentId);
+          expect((yield* Ref.get(harness.storedRemoving)).has(BEARER_TARGET.environmentId)).toBe(
+            false,
+          );
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).has(BEARER_TARGET.environmentId),
+          ).toBe(false);
+        }).pipe(
+          Effect.provide(harness.layer),
+          Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTlsGateway),
+          Effect.scoped,
+        );
+
+        // Startup with persisted initialRemoving keeps environment disabled, blocks setEnabled(true),
+        // and clears the removing marker on fresh re-registration.
+        const restartHarness = yield* makeHarness(
+          [BEARER_TARGET],
+          [BEARER_PROFILE],
+          [[BEARER_TARGET.connectionId, BEARER_CREDENTIAL]],
+          { initialRemoving: [BEARER_TARGET.environmentId] },
+        );
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(BEARER_TARGET.environmentId)
+              ?.enabled,
+          ).toBe(false);
+          expect(yield* Ref.get(restartHarness.sessions)).toHaveLength(0);
+          const blocked = yield* registry
+            .setEnabled(BEARER_TARGET.environmentId, true)
+            .pipe(Effect.flip);
+          expect(blocked._tag).toBe("ConnectionBlockedError");
+
+          // Re-registering clears removing state and connects fresh.
+          yield* registry.register(
+            new BearerConnectionRegistration({
+              target: BEARER_TARGET,
+              profile: BEARER_PROFILE,
+              credential: BEARER_CREDENTIAL,
+            }),
+          );
+          expect(
+            (yield* Ref.get(restartHarness.storedRemoving)).has(BEARER_TARGET.environmentId),
+          ).toBe(false);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(BEARER_TARGET.environmentId)
+              ?.enabled,
+          ).toBe(true);
+        }).pipe(Effect.provide(restartHarness.layer), Effect.scoped);
       }),
   );
 });

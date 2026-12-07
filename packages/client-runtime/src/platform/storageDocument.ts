@@ -31,6 +31,8 @@ export const ConnectionCatalogDocument = Schema.Struct({
   ),
   // Environments removed on this device. T3 Connect does not add these back by itself.
   removedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
+  // Environments mid-removal (pin deletion / catalog cleanup pending); never connect or enable.
+  removingEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   pinnedEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
@@ -54,6 +56,7 @@ export const ConnectionCatalogDocumentLenient = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
   removedEnvironmentIds: Schema.optionalKey(ForwardCompatibleArray(EnvironmentId)),
+  removingEnvironmentIds: Schema.optionalKey(ForwardCompatibleArray(EnvironmentId)),
   pinnedEnvironmentIds: ForwardCompatibleArray(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
@@ -203,6 +206,40 @@ export function setRoutesInCatalog(
   };
 }
 
+function withoutRemovingEnvironmentId(
+  document: ConnectionCatalogDocument,
+  environmentId: EnvironmentId,
+): ConnectionCatalogDocument {
+  if (document.removingEnvironmentIds?.includes(environmentId) !== true) {
+    return document;
+  }
+  const remaining = document.removingEnvironmentIds.filter((id) => id !== environmentId);
+  const { removingEnvironmentIds: _dropped, ...rest } = document;
+  return remaining.length === 0 ? rest : { ...rest, removingEnvironmentIds: remaining };
+}
+
+export function markConnectionRemovingInCatalog(
+  document: ConnectionCatalogDocument,
+  environmentId: EnvironmentId,
+): ConnectionCatalogDocument {
+  const alreadyRemoving = document.removingEnvironmentIds?.includes(environmentId) === true;
+  const registered = document.targets.some((target) => target.environmentId === environmentId);
+  const alreadyDisabled = !registered || document.disabledEnvironmentIds.includes(environmentId);
+  if (alreadyRemoving && alreadyDisabled) {
+    return document;
+  }
+  const disabled = alreadyDisabled
+    ? document
+    : setConnectionEnabledInCatalog(document, environmentId, false);
+  if (alreadyRemoving) {
+    return disabled;
+  }
+  return {
+    ...disabled,
+    removingEnvironmentIds: [...(disabled.removingEnvironmentIds ?? []), environmentId],
+  };
+}
+
 export function registerConnectionInCatalog(
   document: ConnectionCatalogDocument,
   registration: ConnectionRegistration,
@@ -210,13 +247,23 @@ export function registerConnectionInCatalog(
 ): ConnectionCatalogDocument {
   const environmentId = registration.target.environmentId;
   const routed = setRoutesInCatalog(document, environmentId, routes);
-  const next =
-    routed.removedEnvironmentIds?.includes(environmentId) === true
-      ? {
-          ...routed,
-          removedEnvironmentIds: routed.removedEnvironmentIds.filter((id) => id !== environmentId),
-        }
+  const clearedRemoving =
+    routed.removingEnvironmentIds?.includes(environmentId) === true
+      ? setConnectionEnabledInCatalog(
+          withoutRemovingEnvironmentId(routed, environmentId),
+          environmentId,
+          true,
+        )
       : routed;
+  const next =
+    clearedRemoving.removedEnvironmentIds?.includes(environmentId) === true
+      ? {
+          ...clearedRemoving,
+          removedEnvironmentIds: clearedRemoving.removedEnvironmentIds.filter(
+            (id) => id !== environmentId,
+          ),
+        }
+      : clearedRemoving;
 
   switch (registration._tag) {
     case "RelayConnectionRegistration":
@@ -245,7 +292,10 @@ export function removeConnectionFromCatalog(
   environmentId: EnvironmentId,
   options?: { readonly preservePin?: boolean },
 ): ConnectionCatalogDocument {
-  const next = setRoutesInCatalog(document, environmentId, []);
+  const next = withoutRemovingEnvironmentId(
+    setRoutesInCatalog(document, environmentId, []),
+    environmentId,
+  );
   return {
     ...next,
     removedEnvironmentIds: [
