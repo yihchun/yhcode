@@ -17,6 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -676,5 +677,100 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         const afterRevoke = yield* sessions.rebuildActiveSessionTokenFromClaims(claimsSegment);
         expect(Option.isNone(afterRevoke)).toBe(true);
       }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect(
+    "SessionStore.isActive never returns a stale true when a readerWorker read races with revoke",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const staleReadEntered = yield* Deferred.make<void>();
+          const releaseStaleRead = yield* Deferred.make<void>();
+          const revokeEntered = yield* Deferred.make<void>();
+          const releaseRevoke = yield* Deferred.make<void>();
+          let holdNextGetById = false;
+          let holdNextRevoke = false;
+
+          const wrappedAuthSessions = Layer.effect(
+            AuthSessions.AuthSessionRepository,
+            Effect.gen(function* () {
+              const base = yield* AuthSessions.AuthSessionRepository;
+              return AuthSessions.AuthSessionRepository.of({
+                ...base,
+                getById: (input) =>
+                  Effect.gen(function* () {
+                    const row = yield* base.getById(input);
+                    if (holdNextGetById) {
+                      holdNextGetById = false;
+                      yield* Deferred.succeed(staleReadEntered, undefined);
+                      yield* Deferred.await(releaseStaleRead);
+                    }
+                    return row;
+                  }),
+                revoke: (input) =>
+                  Effect.gen(function* () {
+                    if (holdNextRevoke) {
+                      holdNextRevoke = false;
+                      yield* Deferred.succeed(revokeEntered, undefined);
+                      yield* Deferred.await(releaseRevoke);
+                    }
+                    return yield* base.revoke(input);
+                  }),
+              });
+            }),
+          ).pipe(Layer.provide(AuthSessions.layer));
+
+          const testLayer = Layer.effect(SessionStore.SessionStore, SessionStore.make).pipe(
+            Layer.provide(wrappedAuthSessions),
+            Layer.provide(SqlitePersistence.layerMemory),
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(layerServerEnvironment(EnvironmentId.make("test-race-env"))),
+            Layer.provide(layerServerConfig()),
+          );
+
+          yield* Effect.gen(function* () {
+            const sessions = yield* SessionStore.SessionStore;
+
+            // 1. Stale readerWorker read completes AFTER revoke commits concurrently.
+            const session1 = yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "race-client-1",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            holdNextGetById = true;
+            const activeFiber1 = yield* Effect.forkScoped(sessions.isActive(session1.sessionId), {
+              startImmediately: true,
+            });
+            yield* Deferred.await(staleReadEntered);
+            expect(yield* sessions.revoke(session1.sessionId)).toBe(true);
+            yield* Deferred.succeed(releaseStaleRead, undefined);
+            expect(yield* Fiber.join(activeFiber1)).toBe(false);
+
+            // 2. isActive blocks while a revoke is in flight on writerWorker, then returns false.
+            const session2 = yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "race-client-2",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            holdNextRevoke = true;
+            const revokeFiber = yield* Effect.forkScoped(sessions.revoke(session2.sessionId), {
+              startImmediately: true,
+            });
+            yield* Deferred.await(revokeEntered);
+            const activeFiber2 = yield* Effect.forkScoped(sessions.isActive(session2.sessionId), {
+              startImmediately: true,
+            });
+            for (let i = 0; i < 4; i += 1) {
+              yield* Effect.yieldNow;
+            }
+            expect(activeFiber2.pollUnsafe()).toBeUndefined();
+            yield* Deferred.succeed(releaseRevoke, undefined);
+            expect(yield* Fiber.join(revokeFiber)).toBe(true);
+            expect(yield* Fiber.join(activeFiber2)).toBe(false);
+          }).pipe(Effect.provide(testLayer));
+        }),
+      ),
   );
 });

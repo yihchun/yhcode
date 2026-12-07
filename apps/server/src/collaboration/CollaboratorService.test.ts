@@ -1056,5 +1056,77 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         ]);
       }).pipe(Effect.scoped, Effect.provide(layerFor(true))),
     );
+
+    it.effect(
+      "gates get(collaboratorId) while revoke is committing so reads never see a stale active collaborator",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const revokeInTx = yield* Deferred.make<void>();
+            const releaseRevokeTx = yield* Deferred.make<void>();
+            let holdNextRevoke = false;
+
+            const gatedAuth = Layer.effect(
+              EnvironmentAuth.EnvironmentAuth,
+              Effect.gen(function* () {
+                const base = yield* EnvironmentAuth.EnvironmentAuth;
+                return EnvironmentAuth.EnvironmentAuth.of({
+                  ...base,
+                  revokeByCollaboratorId: (collaboratorId) =>
+                    Effect.gen(function* () {
+                      if (holdNextRevoke) {
+                        holdNextRevoke = false;
+                        yield* Deferred.succeed(revokeInTx, undefined);
+                        yield* Deferred.await(releaseRevokeTx);
+                      }
+                      return yield* base.revokeByCollaboratorId(collaboratorId);
+                    }),
+                });
+              }),
+            ).pipe(Layer.provide(EnvironmentAuth.layer));
+
+            const testLayer = CollaboratorService.layer.pipe(
+              Layer.provideMerge(Collaborators.layer),
+              Layer.provideMerge(gatedAuth),
+              Layer.provideMerge(settingsLayer(true)),
+              Layer.provide(ManagedPolicy.layerTest()),
+              Layer.provideMerge(SqlitePersistence.layerMemory),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ServerEnvironment.layerIdentity),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-collaborator-revoke-gate-" }),
+              ),
+              Layer.provide(NodePlatformCrypto.layer),
+              Layer.provide(NodeServices.layer),
+            );
+
+            yield* Effect.gen(function* () {
+              const service = yield* CollaboratorService.CollaboratorService;
+              const bob = yield* service.create({ name: "Bob", defaultAccess: "read" });
+
+              holdNextRevoke = true;
+              const revokeFiber = yield* Effect.forkScoped(
+                service.revoke({ collaboratorId: bob.id }),
+                { startImmediately: true },
+              );
+              yield* Deferred.await(revokeInTx);
+
+              const getFiber = yield* Effect.forkScoped(service.get(bob.id), {
+                startImmediately: true,
+              });
+              for (let i = 0; i < 4; i += 1) {
+                yield* Effect.yieldNow;
+              }
+              expect(getFiber.pollUnsafe()).toBeUndefined();
+
+              yield* Deferred.succeed(releaseRevokeTx, undefined);
+              yield* Fiber.join(revokeFiber);
+              const loaded = yield* Fiber.join(getFiber);
+              expect(Option.isSome(loaded)).toBe(true);
+              expect(Option.getOrThrow(loaded).revokedAt).toBeDefined();
+            }).pipe(Effect.provide(testLayer));
+          }),
+        ),
+    );
   },
 );

@@ -105,6 +105,8 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly expectedSessionId?: AuthSessionId;
       /** Set `false` only when explicitly rolling back a cancelled pairing claim. */
       readonly preservePqKemRatchet?: boolean;
+      /** Invoked synchronously under the store lock with the exact persisted entry on success. */
+      readonly onPersisted?: (entry: StoredDesktopTlsPinEntry) => void;
     }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly retirePinKeyAndReplacePin: (input: {
       readonly environmentId: EnvironmentId;
@@ -325,6 +327,7 @@ const make = Effect.gen(function* () {
           pins: { ...current.pins, [input.environmentId]: entry },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });
+        input.onPersisted?.(entry);
         return true;
       }),
     );

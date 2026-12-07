@@ -1,3 +1,4 @@
+import { routeHttpBaseUrl, savedEditableBearerRoute } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
@@ -45,6 +46,12 @@ import {
   supportsEnvironmentUpdate,
 } from "./environment-maintenance";
 import { environmentReleaseCheckAtom, releaseCheckValue } from "./environmentUpdateCheck";
+import {
+  applyShowcaseLocalEnvironmentDisplayUrls,
+  resolveShowcaseEnvironmentUpdateDisplayUrl,
+} from "../showcase/showcaseEnvironmentRows";
+
+const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
 export function SettingsEnvironmentDetailRouteScreen({
   route,
@@ -65,16 +72,19 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const connections = useRemoteConnections();
-  const environment = connections.connectedEnvironments.find(
+  const rawEnvironment = connections.connectedEnvironments.find(
     (entry) => entry.environmentId === environmentId,
   );
+  const environment =
+    rawEnvironment && SHOWCASE_ENABLED && !rawEnvironment.isRelayManaged
+      ? applyShowcaseLocalEnvironmentDisplayUrls([rawEnvironment])[0]
+      : rawEnvironment;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const session = useAtomValue(environmentSession.sessionStateValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const outdated =
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
-      .serverUpdateRequired === true;
+  const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
+  const outdated = presentation?.entry.serverUpdateRequired === true;
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
@@ -208,6 +218,28 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     });
   }
 
+  const handleUpdateEnvironment = (
+    targetEnvironmentId: EnvironmentId,
+    updates: { readonly displayUrl: string },
+  ) => {
+    if (!SHOWCASE_ENABLED || !rawEnvironment || !environment) {
+      return connections.onUpdateEnvironment(targetEnvironmentId, updates);
+    }
+    const editableRoute =
+      presentation !== null ? savedEditableBearerRoute(presentation.entry) : undefined;
+    const actualDisplayUrl =
+      (editableRoute !== undefined ? routeHttpBaseUrl(editableRoute) : undefined) ??
+      rawEnvironment.displayUrl;
+    return connections.onUpdateEnvironment(targetEnvironmentId, {
+      ...updates,
+      displayUrl: resolveShowcaseEnvironmentUpdateDisplayUrl({
+        actualDisplayUrl,
+        presentedDisplayUrl: environment.displayUrl,
+        submittedDisplayUrl: updates.displayUrl,
+      }),
+    });
+  };
+
   return (
     <SettingsScreen title={environment?.environmentLabel ?? gt`Environment`}>
       <ScreenScrollView
@@ -231,7 +263,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onRemove={connections.onRemoveEnvironmentPress}
                 onSetEnabled={connections.onSetEnvironmentEnabled}
                 onSetPinned={connections.onSetEnvironmentPinned}
-                onUpdate={connections.onUpdateEnvironment}
+                onUpdate={handleUpdateEnvironment}
               />
               <SettingsSwitchRow
                 icon="pin"

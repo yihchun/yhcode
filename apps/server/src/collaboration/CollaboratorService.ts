@@ -17,6 +17,7 @@ import {
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -539,6 +540,11 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const inFlightRevocations = new Map<
+    CollaboratorId,
+    { count: number; readonly idle: Deferred.Deferred<void> }
+  >();
+
   const revoke: CollaboratorService["Service"]["revoke"] = Effect.fn("CollaboratorService.revoke")(
     function* (input) {
       const revokedAt = DateTime.formatIso(yield* DateTime.now);
@@ -562,21 +568,49 @@ const make = Effect.gen(function* () {
             ]),
           ),
         );
-      const result = yield* Effect.uninterruptible(
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const revoked = yield* repository.revoke({ id: input.collaboratorId, revokedAt });
-              if (revoked.kind === "ok") {
-                yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
-              }
-              return revoked;
-            }),
-          )
-          .pipe(
-            Effect.catch(persistenceFailed),
-            Effect.tap((result) => (result.kind === "ok" ? forget(result) : Effect.void)),
+      // Gate collaborator reads across the transaction and in-memory forget so a concurrent
+      // access check never reads a stale active collaborator while revocation is committing.
+      const result = yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const existing = inFlightRevocations.get(input.collaboratorId);
+          if (existing !== undefined) {
+            existing.count += 1;
+            return existing;
+          }
+          const entry = { count: 1, idle: Deferred.makeUnsafe<void>() };
+          inFlightRevocations.set(input.collaboratorId, entry);
+          return entry;
+        }),
+        () =>
+          Effect.uninterruptible(
+            sql
+              .withTransaction(
+                Effect.gen(function* () {
+                  const revoked = yield* repository.revoke({
+                    id: input.collaboratorId,
+                    revokedAt,
+                  });
+                  if (revoked.kind === "ok") {
+                    yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
+                  }
+                  return revoked;
+                }),
+              )
+              .pipe(
+                Effect.catch(persistenceFailed),
+                Effect.tap((revoked) => (revoked.kind === "ok" ? forget(revoked) : Effect.void)),
+              ),
           ),
+        (entry) =>
+          Effect.sync(() => {
+            entry.count -= 1;
+            if (entry.count === 0) {
+              if (inFlightRevocations.get(input.collaboratorId) === entry) {
+                inFlightRevocations.delete(input.collaboratorId);
+              }
+              Deferred.doneUnsafe(entry.idle, Effect.void);
+            }
+          }),
       );
       if (result.kind === "not_found") return yield* new CollaboratorError({ reason: "not_found" });
       return result.collaborator;
@@ -664,6 +698,11 @@ const make = Effect.gen(function* () {
     update,
     revoke,
     get: Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {
+      while (true) {
+        const pending = inFlightRevocations.get(collaboratorId);
+        if (pending === undefined) break;
+        yield* Deferred.await(pending.idle);
+      }
       return Option.fromNullishOr((yield* Ref.get(directory)).collaborators.get(collaboratorId));
     }),
     directoryVersion: Ref.get(directory).pipe(Effect.map((current) => current.version)),
