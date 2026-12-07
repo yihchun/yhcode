@@ -40,9 +40,13 @@ import {
   type PinnedTlsContext,
   PinnedTlsError,
 } from "@t3tools/shared/pinnedTlsClient";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -219,6 +223,7 @@ interface PendingPairingClaim {
   readonly keepClaimForCatalogSave: boolean;
   redeeming: boolean;
   redeemed: boolean;
+  pqPersistPending: boolean;
   committedEntry?: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry;
   committedEpoch?: number;
 }
@@ -229,6 +234,10 @@ function forwardMapKey(environmentId: EnvironmentId, remoteOrigin: string): stri
 
 const isPinnedTlsError = Schema.is(PinnedTlsError);
 const isStoreError = Schema.is(DesktopPinnedTlsStore.DesktopPinnedTlsStoreError);
+const isDesktopPinnedTlsError = Schema.is(DesktopPinnedTlsError);
+
+const DURABLE_RETRY_INITIAL_DELAY_MS = 25;
+const DURABLE_RETRY_MAX_DELAY_MS = 5_000;
 
 function isCertificateRejectedError(error: unknown): boolean {
   return isPinnedTlsError(error) && error.reason === "certificate_rejected";
@@ -264,7 +273,21 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const forwards = new Map<string, ManagedLoopbackServer>();
   const pendingClaims = new Map<string, PendingPairingClaim>();
   const repinInFlight = new Map<string, Promise<PinnedTlsContext | null>>();
+  // Incremented on forgetEnvironment so in-flight bootstrapPairing cannot register a forgotten env.
+  const forgetGeneration = new Map<EnvironmentId, number>();
   const opLock = yield* Semaphore.make(1);
+
+  interface DurableStoreTask {
+    readonly environmentId: EnvironmentId;
+    readonly forgetGen: number;
+    readonly run: () => Effect.Effect<void, DesktopPinnedTlsStore.DesktopPinnedTlsStoreError>;
+    attempts: number;
+    nextRetryAtMs: number;
+  }
+  const durableStoreTasks = new Map<string, DurableStoreTask>();
+  let durableRetryFiber: Fiber.Fiber<void, never> | undefined;
+  let durableRetryLoopToken: object | undefined;
+  let closeGeneration = 0;
 
   const currentEpoch = (environmentId: EnvironmentId): number => envEpoch.get(environmentId) ?? 0;
   const bumpEpoch = (environmentId: EnvironmentId): number => {
@@ -274,6 +297,153 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   };
 
   const runSyncEffect = Effect.runPromiseWith(runtimeServices);
+  const runForkEffect = Effect.runForkWith(runtimeServices);
+
+  const cancelDurableTasksForEnv = (environmentId: EnvironmentId) => {
+    for (const [taskKey, task] of durableStoreTasks) {
+      if (task.environmentId === environmentId) {
+        durableStoreTasks.delete(taskKey);
+      }
+    }
+  };
+
+  const clearPqDurableTasksForEnv = (environmentId: EnvironmentId) => {
+    const exactPrefix = `pq:${environmentId}:`;
+    const envKey = `pq-env:${environmentId}`;
+    for (const taskKey of Array.from(durableStoreTasks.keys())) {
+      if (taskKey === envKey || taskKey.startsWith(exactPrefix)) {
+        durableStoreTasks.delete(taskKey);
+      }
+    }
+  };
+
+  const startDurableRetryLoop = () => {
+    if (durableRetryLoopToken !== undefined || durableStoreTasks.size === 0) return;
+    const token = {};
+    const startCloseGen = closeGeneration;
+    durableRetryLoopToken = token;
+    durableRetryFiber = runForkEffect(
+      Effect.gen(function* () {
+        while (durableStoreTasks.size > 0) {
+          if (closeGeneration !== startCloseGen) break;
+          const now = yield* Clock.currentTimeMillis;
+          let earliest = Number.POSITIVE_INFINITY;
+          for (const task of durableStoreTasks.values()) {
+            if (task.nextRetryAtMs < earliest) earliest = task.nextRetryAtMs;
+          }
+          const delayMs = earliest - now;
+          if (delayMs > 0) {
+            yield* Effect.sleep(Duration.millis(delayMs));
+          }
+          if (closeGeneration !== startCloseGen) break;
+          const tickNow = yield* Clock.currentTimeMillis;
+          for (const [taskKey, task] of Array.from(durableStoreTasks.entries())) {
+            if (closeGeneration !== startCloseGen) break;
+            if (task.nextRetryAtMs > tickNow) continue;
+            if (durableStoreTasks.get(taskKey) !== task) continue;
+            if ((forgetGeneration.get(task.environmentId) ?? 0) !== task.forgetGen) {
+              durableStoreTasks.delete(taskKey);
+              continue;
+            }
+            const res = yield* Effect.result(
+              opLock.withPermits(1)(
+                Effect.uninterruptible(
+                  Effect.gen(function* () {
+                    if (
+                      closeGeneration !== startCloseGen ||
+                      durableStoreTasks.get(taskKey) !== task ||
+                      (forgetGeneration.get(task.environmentId) ?? 0) !== task.forgetGen
+                    ) {
+                      return;
+                    }
+                    yield* task.run();
+                  }),
+                ),
+              ),
+            );
+            if (Result.isSuccess(res)) {
+              if (durableStoreTasks.get(taskKey) === task) {
+                durableStoreTasks.delete(taskKey);
+              }
+              continue;
+            }
+            task.attempts += 1;
+            const backoffMs = Math.min(
+              DURABLE_RETRY_INITIAL_DELAY_MS * 2 ** Math.min(task.attempts - 1, 20),
+              DURABLE_RETRY_MAX_DELAY_MS,
+            );
+            task.nextRetryAtMs = (yield* Clock.currentTimeMillis) + backoffMs;
+          }
+        }
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (durableRetryLoopToken === token) {
+              durableRetryLoopToken = undefined;
+              durableRetryFiber = undefined;
+            }
+            if (closeGeneration === startCloseGen && durableStoreTasks.size > 0) {
+              startDurableRetryLoop();
+            }
+          }),
+        ),
+      ),
+    );
+  };
+
+  const enqueueDurableStoreTask = (
+    taskKey: string,
+    environmentId: EnvironmentId,
+    run: () => Effect.Effect<void, DesktopPinnedTlsStore.DesktopPinnedTlsStoreError>,
+  ) => {
+    const closeGen = closeGeneration;
+    const forgetGen = forgetGeneration.get(environmentId) ?? 0;
+    runForkEffect(
+      Clock.currentTimeMillis.pipe(
+        Effect.tap((now) =>
+          Effect.sync(() => {
+            if (
+              closeGeneration !== closeGen ||
+              (forgetGeneration.get(environmentId) ?? 0) !== forgetGen
+            ) {
+              return;
+            }
+            durableStoreTasks.set(taskKey, {
+              environmentId,
+              forgetGen,
+              run,
+              attempts: 1,
+              nextRetryAtMs: now + DURABLE_RETRY_INITIAL_DELAY_MS,
+            });
+            startDurableRetryLoop();
+          }),
+        ),
+      ),
+    );
+  };
+
+  const persistPqRatchetBestEffort = (environmentId: EnvironmentId, expectedPin: string) =>
+    store.markPqKemRatcheted({ environmentId, expectedPin }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          clearPqDurableTasksForEnv(environmentId);
+        }),
+      ),
+      Effect.catch(() =>
+        Effect.sync(() => {
+          enqueueDurableStoreTask(`pq:${environmentId}:${expectedPin}`, environmentId, () =>
+            store.markPqKemRatcheted({ environmentId, expectedPin }),
+          );
+        }),
+      ),
+    );
+
+  const hasAnyPendingClaimForEnv = (environmentId: EnvironmentId): boolean => {
+    for (const pending of pendingClaims.values()) {
+      if (pending.environmentId === environmentId) return true;
+    }
+    return false;
+  };
 
   const upgradePendingClaimsToPq = (environmentId: EnvironmentId) => {
     for (const pending of pendingClaims.values()) {
@@ -297,11 +467,22 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     }
   };
 
-  const recordObservedPqForEnv = (environmentId: EnvironmentId) => {
+  const recordObservedPqForEnv = (
+    environmentId: EnvironmentId,
+    opts?: { readonly persistLiveToDisk?: boolean },
+  ) => {
     observedPqEnvironments.add(environmentId);
     const activeWrite = activeClassicalWrites.get(environmentId);
     if (activeWrite !== undefined) {
       activeWrite.ratcheted = true;
+    }
+    const liveCtx = envContexts.get(environmentId);
+    if (liveCtx !== undefined && !liveCtx.pin.pqKem) {
+      const upgradedPin: StoredTlsPin = { ...liveCtx.pin, pqKem: true };
+      replaceContextForEnvironment(environmentId, buildContextForPin(environmentId, upgradedPin));
+      if (opts?.persistLiveToDisk !== false && !activeClassicalWrites.has(environmentId)) {
+        void runSyncEffect(persistPqRatchetBestEffort(environmentId, upgradedPin.pin));
+      }
     }
     upgradePendingClaimsToPq(environmentId);
   };
@@ -413,9 +594,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       onPqKemRatcheted: () => {
         recordObservedPqForEnv(environmentId);
-        void runSyncEffect(
-          store.markPqKemRatcheted({ environmentId, expectedPin: pin.pin }).pipe(Effect.ignore),
-        );
+        void runSyncEffect(persistPqRatchetBestEffort(environmentId, pin.pin));
       },
       ...(options.onHandshake !== undefined
         ? {
@@ -533,12 +712,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               const siblings = unpromotedSiblings(environmentId);
               if (!repinned.value.pin.pqKem && anyLivePqKemForEnv(environmentId)) {
                 if (prevCtx !== undefined && prevCtx.pin.pqKem) {
-                  yield* store
-                    .markPqKemRatcheted({
-                      environmentId,
-                      expectedPin: prevCtx.pin.pin,
-                    })
-                    .pipe(Effect.ignore);
+                  yield* persistPqRatchetBestEffort(environmentId, prevCtx.pin.pin);
                 }
                 return null;
               }
@@ -579,14 +753,15 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               lastRetainedEpoch.set(environmentId, nextEpoch);
               retainedEntryBaseline.delete(environmentId);
               lastRollbackEpoch.delete(environmentId);
+              durableStoreTasks.delete(`pendingRollback:${environmentId}`);
               const finalPin: StoredTlsPin =
                 quiesce !== undefined && quiesce.didRatchet() && !persistedEntry.pin.pqKem
                   ? { ...persistedEntry.pin, pqKem: true }
                   : persistedEntry.pin;
               if (finalPin.pqKem && !persistedEntry.pin.pqKem) {
-                yield* store
-                  .markPqKemRatcheted({ environmentId, expectedPin: finalPin.pin })
-                  .pipe(Effect.ignore);
+                yield* persistPqRatchetBestEffort(environmentId, finalPin.pin);
+              } else if (finalPin.pqKem) {
+                clearPqDurableTasksForEnv(environmentId);
               }
               const nextContext = buildContextForPin(environmentId, finalPin);
               replaceContextForEnvironment(environmentId, nextContext);
@@ -844,19 +1019,61 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     }
     // Pre-upgrade pin store entries may predate `knownOrigins`: match saved catalog direct routes.
     if (catalogStore !== undefined) {
-      const rawCatalogOpt = yield* catalogStore.get.pipe(Effect.orElseSucceed(Option.none));
-      if (Option.isSome(rawCatalogOpt) && rawCatalogOpt.value.trim().length > 0) {
-        const decoded = yield* decodeConnectionCatalogDocumentRecoverable(rawCatalogOpt.value).pipe(
-          Effect.option,
-        );
-        if (Option.isSome(decoded)) {
-          for (const profile of decoded.value.document.profiles) {
-            if (
-              (profile._tag === "BearerConnectionProfile" ||
-                profile._tag === "PinnedTlsConnectionProfile") &&
-              parseRemoteHttpOrigin(profile.httpBaseUrl)?.origin === remoteOrigin
-            ) {
-              ids.add(profile.environmentId);
+      const catalogRead = yield* Effect.result(catalogStore.get);
+      if (Result.isFailure(catalogRead)) {
+        if (yield* store.hasOriginlessPqPin.pipe(Effect.mapError(mapStoreError))) {
+          const failure = catalogRead.failure;
+          const isDecodeFailure =
+            failure._tag === "DesktopConnectionCatalogStoreDocumentDecodeError" ||
+            failure._tag === "DesktopConnectionCatalogStoreDecodeError";
+          return yield* new DesktopPinnedTlsError({
+            reason: isDecodeFailure ? "store_corrupt" : "storage_unavailable",
+            message:
+              "Could not read the saved environment catalog to verify legacy post-quantum TLS pins.",
+            cause: failure,
+          });
+        }
+      } else if (Option.isSome(catalogRead.success)) {
+        const rawCatalog = catalogRead.success.value;
+        if (rawCatalog.trim().length === 0) {
+          if (yield* store.hasOriginlessPqPin.pipe(Effect.mapError(mapStoreError))) {
+            return yield* new DesktopPinnedTlsError({
+              reason: "store_corrupt",
+              message:
+                "The saved environment catalog is empty and cannot verify legacy post-quantum TLS pins.",
+            });
+          }
+        } else {
+          const decoded = yield* Effect.result(
+            decodeConnectionCatalogDocumentRecoverable(rawCatalog),
+          );
+          if (Result.isFailure(decoded)) {
+            if (yield* store.hasOriginlessPqPin.pipe(Effect.mapError(mapStoreError))) {
+              return yield* new DesktopPinnedTlsError({
+                reason: "store_corrupt",
+                message:
+                  "Could not decode the saved environment catalog to verify legacy post-quantum TLS pins.",
+                cause: decoded.failure,
+              });
+            }
+          } else {
+            for (const profile of decoded.success.document.profiles) {
+              if (
+                (profile._tag === "BearerConnectionProfile" ||
+                  profile._tag === "PinnedTlsConnectionProfile") &&
+                parseRemoteHttpOrigin(profile.httpBaseUrl)?.origin === remoteOrigin
+              ) {
+                ids.add(profile.environmentId);
+              }
+            }
+            if (decoded.success.droppedUnknownEntries) {
+              if (yield* store.hasOriginlessPqPin.pipe(Effect.mapError(mapStoreError))) {
+                return yield* new DesktopPinnedTlsError({
+                  reason: "store_corrupt",
+                  message:
+                    "The saved environment catalog dropped unreadable entries and cannot verify legacy post-quantum TLS pins.",
+                });
+              }
             }
           }
         }
@@ -916,6 +1133,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       input.expectedEnvironmentId,
       remote.origin,
     );
+    const forgetGenSnapshot = new Map(forgetGeneration);
     const codeHash = DesktopPinnedTlsStore.hashPairingCodeForDeadline(parsedCode.normalized);
     const bootstrapped = yield* bootstrapKeyPin({
       baseUrl: remote.origin,
@@ -956,7 +1174,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                   new PinnedTlsError({
                     reason: "invalid_pin",
                     message: cause.message,
-                    cause: cause.cause ?? cause,
+                    cause,
                   }),
               ),
             );
@@ -1011,19 +1229,55 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         (cause) =>
           new DesktopPinnedTlsError({
             reason:
-              cause.reason === "invalid_pin" && isStoreError(cause.cause)
-                ? mapStoreError(cause.cause).reason
-                : expectedRequirePqKem && cause.reason === "tls_handshake_failed"
-                  ? "pq_kem_required"
-                  : mapPinnedTlsErrorReason(cause),
+              cause.reason === "invalid_pin" && isDesktopPinnedTlsError(cause.cause)
+                ? cause.cause.reason
+                : cause.reason === "invalid_pin" && isStoreError(cause.cause)
+                  ? mapStoreError(cause.cause).reason
+                  : expectedRequirePqKem && cause.reason === "tls_handshake_failed"
+                    ? "pq_kem_required"
+                    : mapPinnedTlsErrorReason(cause),
             message: cause.message,
             cause,
           }),
       ),
     );
 
+    const forgetGenBefore = forgetGenSnapshot.get(bootstrapped.environmentId) ?? 0;
+    if ((forgetGeneration.get(bootstrapped.environmentId) ?? 0) !== forgetGenBefore) {
+      return yield* new DesktopPinnedTlsError({
+        reason: "claim_invalid",
+        message: "The environment was forgotten while pairing was in progress.",
+      });
+    }
+    const persistObservedPqOnDiskUnlocked = Effect.fn(
+      "desktop.pinnedTls.persistObservedPqOnDiskUnlocked",
+    )(function* (environmentId: EnvironmentId) {
+      const storedRes = yield* Effect.result(store.getPin(environmentId));
+      if (Result.isFailure(storedRes)) {
+        enqueueDurableStoreTask(`pq-env:${environmentId}`, environmentId, () =>
+          store.markPqKemRatcheted({ environmentId }),
+        );
+        return;
+      }
+      if (Option.isSome(storedRes.success) && !storedRes.success.value.pin.pqKem) {
+        yield* persistPqRatchetBestEffort(environmentId, storedRes.success.value.pin.pin);
+      }
+    });
     if (bootstrapped.pin.pqKem) {
-      recordObservedPqForEnv(bootstrapped.environmentId);
+      // Mark synchronously before opLock so a paused classical savePin observes the ratchet without deadlocking.
+      recordObservedPqForEnv(bootstrapped.environmentId, { persistLiveToDisk: false });
+      if (!activeClassicalWrites.has(bootstrapped.environmentId)) {
+        yield* opLock.withPermits(1)(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              if ((forgetGeneration.get(bootstrapped.environmentId) ?? 0) !== forgetGenBefore) {
+                return;
+              }
+              yield* persistObservedPqOnDiskUnlocked(bootstrapped.environmentId);
+            }),
+          ),
+        );
+      }
     }
     const postBootstrapRequirePqKem = yield* hasPriorPqKem(bootstrapped.environmentId);
     if (postBootstrapRequirePqKem && !bootstrapped.pin.pqKem) {
@@ -1048,111 +1302,133 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       committing: false,
       pqRequiredDuringCommit: false,
     };
-    const forward = yield* startLoopbackForward({
-      remote,
-      getContext: () => {
-        if (claimState.promoted) return envContexts.get(bootstrapped.environmentId);
-        if (
-          claimState.committing ||
-          (!contextRef.current.pin.pqKem && activeClassicalWrites.has(bootstrapped.environmentId))
-        ) {
-          return undefined;
-        }
-        if (!contextRef.current.pin.pqKem && anyLivePqKemForEnv(bootstrapped.environmentId)) {
-          const previousClaimContext = contextRef.current;
-          contextRef.current = buildContextForPin(bootstrapped.environmentId, {
-            ...previousClaimContext.pin,
-            pqKem: true,
-          });
-          previousClaimContext.destroy();
-        }
-        return contextRef.current;
-      },
-      onCertRejected: () =>
-        claimState.promoted
-          ? repinWithPinKey(bootstrapped.environmentId, remote.origin)
-          : Promise.resolve(null),
-      onHandshakeError: (error) => {
-        if (!claimState.promoted && isPinnedTlsError(error)) {
-          lastClaimHandshakeError = error;
-        }
-      },
-    }).pipe(Effect.onError(() => Effect.sync(() => contextRef.current.destroy())));
-
-    let registered = false;
-    const { descriptor, claim } = yield* Effect.gen(function* () {
-      const descriptor = yield* fetchRemoteEnvironmentDescriptor({
-        httpBaseUrl: forward.localHttpBaseUrl,
-      }).pipe(
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-        Effect.mapError((cause) => {
-          const tlsError = consumeHandshakeError();
-          if (
-            tlsError !== undefined &&
-            (tlsError.reason === "pq_kem_required" || tlsError.reason === "psk_dhe_ke_required")
-          ) {
-            return new DesktopPinnedTlsError({
-              reason: "pq_kem_required",
-              message: tlsError.message,
-              cause: tlsError,
-            });
-          }
-          return new DesktopPinnedTlsError({
-            reason: "connect_failed",
-            message: `Could not read environment descriptor over pinned TLS: ${cause.message}`,
-            cause,
-          });
-        }),
-      );
-
-      if (descriptor.environmentId !== bootstrapped.environmentId) {
-        return yield* new DesktopPinnedTlsError({
-          reason: "environment_mismatch",
-          message: `Descriptor environment ${descriptor.environmentId} did not match authenticated pin environment ${bootstrapped.environmentId}.`,
-        });
-      }
-
-      const nextClaim = yield* opLock.withPermits(1)(
-        Effect.uninterruptible(
-          Effect.gen(function* () {
-            if (contextRef.current.pin.pqKem) {
-              recordObservedPqForEnv(bootstrapped.environmentId);
-            } else if (yield* hasPriorPqKem(bootstrapped.environmentId)) {
-              const previousClaimContext = contextRef.current;
-              contextRef.current = buildContextForPin(bootstrapped.environmentId, {
-                ...previousClaimContext.pin,
-                pqKem: true,
-              });
-              forward.destroyConnections();
-              previousClaimContext.destroy();
-            }
-            const token = (yield* random.uuidV4()).replace(/-/g, "");
-            pendingClaims.set(token, {
-              claim: token,
-              environmentId: bootstrapped.environmentId,
-              remote,
-              pin: bootstrapped.pin,
-              contextRef,
-              consumeHandshakeError,
-              state: claimState,
-              forward,
-              keepClaimForCatalogSave: input.claimForward !== false,
-              redeeming: false,
-              redeemed: false,
-            });
-            registered = true;
-            return token;
+    let forward: ManagedLoopbackServer | undefined;
+    let registeredToken: string | undefined;
+    const { descriptor, claim, boundForward } = yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const started = yield* restore(
+          startLoopbackForward({
+            remote,
+            getContext: () => {
+              if (claimState.promoted) return envContexts.get(bootstrapped.environmentId);
+              if (
+                claimState.committing ||
+                (!contextRef.current.pin.pqKem &&
+                  activeClassicalWrites.has(bootstrapped.environmentId))
+              ) {
+                return undefined;
+              }
+              if (!contextRef.current.pin.pqKem && anyLivePqKemForEnv(bootstrapped.environmentId)) {
+                const previousClaimContext = contextRef.current;
+                contextRef.current = buildContextForPin(bootstrapped.environmentId, {
+                  ...previousClaimContext.pin,
+                  pqKem: true,
+                });
+                previousClaimContext.destroy();
+              }
+              return contextRef.current;
+            },
+            onCertRejected: () =>
+              claimState.promoted
+                ? repinWithPinKey(bootstrapped.environmentId, remote.origin)
+                : Promise.resolve(null),
+            onHandshakeError: (error) => {
+              if (!claimState.promoted && isPinnedTlsError(error)) {
+                lastClaimHandshakeError = error;
+              }
+            },
           }),
-        ),
-      );
-      return { descriptor, claim: nextClaim };
-    }).pipe(
-      Effect.onExit(() =>
-        registered
-          ? Effect.void
-          : closeManagedForward(forward).pipe(
-              Effect.andThen(Effect.sync(() => contextRef.current.destroy())),
+        );
+        forward = started;
+        const descriptor = yield* restore(
+          fetchRemoteEnvironmentDescriptor({
+            httpBaseUrl: started.localHttpBaseUrl,
+          }).pipe(
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.mapError((cause) => {
+              const tlsError = consumeHandshakeError();
+              if (
+                tlsError !== undefined &&
+                (tlsError.reason === "pq_kem_required" || tlsError.reason === "psk_dhe_ke_required")
+              ) {
+                return new DesktopPinnedTlsError({
+                  reason: "pq_kem_required",
+                  message: tlsError.message,
+                  cause: tlsError,
+                });
+              }
+              return new DesktopPinnedTlsError({
+                reason: "connect_failed",
+                message: `Could not read environment descriptor over pinned TLS: ${cause.message}`,
+                cause,
+              });
+            }),
+          ),
+        );
+
+        if (descriptor.environmentId !== bootstrapped.environmentId) {
+          return yield* new DesktopPinnedTlsError({
+            reason: "environment_mismatch",
+            message: `Descriptor environment ${descriptor.environmentId} did not match authenticated pin environment ${bootstrapped.environmentId}.`,
+          });
+        }
+
+        const nextClaim = yield* restore(
+          opLock.withPermits(1)(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                if ((forgetGeneration.get(bootstrapped.environmentId) ?? 0) !== forgetGenBefore) {
+                  return yield* new DesktopPinnedTlsError({
+                    reason: "claim_invalid",
+                    message: "The environment was forgotten while pairing was in progress.",
+                  });
+                }
+                if (contextRef.current.pin.pqKem) {
+                  recordObservedPqForEnv(bootstrapped.environmentId, { persistLiveToDisk: false });
+                  yield* persistObservedPqOnDiskUnlocked(bootstrapped.environmentId);
+                } else if (yield* hasPriorPqKem(bootstrapped.environmentId)) {
+                  const previousClaimContext = contextRef.current;
+                  contextRef.current = buildContextForPin(bootstrapped.environmentId, {
+                    ...previousClaimContext.pin,
+                    pqKem: true,
+                  });
+                  started.destroyConnections();
+                  previousClaimContext.destroy();
+                }
+                const token = (yield* random.uuidV4()).replace(/-/g, "");
+                pendingClaims.set(token, {
+                  claim: token,
+                  environmentId: bootstrapped.environmentId,
+                  remote,
+                  pin: bootstrapped.pin,
+                  contextRef,
+                  consumeHandshakeError,
+                  state: claimState,
+                  forward: started,
+                  keepClaimForCatalogSave: input.claimForward !== false,
+                  redeeming: false,
+                  redeemed: false,
+                  pqPersistPending: false,
+                });
+                registeredToken = token;
+                return token;
+              }),
             ),
+          ),
+        );
+        return { descriptor, claim: nextClaim, boundForward: started };
+      }),
+    ).pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : registeredToken !== undefined
+            ? finishForwardClaim(registeredToken, false).pipe(Effect.asVoid)
+            : forward !== undefined
+              ? closeManagedForward(forward).pipe(
+                  Effect.andThen(Effect.sync(() => contextRef.current.destroy())),
+                )
+              : Effect.sync(() => contextRef.current.destroy()),
       ),
     );
 
@@ -1160,8 +1436,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       environmentId: bootstrapped.environmentId,
       label: descriptor.label,
       descriptor,
-      localHttpBaseUrl: forward.localHttpBaseUrl,
-      localWsBaseUrl: forward.localWsBaseUrl,
+      localHttpBaseUrl: boundForward.localHttpBaseUrl,
+      localWsBaseUrl: boundForward.localWsBaseUrl,
       posture: postureOf(contextRef.current.pin),
       forwardClaim: claim,
     } satisfies DesktopPinnedTlsBootstrapPairingResult;
@@ -1347,11 +1623,32 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             pending.forward.destroyConnections();
             claimContext.destroy();
           }
+          const existingBaselineOpt = retainedEntryBaseline.get(pending.environmentId);
+          const effectiveBaselineOpt: Option.Option<DesktopPinnedTlsStore.StoredDesktopTlsPinEntry> =
+            existingBaselineOpt !== undefined
+              ? existingBaselineOpt
+              : Option.isSome(currentStored) &&
+                  prevCtx?.pin.pqKem === true &&
+                  !currentStored.value.pin.pqKem
+                ? Option.some({
+                    ...currentStored.value,
+                    pin: { ...currentStored.value.pin, pqKem: true },
+                  })
+                : currentStored;
           const committedEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry = {
             pin: effectivePin,
             ...(sessionId !== undefined ? { sessionId } : {}),
             ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
             knownOrigins: [pending.remote.origin],
+            ...(pending.keepClaimForCatalogSave
+              ? {
+                  pendingRollback: {
+                    baseline: Option.isSome(effectiveBaselineOpt)
+                      ? DesktopPinnedTlsStore.toRollbackBaseline(effectiveBaselineOpt.value)
+                      : null,
+                  },
+                }
+              : {}),
           };
           let persistedEntry = committedEntry;
           const saved = yield* Effect.result(
@@ -1390,14 +1687,22 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           }
           const ratchetedDuringCommit =
             pending.state.pqRequiredDuringCommit || quiesce?.didRatchet() === true;
+          let ratchetPersistFailure: DesktopPinnedTlsStore.DesktopPinnedTlsStoreError | undefined;
           if (ratchetedDuringCommit && !persistedEntry.pin.pqKem) {
             persistedEntry = withPq(persistedEntry, true);
-            yield* store
-              .markPqKemRatcheted({
+            const ratchetRes = yield* Effect.result(
+              store.markPqKemRatcheted({
                 environmentId: pending.environmentId,
                 expectedPin: persistedEntry.pin.pin,
-              })
-              .pipe(Effect.ignore);
+              }),
+            );
+            if (Result.isFailure(ratchetRes)) {
+              ratchetPersistFailure = ratchetRes.failure;
+            } else {
+              clearPqDurableTasksForEnv(pending.environmentId);
+            }
+          } else if (persistedEntry.pin.pqKem) {
+            clearPqDurableTasksForEnv(pending.environmentId);
           }
           if (quiescedClaim) {
             pending.state.committing = false;
@@ -1411,14 +1716,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           ) {
             retainedEntryBaseline.set(
               pending.environmentId,
-              Option.isSome(currentStored) &&
-                prevCtx?.pin.pqKem === true &&
-                !currentStored.value.pin.pqKem
-                ? Option.some({
-                    ...currentStored.value,
-                    pin: { ...currentStored.value.pin, pqKem: true },
-                  })
-                : currentStored,
+              Option.isSome(effectiveBaselineOpt) && persistedEntry.pin.pqKem
+                ? Option.some(withPq(effectiveBaselineOpt.value, true))
+                : effectiveBaselineOpt,
             );
           }
           const promotedContext =
@@ -1431,10 +1731,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           }
           pending.committedEntry = persistedEntry;
           pending.committedEpoch = bumpEpoch(pending.environmentId);
+          pending.pqPersistPending = ratchetPersistFailure !== undefined;
           lastRollbackEpoch.delete(pending.environmentId);
           if (!pending.keepClaimForCatalogSave) {
             lastRetainedEpoch.set(pending.environmentId, pending.committedEpoch);
             retainedEntryBaseline.delete(pending.environmentId);
+            durableStoreTasks.delete(`pendingRollback:${pending.environmentId}`);
           }
           replaceContextForEnvironment(pending.environmentId, promotedContext);
           pending.state.promoted = true;
@@ -1448,6 +1750,18 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           pending.redeemed = true;
           if (!pending.keepClaimForCatalogSave) {
             pendingClaims.delete(input.forwardClaim);
+          }
+          if (ratchetPersistFailure !== undefined) {
+            enqueueDurableStoreTask(
+              `pq:${pending.environmentId}:${persistedEntry.pin.pin}`,
+              pending.environmentId,
+              () =>
+                store.markPqKemRatcheted({
+                  environmentId: pending.environmentId,
+                  expectedPin: persistedEntry.pin.pin,
+                }),
+            );
+            return yield* mapStoreError(ratchetPersistFailure);
           }
           return promotedContext.pin;
         }),
@@ -1504,7 +1818,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         (Result.isSuccess(currentStoredRes) &&
           Option.isSome(currentStoredRes.success) &&
           currentStoredRes.success.value.pin.pqKem);
-      const restoredBaseline = withPq(baseline.value, preservePq);
+      const restoredBaseline: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry =
+        DesktopPinnedTlsStore.toRollbackBaseline(withPq(baseline.value, preservePq));
       const quiesce = !restoredBaseline.pin.pqKem
         ? quiesceClassicalWrite(envId, prevCtx, siblings)
         : undefined;
@@ -1513,6 +1828,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         store.savePin({
           environmentId: envId,
           entry: restoredBaseline,
+          preserveKnownOrigins: false,
           onPersisted: (entry) => {
             persistedBaseline = entry;
           },
@@ -1527,20 +1843,42 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         }
         return false;
       }
-      pendingClaims.delete(pending.claim);
-      yield* closePendingForward;
-      retainedEntryBaseline.delete(envId);
-      const nextEpoch = bumpEpoch(envId);
-      lastRollbackEpoch.set(envId, nextEpoch);
       const restoredPin: StoredTlsPin =
         quiesce !== undefined && quiesce.didRatchet() && !persistedBaseline.pin.pqKem
           ? { ...persistedBaseline.pin, pqKem: true }
           : persistedBaseline.pin;
       if (restoredPin.pqKem && !persistedBaseline.pin.pqKem) {
-        yield* store
-          .markPqKemRatcheted({ environmentId: envId, expectedPin: restoredPin.pin })
-          .pipe(Effect.ignore);
+        const ratchetRes = yield* Effect.result(
+          store.markPqKemRatcheted({ environmentId: envId, expectedPin: restoredPin.pin }),
+        );
+        if (Result.isFailure(ratchetRes)) {
+          // Keep live context PQ-only and leave claim + baseline retryable until pqKem: true is durable.
+          retainedEntryBaseline.set(envId, Option.some(withPq(baseline.value, true)));
+          if (pending.committedEntry !== undefined) {
+            pending.committedEntry = withPq(pending.committedEntry, true);
+          }
+          const pqContext = buildContextForPin(envId, restoredPin);
+          replaceContextForEnvironment(envId, pqContext);
+          if (pending.contextRef.current !== pqContext) {
+            pending.contextRef.current.destroy();
+            pending.contextRef.current = pqContext;
+          }
+          quiesce?.restoreSiblings(true);
+          enqueueDurableStoreTask(`pq:${envId}:${restoredPin.pin}`, envId, () =>
+            store.markPqKemRatcheted({ environmentId: envId, expectedPin: restoredPin.pin }),
+          );
+          return false;
+        }
+        clearPqDurableTasksForEnv(envId);
+      } else if (restoredPin.pqKem) {
+        clearPqDurableTasksForEnv(envId);
       }
+      durableStoreTasks.delete(`pendingRollback:${envId}`);
+      pendingClaims.delete(pending.claim);
+      yield* closePendingForward;
+      retainedEntryBaseline.delete(envId);
+      const nextEpoch = bumpEpoch(envId);
+      lastRollbackEpoch.set(envId, nextEpoch);
       const restored = buildContextForPin(envId, restoredPin);
       replaceContextForEnvironment(envId, restored);
       quiesce?.restoreSiblings(restoredPin.pqKem);
@@ -1550,14 +1888,16 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     if (Result.isFailure(deletedRes)) {
       return false;
     }
+    durableStoreTasks.delete(`pendingRollback:${envId}`);
     pendingClaims.delete(pending.claim);
     yield* closePendingForward;
     retainedEntryBaseline.delete(envId);
     const nextEpoch = bumpEpoch(envId);
     lastRollbackEpoch.set(envId, nextEpoch);
     replaceContextForEnvironment(envId, null);
-    if (!unpromotedSiblings(envId).some((s) => s.contextRef.current.pin.pqKem)) {
+    if (!hasAnyPendingClaimForEnv(envId) && !envContexts.has(envId)) {
       observedPqEnvironments.delete(envId);
+      cancelDurableTasksForEnv(envId);
     }
     return true;
   });
@@ -1581,6 +1921,28 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     const claimRatchetedPq =
       pending.committedEntry.pin.pqKem || pending.contextRef.current.pin.pqKem;
     if (pending.committedEpoch === epoch) {
+      if (pending.pqPersistPending) {
+        const expectedPin = pending.committedEntry.pin.pin;
+        const ratchetRes = yield* Effect.result(
+          store.markPqKemRatcheted({ environmentId: envId, expectedPin }),
+        );
+        if (Result.isFailure(ratchetRes)) {
+          return false;
+        }
+        pending.pqPersistPending = false;
+        clearPqDurableTasksForEnv(envId);
+      }
+      const expectedPin = pending.committedEntry.pin.pin;
+      const clearRes = yield* Effect.result(
+        store.clearPendingRollback({ environmentId: envId, expectedPin }),
+      );
+      if (Result.isFailure(clearRes)) {
+        enqueueDurableStoreTask(`pendingRollback:${envId}`, envId, () =>
+          store.clearPendingRollback({ environmentId: envId, expectedPin }),
+        );
+      } else {
+        durableStoreTasks.delete(`pendingRollback:${envId}`);
+      }
       lastRetainedEpoch.set(envId, epoch);
       retainedEntryBaseline.delete(envId);
       lastRollbackEpoch.delete(envId);
@@ -1597,7 +1959,19 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         (existingBaseline !== undefined &&
           Option.isSome(existingBaseline) &&
           existingBaseline.value.pin.pqKem);
-      retainedEntryBaseline.set(envId, Option.some(withPq(pending.committedEntry, preservePq)));
+      const nextBaselineEntry = withPq(pending.committedEntry, preservePq);
+      retainedEntryBaseline.set(envId, Option.some(nextBaselineEntry));
+      const diskBaseline = DesktopPinnedTlsStore.toRollbackBaseline(nextBaselineEntry);
+      const updateRes = yield* Effect.result(
+        store.updatePendingRollbackBaseline({ environmentId: envId, baseline: diskBaseline }),
+      );
+      if (Result.isFailure(updateRes)) {
+        enqueueDurableStoreTask(`pendingRollback:${envId}`, envId, () =>
+          store.updatePendingRollbackBaseline({ environmentId: envId, baseline: diskBaseline }),
+        );
+      } else {
+        durableStoreTasks.delete(`pendingRollback:${envId}`);
+      }
       lastRetainedEpoch.set(
         envId,
         Math.max(lastRetainedEpoch.get(envId) ?? 0, pending.committedEpoch),
@@ -1619,7 +1993,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         claimRatchetedPq ||
         anyLivePqKemForEnv(envId) ||
         (Option.isSome(storedRes.success) && storedRes.success.value.pin.pqKem);
-      const restoredEntry = withPq(pending.committedEntry, preservePq);
+      const restoredEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry =
+        DesktopPinnedTlsStore.toRollbackBaseline(withPq(pending.committedEntry, preservePq));
       const quiesce = !restoredEntry.pin.pqKem
         ? quiesceClassicalWrite(envId, prevCtx, siblings)
         : undefined;
@@ -1639,19 +2014,37 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         );
         return false;
       }
-      pendingClaims.delete(pending.claim);
-      const nextEpoch = bumpEpoch(envId);
-      lastRetainedEpoch.set(envId, nextEpoch);
-      lastRollbackEpoch.delete(envId);
       const finalPin: StoredTlsPin =
         quiesce !== undefined && quiesce.didRatchet() && !persistedEntry.pin.pqKem
           ? { ...persistedEntry.pin, pqKem: true }
           : persistedEntry.pin;
       if (finalPin.pqKem && !persistedEntry.pin.pqKem) {
-        yield* store
-          .markPqKemRatcheted({ environmentId: envId, expectedPin: finalPin.pin })
-          .pipe(Effect.ignore);
+        const ratchetRes = yield* Effect.result(
+          store.markPqKemRatcheted({ environmentId: envId, expectedPin: finalPin.pin }),
+        );
+        if (Result.isFailure(ratchetRes)) {
+          pending.committedEntry = withPq(persistedEntry, true);
+          const pqContext = buildContextForPin(envId, finalPin);
+          replaceContextForEnvironment(envId, pqContext);
+          if (pending.contextRef.current !== pqContext) {
+            pending.contextRef.current.destroy();
+            pending.contextRef.current = pqContext;
+          }
+          quiesce?.restoreSiblings(true);
+          enqueueDurableStoreTask(`pq:${envId}:${finalPin.pin}`, envId, () =>
+            store.markPqKemRatcheted({ environmentId: envId, expectedPin: finalPin.pin }),
+          );
+          return false;
+        }
+        clearPqDurableTasksForEnv(envId);
+      } else if (finalPin.pqKem) {
+        clearPqDurableTasksForEnv(envId);
       }
+      durableStoreTasks.delete(`pendingRollback:${envId}`);
+      pendingClaims.delete(pending.claim);
+      const nextEpoch = bumpEpoch(envId);
+      lastRetainedEpoch.set(envId, nextEpoch);
+      lastRollbackEpoch.delete(envId);
       replaceContextForEnvironment(envId, buildContextForPin(envId, finalPin));
       quiesce?.restoreSiblings(finalPin.pqKem);
       return true;
@@ -1706,9 +2099,31 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               pending.committedEntry.pin.pqKem || pending.contextRef.current.pin.pqKem;
 
             if (pending.committedEpoch === epoch || retainedEntryBaseline.has(envId)) {
+              if (pending.pqPersistPending && pending.committedEpoch === epoch) {
+                const expectedPin = pending.committedEntry.pin.pin;
+                const ratchetRes = yield* Effect.result(
+                  store.markPqKemRatcheted({ environmentId: envId, expectedPin }),
+                );
+                if (Result.isFailure(ratchetRes)) {
+                  return { saved: false, retryable: true };
+                }
+                pending.pqPersistPending = false;
+                clearPqDurableTasksForEnv(envId);
+              }
               const writeResult = yield* Effect.result(writeCatalog);
               if (Result.isSuccess(writeResult) && writeResult.success) {
                 if (pending.committedEpoch === epoch) {
+                  const expectedPin = pending.committedEntry.pin.pin;
+                  const clearRes = yield* Effect.result(
+                    store.clearPendingRollback({ environmentId: envId, expectedPin }),
+                  );
+                  if (Result.isFailure(clearRes)) {
+                    enqueueDurableStoreTask(`pendingRollback:${envId}`, envId, () =>
+                      store.clearPendingRollback({ environmentId: envId, expectedPin }),
+                    );
+                  } else {
+                    durableStoreTasks.delete(`pendingRollback:${envId}`);
+                  }
                   lastRetainedEpoch.set(envId, epoch);
                   retainedEntryBaseline.delete(envId);
                   lastRollbackEpoch.delete(envId);
@@ -1720,10 +2135,25 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                     (existingBaseline !== undefined &&
                       Option.isSome(existingBaseline) &&
                       existingBaseline.value.pin.pqKem);
-                  retainedEntryBaseline.set(
-                    envId,
-                    Option.some(withPq(pending.committedEntry, preservePq)),
+                  const nextBaselineEntry = withPq(pending.committedEntry, preservePq);
+                  retainedEntryBaseline.set(envId, Option.some(nextBaselineEntry));
+                  const diskBaseline = DesktopPinnedTlsStore.toRollbackBaseline(nextBaselineEntry);
+                  const updateRes = yield* Effect.result(
+                    store.updatePendingRollbackBaseline({
+                      environmentId: envId,
+                      baseline: diskBaseline,
+                    }),
                   );
+                  if (Result.isFailure(updateRes)) {
+                    enqueueDurableStoreTask(`pendingRollback:${envId}`, envId, () =>
+                      store.updatePendingRollbackBaseline({
+                        environmentId: envId,
+                        baseline: diskBaseline,
+                      }),
+                    );
+                  } else {
+                    durableStoreTasks.delete(`pendingRollback:${envId}`);
+                  }
                   lastRetainedEpoch.set(
                     envId,
                     Math.max(lastRetainedEpoch.get(envId) ?? 0, pending.committedEpoch),
@@ -1753,7 +2183,10 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 claimRatchetedPq ||
                 anyLivePqKemForEnv(envId) ||
                 (Option.isSome(preRestoreStored) && preRestoreStored.value.pin.pqKem);
-              const restoredEntry = withPq(pending.committedEntry, preservePq);
+              const restoredEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry =
+                DesktopPinnedTlsStore.toRollbackBaseline(
+                  withPq(pending.committedEntry, preservePq),
+                );
               const quiesce = !restoredEntry.pin.pqKem
                 ? quiesceClassicalWrite(envId, prevCtx, siblings)
                 : undefined;
@@ -1773,8 +2206,42 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 );
                 return { saved: false, retryable: true };
               }
+              if (quiesce !== undefined && quiesce.didRatchet() && !persistedEntry.pin.pqKem) {
+                const pqPin: StoredTlsPin = { ...persistedEntry.pin, pqKem: true };
+                const ratchetRes = yield* Effect.result(
+                  store.markPqKemRatcheted({ environmentId: envId, expectedPin: pqPin.pin }),
+                );
+                if (Result.isFailure(ratchetRes)) {
+                  // Do not write catalog until pqKem: true is durable; expose as active unretained
+                  // commit so either retry-save or cancel-rollback handles disk cleanly.
+                  pending.committedEntry = withPq(persistedEntry, true);
+                  pending.committedEpoch = bumpEpoch(envId);
+                  pending.pqPersistPending = true;
+                  lastRollbackEpoch.delete(envId);
+                  retainedEntryBaseline.set(
+                    envId,
+                    Option.isSome(preRestoreStored)
+                      ? Option.some(withPq(preRestoreStored.value, true))
+                      : Option.none(),
+                  );
+                  const pqContext = buildContextForPin(envId, pqPin);
+                  replaceContextForEnvironment(envId, pqContext);
+                  if (pending.contextRef.current !== pqContext) {
+                    pending.contextRef.current.destroy();
+                    pending.contextRef.current = pqContext;
+                  }
+                  quiesce.restoreSiblings(true);
+                  enqueueDurableStoreTask(`pq:${envId}:${pqPin.pin}`, envId, () =>
+                    store.markPqKemRatcheted({ environmentId: envId, expectedPin: pqPin.pin }),
+                  );
+                  return { saved: false, retryable: true };
+                }
+                persistedEntry = withPq(persistedEntry, true);
+                clearPqDurableTasksForEnv(envId);
+              }
               const writeResult = yield* Effect.result(writeCatalog);
               if (Result.isSuccess(writeResult) && writeResult.success) {
+                durableStoreTasks.delete(`pendingRollback:${envId}`);
                 pendingClaims.delete(claim);
                 const nextEpoch = bumpEpoch(envId);
                 lastRetainedEpoch.set(envId, nextEpoch);
@@ -1784,9 +2251,9 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                     ? { ...persistedEntry.pin, pqKem: true }
                     : persistedEntry.pin;
                 if (finalPin.pqKem && !persistedEntry.pin.pqKem) {
-                  yield* store
-                    .markPqKemRatcheted({ environmentId: envId, expectedPin: finalPin.pin })
-                    .pipe(Effect.ignore);
+                  yield* persistPqRatchetBestEffort(envId, finalPin.pin);
+                } else if (finalPin.pqKem) {
+                  clearPqDurableTasksForEnv(envId);
                 }
                 replaceContextForEnvironment(envId, buildContextForPin(envId, finalPin));
                 quiesce?.restoreSiblings(finalPin.pqKem);
@@ -1799,13 +2266,18 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 quiesce?.didRatchet() === true ||
                 prevCtx?.pin.pqKem === true;
               let reverted = false;
+              let revertedContextPin: StoredTlsPin | undefined;
               if (Option.isSome(preRestoreStored)) {
-                const revertTarget = withPq(preRestoreStored.value, observedPq);
+                const revertTarget: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry =
+                  DesktopPinnedTlsStore.toRollbackBaseline(
+                    withPq(preRestoreStored.value, observedPq),
+                  );
                 let rolledBackEntry = revertTarget;
                 const revertRes = yield* Effect.result(
                   store.savePin({
                     environmentId: envId,
                     entry: revertTarget,
+                    preserveKnownOrigins: false,
                     onPersisted: (entry) => {
                       rolledBackEntry = entry;
                     },
@@ -1818,15 +2290,34 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                       ? { ...rolledBackEntry.pin, pqKem: true }
                       : rolledBackEntry.pin;
                   if (finalRevertedPin.pqKem && !rolledBackEntry.pin.pqKem) {
-                    yield* store
-                      .markPqKemRatcheted({
+                    const ratchetRes = yield* Effect.result(
+                      store.markPqKemRatcheted({
                         environmentId: envId,
                         expectedPin: finalRevertedPin.pin,
-                      })
-                      .pipe(Effect.ignore);
+                      }),
+                    );
+                    if (Result.isFailure(ratchetRes)) {
+                      reverted = false;
+                      revertedContextPin = finalRevertedPin;
+                      enqueueDurableStoreTask(`pq:${envId}:${finalRevertedPin.pin}`, envId, () =>
+                        store.markPqKemRatcheted({
+                          environmentId: envId,
+                          expectedPin: finalRevertedPin.pin,
+                        }),
+                      );
+                    } else {
+                      clearPqDurableTasksForEnv(envId);
+                    }
+                  } else if (finalRevertedPin.pqKem) {
+                    clearPqDurableTasksForEnv(envId);
                   }
-                  replaceContextForEnvironment(envId, buildContextForPin(envId, finalRevertedPin));
-                  quiesce?.restoreSiblings(finalRevertedPin.pqKem);
+                  if (reverted) {
+                    replaceContextForEnvironment(
+                      envId,
+                      buildContextForPin(envId, finalRevertedPin),
+                    );
+                    quiesce?.restoreSiblings(finalRevertedPin.pqKem);
+                  }
                 }
               } else {
                 const revertRes = yield* Effect.result(store.deletePin(envId));
@@ -1837,6 +2328,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 }
               }
               if (reverted) {
+                durableStoreTasks.delete(`pendingRollback:${envId}`);
                 pendingClaims.delete(claim);
                 const key = forwardMapKey(envId, pending.remote.origin);
                 if (forwards.get(key) === pending.forward) {
@@ -1846,21 +2338,50 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
                 if (envContexts.get(envId) !== pending.contextRef.current) {
                   pending.contextRef.current.destroy();
                 }
+                if (
+                  Option.isNone(preRestoreStored) &&
+                  !hasAnyPendingClaimForEnv(envId) &&
+                  !envContexts.has(envId)
+                ) {
+                  observedPqEnvironments.delete(envId);
+                  cancelDurableTasksForEnv(envId);
+                }
+              } else if (revertedContextPin !== undefined) {
+                // Disk already holds preRestoreStored; only markPqKemRatcheted failed after
+                // a concurrent PQ ratchet during revert. Keep lastRollbackEpoch intact so a retry
+                // of finalizeForwardClaim re-writes pending.committedEntry (with pqKem: true)
+                // before writeCatalog, while the durable task persists pqKem: true onto baseline.
+                pending.committedEntry = withPq(persistedEntry, true);
+                replaceContextForEnvironment(envId, buildContextForPin(envId, revertedContextPin));
+                quiesce?.restoreSiblings(true);
               } else {
                 const finalPersistedPin: StoredTlsPin =
                   (observedPq || quiesce?.didRatchet() === true) && !persistedEntry.pin.pqKem
                     ? { ...persistedEntry.pin, pqKem: true }
                     : persistedEntry.pin;
+                let persistPending = false;
                 if (finalPersistedPin.pqKem && !persistedEntry.pin.pqKem) {
-                  yield* store
-                    .markPqKemRatcheted({
+                  const ratchetRes = yield* Effect.result(
+                    store.markPqKemRatcheted({
                       environmentId: envId,
                       expectedPin: finalPersistedPin.pin,
-                    })
-                    .pipe(Effect.ignore);
+                    }),
+                  );
+                  if (Result.isFailure(ratchetRes)) {
+                    persistPending = true;
+                    enqueueDurableStoreTask(`pq:${envId}:${finalPersistedPin.pin}`, envId, () =>
+                      store.markPqKemRatcheted({
+                        environmentId: envId,
+                        expectedPin: finalPersistedPin.pin,
+                      }),
+                    );
+                  } else {
+                    clearPqDurableTasksForEnv(envId);
+                  }
                 }
                 pending.committedEntry = withPq(persistedEntry, finalPersistedPin.pqKem);
                 pending.committedEpoch = bumpEpoch(envId);
+                pending.pqPersistPending = persistPending;
                 lastRollbackEpoch.delete(envId);
                 retainedEntryBaseline.set(
                   envId,
@@ -2141,12 +2662,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             // Never regress a PQ KEM ratchet (on disk, live context, or sibling claims) or signature algorithm.
             if (!verifiedPin.pqKem && anyLivePqKemForEnv(input.environmentId)) {
               if (prevCtx !== undefined && prevCtx.pin.pqKem) {
-                yield* store
-                  .markPqKemRatcheted({
-                    environmentId: input.environmentId,
-                    expectedPin: prevCtx.pin.pin,
-                  })
-                  .pipe(Effect.ignore);
+                yield* persistPqRatchetBestEffort(input.environmentId, prevCtx.pin.pin);
                 return postureOf(prevCtx.pin);
               }
               return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
@@ -2184,17 +2700,15 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
             lastRetainedEpoch.set(input.environmentId, nextEpoch);
             retainedEntryBaseline.delete(input.environmentId);
             lastRollbackEpoch.delete(input.environmentId);
+            durableStoreTasks.delete(`pendingRollback:${input.environmentId}`);
             const finalPin: StoredTlsPin =
               quiesce !== undefined && quiesce.didRatchet() && !storedPin.pqKem
                 ? { ...storedPin, pqKem: true }
                 : storedPin;
             if (finalPin.pqKem && !storedPin.pqKem) {
-              yield* store
-                .markPqKemRatcheted({
-                  environmentId: input.environmentId,
-                  expectedPin: finalPin.pin,
-                })
-                .pipe(Effect.ignore);
+              yield* persistPqRatchetBestEffort(input.environmentId, finalPin.pin);
+            } else if (finalPin.pqKem) {
+              clearPqDurableTasksForEnv(input.environmentId);
             }
             const nextContext = buildContextForPin(input.environmentId, finalPin);
             replaceContextForEnvironment(input.environmentId, nextContext);
@@ -2297,6 +2811,8 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           lastRetainedEpoch.delete(environmentId);
           activeClassicalWrites.delete(environmentId);
           observedPqEnvironments.delete(environmentId);
+          forgetGeneration.set(environmentId, (forgetGeneration.get(environmentId) ?? 0) + 1);
+          cancelDurableTasksForEnv(environmentId);
           bumpEpoch(environmentId);
           replaceContextForEnvironment(environmentId, null);
           yield* store.deletePin(environmentId).pipe(
@@ -2323,6 +2839,37 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   });
 
   const closeAll: DesktopPinnedTlsForward["Service"]["closeAll"] = Effect.gen(function* () {
+    closeGeneration += 1;
+    durableStoreTasks.clear();
+    const retryFiber = durableRetryFiber;
+    durableRetryFiber = undefined;
+    durableRetryLoopToken = undefined;
+    if (retryFiber !== undefined) {
+      yield* Fiber.interrupt(retryFiber);
+    }
+    // Roll back any remaining unretained redeemed claims before tearing down forwards; if storage
+    // is unavailable right now, their persisted `pendingRollback` marker recovers on next startup.
+    yield* opLock.withPermits(1)(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const remainingRedeemed = Array.from(pendingClaims.values())
+            .filter((pending) => pending.redeemed && pending.keepClaimForCatalogSave)
+            .sort((a, b) => (b.committedEpoch ?? 0) - (a.committedEpoch ?? 0));
+          for (const pending of remainingRedeemed) {
+            if (pendingClaims.get(pending.claim) !== pending) continue;
+            yield* rollbackClaimUnlocked(pending).pipe(Effect.ignore);
+          }
+          closeGeneration += 1;
+          durableStoreTasks.clear();
+          const nestedFiber = durableRetryFiber;
+          durableRetryFiber = undefined;
+          durableRetryLoopToken = undefined;
+          if (nestedFiber !== undefined) {
+            yield* Fiber.interrupt(nestedFiber);
+          }
+        }),
+      ),
+    );
     const allForwards = new Set<ManagedLoopbackServer>();
     for (const managed of forwards.values()) allForwards.add(managed);
     for (const pending of pendingClaims.values()) {
@@ -2336,15 +2883,26 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     lastRetainedEpoch.clear();
     activeClassicalWrites.clear();
     observedPqEnvironments.clear();
+    forgetGeneration.clear();
     for (const ctx of envContexts.values()) {
       ctx.destroy();
     }
     envContexts.clear();
-    yield* Effect.forEach([...allForwards], closeManagedForward, {
+    yield* Effect.forEach(Array.from(allForwards), closeManagedForward, {
       concurrency: "unbounded",
       discard: true,
     });
   });
+
+  yield* store.recoverPendingRollbacks.pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not recover pending TLS pin rollbacks on startup.", {
+        reason: error.reason,
+        message: error.message,
+      }),
+    ),
+    Effect.ignore,
+  );
 
   yield* Effect.addFinalizer(() => closeAll.pipe(Effect.ignore));
 

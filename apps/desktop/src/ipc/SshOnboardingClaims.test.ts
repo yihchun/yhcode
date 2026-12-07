@@ -182,4 +182,129 @@ describe("desktop SSH onboarding claims", () => {
         expect(yield* Deferred.await(detachedResolved)).toBe(2);
       }),
   );
+
+  it.effect(
+    "retries failed explicit finish rollbacks for both detached and live renderers without overlapping",
+    () =>
+      Effect.gen(function* () {
+        // 1. R10-B6a: reload() while explicit finish() is in flight and returns false transfers
+        // rollback ownership to the main-process retry queue until rollback succeeds.
+        const { renderer: r1, reload: reload1 } = openRenderer();
+        const doc1 = Claims.watchDocument(r1);
+        const firstFinishEntered = yield* Deferred.make<void>();
+        const releaseFirstFinish = yield* Deferred.make<void>();
+        const detachedFinishResolved = yield* Deferred.make<number>();
+        let r1Attempts = 0;
+        yield* Claims.track(r1, doc1, "detached-finish-claim", {
+          retryBackoff: { initialDelayMs: 5, maxDelayMs: 10 },
+          finish: () =>
+            Effect.gen(function* () {
+              r1Attempts += 1;
+              if (r1Attempts === 1) {
+                yield* Deferred.succeed(firstFinishEntered, undefined);
+                yield* Deferred.await(releaseFirstFinish);
+                return false;
+              }
+              if (r1Attempts < 3) return false;
+              yield* Deferred.succeed(detachedFinishResolved, r1Attempts);
+              return true;
+            }),
+        });
+        const finishFiber = yield* Effect.forkChild(Claims.finish(r1, "detached-finish-claim"), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(firstFinishEntered);
+        reload1();
+        yield* Deferred.succeed(releaseFirstFinish, undefined);
+        expect(yield* Fiber.join(finishFiber)).toBe(false);
+        expect(yield* Deferred.await(detachedFinishResolved)).toBe(3);
+
+        // 2. R10-B6b: failed finish() on a LIVE renderer returns false and schedules background
+        // retry; a concurrent explicit retry joins the in-flight background attempt without
+        // overlapping and both document + retry queue clean up once it succeeds.
+        const { renderer: r2 } = openRenderer();
+        const doc2 = Claims.watchDocument(r2);
+        const bgAttemptEntered = yield* Deferred.make<void>();
+        const releaseBgAttempt = yield* Deferred.make<void>();
+        let r2Attempts = 0;
+        let activeCalls = 0;
+        let maxConcurrentCalls = 0;
+        yield* Claims.track(r2, doc2, "live-finish-claim", {
+          retryBackoff: { initialDelayMs: 5, maxDelayMs: 10 },
+          finish: () =>
+            Effect.gen(function* () {
+              r2Attempts += 1;
+              activeCalls += 1;
+              maxConcurrentCalls = Math.max(maxConcurrentCalls, activeCalls);
+              if (r2Attempts === 1) {
+                activeCalls -= 1;
+                return false;
+              }
+              yield* Deferred.succeed(bgAttemptEntered, undefined);
+              yield* Deferred.await(releaseBgAttempt);
+              activeCalls -= 1;
+              return true;
+            }),
+        });
+        expect(yield* Claims.finish(r2, "live-finish-claim")).toBe(false);
+        // Wait for the background retry to start attempt #2.
+        yield* Deferred.await(bgAttemptEntered);
+        // Explicit retry while background retry is in flight MUST NOT overlap and MUST observe true.
+        const concurrentRetry = yield* Effect.forkChild(Claims.finish(r2, "live-finish-claim"), {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(releaseBgAttempt, undefined);
+        expect(yield* Fiber.join(concurrentRetry)).toBe(true);
+        expect(maxConcurrentCalls).toBe(1);
+        expect(r2Attempts).toBe(2);
+        // Once settled, subsequent explicit finish is a clean no-op.
+        expect(yield* Claims.finish(r2, "live-finish-claim")).toBe(true);
+        expect(r2Attempts).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "retries abandoned rollbacks past 20 attempts until resolved and halts cleanly on shutdown",
+    () =>
+      Effect.gen(function* () {
+        // 1. R10-B7: must NOT drop an unresolved abandoned claim after 20 attempts.
+        const { renderer: r1, reload: reload1 } = openRenderer();
+        const doc1 = Claims.watchDocument(r1);
+        const resolvedPastCap = yield* Deferred.make<number>();
+        let attempts = 0;
+        yield* Claims.track(r1, doc1, "past-20-claim", {
+          retryBackoff: { initialDelayMs: 1, maxDelayMs: 2 },
+          finish: () =>
+            Effect.gen(function* () {
+              attempts += 1;
+              if (attempts < 25) return false;
+              yield* Deferred.succeed(resolvedPastCap, attempts);
+              return true;
+            }),
+        });
+        reload1();
+        expect(yield* Deferred.await(resolvedPastCap)).toBe(25);
+
+        // 2. stopAbandonedClaims interrupts the infinite retry loop cleanly for app shutdown.
+        const { renderer: r2, reload: reload2 } = openRenderer();
+        const doc2 = Claims.watchDocument(r2);
+        const secondAttemptSeen = yield* Deferred.make<void>();
+        let shutdownAttempts = 0;
+        yield* Claims.track(r2, doc2, "shutdown-stop-claim", {
+          retryBackoff: { initialDelayMs: 5, maxDelayMs: 10 },
+          finish: () =>
+            Effect.gen(function* () {
+              shutdownAttempts += 1;
+              if (shutdownAttempts >= 2) {
+                yield* Deferred.succeed(secondAttemptSeen, undefined);
+              }
+              return false;
+            }),
+        });
+        reload2();
+        yield* Deferred.await(secondAttemptSeen);
+        yield* Claims.stopAbandonedClaims;
+        expect(shutdownAttempts).toBeGreaterThanOrEqual(2);
+      }),
+  );
 });

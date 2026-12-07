@@ -35,11 +35,34 @@ const StoredPinSchema = Schema.Struct({
   pqKem: Schema.Boolean,
 });
 
+const StoredDesktopTlsRollbackBaselineSchema = Schema.Struct({
+  pin: StoredPinSchema,
+  sessionId: Schema.optionalKey(AuthSessionId),
+  pinKey: Schema.optionalKey(TrimmedNonEmptyString),
+  knownOrigins: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+});
+
+export interface StoredDesktopTlsRollbackBaseline {
+  readonly pin: StoredTlsPin;
+  readonly sessionId?: AuthSessionId;
+  readonly pinKey?: string;
+  readonly knownOrigins?: ReadonlyArray<string>;
+}
+
+const StoredDesktopTlsPendingRollbackSchema = Schema.Struct({
+  baseline: Schema.NullOr(StoredDesktopTlsRollbackBaselineSchema),
+});
+
+export interface StoredDesktopTlsPendingRollback {
+  readonly baseline: StoredDesktopTlsRollbackBaseline | null;
+}
+
 const StoredDesktopTlsPinEntrySchema = Schema.Struct({
   pin: StoredPinSchema,
   sessionId: Schema.optionalKey(AuthSessionId),
   pinKey: Schema.optionalKey(TrimmedNonEmptyString),
   knownOrigins: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  pendingRollback: Schema.optionalKey(StoredDesktopTlsPendingRollbackSchema),
 });
 
 export interface StoredDesktopTlsPinEntry {
@@ -47,6 +70,20 @@ export interface StoredDesktopTlsPinEntry {
   readonly sessionId?: AuthSessionId;
   readonly pinKey?: string;
   readonly knownOrigins?: ReadonlyArray<string>;
+  readonly pendingRollback?: StoredDesktopTlsPendingRollback;
+}
+
+export function toRollbackBaseline(
+  entry: StoredDesktopTlsPinEntry,
+): StoredDesktopTlsRollbackBaseline {
+  return {
+    pin: entry.pin,
+    ...(entry.sessionId !== undefined ? { sessionId: entry.sessionId } : {}),
+    ...(entry.pinKey !== undefined ? { pinKey: entry.pinKey } : {}),
+    ...(entry.knownOrigins !== undefined && entry.knownOrigins.length > 0
+      ? { knownOrigins: entry.knownOrigins }
+      : {}),
+  };
 }
 
 const mergeKnownOrigins = (
@@ -127,6 +164,8 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly expectedSessionId?: AuthSessionId;
       /** Set `false` only when explicitly rolling back a cancelled pairing claim. */
       readonly preservePqKemRatchet?: boolean;
+      /** Set `false` when rolling back so cancelled claim origins do not stick onto the baseline. */
+      readonly preserveKnownOrigins?: boolean;
       /** Invoked synchronously under the store lock with the exact persisted entry on success. */
       readonly onPersisted?: (entry: StoredDesktopTlsPinEntry) => void;
     }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
@@ -140,7 +179,7 @@ export class DesktopPinnedTlsStore extends Context.Service<
     >;
     readonly markPqKemRatcheted: (input: {
       readonly environmentId: EnvironmentId;
-      readonly expectedPin: string;
+      readonly expectedPin?: string;
     }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
     readonly recordKnownOrigin: (input: {
       readonly environmentId: EnvironmentId;
@@ -149,6 +188,16 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly listEnvironmentIdsForOrigin: (
       origin: string,
     ) => Effect.Effect<ReadonlyArray<EnvironmentId>, DesktopPinnedTlsStoreError>;
+    readonly hasOriginlessPqPin: Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
+    readonly clearPendingRollback: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly expectedPin?: string;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly updatePendingRollbackBaseline: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly baseline: StoredDesktopTlsRollbackBaseline;
+    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    readonly recoverPendingRollbacks: Effect.Effect<void, DesktopPinnedTlsStoreError>;
     readonly deletePin: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
@@ -344,17 +393,21 @@ const make = Effect.gen(function* () {
           // A concurrent PQ KEM ratchet engaged mid re-pin; never downgrade back to classical.
           return false;
         }
-        const mergedOrigins =
-          input.preservePqKemRatchet !== false
-            ? mergeKnownOrigins(existing?.knownOrigins, input.entry.knownOrigins)
-            : mergeKnownOrigins(undefined, input.entry.knownOrigins);
+        const preserveOrigins = input.preserveKnownOrigins ?? input.preservePqKemRatchet !== false;
+        const mergedOrigins = preserveOrigins
+          ? mergeKnownOrigins(existing?.knownOrigins, input.entry.knownOrigins)
+          : mergeKnownOrigins(undefined, input.entry.knownOrigins);
         const entry: StoredDesktopTlsPinEntry = {
-          ...input.entry,
           pin:
             input.preservePqKemRatchet !== false && existing?.pin.pqKem === true
               ? { ...input.entry.pin, pqKem: true }
               : input.entry.pin,
+          ...(input.entry.sessionId !== undefined ? { sessionId: input.entry.sessionId } : {}),
+          ...(input.entry.pinKey !== undefined ? { pinKey: input.entry.pinKey } : {}),
           ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
+          ...(input.entry.pendingRollback !== undefined
+            ? { pendingRollback: input.entry.pendingRollback }
+            : {}),
         };
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
@@ -412,7 +465,7 @@ const make = Effect.gen(function* () {
         const existing = current.pins[input.environmentId];
         if (
           existing === undefined ||
-          existing.pin.pin !== input.expectedPin ||
+          (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin) ||
           existing.pin.pqKem
         ) {
           return;
@@ -472,6 +525,110 @@ const make = Effect.gen(function* () {
           return ids;
         }),
       );
+
+  const hasOriginlessPqPin: DesktopPinnedTlsStore["Service"]["hasOriginlessPqPin"] =
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        for (const entry of Object.values(current.pins)) {
+          if (
+            entry.pin.pqKem &&
+            (entry.knownOrigins === undefined || entry.knownOrigins.length === 0)
+          ) {
+            return true;
+          }
+        }
+        return false;
+      }),
+    );
+
+  const clearPendingRollback: DesktopPinnedTlsStore["Service"]["clearPendingRollback"] = (input) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        const existing = current.pins[input.environmentId];
+        if (existing === undefined || existing.pendingRollback === undefined) return;
+        if (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin) return;
+        const { pendingRollback: _dropped, ...retained } = existing;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: {
+            ...current.pins,
+            [input.environmentId]: retained,
+          },
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
+
+  const updatePendingRollbackBaseline: DesktopPinnedTlsStore["Service"]["updatePendingRollbackBaseline"] =
+    (input) =>
+      lock.withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* loadUnlocked;
+          const existing = current.pins[input.environmentId];
+          if (existing === undefined || existing.pendingRollback === undefined) return;
+          const priorBaseline = existing.pendingRollback.baseline;
+          const preservePq =
+            input.baseline.pin.pqKem || priorBaseline?.pin.pqKem === true || existing.pin.pqKem;
+          const nextBaseline: StoredDesktopTlsRollbackBaseline = {
+            ...input.baseline,
+            pin:
+              preservePq && !input.baseline.pin.pqKem
+                ? { ...input.baseline.pin, pqKem: true }
+                : input.baseline.pin,
+          };
+          const nowMs = yield* Clock.currentTimeMillis;
+          yield* persistUnlocked({
+            version: 1,
+            pins: {
+              ...current.pins,
+              [input.environmentId]: {
+                ...existing,
+                pendingRollback: { baseline: nextBaseline },
+              },
+            },
+            codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+          });
+        }),
+      );
+
+  const recoverPendingRollbacks: DesktopPinnedTlsStore["Service"]["recoverPendingRollbacks"] =
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* loadUnlocked;
+        let changed = false;
+        const nextPins: Record<string, StoredDesktopTlsPinEntry> = { ...current.pins };
+        for (const [envId, entry] of Object.entries(current.pins)) {
+          if (entry.pendingRollback === undefined) continue;
+          changed = true;
+          const baseline = entry.pendingRollback.baseline;
+          if (baseline === null) {
+            delete nextPins[envId];
+          } else {
+            const restoredPin: StoredTlsPin =
+              entry.pin.pqKem && !baseline.pin.pqKem
+                ? { ...baseline.pin, pqKem: true }
+                : baseline.pin;
+            const restoredOrigins = mergeKnownOrigins(undefined, baseline.knownOrigins);
+            nextPins[envId] = {
+              pin: restoredPin,
+              ...(baseline.sessionId !== undefined ? { sessionId: baseline.sessionId } : {}),
+              ...(baseline.pinKey !== undefined ? { pinKey: baseline.pinKey } : {}),
+              ...(restoredOrigins !== undefined ? { knownOrigins: restoredOrigins } : {}),
+            };
+          }
+        }
+        if (!changed) return;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* persistUnlocked({
+          version: 1,
+          pins: nextPins,
+          codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
+        });
+      }),
+    );
 
   const deletePin: DesktopPinnedTlsStore["Service"]["deletePin"] = (environmentId) =>
     lock.withPermits(1)(
@@ -542,6 +699,10 @@ const make = Effect.gen(function* () {
     markPqKemRatcheted,
     recordKnownOrigin,
     listEnvironmentIdsForOrigin,
+    hasOriginlessPqPin,
+    clearPendingRollback,
+    updatePendingRollbackBaseline,
+    recoverPendingRollbacks,
     deletePin,
     checkAndStartCodeDeadline,
     assertWithinCodeDeadline,
