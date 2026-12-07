@@ -219,7 +219,7 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
       if (releases.length === 0) break;
     }
     return yield* new PinnedRuntimeInstallError({
-      step: `finding t3@${version} in GitHub releases`,
+      step: `finding yhcode@${version} in GitHub releases`,
     });
   },
 );

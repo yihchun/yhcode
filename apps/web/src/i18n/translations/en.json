@@ -7543,8 +7543,6 @@
   "4b827101f8a6eebf": ["Desktop app relaunched on ", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API is unavailable while copying update command.",
   "a44c52a5872e5f6a": "Failed to copy update command to the clipboard.",
-  "d301890d58e8e79d": "Clipboard API is unavailable while copying relaunch command.",
-  "2bf4d5fc40e2f0fa": "Failed to copy relaunch command to the clipboard.",
   "a97cd5e6e7af05b1": [
     "Update the YHcode desktop apps on ",
     ["servers"],
@@ -7552,7 +7550,6 @@
   ],
   "4b615738deb70c94": "Update all",
   "fcd997c4fbc229c5": "Update command copied",
-  "8b21f11b7c0996f8": "Relaunch command copied",
   "bb3c0629dd10fa7b": "Could not copy update command",
   "437ec6e36791bd16": [
     "Update the YHcode desktop app that runs the ",
@@ -7560,7 +7557,6 @@
     "? It will close and relaunch on that machine."
   ],
   "791034d8f578b489": "Copy update command",
-  "e57d9acafee56822": "Copy relaunch command",
   "bbcecf4812943489": "Update",
   "0f653542ff9c0cae": [["action"], " for ", ["serverLabel"]],
   "f8725d62bc72896d": "Switch tracks in About → Update track",
@@ -22691,13 +22687,6 @@
     "` on ",
     ["serverLabel"],
     ", then restart yhcode with your usual options."
-  ],
-  "a1fd7a5d934a4b4b": [
-    "Stop yhcode on ",
-    ["serverLabel"],
-    ", then relaunch with `",
-    ["command"],
-    "` using the same subcommand and options. This does not update an installed yhcode command."
   ],
   "e60552d711e6fc7f": [
     "Get one from Use YHcode in another app (MCP), Settings → Sharing & access, or",

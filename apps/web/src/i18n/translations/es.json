@@ -7680,8 +7680,6 @@
   "4b827101f8a6eebf": ["La app de escritorio se reinició con la versión ", ["version"], "."],
   "90d7f42565532a9d": "La API del portapapeles no está disponible al copiar el comando de actualización.",
   "a44c52a5872e5f6a": "No se pudo copiar el comando de actualización al portapapeles.",
-  "d301890d58e8e79d": "La API del portapapeles no está disponible al copiar el comando de reinicio.",
-  "2bf4d5fc40e2f0fa": "No se pudo copiar el comando de reinicio al portapapeles.",
   "a97cd5e6e7af05b1": [
     "¿Actualizar las apps de escritorio de YHcode en ",
     ["servers"],
@@ -7689,7 +7687,6 @@
   ],
   "4b615738deb70c94": "Actualizar todo",
   "fcd997c4fbc229c5": "Comando de actualización copiado",
-  "8b21f11b7c0996f8": "Comando de reinicio copiado",
   "bb3c0629dd10fa7b": "No se pudo copiar el comando de actualización",
   "437ec6e36791bd16": [
     "¿Actualizar la app de escritorio de YHcode que ejecuta ",
@@ -7697,7 +7694,6 @@
     "? Se cerrará y se volverá a abrir en esa máquina."
   ],
   "791034d8f578b489": "Copiar comando de actualización",
-  "e57d9acafee56822": "Copiar comando de reinicio",
   "bbcecf4812943489": "Actualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
   "f8725d62bc72896d": "Cambia de canal en Acerca de → Canal de actualizaciones",
@@ -22981,13 +22977,6 @@
     "` en ",
     ["serverLabel"],
     " y reinicia yhcode con tus opciones habituales."
-  ],
-  "a1fd7a5d934a4b4b": [
-    "Detén yhcode en ",
-    ["serverLabel"],
-    " y vuelve a iniciarlo con `",
-    ["command"],
-    "` usando el mismo subcomando y las mismas opciones. Esto no actualiza un comando yhcode instalado."
   ],
   "e60552d711e6fc7f": [
     "Obtén uno en Usar YHcode en otra app (MCP), Ajustes → Compartir y acceso, o con",

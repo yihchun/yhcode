@@ -7727,8 +7727,6 @@
   "4b827101f8a6eebf": ["App desktop relancée en version ", ["version"], "."],
   "90d7f42565532a9d": "L’API Presse-papiers n’est pas disponible pour copier la commande de mise à jour.",
   "a44c52a5872e5f6a": "Impossible de copier la commande de mise à jour dans le presse-papiers.",
-  "d301890d58e8e79d": "L’API Presse-papiers n’est pas disponible pour copier la commande de relance.",
-  "2bf4d5fc40e2f0fa": "Impossible de copier la commande de relance dans le presse-papiers.",
   "a97cd5e6e7af05b1": [
     "Mettre à jour les apps desktop YHcode sur ",
     ["servers"],
@@ -7736,7 +7734,6 @@
   ],
   "4b615738deb70c94": "Tout mettre à jour",
   "fcd997c4fbc229c5": "Commande de mise à jour copiée",
-  "8b21f11b7c0996f8": "Commande de relance copiée",
   "bb3c0629dd10fa7b": "Impossible de copier la commande de mise à jour",
   "437ec6e36791bd16": [
     "Mettre à jour l’app desktop YHcode qui fait tourner ",
@@ -7744,7 +7741,6 @@
     " ? Elle va se fermer et se relancer sur cette machine."
   ],
   "791034d8f578b489": "Copier la commande de mise à jour",
-  "e57d9acafee56822": "Copier la commande de relance",
   "bbcecf4812943489": "Mettre à jour",
   "0f653542ff9c0cae": [["action"], " pour ", ["serverLabel"]],
   "f8725d62bc72896d": "Changez de canal dans À propos → Canal de mise à jour",
@@ -23088,13 +23084,6 @@
     "` sur ",
     ["serverLabel"],
     ", puis redémarrez yhcode avec vos options habituelles."
-  ],
-  "a1fd7a5d934a4b4b": [
-    "Arrêtez yhcode sur ",
-    ["serverLabel"],
-    ", puis relancez-le avec `",
-    ["command"],
-    "` en utilisant la même sous-commande et les mêmes options. Cela ne met pas à jour une commande yhcode installée."
   ],
   "e60552d711e6fc7f": [
     "Obtenez-en un via Utiliser YHcode dans une autre app (MCP), Paramètres → Partage et accès, ou",

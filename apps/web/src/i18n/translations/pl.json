@@ -8436,8 +8436,6 @@
   "4b827101f8a6eebf": ["Aplikacja desktopowa ponownie uruchomiona na ", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API jest niedostępne podczas kopiowania polecenia aktualizacji.",
   "a44c52a5872e5f6a": "Nie udało się skopiować polecenia aktualizacji do schowka.",
-  "d301890d58e8e79d": "Clipboard API jest niedostępne podczas kopiowania polecenia ponownego uruchomienia.",
-  "2bf4d5fc40e2f0fa": "Nie udało się skopiować polecenia ponownego uruchomienia do schowka.",
   "a97cd5e6e7af05b1": [
     "Zaktualizować aplikacje desktopowe YHcode na ",
     ["servers"],
@@ -8445,7 +8443,6 @@
   ],
   "4b615738deb70c94": "Zaktualizuj wszystkie",
   "fcd997c4fbc229c5": "Polecenie aktualizacji skopiowane",
-  "8b21f11b7c0996f8": "Polecenie ponownego uruchomienia skopiowane",
   "bb3c0629dd10fa7b": "Nie udało się skopiować polecenia aktualizacji",
   "437ec6e36791bd16": [
     "Zaktualizować aplikację desktopową YHcode, która uruchamia ",
@@ -8453,7 +8450,6 @@
     "? Zostanie zamknięta i ponownie uruchomiona na tym komputerze."
   ],
   "791034d8f578b489": "Skopiuj polecenie aktualizacji",
-  "e57d9acafee56822": "Skopiuj polecenie ponownego uruchomienia",
   "bbcecf4812943489": "Zaktualizuj",
   "0f653542ff9c0cae": [["action"], " dla ", ["serverLabel"]],
   "f8725d62bc72896d": "Przełącz tory w sekcji O aplikacji → Tor aktualizacji",
@@ -24618,13 +24614,6 @@
     "` na ",
     ["serverLabel"],
     ", a następnie uruchom ponownie yhcode z Twoimi zwykłymi opcjami."
-  ],
-  "a1fd7a5d934a4b4b": [
-    "Zatrzymaj yhcode na ",
-    ["serverLabel"],
-    ", a następnie uruchom ponownie z `",
-    ["command"],
-    "` używając tego samego podpolecenia i opcji. To nie aktualizuje zainstalowanego polecenia yhcode."
   ],
   "e60552d711e6fc7f": [
     "Uzyskaj go w opcji Użyj YHcode w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
