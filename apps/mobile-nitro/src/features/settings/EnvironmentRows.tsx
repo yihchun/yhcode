@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  connectionCatalogDisplayUrl,
   connectionDiagnosisText,
   type ConnectionDiagnosis,
   type EnvironmentConnectionPhase,
   type EnvironmentPresentation,
-  hasRelayRoute,
   hasSavedBearerRoute,
   hostFreezeNotice,
   orchestrationProtocolCompatibilityError,
@@ -50,7 +48,7 @@ import {
   phaseColor,
 } from "./environmentStatus.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
-import { usesCloudRemovalCopy } from "./environmentsList.logic.ts";
+import { environmentRowUrlState, usesCloudRemovalCopy } from "./environmentsList.logic.ts";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -328,8 +326,7 @@ export function ConnectionEnvironmentRow(props: {
   const entry = presentation.entry;
   const environmentId = entry.target.environmentId;
   const label = entry.target.label;
-  const displayUrl = connectionCatalogDisplayUrl(entry) ?? "";
-  const relay = hasRelayRoute(entry);
+  const { mode: urlMode, displayUrl } = environmentRowUrlState(entry, hasCloudPublicConfig());
   const [urlInput, setUrlInput] = useState(displayUrl);
   const status = useConnectionStatus(presentation);
   const connection = presentation.connection;
@@ -389,7 +386,7 @@ export function ConnectionEnvironmentRow(props: {
               {label}
             </Text>
           </View>
-          {!relay && displayUrl.trim() !== "" ? (
+          {urlMode === "editable" && displayUrl.trim() !== "" ? (
             <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
               {displayUrl}
             </Text>
@@ -467,22 +464,22 @@ export function ConnectionEnvironmentRow(props: {
               onPress={() => copyText(traceId)}
             />
           )}
-          {relay ? (
+          {urlMode === "cloud-managed" ? (
             <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
               {m(
                 msg`Managed by ${{ product: "T3 Connect" }}. Tunnel details update automatically.`,
               )}
             </Text>
-          ) : (
+          ) : urlMode === "editable" ? (
             <FormField
               label="URL"
               placeholder="192.168.1.100:8080"
               defaultValue={displayUrl}
               onChange={setUrlInput}
             />
-          )}
+          ) : null}
           <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            {relay ? null : (
+            {urlMode === "editable" ? (
               <Pressable
                 onPress={() => void save()}
                 layout={{
@@ -500,7 +497,7 @@ export function ConnectionEnvironmentRow(props: {
                   {m(msg("Save")).toLocaleUpperCase()}
                 </Text>
               </Pressable>
-            )}
+            ) : null}
             <SquareButton
               icon="arrow.clockwise"
               tone="neutral"

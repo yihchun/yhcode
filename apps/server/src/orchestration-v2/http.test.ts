@@ -1895,14 +1895,20 @@ it.effect(
           | "unshare"
           | "session-revoked"
           | "unshare-during-load"
-          | "session-revoked-during-load",
+          | "session-revoked-during-load"
+          | "revoked-after-200-before-first-pull"
+          | "unshare-during-session-check",
       ) =>
         Effect.gen(function* () {
           let readable = true;
           let sessionActive = true;
+          let isActiveCalls = 0;
           const changes = yield* PubSub.unbounded<CollaboratorChange>();
           const subscribed = yield* Deferred.make<void>();
           const recheckObserved = yield* Deferred.make<void>();
+          const sessionCheckEntered = yield* Deferred.make<void>();
+          const releaseSessionCheck = yield* Deferred.make<void>();
+          const releaseRecheck = yield* Deferred.make<void>();
           const sessionRevoked = yield* Deferred.make<void>();
           const invalidationObserved = yield* Deferred.make<void>();
           const runtime = ProviderReplayHarness.layerWithRegistry(
@@ -1997,6 +2003,9 @@ it.effect(
                   Effect.gen(function* () {
                     if (!readable) {
                       yield* Deferred.succeed(recheckObserved, undefined);
+                      if (mode === "unshare-during-session-check") {
+                        yield* Deferred.await(releaseRecheck);
+                      }
                     }
                     return readable;
                   }),
@@ -2014,7 +2023,16 @@ it.effect(
               Layer.mock(SessionStore.SessionStore)({
                 cookieName: "t3_session",
                 legacyCookieName: undefined,
-                isActive: () => Effect.sync(() => sessionActive),
+                isActive: () =>
+                  Effect.gen(function* () {
+                    isActiveCalls += 1;
+                    // Call #1 is the post-encode handler check; call #2 is inside Stream.unwrap before chunk 0.
+                    if (mode === "unshare-during-session-check" && isActiveCalls === 2) {
+                      yield* Deferred.succeed(sessionCheckEntered, undefined);
+                      yield* Deferred.await(releaseSessionCheck);
+                    }
+                    return sessionActive;
+                  }),
                 awaitInvalidation: () =>
                   Deferred.await(sessionRevoked).pipe(
                     Effect.tap(() => Deferred.succeed(invalidationObserved, undefined)),
@@ -2043,6 +2061,38 @@ it.effect(
             return;
           }
           expect(response.status).toBe(200);
+          if (mode === "revoked-after-200-before-first-pull") {
+            sessionActive = false;
+            yield* Deferred.succeed(sessionRevoked, undefined);
+            const text = yield* Effect.promise(() => response.text());
+            expect(text).toBe("");
+            return;
+          }
+          if (mode === "unshare-during-session-check") {
+            const reader = response.body!.getReader();
+            const firstReadPromise = reader.read();
+            yield* Deferred.await(sessionCheckEntered);
+            yield* Deferred.await(subscribed);
+            readable = false;
+            yield* PubSub.publish(changes, {
+              type: "shares.updated",
+              threadId: thread.id,
+              collaboratorIds: [collaboratorId],
+            });
+            // Wait until accessFiber has received the unshare and started its held async recheck.
+            yield* Deferred.await(recheckObserved);
+            // Resolve sessionActive -> true while the async unshare recheck is still pending.
+            yield* Deferred.succeed(releaseSessionCheck, undefined);
+            yield* Effect.yieldNow;
+            yield* Effect.yieldNow;
+            // Now let the pending unshare recheck finish with false.
+            yield* Deferred.succeed(releaseRecheck, undefined);
+            const firstChunk = yield* Effect.promise(() =>
+              firstReadPromise.catch(() => ({ done: true as const, value: undefined })),
+            );
+            expect(firstChunk.done).toBe(true);
+            return;
+          }
           const reader = response.body!.getReader();
           const first = yield* Effect.promise(() => reader.read());
           expect(first.done).toBe(false);
@@ -2086,5 +2136,7 @@ it.effect(
       yield* runScenario("session-revoked");
       yield* runScenario("unshare-during-load");
       yield* runScenario("session-revoked-during-load");
+      yield* runScenario("revoked-after-200-before-first-pull");
+      yield* runScenario("unshare-during-session-check");
     }),
 );

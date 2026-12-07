@@ -1,4 +1,11 @@
-import { type EnvironmentPresentation, hasRelayRoute } from "@t3tools/client-runtime/connection";
+import {
+  connectionCatalogDisplayUrl,
+  connectionRoutes,
+  type EnvironmentPresentation,
+  hasRelayRoute,
+  hasSavedBearerRoute,
+} from "@t3tools/client-runtime/connection";
+import * as Option from "effect/Option";
 
 /**
  * Splits environments into pinned, local, and cloud sections. When T3 Connect is disabled, saved
@@ -33,4 +40,43 @@ export function usesCloudRemovalCopy(
   cloudEnabled: boolean,
 ): boolean {
   return cloudEnabled && hasRelayRoute(entry);
+}
+
+export type EnvironmentRowUrlMode = "cloud-managed" | "editable" | "none";
+
+/**
+ * Resolves how a settings row displays and edits an environment URL. When T3 Connect is disabled,
+ * mixed direct+relay entries expose their saved direct URL editor and relay-only entries omit
+ * the "Managed by T3 Connect" notice.
+ */
+export function environmentRowUrlState(
+  entry: EnvironmentPresentation["entry"],
+  cloudEnabled: boolean,
+): {
+  readonly mode: EnvironmentRowUrlMode;
+  readonly displayUrl: string;
+} {
+  if (cloudEnabled && hasRelayRoute(entry)) {
+    return { mode: "cloud-managed", displayUrl: "" };
+  }
+  if (!hasRelayRoute(entry)) {
+    return { mode: "editable", displayUrl: connectionCatalogDisplayUrl(entry) ?? "" };
+  }
+  if (!hasSavedBearerRoute(entry)) {
+    return { mode: "none", displayUrl: "" };
+  }
+  const directUrl =
+    connectionCatalogDisplayUrl(entry) ??
+    connectionRoutes(entry)
+      .map((route) => {
+        if (Option.isNone(route.profile)) return null;
+        const profile = route.profile.value;
+        return profile._tag === "BearerConnectionProfile" ||
+          profile._tag === "PinnedTlsConnectionProfile"
+          ? profile.httpBaseUrl
+          : null;
+      })
+      .find((url): url is string => url !== null) ??
+    "";
+  return { mode: "editable", displayUrl: directUrl };
 }

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -385,9 +386,41 @@ export const layer = HttpApiBuilder.group(
             Effect.gen(function* () {
               // Subscribe both watchers before re-checking so a revocation before chunk 0 cannot slip past.
               const changes = yield* collaborators.subscribeChanges;
+              let seenChanges = 0;
+              let pendingChecks = 0;
+              let checkIdle = Deferred.makeUnsafe<void>();
+              Deferred.doneUnsafe(checkIdle, Effect.void);
               const accessLost = changes.pipe(
-                Stream.filter(affectsCollaborator(collaboratorId)),
-                Stream.mapEffect(() => holds),
+                Stream.filter((change) => {
+                  if (!affectsCollaborator(collaboratorId)(change)) return false;
+                  seenChanges += 1;
+                  if (pendingChecks === 0) {
+                    checkIdle = Deferred.makeUnsafe<void>();
+                  }
+                  pendingChecks += 1;
+                  return true;
+                }),
+                Stream.mapEffect(() =>
+                  holds.pipe(
+                    Effect.tap((ok) =>
+                      Effect.sync(() => {
+                        if (!ok) return;
+                        pendingChecks -= 1;
+                        if (pendingChecks === 0) {
+                          Deferred.doneUnsafe(checkIdle, Effect.void);
+                        }
+                      }),
+                    ),
+                    Effect.onInterrupt(() =>
+                      Effect.sync(() => {
+                        pendingChecks = Math.max(0, pendingChecks - 1);
+                        if (pendingChecks === 0) {
+                          Deferred.doneUnsafe(checkIdle, Effect.void);
+                        }
+                      }),
+                    ),
+                  ),
+                ),
                 Stream.filter((ok) => !ok),
                 Stream.runHead,
                 Effect.asVoid,
@@ -402,19 +435,41 @@ export const layer = HttpApiBuilder.group(
               const sessionFiber = yield* Effect.forkScoped(sessionLost, {
                 startImmediately: true,
               });
-              const [stillReadable, stillActive] = yield* Effect.all([holds, sessionActive]);
-              if (
-                !stillReadable ||
-                !stillActive ||
-                accessFiber.pollUnsafe() !== undefined ||
-                sessionFiber.pollUnsafe() !== undefined
-              ) {
-                return Stream.empty;
-              }
               const revoked = Effect.raceFirst(
                 Fiber.await(accessFiber),
                 Fiber.await(sessionFiber),
               ).pipe(Effect.asVoid);
+
+              while (true) {
+                const changesBefore = seenChanges;
+                const [stillReadable, stillActive] = yield* Effect.all([holds, sessionActive]);
+                if (
+                  !stillReadable ||
+                  !stillActive ||
+                  accessFiber.pollUnsafe() !== undefined ||
+                  sessionFiber.pollUnsafe() !== undefined
+                ) {
+                  return Stream.empty;
+                }
+                // Let accessFiber drain any event already queued in `changes`.
+                yield* Effect.yieldNow;
+                if (
+                  accessFiber.pollUnsafe() !== undefined ||
+                  sessionFiber.pollUnsafe() !== undefined
+                ) {
+                  return Stream.empty;
+                }
+                if (pendingChecks > 0) {
+                  yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
+                  if (
+                    accessFiber.pollUnsafe() !== undefined ||
+                    sessionFiber.pollUnsafe() !== undefined
+                  ) {
+                    return Stream.empty;
+                  }
+                }
+                if (seenChanges === changesBefore) break;
+              }
               return body.pipe(Stream.interruptWhen(revoked));
             }),
           );

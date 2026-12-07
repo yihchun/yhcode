@@ -10,6 +10,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
 import {
+  environmentRowUrlState,
   partitionEnvironmentsForSettings,
   usesCloudRemovalCopy,
 } from "./environmentsList.logic.ts";
@@ -124,6 +125,23 @@ describe("environmentsList.logic", () => {
     expect(usesCloudRemovalCopy(mixedDirectPrimaryEntry, false)).toBe(false);
     expect(usesCloudRemovalCopy(mixedRelayPrimaryEntry, false)).toBe(false);
     expect(usesCloudRemovalCopy(relayOnlyEntry, false)).toBe(false);
+
+    expect(environmentRowUrlState(directEntry, false)).toEqual({
+      mode: "editable",
+      displayUrl: "https://box.tail.ts.net",
+    });
+    expect(environmentRowUrlState(mixedDirectPrimaryEntry, false)).toEqual({
+      mode: "editable",
+      displayUrl: "https://box.tail.ts.net",
+    });
+    expect(environmentRowUrlState(mixedRelayPrimaryEntry, false)).toEqual({
+      mode: "editable",
+      displayUrl: "https://box.tail.ts.net",
+    });
+    expect(environmentRowUrlState(relayOnlyEntry, false)).toEqual({
+      mode: "none",
+      displayUrl: "",
+    });
   });
 
   it("places unpinned relay and mixed entries under cloud when Connect is enabled", () => {
@@ -143,5 +161,18 @@ describe("environmentsList.logic", () => {
     expect(usesCloudRemovalCopy(directEntry, true)).toBe(false);
     expect(usesCloudRemovalCopy(mixedDirectPrimaryEntry, true)).toBe(true);
     expect(usesCloudRemovalCopy(relayOnlyEntry, true)).toBe(true);
+
+    expect(environmentRowUrlState(directEntry, true)).toEqual({
+      mode: "editable",
+      displayUrl: "https://box.tail.ts.net",
+    });
+    expect(environmentRowUrlState(mixedDirectPrimaryEntry, true)).toEqual({
+      mode: "cloud-managed",
+      displayUrl: "",
+    });
+    expect(environmentRowUrlState(relayOnlyEntry, true)).toEqual({
+      mode: "cloud-managed",
+      displayUrl: "",
+    });
   });
 });

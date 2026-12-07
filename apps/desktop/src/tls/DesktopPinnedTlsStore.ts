@@ -7,7 +7,7 @@ import {
   TlsIdentityAlgorithm,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
-import type { StoredTlsPin } from "@t3tools/shared/keyPin";
+import { isAlgorithmDowngrade, type StoredTlsPin } from "@t3tools/shared/keyPin";
 import { PinnedTlsError } from "@t3tools/shared/pinnedTlsClient";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
@@ -109,7 +109,10 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly retirePinKeyAndReplacePin: (input: {
       readonly environmentId: EnvironmentId;
       readonly pin: StoredTlsPin;
-    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
+    }) => Effect.Effect<
+      { readonly replaced: boolean; readonly pin: StoredTlsPin },
+      DesktopPinnedTlsStoreError
+    >;
     readonly markPqKemRatcheted: (input: {
       readonly environmentId: EnvironmentId;
       readonly expectedPin: string;
@@ -333,6 +336,15 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const current = yield* loadUnlocked;
         const existing = current.pins[input.environmentId];
+        if (
+          existing !== undefined &&
+          (isAlgorithmDowngrade(existing.pin.alg, input.pin.alg) ||
+            (existing.pin.pqKem &&
+              !input.pin.pqKem &&
+              (existing.pin.pin !== input.pin.pin || existing.pin.alg !== input.pin.alg)))
+        ) {
+          return { replaced: false, pin: existing.pin };
+        }
         const nextPin: StoredTlsPin =
           existing?.pin.pqKem === true ? { ...input.pin, pqKem: true } : input.pin;
         const nowMs = yield* Clock.currentTimeMillis;
@@ -341,6 +353,7 @@ const make = Effect.gen(function* () {
           pins: { ...current.pins, [input.environmentId]: { pin: nextPin } },
           codeDeadlines: pruneDeadlines(current.codeDeadlines, nowMs),
         });
+        return { replaced: true, pin: nextPin };
       }),
     );
 

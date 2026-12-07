@@ -305,7 +305,12 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     pin: StoredTlsPin,
   ): PinnedTlsContext => {
     const existing = envContexts.get(environmentId);
-    if (existing !== undefined && existing.pin.pin === pin.pin && existing.pin.alg === pin.alg) {
+    if (
+      existing !== undefined &&
+      existing.pin.pin === pin.pin &&
+      existing.pin.alg === pin.alg &&
+      (!pin.pqKem || existing.pin.pqKem)
+    ) {
       return existing;
     }
     const created = buildContextForPin(environmentId, pin);
@@ -370,6 +375,20 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               const live = envContexts.get(environmentId);
               return live !== undefined && live.pin.pin === repinned.value.pin.pin ? live : null;
             }
+            const liveBeforeSave = envContexts.get(environmentId);
+            if (
+              liveBeforeSave !== undefined &&
+              liveBeforeSave.pin.pqKem &&
+              !repinned.value.pin.pqKem
+            ) {
+              yield* store
+                .markPqKemRatcheted({
+                  environmentId,
+                  expectedPin: liveBeforeSave.pin.pin,
+                })
+                .pipe(Effect.ignore);
+              return null;
+            }
             const applied = yield* store
               .savePin({
                 environmentId,
@@ -385,10 +404,23 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               .pipe(Effect.orElseSucceed(() => false));
             if (!applied) return null;
 
+            const liveBeforeSwap = envContexts.get(environmentId);
+            const committedPin: StoredTlsPin =
+              !repinned.value.pin.pqKem && liveBeforeSwap?.pin.pqKem === true
+                ? { ...repinned.value.pin, pqKem: true }
+                : repinned.value.pin;
+            if (committedPin.pqKem && !repinned.value.pin.pqKem) {
+              yield* store
+                .markPqKemRatcheted({
+                  environmentId,
+                  expectedPin: committedPin.pin,
+                })
+                .pipe(Effect.ignore);
+            }
             bumpEpoch(environmentId);
             retainedEntryBaseline.delete(environmentId);
             lastRollbackEpoch.delete(environmentId);
-            const nextContext = buildContextForPin(environmentId, repinned.value.pin);
+            const nextContext = buildContextForPin(environmentId, committedPin);
             replaceContextForEnvironment(environmentId, nextContext);
             return nextContext;
           }),
@@ -1078,11 +1110,21 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   const syncReportedPins: DesktopPinnedTlsForward["Service"]["syncReportedPins"] = Effect.fn(
     "desktop.pinnedTls.syncReportedPins",
   )(function* (input) {
-    const readPinSafe = () =>
-      store.getPin(input.environmentId).pipe(Effect.orElseSucceed(Option.none));
+    const readPinResult = () => Effect.result(store.getPin(input.environmentId));
+    const effectivePostureOf = (pin: StoredTlsPin) => {
+      const live = envContexts.get(input.environmentId);
+      return postureOf(
+        live !== undefined && live.pin.pin === pin.pin && live.pin.pqKem && !pin.pqKem
+          ? live.pin
+          : pin,
+      );
+    };
     if (input.reportedPins.length === 0) {
-      const stored = yield* readPinSafe();
-      return Option.isSome(stored) ? postureOf(stored.value.pin) : null;
+      const storedResult = yield* readPinResult();
+      if (Result.isFailure(storedResult)) return null;
+      return Option.isSome(storedResult.success)
+        ? effectivePostureOf(storedResult.success.value.pin)
+        : null;
     }
     const capabilities = detectNodeTlsCapabilities();
     const supportedAlgorithms = canonicalizeTlsAlgorithms(
@@ -1093,22 +1135,31 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       input.reportedPins.map((entry) => entry.alg),
     );
     if (targetAlg === undefined) {
-      const stored = yield* readPinSafe();
-      return Option.isSome(stored) ? postureOf(stored.value.pin) : null;
+      const storedResult = yield* readPinResult();
+      if (Result.isFailure(storedResult)) return null;
+      return Option.isSome(storedResult.success)
+        ? effectivePostureOf(storedResult.success.value.pin)
+        : null;
     }
     const targetReported = input.reportedPins.find((entry) => entry.alg === targetAlg);
     if (targetReported === undefined) {
       return null;
     }
 
-    const { startEpoch, storedOpt } = yield* opLock.withPermits(1)(
+    const initial = yield* opLock.withPermits(1)(
       Effect.gen(function* () {
         const epoch = currentEpoch(input.environmentId);
-        const pin = yield* readPinSafe();
-        return { startEpoch: epoch, storedOpt: pin };
+        const pinResult = yield* readPinResult();
+        const live = envContexts.get(input.environmentId);
+        return { startEpoch: epoch, pinResult, initialLive: live };
       }),
     );
-    const stored = Option.getOrUndefined(storedOpt);
+    if (Result.isFailure(initial.pinResult)) {
+      return null;
+    }
+    const startEpoch = initial.startEpoch;
+    const stored = Option.getOrUndefined(initial.pinResult.success);
+    const initialLive = initial.initialLive;
     const probeTimeoutMs = Math.min(
       options.timeoutMs ?? SYNC_PROBE_TIMEOUT_MS,
       SYNC_PROBE_TIMEOUT_MS,
@@ -1123,14 +1174,14 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         stored.pin.alg === targetAlg &&
         stored.pin.pin === targetReported.pin
       ) {
-        return postureOf(stored.pin);
+        return effectivePostureOf(stored.pin);
       }
       // Never downgrade the signature algorithm (e.g. ml-dsa-65 -> p256) over trusted HTTPS.
       if (stored !== undefined && isAlgorithmDowngrade(stored.pin.alg, targetAlg)) {
-        return postureOf(stored.pin);
+        return effectivePostureOf(stored.pin);
       }
       if (parsedRemotes.length === 0) {
-        return stored !== undefined ? postureOf(stored.pin) : null;
+        return stored !== undefined ? effectivePostureOf(stored.pin) : null;
       }
       // Trusted https:// report: probe candidates concurrently outside opLock, verify hash on a
       // credential-free bootstrap TLS connection, then commit under opLock.
@@ -1139,48 +1190,93 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           fetchAndVerifyLearnedPin({
             baseUrl: remote.origin,
             reportedPins: [targetReported],
-            requirePqKem: stored?.pin.pqKem === true,
+            requirePqKem: stored?.pin.pqKem === true || initialLive?.pin.pqKem === true,
             supportedAlgorithms: [targetAlg],
             timeoutMs: probeTimeoutMs,
           }),
         ),
       ).pipe(Effect.option);
       if (Option.isNone(verified)) {
-        return stored !== undefined ? postureOf(stored.pin) : null;
+        return stored !== undefined ? effectivePostureOf(stored.pin) : null;
       }
       return yield* opLock.withPermits(1)(
         Effect.gen(function* () {
-          const latest = yield* readPinSafe();
+          const latestResult = yield* readPinResult();
+          if (Result.isFailure(latestResult)) {
+            return null;
+          }
+          const latest = latestResult.success;
+          const liveCtx = envContexts.get(input.environmentId);
           // Abort if the environment was forgotten, re-paired, or rotated while probing.
           if (currentEpoch(input.environmentId) !== startEpoch) {
-            return Option.isSome(latest) ? postureOf(latest.value.pin) : null;
+            return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
           }
-          // Never regress a PQ KEM ratchet or signature algorithm that engaged concurrently while probing.
+          const syncLiveContextWithStored = (storedPin: StoredTlsPin) => {
+            const currentLive = envContexts.get(input.environmentId);
+            if (
+              currentLive !== undefined &&
+              (currentLive.pin.pin !== storedPin.pin ||
+                currentLive.pin.alg !== storedPin.alg ||
+                (storedPin.pqKem && !currentLive.pin.pqKem))
+            ) {
+              replaceContextForEnvironment(
+                input.environmentId,
+                buildContextForPin(input.environmentId, storedPin),
+              );
+            }
+          };
+          // Never regress a PQ KEM ratchet (on disk or live context) or signature algorithm that engaged concurrently.
+          if (liveCtx !== undefined && liveCtx.pin.pqKem && !verified.value.pqKem) {
+            yield* store
+              .markPqKemRatcheted({
+                environmentId: input.environmentId,
+                expectedPin: liveCtx.pin.pin,
+              })
+              .pipe(Effect.ignore);
+            return postureOf(liveCtx.pin);
+          }
           if (
             Option.isSome(latest) &&
             ((latest.value.pin.pqKem && !verified.value.pqKem) ||
               isAlgorithmDowngrade(latest.value.pin.alg, verified.value.alg))
           ) {
-            return postureOf(latest.value.pin);
+            syncLiveContextWithStored(latest.value.pin);
+            return effectivePostureOf(latest.value.pin);
           }
-          const saved = yield* store
-            .retirePinKeyAndReplacePin({
+          const replacement = yield* Effect.result(
+            store.retirePinKeyAndReplacePin({
               environmentId: input.environmentId,
               pin: verified.value,
-            })
-            .pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false),
-            );
-          if (!saved) {
-            return Option.isSome(latest) ? postureOf(latest.value.pin) : null;
+            }),
+          );
+          if (Result.isFailure(replacement)) {
+            return Option.isSome(latest) ? effectivePostureOf(latest.value.pin) : null;
+          }
+          const { replaced, pin: storedPin } = replacement.success;
+          if (!replaced) {
+            syncLiveContextWithStored(storedPin);
+            return effectivePostureOf(storedPin);
+          }
+          // Re-check whether the old live context ratcheted PQ KEM while the async store write ran.
+          const liveBeforeSwap = envContexts.get(input.environmentId);
+          const committedPin: StoredTlsPin =
+            !storedPin.pqKem && liveBeforeSwap?.pin.pqKem === true
+              ? { ...storedPin, pqKem: true }
+              : storedPin;
+          if (committedPin.pqKem && !storedPin.pqKem) {
+            yield* store
+              .markPqKemRatcheted({
+                environmentId: input.environmentId,
+                expectedPin: committedPin.pin,
+              })
+              .pipe(Effect.ignore);
           }
           bumpEpoch(input.environmentId);
           retainedEntryBaseline.delete(input.environmentId);
           lastRollbackEpoch.delete(input.environmentId);
-          const nextContext = buildContextForPin(input.environmentId, verified.value);
+          const nextContext = buildContextForPin(input.environmentId, committedPin);
           replaceContextForEnvironment(input.environmentId, nextContext);
-          return postureOf(verified.value);
+          return postureOf(committedPin);
         }),
       );
     }
@@ -1222,7 +1318,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       }
     }
 
-    return postureOf(stored.pin);
+    return effectivePostureOf(stored.pin);
   });
 
   const closeForwardsUnlocked = Effect.fn("desktop.pinnedTls.closeForwardsUnlocked")(function* (

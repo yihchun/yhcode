@@ -21,6 +21,7 @@ import {
   deriveKeyPinKey,
   deriveSessionPinKey,
   encodePinKey,
+  type StoredTlsPin,
 } from "@t3tools/shared/keyPin";
 import {
   CLASSICAL_ECDH_CURVE,
@@ -101,6 +102,9 @@ function makeDesktopLayers(
   options?: DesktopPinnedTlsForward.DesktopPinnedTlsForwardOptions & {
     readonly encryptionAvailable?: boolean;
     readonly decryptFails?: boolean;
+    readonly wrapStore?: (
+      store: DesktopPinnedTlsStore.DesktopPinnedTlsStore["Service"],
+    ) => DesktopPinnedTlsStore.DesktopPinnedTlsStore["Service"];
   },
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
@@ -125,7 +129,14 @@ function makeDesktopLayers(
     NodeCrypto.layer,
     FetchHttpClient.layer,
   );
-  const storeLayer = DesktopPinnedTlsStore.layer.pipe(Layer.provideMerge(baseDeps));
+  const baseStoreLayer = DesktopPinnedTlsStore.layer.pipe(Layer.provideMerge(baseDeps));
+  const storeLayer =
+    options?.wrapStore === undefined
+      ? baseStoreLayer
+      : Layer.effect(
+          DesktopPinnedTlsStore.DesktopPinnedTlsStore,
+          Effect.map(DesktopPinnedTlsStore.DesktopPinnedTlsStore, options.wrapStore),
+        ).pipe(Layer.provide(baseStoreLayer), Layer.provideMerge(baseDeps));
   const forwardLayer = Layer.effect(
     DesktopPinnedTlsForward.DesktopPinnedTlsForward,
     DesktopPinnedTlsForward.make(options ?? {}),
@@ -140,6 +151,7 @@ interface MockRemoteBoxOptions {
   readonly pairingCode?: string;
   readonly sessionId?: AuthSessionId;
   readonly signingSecret?: Uint8Array;
+  readonly ecdhCurve?: string;
 }
 
 async function startMockRemoteBox(options: MockRemoteBoxOptions) {
@@ -293,11 +305,12 @@ async function startMockRemoteBox(options: MockRemoteBoxOptions) {
     socket.destroy();
   });
 
+  const defaultEcdhCurve = options.ecdhCurve ?? OPENSSL_HYBRID_PQ_ECDH_CURVE;
   const tlsServer = NodeTls.createServer(
     {
       minVersion: "TLSv1.3",
       maxVersion: "TLSv1.3",
-      ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+      ecdhCurve: defaultEcdhCurve,
       ciphers: PREFERRED_TLS13_CIPHERS,
       cert: currentIdentities.map((id) => id.certPem),
       key: currentIdentities.map((id) => id.privateKeyPem),
@@ -323,13 +336,16 @@ async function startMockRemoteBox(options: MockRemoteBoxOptions) {
     serverHandshakes,
     getReceivedTotalBytes: () => receivedTotalBytes,
     getReceivedNonKeyPinRequests: () => receivedNonKeyPinRequests,
-    replaceIdentities: (next: ReadonlyArray<ReturnType<typeof generateSelfSignedTlsIdentity>>) => {
+    replaceIdentities: (
+      next: ReadonlyArray<ReturnType<typeof generateSelfSignedTlsIdentity>>,
+      ecdhCurve = defaultEcdhCurve,
+    ) => {
       currentIdentities = next;
       // Same tlsServer instance retains session ticket keys, proving client ticket clearing on rotation.
       tlsServer.setSecureContext({
         minVersion: "TLSv1.3",
         maxVersion: "TLSv1.3",
-        ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+        ecdhCurve,
         ciphers: PREFERRED_TLS13_CIPHERS,
         cert: next.map((id) => id.certPem),
         key: next.map((id) => id.privateKeyPem),
@@ -1648,6 +1664,306 @@ describe("DesktopPinnedTlsForward", () => {
             const err = yield* Fiber.join(fiber).pipe(Effect.flip);
             expect(err.reason).toBe("pin_missing");
           }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "enforces atomic algorithm and PQ KEM monotonicity across retirePinKeyAndReplacePin, transient getPin errors, and concurrent ratchets",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-desktop-pinned-tls-atomic-",
+          });
+          const mldsa1 = generateSelfSignedTlsIdentity("ml-dsa-65", {
+            commonName: "atomic-mldsa-1",
+          });
+          const mldsa2 = generateSelfSignedTlsIdentity("ml-dsa-65", {
+            commonName: "atomic-mldsa-2",
+          });
+          const p256_1 = generateSelfSignedTlsIdentity("p256", { commonName: "atomic-p256-1" });
+          const p256_2 = generateSelfSignedTlsIdentity("p256", { commonName: "atomic-p256-2" });
+
+          // 1. Store-level atomic guards on retirePinKeyAndReplacePin.
+          const envStore = EnvironmentId.make("env-atomic-store");
+          const storedMldsaPin: StoredTlsPin = {
+            certDerBase64: Buffer.from(mldsa1.certDer).toString("base64"),
+            alg: "ml-dsa-65",
+            pin: computeCertPin(mldsa1.certDer),
+            pqKem: true,
+          };
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envStore,
+              entry: { pin: storedMldsaPin },
+            });
+
+            // Rejects ml-dsa-65 -> p256 downgrade atomically.
+            const algDowngrade = yield* store.retirePinKeyAndReplacePin({
+              environmentId: envStore,
+              pin: {
+                certDerBase64: Buffer.from(p256_1.certDer).toString("base64"),
+                alg: "p256",
+                pin: computeCertPin(p256_1.certDer),
+                pqKem: true,
+              },
+            });
+            expect(algDowngrade).toEqual({ replaced: false, pin: storedMldsaPin });
+
+            // Rejects pqKem: true -> pqKem: false regression atomically.
+            const pqDowngrade = yield* store.retirePinKeyAndReplacePin({
+              environmentId: envStore,
+              pin: {
+                certDerBase64: Buffer.from(mldsa2.certDer).toString("base64"),
+                alg: "ml-dsa-65",
+                pin: computeCertPin(mldsa2.certDer),
+                pqKem: false,
+              },
+            });
+            expect(pqDowngrade).toEqual({ replaced: false, pin: storedMldsaPin });
+
+            // Disk still holds the original ml-dsa-65 pqKem: true pin.
+            expect(Option.getOrThrow(yield* store.getPin(envStore)).pin).toEqual(storedMldsaPin);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 2. Transient getPin read error in syncReportedPins aborts without probing or overwriting.
+          const envReadErr = EnvironmentId.make("env-transient-read-err");
+          const boxP256 = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({ environmentId: envReadErr, identities: [p256_1] }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          let retireCallsOnReadErr = 0;
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envReadErr,
+              entry: { pin: storedMldsaPin },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const posture = yield* forward.syncReportedPins({
+              environmentId: envReadErr,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_1.certDer) }],
+              remoteHttpBaseUrls: [boxP256.origin],
+              viaTrustedHttps: true,
+            });
+            expect(posture).toBeNull();
+            expect(retireCallsOnReadErr).toBe(0);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                wrapStore: (real) => ({
+                  ...real,
+                  getPin: () =>
+                    Effect.fail(
+                      new DesktopPinnedTlsStore.DesktopPinnedTlsStoreError({
+                        reason: "load_failed",
+                        message: "transient keychain failure",
+                      }),
+                    ),
+                  retirePinKeyAndReplacePin: (arg) => {
+                    retireCallsOnReadErr += 1;
+                    return real.retirePinKeyAndReplacePin(arg);
+                  },
+                }),
+              }),
+            ),
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            expect(Option.getOrThrow(yield* store.getPin(envReadErr)).pin).toEqual(storedMldsaPin);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+
+          // 3a. Concurrent disk PQ KEM ratchet between latest getPin and retirePinKeyAndReplacePin:
+          // replacement refuses pqKem regression and upgrades the live context to enforce PQ KEM.
+          const envDiskRatchet = EnvironmentId.make("env-disk-pq-ratchet");
+          const boxClassicalA = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envDiskRatchet,
+                identities: [p256_1],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const pin1Classical: StoredTlsPin = {
+            certDerBase64: Buffer.from(p256_1.certDer).toString("base64"),
+            alg: "p256",
+            pin: computeCertPin(p256_1.certDer),
+            pqKem: false,
+          };
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envDiskRatchet,
+              entry: { pin: pin1Classical },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envDiskRatchet,
+              remoteHttpBaseUrl: boxClassicalA.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-disk-ratchet")),
+            });
+            expect(ensured.posture).toMatchObject({ pin: pin1Classical.pin, pqKem: false });
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(ensured.localHttpBaseUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+
+            // Rotate classical box to p256_2 so syncReportedPins probes a pqKem: false replacement.
+            boxClassicalA.replaceIdentities([p256_2], CLASSICAL_ECDH_CURVE);
+            const posture = yield* forward.syncReportedPins({
+              environmentId: envDiskRatchet,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+              remoteHttpBaseUrls: [boxClassicalA.origin],
+              viaTrustedHttps: true,
+            });
+            expect(posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: true,
+              pin: pin1Classical.pin,
+            });
+
+            // Live context was upgraded to pqKem: true and now rejects classical-only ECDHE.
+            boxClassicalA.replaceIdentities([p256_1], CLASSICAL_ECDH_CURVE);
+            const rejected = yield* Effect.promise(() =>
+              rawHttpGet(ensured.localHttpBaseUrl, "/.well-known/t3/environment").then(
+                () => false,
+                () => true,
+              ),
+            );
+            expect(rejected).toBe(true);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  retirePinKeyAndReplacePin: (arg) =>
+                    real
+                      .markPqKemRatcheted({
+                        environmentId: envDiskRatchet,
+                        expectedPin: pin1Classical.pin,
+                      })
+                      .pipe(Effect.andThen(real.retirePinKeyAndReplacePin(arg))),
+                }),
+              }),
+            ),
+          );
+
+          // 3b. Live context ratchets pqKem: true during retirePinKeyAndReplacePin's async write:
+          // replacement context, posture, and store all promote pqKem: true and reject classical ECDHE.
+          const envLiveRatchet = EnvironmentId.make("env-live-pq-ratchet");
+          const boxOldLive = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envLiveRatchet,
+                identities: [p256_1],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxNewClassical = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envLiveRatchet,
+                identities: [p256_2],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envLiveRatchet,
+              entry: { pin: pin1Classical },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          let liveForwardUrl = "";
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envLiveRatchet,
+              remoteHttpBaseUrl: boxOldLive.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-live-ratchet")),
+            });
+            liveForwardUrl = ensured.localHttpBaseUrl;
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(liveForwardUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+            expect((yield* forward.getPosture(envLiveRatchet))?.pqKem).toBe(false);
+
+            const posture = yield* forward.syncReportedPins({
+              environmentId: envLiveRatchet,
+              reportedPins: [{ alg: "p256", pin: computeCertPin(p256_2.certDer) }],
+              remoteHttpBaseUrls: [boxNewClassical.origin],
+              viaTrustedHttps: true,
+            });
+            expect(posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: true,
+              pin: computeCertPin(p256_2.certDer),
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envLiveRatchet)).pin).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: true,
+            });
+
+            // Replacement context enforces pqKem: true and rejects classical-only ECDHE to boxNewClassical.
+            const newForward = yield* forward.ensureForward({
+              environmentId: envLiveRatchet,
+              remoteHttpBaseUrl: boxNewClassical.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-live-ratchet-2")),
+            });
+            expect(newForward.posture).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: true,
+            });
+            const classicalRejected = yield* Effect.promise(() =>
+              rawHttpGet(newForward.localHttpBaseUrl, "/.well-known/t3/environment").then(
+                () => false,
+                () => true,
+              ),
+            );
+            expect(classicalRejected).toBe(true);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  retirePinKeyAndReplacePin: (arg) =>
+                    real.retirePinKeyAndReplacePin(arg).pipe(
+                      Effect.tap(() =>
+                        Effect.promise(async () => {
+                          // Flip the old box to hybrid PQ KEM and complete one handshake through the old
+                          // live context right after disk write completes, ratcheting old ctx.pin.pqKem = true.
+                          boxOldLive.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+                          await rawHttpGet(liveForwardUrl, "/.well-known/t3/environment");
+                        }),
+                      ),
+                    ),
+                }),
+              }),
+            ),
+          );
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );
