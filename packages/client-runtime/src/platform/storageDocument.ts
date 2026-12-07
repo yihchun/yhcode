@@ -98,7 +98,8 @@ export function decodeConnectionCatalogDocumentRecoverable(
               disabledEnvironmentIds: decoded.disabledEnvironmentIds.filter((id) =>
                 keptEnvs.has(id),
               ),
-              pinnedEnvironmentIds: decoded.pinnedEnvironmentIds.filter((id) => keptEnvs.has(id)),
+              // Platform-provided environments have no persisted target, so pins cannot be pruned by keptEnvs.
+              pinnedEnvironmentIds: decoded.pinnedEnvironmentIds,
             } satisfies ConnectionCatalogDocument,
             droppedUnknownEntries: true,
           };

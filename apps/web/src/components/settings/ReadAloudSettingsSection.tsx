@@ -535,7 +535,13 @@ export function ReadAloudSettingsSection() {
   const gt = useGT();
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const settings = useClientSettings((value) => value.readAloud);
-  const { environments } = useEnvironments();
+  const { environments: allEnvironments } = useEnvironments();
+  const environments = allEnvironments.filter(
+    (entry) => entry.entry.target.collaboratorId === undefined,
+  );
+  const selectedEnvironment = environments.find(
+    (entry) => entry.environmentId === settings.environmentId,
+  );
 
   const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -590,7 +596,7 @@ export function ReadAloudSettingsSection() {
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch speech model and voice choices from the selected environment.
   useEffect(() => {
-    if (!remote || !prepared) return;
+    if (!remote || !prepared || !selectedEnvironment) return;
     const abort = new AbortController();
     void runEnvironmentSpeech(
       getSpeechSynthesisModels(prepared, settings.provider as SpeechSynthesisProvider),
@@ -616,7 +622,7 @@ export function ReadAloudSettingsSection() {
       },
     );
     return () => abort.abort();
-  }, [prepared, remote, settings.provider, catalogKey, catalogVersion]);
+  }, [prepared, remote, selectedEnvironment, settings.provider, catalogKey, catalogVersion]);
   const modelEntry = catalog.models.find((entry) => entry.id === model);
   const voices =
     settings.provider === "system"
@@ -638,9 +644,6 @@ export function ReadAloudSettingsSection() {
     keys.value?.[cloudProvider] === false;
   const pendingEnvironment = environments.find(
     (entry) => entry.environmentId === pendingCloud?.environmentId,
-  );
-  const selectedEnvironment = environments.find(
-    (entry) => entry.environmentId === settings.environmentId,
   );
   return (
     <SettingsSection id="read-aloud-section" title={gt`Read aloud`}>

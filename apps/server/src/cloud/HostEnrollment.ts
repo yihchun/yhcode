@@ -24,6 +24,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CLOUD_HOST_REQUEST_SECRET, CLOUD_LINK_REVOKED, CLOUD_LINKED_USER_ID } from "./config.ts";
 import { EnvironmentSigningKey } from "./environmentKeys.ts";
+import { hasCloudPublicConfig } from "./publicConfig.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 
 /**
@@ -284,7 +285,14 @@ const postAction = (record: LocalHostRequest, action: "poll" | "cancel") =>
     ),
   );
 
-export const cancelHostRequest = (record: LocalHostRequest) => postAction(record, "cancel");
+export const cancelHostRequest = (record: LocalHostRequest) =>
+  hasCloudPublicConfig
+    ? postAction(record, "cancel")
+    : Effect.fail(
+        new HostEnrollmentUnavailableError({
+          message: "T3 Connect is unavailable in this build.",
+        }),
+      );
 
 /** What the machine says about itself. The approver sees it labeled as reported. */
 export const hostReported = Effect.fn("cloud.host_enrollment.reported")(function* (

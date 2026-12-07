@@ -19,6 +19,7 @@ import { msg } from "gt-i18n";
 import { type ReactNode, useRef, useState } from "react";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
 import { relativeTime } from "../home/threadRowStatus.ts";
@@ -63,7 +64,8 @@ const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
 ).pipe(Atom.keepAlive, Atom.withLabel("nitro:managed-relay:environments:none"));
 
 function useManagedRelayEnvironments() {
-  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const sessionAccountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const accountId = hasCloudPublicConfig() ? sessionAccountId : null;
   const result = useAtomValue(
     accountId === null ? EMPTY_ENVIRONMENTS_ATOM : managedRelayQueries.environmentsAtom(accountId),
   );
@@ -389,7 +391,7 @@ Trace ID: ${{ traceId }}`)
         },
       }}
     >
-      {sheetOpen ? <HostRequestRows key="host-requests" /> : null}
+      {hasCloudPublicConfig() && sheetOpen ? <HostRequestRows key="host-requests" /> : null}
       <View key="header">
         <Text
           fontSize={12}
@@ -463,6 +465,7 @@ let connectPage: ViewController | undefined;
 
 /** Opens apps/mobile's T3 Account sheet. The T3 Connect page's React root is made once and reused. */
 export function openAccount(): void {
+  if (!hasCloudPublicConfig()) return;
   if (connectPage === undefined) {
     connectPage = new ViewController();
     renderRoot(

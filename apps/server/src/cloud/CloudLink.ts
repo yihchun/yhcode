@@ -99,7 +99,7 @@ import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { relayUrlConfig } from "./publicConfig.ts";
+import { hasCloudPublicConfig, relayUrlConfig } from "./publicConfig.ts";
 import {
   filterRelayResponse,
   relayRequestError,
@@ -1465,6 +1465,8 @@ const make = Effect.gen(function* () {
         }),
       );
       if (
+        hasCloudPublicConfig &&
+        ManagedLimits.allowsConnect(managedPolicy) &&
         result.hostRequest !== null &&
         HostEnrollment.isActiveHostRequestStatus(result.hostRequest.status)
       ) {

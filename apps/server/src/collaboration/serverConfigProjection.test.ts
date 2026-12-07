@@ -54,6 +54,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
     scratchWorkspaceRoot: "/Users/owner/scratch",
     newProjectsRoot: "/Users/owner/code",
     threadFind: true,
+    threadFindServerSkills: true,
   } as unknown as ServerConfig;
   const projected = projectServerConfigForCollaborator(config);
   const wire = JSON.stringify(projected);
@@ -91,6 +92,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
   ]);
   expect(projected.settings.ownerDisplayName).toBe("Alice");
   expect(projected.threadFind).toBe(true);
+  expect(projected.threadFindServerSkills).toBe(true);
 });
 
 it("keeps the host's enabled instances on, so a shared thread's composer keeps its provider", () => {

@@ -4,6 +4,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  CollaboratorId,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
@@ -39,8 +40,11 @@ import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -50,6 +54,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import {
+  type CollaboratorChange,
+  CollaboratorService,
+} from "../collaboration/CollaboratorService.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -1845,5 +1855,195 @@ it.effect(
         (r) => r.item.runId === runId && r.item.deferredWork !== undefined,
       );
       expect(detachedActivityAnchor?.item.deferredWork?.deferredTurn).toBe(true);
+    }),
+);
+
+it.effect(
+  "interrupts an in-flight collaborator threadSnapshot stream on unshare or session revocation",
+  () =>
+    Effect.gen(function* () {
+      const collaboratorId = CollaboratorId.make("collab:bob");
+      const sessionId = AuthSessionId.make("session:bob");
+      const largeItems = yield* Effect.forEach(
+        Array.from({ length: 6 }, (_, index) => index),
+        (index) =>
+          decodeTurnItem({
+            id: `large-item-${index}`,
+            threadId: thread.id,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: index,
+            type: "assistant_message",
+            status: "completed",
+            title: null,
+            messageId: MessageId.make(`large-msg-${index}`),
+            text: `chunk-${index}:` + "a".repeat(200_000),
+            streaming: false,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          }),
+      );
+
+      const runScenario = (mode: "allowed" | "unshare" | "session-revoked") =>
+        Effect.gen(function* () {
+          let readable = true;
+          const changes = yield* PubSub.unbounded<CollaboratorChange>();
+          const subscribed = yield* Deferred.make<void>();
+          const recheckObserved = yield* Deferred.make<void>();
+          const sessionRevoked = yield* Deferred.make<void>();
+          const invalidationObserved = yield* Deferred.make<void>();
+          const runtime = ProviderReplayHarness.layerWithRegistry(
+            { name: `thread-snapshot-revoke-${mode}` },
+            ProviderAdapterRegistry.layerFromAdapters([]),
+            { runEffectWorker: false },
+          );
+          const services = yield* Layer.build(
+            Layer.mergeAll(
+              runtime,
+              ThreadManagementService.layer.pipe(
+                Layer.provide(
+                  Layer.mergeAll(runtime, CommandReceiptStore.layer, ServerSettings.layerTest({})),
+                ),
+              ),
+              OrchestrationEventStore.layer,
+              ProjectStore.layer,
+            ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+          );
+          const eventSink = Context.get(services, EventSinkV2);
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make("create-source"),
+                type: "thread.created",
+                threadId: thread.id,
+                occurredAt: now,
+                payload: thread,
+              },
+              ...largeItems.map((item, index) => ({
+                id: EventId.make(`large-item-${index}`),
+                type: "turn-item.updated" as const,
+                threadId: thread.id,
+                driver: ProviderDriverKind.make("codex"),
+                providerInstanceId: thread.providerInstanceId,
+                occurredAt: now,
+                payload: item,
+              })),
+            ],
+          });
+
+          const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
+            Layer.provide(OrchestrationHttp.layer),
+            Layer.provide(
+              Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+                getEnvironmentId: Effect.succeed(environmentId),
+              }),
+            ),
+            Layer.provide(
+              Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+                Effect.suspend(() =>
+                  effect.pipe(
+                    Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+                      sessionId,
+                      subject: "collaborator:bob",
+                      method: "bearer-access-token",
+                      scopes: new Set<AuthEnvironmentScope>(["orchestration:read"]),
+                      collaboratorId,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            Layer.provide(Layer.succeedContext(services)),
+            Layer.provide(
+              Layer.mock(ThreadAccessService)({
+                allows: () =>
+                  Effect.gen(function* () {
+                    if (!readable) {
+                      yield* Deferred.succeed(recheckObserved, undefined);
+                    }
+                    return readable;
+                  }),
+              }),
+            ),
+            Layer.provide(
+              Layer.mock(CollaboratorService)({
+                subscribeChanges: PubSub.subscribe(changes).pipe(
+                  Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+                  Effect.map(Stream.fromSubscription),
+                ),
+              }),
+            ),
+            Layer.provide(
+              Layer.mock(SessionStore.SessionStore)({
+                cookieName: "t3_session",
+                legacyCookieName: undefined,
+                isActive: () => Effect.succeed(true),
+                awaitInvalidation: () =>
+                  Deferred.await(sessionRevoked).pipe(
+                    Effect.tap(() => Deferred.succeed(invalidationObserved, undefined)),
+                  ),
+              }),
+            ),
+            Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
+            Layer.provide(HttpPlatform.layer),
+            Layer.provide(Etag.layerWeak),
+            Layer.provide(NodeServices.layer),
+          );
+          const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const response = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost/api/orchestration/threads/${thread.id}`, {
+                headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+              }),
+            ),
+          );
+          expect(response.status).toBe(200);
+          const reader = response.body!.getReader();
+          const first = yield* Effect.promise(() => reader.read());
+          expect(first.done).toBe(false);
+          const decoder = new TextDecoder();
+          let received = decoder.decode(first.value, { stream: true });
+
+          if (mode === "unshare") {
+            yield* Deferred.await(subscribed);
+            readable = false;
+            yield* PubSub.publish(changes, {
+              type: "shares.updated",
+              threadId: thread.id,
+              collaboratorIds: [collaboratorId],
+            });
+            yield* Deferred.await(recheckObserved);
+          } else if (mode === "session-revoked") {
+            yield* Deferred.succeed(sessionRevoked, undefined);
+            yield* Deferred.await(invalidationObserved);
+          }
+
+          while (true) {
+            const next = yield* Effect.promise(() =>
+              reader.read().catch(() => ({ done: true as const, value: undefined })),
+            );
+            if (next.done) break;
+            received += decoder.decode(next.value, { stream: true });
+          }
+          received += decoder.decode();
+          if (mode === "allowed") {
+            expect(received.length).toBeGreaterThan(1_200_000);
+            expect(received.includes("chunk-5:")).toBe(true);
+          } else {
+            expect(received.length).toBeLessThan(1_000_000);
+            expect(received.includes("chunk-5:")).toBe(false);
+          }
+        });
+
+      yield* runScenario("allowed");
+      yield* runScenario("unshare");
+      yield* runScenario("session-revoked");
     }),
 );

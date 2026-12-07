@@ -28,9 +28,12 @@ import {
   failEnvironmentNotFound,
   requireEnvironmentScope,
 } from "../auth/http.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   collaborationServices,
+  interruptResponseWhen,
+  rawRouteThreadAccess,
   threadAccessHolds,
   withCollaborationServices,
 } from "../collaboration/collaboratorHttp.ts";
@@ -331,7 +334,7 @@ export const layer = HttpApiBuilder.group(
         "threadSnapshot",
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const principal = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* requireThreadReadable(args.params.threadId);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
@@ -350,7 +353,22 @@ export const layer = HttpApiBuilder.group(
             ),
             traceLocalHandlerWork,
           );
-          return HttpServerResponse.stream(body, { contentType: "application/json" });
+          const response = HttpServerResponse.stream(body, { contentType: "application/json" });
+          if (principal.collaboratorId === undefined) return response;
+          const access = yield* rawRouteThreadAccess(
+            principal.collaboratorId,
+            args.params.threadId,
+            "read",
+          );
+          if (Option.isNone(access)) {
+            return yield* failEnvironmentNotFound("thread_not_found");
+          }
+          const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+          const sessionEnded = Option.match(sessions, {
+            onNone: () => Effect.never,
+            onSome: (store) => store.awaitInvalidation(principal.sessionId).pipe(Effect.ignore),
+          });
+          return interruptResponseWhen(response, Effect.raceFirst(access.value, sessionEnded));
         }),
       )
       .handle(

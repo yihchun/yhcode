@@ -46,7 +46,7 @@ import {
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
-import { relayUrlConfig } from "../cloud/publicConfig.ts";
+import { hasCloudPublicConfig, relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as RelayTracing from "../cloud/relayTracing.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -495,7 +495,13 @@ export const disconnectCloud = Effect.fn("cloud.cli.disconnect")(function* (opti
   const hostRequest = yield* HostEnrollment.withHostRequestLock(
     HostEnrollment.removeLocalHostRequestUnlocked(),
   );
-  if (hostRequest !== null && HostEnrollment.isActiveHostRequestStatus(hostRequest.status)) {
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  if (
+    hasCloudPublicConfig &&
+    ManagedLimits.allowsConnect(policy) &&
+    hostRequest !== null &&
+    HostEnrollment.isActiveHostRequestStatus(hostRequest.status)
+  ) {
     yield* HostEnrollment.cancelHostRequest(hostRequest).pipe(
       Effect.provide(EnvironmentKeys.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Effect.timeout("5 seconds"),

@@ -436,16 +436,21 @@ describe("ConnectionCatalogDocument", () => {
           environmentId: otherEnvId,
           label: "Keep me",
         });
-        const validDoc = registerConnectionInCatalog(
+        const platformEnvId = EnvironmentId.make("platform-1");
+        const validDoc = setConnectionPinnedInCatalog(
           registerConnectionInCatalog(
-            EMPTY_CONNECTION_CATALOG_DOCUMENT,
-            new BearerConnectionRegistration({
-              target: BEARER_TARGET,
-              profile: BEARER_PROFILE,
-              credential: BEARER_CREDENTIAL,
-            }),
+            registerConnectionInCatalog(
+              EMPTY_CONNECTION_CATALOG_DOCUMENT,
+              new BearerConnectionRegistration({
+                target: BEARER_TARGET,
+                profile: BEARER_PROFILE,
+                credential: BEARER_CREDENTIAL,
+              }),
+            ),
+            new RelayConnectionRegistration({ target: otherRelay }),
           ),
-          new RelayConnectionRegistration({ target: otherRelay }),
+          platformEnvId,
+          true,
         );
         const raw = yield* encodeCatalogDocumentEffect(validDoc);
         const withFutureEntries = {
@@ -485,6 +490,7 @@ describe("ConnectionCatalogDocument", () => {
         expect(recovered.document.targets).toEqual([BEARER_TARGET, otherRelay]);
         expect(recovered.document.profiles).toEqual([BEARER_PROFILE]);
         expect(recovered.document.credentials).toEqual(validDoc.credentials);
+        expect(recovered.document.pinnedEnvironmentIds).toEqual([platformEnvId]);
       }),
   );
 });

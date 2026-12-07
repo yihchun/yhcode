@@ -603,6 +603,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       if (item.kind === "directory.updated") {
         // Unsequenced: it lands after the deltas before it and never moves the cursor.
         flushDeltas();
+        if (snapshotRequired) {
+          break;
+        }
         if (Option.isSome(next.snapshot)) {
           const updated = applyShellDirectoryUpdate(next.snapshot.value, item);
           if (updated !== next.snapshot.value) next = { ...next, snapshot: Option.some(updated) };

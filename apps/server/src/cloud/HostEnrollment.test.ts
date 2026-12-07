@@ -6,15 +6,25 @@ import type { RelayHostRequestStatus } from "@t3tools/contracts/relay";
 import { decodeRelayJwt, RELAY_HOST_REQUEST_TYP, verifyRelayJwt } from "@t3tools/shared/relayJwt";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as NetAddress from "effect/net/NetAddress";
 import * as Schema from "effect/Schema";
+import * as HttpServer from "effect/http/HttpServer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { CLOUD_LINKED_USER_ID } from "./config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as CliTokenManager from "./CliTokenManager.ts";
+import * as CloudLink from "./CloudLink.ts";
+import * as ConnectReachability from "./ConnectReachability.ts";
+import { CLOUD_HOST_REQUEST_SECRET, CLOUD_LINKED_USER_ID } from "./config.ts";
 import * as EnvironmentKeys from "./environmentKeys.ts";
 import * as HostEnrollment from "./HostEnrollment.ts";
+import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 
 const RELAY = "https://relay.example.test";
 const ENVIRONMENT_ID = "env-host-test" as EnvironmentId;
@@ -121,3 +131,60 @@ it.effect("needs a fresh request when the approval was spent without a local lin
     assert.strictEqual((yield* HostEnrollment.readLocalHostRequest)?.status, "cancelled");
   }).pipe(Effect.provide(makeLayer(relay)));
 });
+
+it.effect(
+  "removes an active stored host request locally on CloudLink startup without contacting any relay",
+  () => {
+    const relay = makeFakeRelay();
+    const serverConfig = ServerConfig.layerTest(process.cwd(), {
+      prefix: "t3-cloudlink-disabled-cleanup-",
+    });
+    const secrets = ServerSecretStore.layer.pipe(Layer.provide(serverConfig));
+    const signing = EnvironmentKeys.layer.pipe(Layer.provideMerge(secrets));
+    const shared = Layer.mergeAll(
+      serverConfig,
+      signing,
+      relay.layer,
+      ServerSettings.layerTest({}),
+      ManagedPolicy.layerTest(undefined),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(ENVIRONMENT_ID),
+      }),
+      Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+        withLinkStateLock: (effect) => effect,
+        applyConfig: () => Effect.succeed({ status: "disabled" as const }),
+      }),
+      Layer.mock(ConnectReachability.ConnectReachability)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
+      Layer.mock(HttpServer.HttpServer)({
+        address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+      }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+    ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+    return Effect.gen(function* () {
+      const store = yield* ServerSecretStore.ServerSecretStore;
+      const storedRecord: HostEnrollment.LocalHostRequest = {
+        requestId: REQUEST_ID,
+        relayUrl: RELAY,
+        maskedAddress: "t***@example.com",
+        status: "pending",
+        expiresAt: "2026-12-12T00:00:00.000Z",
+        hostKeyThumbprint: "thumbprint",
+        lastError: null,
+      };
+      yield* store.set(
+        CLOUD_HOST_REQUEST_SECRET,
+        new TextEncoder().encode(JSON.stringify(storedRecord)),
+      );
+      assert.isNotNull(yield* HostEnrollment.readLocalHostRequest);
+
+      // Building CloudLink runs disabled-Connect startup unlink().
+      yield* Layer.build(CloudLink.layer);
+
+      assert.isNull(yield* HostEnrollment.readLocalHostRequest);
+      assert.strictEqual(relay.state.requests, 0);
+    }).pipe(Effect.provide(shared));
+  },
+);

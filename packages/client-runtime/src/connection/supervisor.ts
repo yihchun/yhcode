@@ -449,6 +449,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const scope = yield* Scope.Scope;
     const lock = yield* Semaphore.make(1);
     let handled: string | undefined;
+    let latestPins: ReadonlyArray<ServerTlsPinInfo> | undefined;
     let pendingRetry:
       | {
           cancel: Deferred.Deferred<void>;
@@ -539,13 +540,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }, lock.withPermits(1));
 
     const subscribe = lease.session.subscribeServerConfig().pipe(
-      Stream.map((event) =>
-        event.type === "snapshot"
-          ? { reported: event.config.directEndpoints, reportedPins: event.config.pins }
-          : event.type === "discoveryUpdated"
-            ? { reported: event.payload.directEndpoints, reportedPins: undefined }
-            : undefined,
-      ),
+      Stream.map((event) => {
+        if (event.type === "snapshot") {
+          latestPins = event.config.pins;
+          return { reported: event.config.directEndpoints, reportedPins: event.config.pins };
+        }
+        if (event.type === "discoveryUpdated") {
+          return { reported: event.payload.directEndpoints, reportedPins: latestPins };
+        }
+        return undefined;
+      }),
       Stream.filter(
         (report): report is NonNullable<typeof report> =>
           report !== undefined &&
@@ -562,8 +566,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const applyNow = (
       reported: ReadonlyArray<ReportedEndpoint>,
       reportedPins?: ReadonlyArray<ServerTlsPinInfo>,
-    ) =>
-      applyReport(reported, reportedPins, { requestUpgrade: false, requestHttpOriginCheck: true });
+    ) => {
+      if (reportedPins !== undefined) {
+        latestPins = reportedPins;
+      }
+      return applyReport(reported, reportedPins ?? latestPins, {
+        requestUpgrade: false,
+        requestHttpOriginCheck: true,
+      });
+    };
     return { subscribe, applyNow };
   });
 

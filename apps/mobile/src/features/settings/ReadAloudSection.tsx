@@ -50,7 +50,13 @@ export function ReadAloudSection() {
   const settings = useReadAloudSettings();
   const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
   const canManage = useEnvironmentScope(settings.environmentId, AuthSettingsWriteScope);
-  const { environments } = useEnvironments();
+  const { environments: allEnvironments } = useEnvironments();
+  const environments = allEnvironments.filter(
+    (entry) => entry.entry.target.collaboratorId === undefined,
+  );
+  const providerEnvironment = environments.find(
+    (environment) => environment.environmentId === settings.environmentId,
+  );
 
   const [sheet, setSheet] = useState<"source" | "model" | "voice" | "speed" | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The preview belongs to this screen, so leaving it stops the sample.
@@ -118,7 +124,13 @@ export function ReadAloudSection() {
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load models and invalidate speech requests when their environment or provider changes.
   useEffect(() => {
-    if (!prepared || settings.provider === "system" || settings.provider === "off") return;
+    if (
+      !prepared ||
+      !providerEnvironment ||
+      settings.provider === "system" ||
+      settings.provider === "off"
+    )
+      return;
     const abort = new AbortController();
     const keys =
       settings.provider === "local"
@@ -153,7 +165,7 @@ export function ReadAloudSection() {
       abort.abort();
       keyRequestVersion.current++;
     };
-  }, [prepared, settings.provider, catalogKey, catalogVersion]);
+  }, [prepared, providerEnvironment, settings.provider, catalogKey, catalogVersion]);
   const selectedModel = catalog.models.find((entry) => entry.id === model);
   const install = settings.provider === "local" ? selectedModel?.install : undefined;
   // Keyed by environment and model, so switching models mid-download doesn't move the spinner.
@@ -212,9 +224,6 @@ export function ReadAloudSection() {
           id: voice,
           name: selectedModel?.voiceNames?.[voice] ?? voice,
         }));
-  const providerEnvironment = environments.find(
-    (environment) => environment.environmentId === settings.environmentId,
-  );
   const keyProvider = catalogState.key === catalogKey ? catalog.apiKeyProvider : null;
   const keySaved = keyProvider ? catalogState.keys?.[keyProvider] : undefined;
   const keyWarning =

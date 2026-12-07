@@ -8,6 +8,7 @@ import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
@@ -266,7 +267,7 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
-        <T3ConnectSection key="connect" />
+        {hasCloudPublicConfig() ? <T3ConnectSection key="connect" /> : null}
       </ScrollPage>
     </View>
   );

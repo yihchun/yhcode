@@ -12,6 +12,7 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { loadDeviceId, loadOrCreateDeviceId } from "../../connection/backgroundActivity.ts";
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m } from "../../i18n/messages.ts";
@@ -466,8 +467,10 @@ export async function readPushSessionClerkToken(): Promise<string | null> {
 
 /** Follows the T3 Connect session: registers on sign-in, stops on sign-out. */
 export function setPushRegistrationSession(next: PushRegistrationSession | null): void {
-  const sameAccount = next !== null && session !== null && next.accountId === session.accountId;
-  session = next;
+  const effectiveNext = hasCloudPublicConfig() ? next : null;
+  const sameAccount =
+    effectiveNext !== null && session !== null && effectiveNext.accountId === session.accountId;
+  session = effectiveNext;
   if (sameAccount) {
     if (appAtomRegistry.get(pushRegistrationAtom).status !== "registered") {
       void refreshPushRegistration();

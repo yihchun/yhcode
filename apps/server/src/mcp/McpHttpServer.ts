@@ -303,7 +303,13 @@ const withLinkLabel = (
   request: HttpServerRequest.HttpServerRequest,
 ): McpInvocationContext.McpInvocationScope => {
   const header = request.headers[McpInvocationContext.LINK_LABEL_HEADER];
-  if (header === undefined || invocation.client?.linked !== true) return invocation;
+  if (
+    header === undefined ||
+    invocation.client?.linked !== true ||
+    invocation.client.collaboratorId !== undefined
+  ) {
+    return invocation;
+  }
   let label: string;
   try {
     label = Array.from(decodeURIComponent(header).trim()).slice(0, LINK_LABEL_MAX_LENGTH).join("");

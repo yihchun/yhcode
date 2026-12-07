@@ -8,6 +8,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 import { msg } from "gt-i18n";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, relayEnvironmentDiscovery } from "../../state/cloud.ts";
@@ -25,7 +26,8 @@ export function EnvironmentsScreen() {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = [...useAtomValue(environmentPresentations.presentationsAtom).values()];
-  const signedIn = useAtomValue(cloudAccountAtom) !== null;
+  const account = useAtomValue(cloudAccountAtom);
+  const signedIn = hasCloudPublicConfig() && account !== null;
   const [refreshing, setRefreshing] = useState(false);
   const pinned = presentations.filter((presentation) => presentation.entry.pinned === true);
   const local = presentations.filter(

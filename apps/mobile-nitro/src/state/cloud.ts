@@ -23,13 +23,18 @@ import { useAtomValue } from "@effect/atom-react";
 import { T3Clerk } from "app-t3clerk";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import type { ViewController } from "nitro-ui-renderer";
 
 import {
   setPushRegistrationSession,
   unregisterPushDevice,
 } from "../features/notifications/pushRegistration.ts";
-import { CLERK_PUBLISHABLE_KEY, CLERK_RELAY_JWT_TEMPLATE } from "../cloud/config.ts";
+import {
+  CLERK_PUBLISHABLE_KEY,
+  CLERK_RELAY_JWT_TEMPLATE,
+  hasCloudPublicConfig,
+} from "../cloud/config.ts";
 import { connectionAtomRuntime, relayAtomRuntime } from "../connection/runtime.ts";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
@@ -75,6 +80,11 @@ export const managedRelayQueries = createManagedRelayQueryManager(relayAtomRunti
     void runAtomCommand(registry, relayEnvironmentDiscovery.refreshAfterMutation, undefined),
 });
 
+class CloudConnectDisabledError extends Schema.TaggedError<CloudConnectDisabledError>()(
+  "CloudConnectDisabledError",
+  { message: Schema.String },
+) {}
+
 export const deregisterRelayEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:cloud:deregister-environment",
   concurrency: {
@@ -82,14 +92,30 @@ export const deregisterRelayEnvironment = createRuntimeCommand(connectionAtomRun
     key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
       input.accountId,
   },
-  execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
+  execute: Effect.fn("nitro.cloud.deregisterEnvironment")(function* (input, registry) {
+    if (!hasCloudPublicConfig()) {
+      return yield* new CloudConnectDisabledError({
+        message: "T3 Connect is disabled in this build.",
+      });
+    }
+    return yield* deregisterManagedRelayEnvironment(registry, input);
+  }),
 });
 
 export const decideManagedRelayHostRequestCommand = createRuntimeCommand(relayAtomRuntime, {
   label: "nitro:managed-relay:decide-host-request",
   concurrency: { mode: "serial", key: (input: { readonly accountId: string }) => input.accountId },
-  execute: (input: Parameters<typeof managedRelayQueries.decideHostRequest>[1], registry) =>
-    managedRelayQueries.decideHostRequest(registry, input),
+  execute: Effect.fn("nitro.cloud.decideHostRequest")(function* (
+    input: Parameters<typeof managedRelayQueries.decideHostRequest>[1],
+    registry,
+  ) {
+    if (!hasCloudPublicConfig()) {
+      return yield* new CloudConnectDisabledError({
+        message: "T3 Connect is disabled in this build.",
+      });
+    }
+    return yield* managedRelayQueries.decideHostRequest(registry, input);
+  }),
 });
 
 const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
@@ -98,7 +124,8 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
 
 /** Pending and approved machine requests. Polls while a component reads it. */
 export function useManagedRelayHostRequests() {
-  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const sessionAccountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const accountId = hasCloudPublicConfig() ? sessionAccountId : null;
   const result = useAtomValue(
     accountId === null ? EMPTY_HOST_REQUESTS_ATOM : managedRelayQueries.hostRequestsAtom(accountId),
   );
@@ -128,6 +155,7 @@ function ensureRetryOnActive(): void {
 }
 
 const readRelayClerkToken = async () => {
+  if (!hasCloudPublicConfig() || CLERK_RELAY_JWT_TEMPLATE === null) return null;
   markStartupPhase("Clerk relay token started");
   try {
     return (await nativeClerk().getToken(CLERK_RELAY_JWT_TEMPLATE)) ?? null;
@@ -163,6 +191,9 @@ function deactivate(): void {
 }
 
 function restoreClerkSession(): Promise<void> {
+  if (!hasCloudPublicConfig() || CLERK_PUBLISHABLE_KEY === null) {
+    return Promise.resolve();
+  }
   markStartupPhase("Clerk restore started");
   return nativeClerk()
     .configure(CLERK_PUBLISHABLE_KEY)
@@ -171,6 +202,11 @@ function restoreClerkSession(): Promise<void> {
 
 /** Configures Clerk and restores a stored session. Call once at app start; later calls share it. */
 export function startCloudAccount(): Promise<void> {
+  if (!hasCloudPublicConfig() || CLERK_PUBLISHABLE_KEY === null) {
+    deactivate();
+    appAtomRegistry.set(cloudAccountLoadedAtom, true);
+    return Promise.resolve();
+  }
   ensureRetryOnActive();
   started ??= restoreClerkSession()
     .then(() => {
@@ -194,6 +230,10 @@ export async function presentCloudAccount(
   onAccountSignedIn?: (accountId: string) => void,
   onDismiss?: () => void,
 ): Promise<void> {
+  if (!hasCloudPublicConfig()) {
+    onDismiss?.();
+    return;
+  }
   await startCloudAccount();
   const before = appAtomRegistry.get(cloudAccountAtom)?.userId ?? null;
   nativeClerk().presentAccount(
@@ -216,6 +256,10 @@ const resetRelayTokenCache = createRuntimeCommand(connectionAtomRuntime, {
 
 /** Drops relay environments and relay tokens locally, then ends the Clerk session. */
 export async function signOutOfConnect(): Promise<void> {
+  if (!hasCloudPublicConfig()) {
+    deactivate();
+    return;
+  }
   // Before the session ends, so the relay stops pushing to this device.
   await unregisterPushDevice(readRelayClerkToken).catch(() => undefined);
   deactivate();
@@ -231,6 +275,7 @@ export async function connectRelayEnvironment(
   environmentId: EnvironmentId,
   label: string,
 ): Promise<void> {
+  if (!hasCloudPublicConfig()) return;
   const result = await runAtomCommand(
     appAtomRegistry,
     environmentCatalog.register,
