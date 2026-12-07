@@ -238,8 +238,11 @@ export const makeCollaboratorShellView = Effect.fn("ShellView.makeCollaboratorSh
         case "thread.updated":
         case "thread.removed":
           break;
-        // Only this view makes them, from rows it already checked; the event log never does.
+        // Only this view makes `visibility.delta`, and wire compaction makes `cursor` and
+        // `thread.patched` downstream of this view; the event log never emits them here.
         case "visibility.delta":
+        case "cursor":
+        case "thread.patched":
           return [];
         // A kind added later stays off a collaborator's stream until it is scoped here.
         default:

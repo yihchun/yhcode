@@ -41,7 +41,7 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
-import { canResumeShellFrom } from "../orchestration-v2/ShellStream.ts";
+import { planShellResume } from "../orchestration-v2/ShellStream.ts";
 import { limitRecoveryCommand } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
@@ -1019,8 +1019,8 @@ it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
           const sql = yield* SqlClient.SqlClient;
           const head = yield* events.latestApplicationSequence;
           assert.isAbove(head, 2);
-          assert.isFalse(yield* canResumeShellFrom(events, 2, head));
-          assert.isTrue(yield* canResumeShellFrom(events, head, head));
+          assert.equal((yield* planShellResume(events, 2, head)).kind, "snapshot");
+          assert.notEqual((yield* planShellResume(events, head, head)).kind, "snapshot");
 
           const metaRows = yield* sql<{
             readonly projection_name: string;
