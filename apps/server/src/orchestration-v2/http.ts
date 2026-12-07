@@ -472,6 +472,7 @@ export const layer = HttpApiBuilder.group(
               }
               const awaitSafeToEmit = Effect.gen(function* () {
                 while (true) {
+                  const changesBefore = seenChanges;
                   if (
                     accessFiber.pollUnsafe() !== undefined ||
                     sessionFiber.pollUnsafe() !== undefined
@@ -486,14 +487,39 @@ export const layer = HttpApiBuilder.group(
                     ) {
                       return false;
                     }
-                    if (pendingChecks === 0) return true;
                   }
-                  yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
+                  if (pendingChecks > 0) {
+                    yield* Effect.raceFirst(Deferred.await(checkIdle), revoked);
+                    continue;
+                  }
+                  const stillActive = yield* Effect.raceFirst(
+                    sessionActive,
+                    revoked.pipe(Effect.as(false)),
+                  );
+                  if (
+                    !stillActive ||
+                    accessFiber.pollUnsafe() !== undefined ||
+                    sessionFiber.pollUnsafe() !== undefined
+                  ) {
+                    return false;
+                  }
+                  yield* Effect.yieldNow;
+                  if (
+                    accessFiber.pollUnsafe() !== undefined ||
+                    sessionFiber.pollUnsafe() !== undefined
+                  ) {
+                    return false;
+                  }
+                  if (seenChanges === changesBefore && pendingChecks === 0) {
+                    return true;
+                  }
                 }
               });
+              // Keep takeWhileEffect downstream of interruptWhen so Channel.merge cannot buffer
+              // a pre-approved chunk ahead of a backpressured HTTP writer.
               return body.pipe(
-                Stream.takeWhileEffect(() => awaitSafeToEmit),
                 Stream.interruptWhen(revoked),
+                Stream.takeWhileEffect(() => awaitSafeToEmit),
               );
             }),
           );

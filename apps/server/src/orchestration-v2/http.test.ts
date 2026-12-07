@@ -41,6 +41,7 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
@@ -48,6 +49,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as Etag from "effect/http/Etag";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1898,273 +1900,368 @@ it.effect(
           | "session-revoked-during-load"
           | "revoked-after-200-before-first-pull"
           | "unshare-during-session-check"
-          | "unshare-pending-before-chunk-1",
+          | "unshare-pending-before-chunk-1"
+          | "session-revoked-before-invalidation"
+          | "backpressured-unshare-pending"
+          | "backpressured-unshare-revoked",
       ) =>
-        Effect.gen(function* () {
-          let readable = true;
-          let sessionActive = true;
-          let isActiveCalls = 0;
-          const changes = yield* PubSub.unbounded<CollaboratorChange>();
-          const subscribed = yield* Deferred.make<void>();
-          const recheckObserved = yield* Deferred.make<void>();
-          const sessionCheckEntered = yield* Deferred.make<void>();
-          const releaseSessionCheck = yield* Deferred.make<void>();
-          const releaseRecheck = yield* Deferred.make<void>();
-          const sessionRevoked = yield* Deferred.make<void>();
-          const invalidationObserved = yield* Deferred.make<void>();
-          const runtime = ProviderReplayHarness.layerWithRegistry(
-            { name: `thread-snapshot-revoke-${mode}` },
-            ProviderAdapterRegistry.layerFromAdapters([]),
-            { runEffectWorker: false },
-          );
-          const services = yield* Layer.build(
-            Layer.mergeAll(
-              runtime,
-              ThreadManagementService.layer.pipe(
-                Layer.provide(
-                  Layer.mergeAll(runtime, CommandReceiptStore.layer, ServerSettings.layerTest({})),
+        Effect.scoped(
+          Effect.gen(function* () {
+            let readable = true;
+            let sessionActive = true;
+            let isActiveCalls = 0;
+            const changes = yield* PubSub.unbounded<CollaboratorChange>();
+            const subscribed = yield* Deferred.make<void>();
+            const recheckObserved = yield* Deferred.make<void>();
+            const sessionCheckEntered = yield* Deferred.make<void>();
+            const releaseSessionCheck = yield* Deferred.make<void>();
+            const releaseRecheck = yield* Deferred.make<void>();
+            const sessionRevoked = yield* Deferred.make<void>();
+            const invalidationObserved = yield* Deferred.make<void>();
+            const runtime = ProviderReplayHarness.layerWithRegistry(
+              { name: `thread-snapshot-revoke-${mode}` },
+              ProviderAdapterRegistry.layerFromAdapters([]),
+              { runEffectWorker: false },
+            );
+            const services = yield* Layer.build(
+              Layer.mergeAll(
+                runtime,
+                ThreadManagementService.layer.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      runtime,
+                      CommandReceiptStore.layer,
+                      ServerSettings.layerTest({}),
+                    ),
+                  ),
+                ),
+                OrchestrationEventStore.layer,
+                ProjectStore.layer,
+              ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+            );
+            const eventSink = Context.get(services, EventSinkV2);
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make("create-source"),
+                  type: "thread.created",
+                  threadId: thread.id,
+                  occurredAt: now,
+                  payload: thread,
+                },
+                ...largeItems.map((item, index) => ({
+                  id: EventId.make(`large-item-${index}`),
+                  type: "turn-item.updated" as const,
+                  threadId: thread.id,
+                  driver: ProviderDriverKind.make("codex"),
+                  providerInstanceId: thread.providerInstanceId,
+                  occurredAt: now,
+                  payload: item,
+                })),
+              ],
+            });
+
+            const baseThreadManagement = Context.get(
+              services,
+              ThreadManagementService.ThreadManagementService,
+            );
+            const scenarioServices =
+              mode === "unshare-during-load" || mode === "session-revoked-during-load"
+                ? Context.add(services, ThreadManagementService.ThreadManagementService, {
+                    ...baseThreadManagement,
+                    getThreadSnapshot: (threadId) =>
+                      baseThreadManagement.getThreadSnapshot(threadId).pipe(
+                        Effect.tap(() =>
+                          Effect.gen(function* () {
+                            if (mode === "unshare-during-load") {
+                              readable = false;
+                            } else {
+                              sessionActive = false;
+                              yield* Deferred.succeed(sessionRevoked, undefined);
+                            }
+                          }),
+                        ),
+                      ),
+                  })
+                : services;
+
+            const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
+              Layer.provide(OrchestrationHttp.layer),
+              Layer.provide(
+                Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+                  getEnvironmentId: Effect.succeed(environmentId),
+                }),
+              ),
+              Layer.provide(
+                Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+                  Effect.suspend(() =>
+                    effect.pipe(
+                      Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+                        sessionId,
+                        subject: "collaborator:bob",
+                        method: "bearer-access-token",
+                        scopes: new Set<AuthEnvironmentScope>(["orchestration:read"]),
+                        collaboratorId,
+                      }),
+                    ),
+                  ),
                 ),
               ),
-              OrchestrationEventStore.layer,
-              ProjectStore.layer,
-            ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
-          );
-          const eventSink = Context.get(services, EventSinkV2);
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make("create-source"),
-                type: "thread.created",
-                threadId: thread.id,
-                occurredAt: now,
-                payload: thread,
-              },
-              ...largeItems.map((item, index) => ({
-                id: EventId.make(`large-item-${index}`),
-                type: "turn-item.updated" as const,
-                threadId: thread.id,
-                driver: ProviderDriverKind.make("codex"),
-                providerInstanceId: thread.providerInstanceId,
-                occurredAt: now,
-                payload: item,
-              })),
-            ],
-          });
-
-          const baseThreadManagement = Context.get(
-            services,
-            ThreadManagementService.ThreadManagementService,
-          );
-          const scenarioServices =
-            mode === "unshare-during-load" || mode === "session-revoked-during-load"
-              ? Context.add(services, ThreadManagementService.ThreadManagementService, {
-                  ...baseThreadManagement,
-                  getThreadSnapshot: (threadId) =>
-                    baseThreadManagement.getThreadSnapshot(threadId).pipe(
-                      Effect.tap(() =>
-                        Effect.gen(function* () {
-                          if (mode === "unshare-during-load") {
-                            readable = false;
-                          } else {
-                            sessionActive = false;
-                            yield* Deferred.succeed(sessionRevoked, undefined);
-                          }
-                        }),
-                      ),
+              Layer.provide(Layer.succeedContext(scenarioServices)),
+              Layer.provide(
+                Layer.mock(ThreadAccessService)({
+                  allows: () =>
+                    Effect.gen(function* () {
+                      if (!readable) {
+                        yield* Deferred.succeed(recheckObserved, undefined);
+                        if (
+                          mode === "unshare-during-session-check" ||
+                          mode === "unshare-pending-before-chunk-1" ||
+                          mode === "backpressured-unshare-pending" ||
+                          mode === "backpressured-unshare-revoked"
+                        ) {
+                          yield* Deferred.await(releaseRecheck);
+                        }
+                      }
+                      return readable;
+                    }),
+                }),
+              ),
+              Layer.provide(
+                Layer.mock(CollaboratorService)({
+                  subscribeChanges: PubSub.subscribe(changes).pipe(
+                    Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+                    Effect.map(Stream.fromSubscription),
+                  ),
+                }),
+              ),
+              Layer.provide(
+                Layer.mock(SessionStore.SessionStore)({
+                  cookieName: "t3_session",
+                  legacyCookieName: undefined,
+                  isActive: () =>
+                    Effect.gen(function* () {
+                      isActiveCalls += 1;
+                      // Call #1 is the post-encode handler check; call #2 is inside Stream.unwrap before chunk 0.
+                      if (mode === "unshare-during-session-check" && isActiveCalls === 2) {
+                        yield* Deferred.succeed(sessionCheckEntered, undefined);
+                        yield* Deferred.await(releaseSessionCheck);
+                      }
+                      return sessionActive;
+                    }),
+                  awaitInvalidation: () =>
+                    Deferred.await(sessionRevoked).pipe(
+                      Effect.tap(() => Deferred.succeed(invalidationObserved, undefined)),
                     ),
-                })
-              : services;
-
-          const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
-            Layer.provide(OrchestrationHttp.layer),
-            Layer.provide(
-              Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-                getEnvironmentId: Effect.succeed(environmentId),
-              }),
-            ),
-            Layer.provide(
-              Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
-                Effect.suspend(() =>
-                  effect.pipe(
-                    Effect.provideService(EnvironmentAuthenticatedPrincipal, {
-                      sessionId,
-                      subject: "collaborator:bob",
-                      method: "bearer-access-token",
-                      scopes: new Set<AuthEnvironmentScope>(["orchestration:read"]),
-                      collaboratorId,
+                }),
+              ),
+              Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
+              Layer.provide(HttpPlatform.layer),
+              Layer.provide(Etag.layerWeak),
+              Layer.provide(NodeServices.layer),
+            );
+            if (
+              mode === "backpressured-unshare-pending" ||
+              mode === "backpressured-unshare-revoked"
+            ) {
+              const httpEffect = yield* HttpRouter.toHttpEffect(routes);
+              const serverResponse = yield* httpEffect.pipe(
+                Effect.provideService(
+                  HttpServerRequest.HttpServerRequest,
+                  HttpServerRequest.fromWeb(
+                    new Request(`http://localhost/api/orchestration/threads/${thread.id}`, {
+                      headers: {
+                        [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+                      },
                     }),
                   ),
                 ),
-              ),
-            ),
-            Layer.provide(Layer.succeedContext(scenarioServices)),
-            Layer.provide(
-              Layer.mock(ThreadAccessService)({
-                allows: () =>
-                  Effect.gen(function* () {
-                    if (!readable) {
-                      yield* Deferred.succeed(recheckObserved, undefined);
-                      if (
-                        mode === "unshare-during-session-check" ||
-                        mode === "unshare-pending-before-chunk-1"
-                      ) {
-                        yield* Deferred.await(releaseRecheck);
-                      }
-                    }
-                    return readable;
-                  }),
-              }),
-            ),
-            Layer.provide(
-              Layer.mock(CollaboratorService)({
-                subscribeChanges: PubSub.subscribe(changes).pipe(
-                  Effect.tap(() => Deferred.succeed(subscribed, undefined)),
-                  Effect.map(Stream.fromSubscription),
-                ),
-              }),
-            ),
-            Layer.provide(
-              Layer.mock(SessionStore.SessionStore)({
-                cookieName: "t3_session",
-                legacyCookieName: undefined,
-                isActive: () =>
-                  Effect.gen(function* () {
-                    isActiveCalls += 1;
-                    // Call #1 is the post-encode handler check; call #2 is inside Stream.unwrap before chunk 0.
-                    if (mode === "unshare-during-session-check" && isActiveCalls === 2) {
-                      yield* Deferred.succeed(sessionCheckEntered, undefined);
-                      yield* Deferred.await(releaseSessionCheck);
-                    }
-                    return sessionActive;
-                  }),
-                awaitInvalidation: () =>
-                  Deferred.await(sessionRevoked).pipe(
-                    Effect.tap(() => Deferred.succeed(invalidationObserved, undefined)),
-                  ),
-              }),
-            ),
-            Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
-            Layer.provide(HttpPlatform.layer),
-            Layer.provide(Etag.layerWeak),
-            Layer.provide(NodeServices.layer),
-          );
-          const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
-          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+              );
+              expect(serverResponse.status).toBe(200);
+              expect(serverResponse.body._tag).toBe("Stream");
+              if (serverResponse.body._tag !== "Stream") return;
 
-          const response = yield* Effect.promise(() =>
-            handler(
-              new Request(`http://localhost/api/orchestration/threads/${thread.id}`, {
-                headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
-              }),
-            ),
-          );
-          if (mode === "unshare-during-load" || mode === "session-revoked-during-load") {
-            expect(response.status).toBe(404);
-            const errorText = yield* Effect.promise(() => response.text());
-            expect(errorText).not.toContain("chunk-0:");
-            return;
-          }
-          expect(response.status).toBe(200);
-          if (mode === "revoked-after-200-before-first-pull") {
-            sessionActive = false;
-            yield* Deferred.succeed(sessionRevoked, undefined);
-            const text = yield* Effect.promise(() => response.text());
-            expect(text).toBe("");
-            return;
-          }
-          if (mode === "unshare-during-session-check") {
-            const reader = response.body!.getReader();
-            const firstReadPromise = reader.read();
-            yield* Deferred.await(sessionCheckEntered);
-            yield* Deferred.await(subscribed);
-            readable = false;
-            yield* PubSub.publish(changes, {
-              type: "shares.updated",
-              threadId: thread.id,
-              collaboratorIds: [collaboratorId],
-            });
-            // Wait until accessFiber has received the unshare and started its held async recheck.
-            yield* Deferred.await(recheckObserved);
-            // Resolve sessionActive -> true while the async unshare recheck is still pending.
-            yield* Deferred.succeed(releaseSessionCheck, undefined);
-            yield* Effect.yieldNow;
-            yield* Effect.yieldNow;
-            // Now let the pending unshare recheck finish with false.
-            yield* Deferred.succeed(releaseRecheck, undefined);
-            const firstChunk = yield* Effect.promise(() =>
-              firstReadPromise.catch(() => ({ done: true as const, value: undefined })),
-            );
-            expect(firstChunk.done).toBe(true);
-            return;
-          }
-          const reader = response.body!.getReader();
-          const first = yield* Effect.promise(() => reader.read());
-          expect(first.done).toBe(false);
-          if (mode === "unshare-pending-before-chunk-1") {
-            yield* Deferred.await(subscribed);
-            readable = false;
-            yield* PubSub.publish(changes, {
-              type: "shares.updated",
-              threadId: thread.id,
-              collaboratorIds: [collaboratorId],
-            });
-            // Watcher has seen the unshare and its async `holds` recheck is still pending.
-            yield* Deferred.await(recheckObserved);
-            let chunk1Settled = false;
-            const chunk1Promise = reader
-              .read()
-              .then((res) => {
-                chunk1Settled = true;
-                return res;
-              })
-              .catch(() => {
-                chunk1Settled = true;
-                return { done: true as const, value: undefined };
+              const chunk0Writing = yield* Deferred.make<void>();
+              const releaseChunk0Drain = yield* Deferred.make<void>();
+              let deliveredChunks = 0;
+              const responseStream = Stream.orDie(serverResponse.body.stream);
+              const consumerFiber = yield* Stream.runForEach(responseStream, () =>
+                Effect.gen(function* () {
+                  deliveredChunks += 1;
+                  if (deliveredChunks === 1) {
+                    yield* Deferred.succeed(chunk0Writing, undefined);
+                    yield* Deferred.await(releaseChunk0Drain);
+                  }
+                }),
+              ).pipe(Effect.forkScoped);
+
+              // Pause during chunk 0 so upstream interruptWhen can pull chunk 1 ahead into its buffer.
+              yield* Deferred.await(chunk0Writing);
+              yield* Deferred.await(subscribed);
+              for (let i = 0; i < 6; i += 1) {
+                yield* Effect.yieldNow;
+              }
+
+              readable = false;
+              yield* PubSub.publish(changes, {
+                type: "shares.updated",
+                threadId: thread.id,
+                collaboratorIds: [collaboratorId],
               });
-            for (let i = 0; i < 4; i += 1) {
-              yield* Effect.yieldNow;
+              yield* Deferred.await(recheckObserved);
+
+              if (mode === "backpressured-unshare-revoked") {
+                // Complete revocation BEFORE chunk 0 finishes draining.
+                yield* Deferred.succeed(releaseRecheck, undefined);
+                for (let i = 0; i < 6; i += 1) {
+                  yield* Effect.yieldNow;
+                }
+                yield* Deferred.succeed(releaseChunk0Drain, undefined);
+                yield* Fiber.join(consumerFiber);
+                expect(deliveredChunks).toBe(1);
+                return;
+              }
+
+              // Release chunk 0 drain while the unshare recheck is still held: chunk 1 must stay blocked.
+              yield* Deferred.succeed(releaseChunk0Drain, undefined);
+              for (let i = 0; i < 6; i += 1) {
+                yield* Effect.yieldNow;
+              }
+              expect(deliveredChunks).toBe(1);
+              expect(consumerFiber.pollUnsafe()).toBeUndefined();
+              yield* Deferred.succeed(releaseRecheck, undefined);
+              yield* Fiber.join(consumerFiber);
+              expect(deliveredChunks).toBe(1);
+              return;
             }
-            yield* Effect.promise(() => Promise.resolve());
-            expect(chunk1Settled).toBe(false);
-            yield* Deferred.succeed(releaseRecheck, undefined);
-            const second = yield* Effect.promise(() => chunk1Promise);
-            expect(second.done).toBe(true);
-            return;
-          }
-          const decoder = new TextDecoder();
-          let received = decoder.decode(first.value, { stream: true });
 
-          if (mode === "unshare") {
-            yield* Deferred.await(subscribed);
-            readable = false;
-            yield* PubSub.publish(changes, {
-              type: "shares.updated",
-              threadId: thread.id,
-              collaboratorIds: [collaboratorId],
-            });
-            yield* Deferred.await(recheckObserved);
-          } else if (mode === "session-revoked") {
-            sessionActive = false;
-            yield* Deferred.succeed(sessionRevoked, undefined);
-            yield* Deferred.await(invalidationObserved);
-          }
+            const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+            yield* Effect.addFinalizer(() => Effect.promise(dispose));
 
-          while (true) {
-            const next = yield* Effect.promise(() =>
-              reader.read().catch(() => ({ done: true as const, value: undefined })),
+            const response = yield* Effect.promise(() =>
+              handler(
+                new Request(`http://localhost/api/orchestration/threads/${thread.id}`, {
+                  headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+                }),
+              ),
             );
-            if (next.done) break;
-            received += decoder.decode(next.value, { stream: true });
-          }
-          received += decoder.decode();
-          if (mode === "allowed") {
-            expect(received.length).toBeGreaterThan(1_200_000);
-            expect(received.includes("chunk-5:")).toBe(true);
-          } else {
-            expect(received.length).toBeLessThan(1_000_000);
-            expect(received.includes("chunk-5:")).toBe(false);
-          }
-        });
+            if (mode === "unshare-during-load" || mode === "session-revoked-during-load") {
+              expect(response.status).toBe(404);
+              const errorText = yield* Effect.promise(() => response.text());
+              expect(errorText).not.toContain("chunk-0:");
+              return;
+            }
+            expect(response.status).toBe(200);
+            if (mode === "revoked-after-200-before-first-pull") {
+              sessionActive = false;
+              yield* Deferred.succeed(sessionRevoked, undefined);
+              const text = yield* Effect.promise(() => response.text());
+              expect(text).toBe("");
+              return;
+            }
+            if (mode === "unshare-during-session-check") {
+              const reader = response.body!.getReader();
+              const firstReadPromise = reader.read();
+              yield* Deferred.await(sessionCheckEntered);
+              yield* Deferred.await(subscribed);
+              readable = false;
+              yield* PubSub.publish(changes, {
+                type: "shares.updated",
+                threadId: thread.id,
+                collaboratorIds: [collaboratorId],
+              });
+              // Wait until accessFiber has received the unshare and started its held async recheck.
+              yield* Deferred.await(recheckObserved);
+              // Resolve sessionActive -> true while the async unshare recheck is still pending.
+              yield* Deferred.succeed(releaseSessionCheck, undefined);
+              yield* Effect.yieldNow;
+              yield* Effect.yieldNow;
+              // Now let the pending unshare recheck finish with false.
+              yield* Deferred.succeed(releaseRecheck, undefined);
+              const firstChunk = yield* Effect.promise(() =>
+                firstReadPromise.catch(() => ({ done: true as const, value: undefined })),
+              );
+              expect(firstChunk.done).toBe(true);
+              return;
+            }
+            const reader = response.body!.getReader();
+            const first = yield* Effect.promise(() => reader.read());
+            expect(first.done).toBe(false);
+            if (mode === "unshare-pending-before-chunk-1") {
+              yield* Deferred.await(subscribed);
+              readable = false;
+              yield* PubSub.publish(changes, {
+                type: "shares.updated",
+                threadId: thread.id,
+                collaboratorIds: [collaboratorId],
+              });
+              // Watcher has seen the unshare and its async `holds` recheck is still pending.
+              yield* Deferred.await(recheckObserved);
+              let chunk1Settled = false;
+              const chunk1Promise = reader
+                .read()
+                .then((res) => {
+                  chunk1Settled = true;
+                  return res;
+                })
+                .catch(() => {
+                  chunk1Settled = true;
+                  return { done: true as const, value: undefined };
+                });
+              for (let i = 0; i < 4; i += 1) {
+                yield* Effect.yieldNow;
+              }
+              yield* Effect.promise(() => Promise.resolve());
+              expect(chunk1Settled).toBe(false);
+              yield* Deferred.succeed(releaseRecheck, undefined);
+              const second = yield* Effect.promise(() => chunk1Promise);
+              expect(second.done).toBe(true);
+              return;
+            }
+            if (mode === "session-revoked-before-invalidation") {
+              // Session is marked inactive in SQLite, while awaitInvalidation is still pending.
+              sessionActive = false;
+              const second = yield* Effect.promise(() =>
+                reader.read().catch(() => ({ done: true as const, value: undefined })),
+              );
+              expect(second.done).toBe(true);
+              return;
+            }
+            const decoder = new TextDecoder();
+            let received = decoder.decode(first.value, { stream: true });
+
+            if (mode === "unshare") {
+              yield* Deferred.await(subscribed);
+              readable = false;
+              yield* PubSub.publish(changes, {
+                type: "shares.updated",
+                threadId: thread.id,
+                collaboratorIds: [collaboratorId],
+              });
+              yield* Deferred.await(recheckObserved);
+            } else if (mode === "session-revoked") {
+              sessionActive = false;
+              yield* Deferred.succeed(sessionRevoked, undefined);
+              yield* Deferred.await(invalidationObserved);
+            }
+
+            while (true) {
+              const next = yield* Effect.promise(() =>
+                reader.read().catch(() => ({ done: true as const, value: undefined })),
+              );
+              if (next.done) break;
+              received += decoder.decode(next.value, { stream: true });
+            }
+            received += decoder.decode();
+            if (mode === "allowed") {
+              expect(received.length).toBeGreaterThan(1_200_000);
+              expect(received.includes("chunk-5:")).toBe(true);
+            } else {
+              expect(received.length).toBeLessThan(1_000_000);
+              expect(received.includes("chunk-5:")).toBe(false);
+            }
+          }),
+        );
 
       yield* runScenario("allowed");
       yield* runScenario("unshare");
@@ -2174,5 +2271,8 @@ it.effect(
       yield* runScenario("revoked-after-200-before-first-pull");
       yield* runScenario("unshare-during-session-check");
       yield* runScenario("unshare-pending-before-chunk-1");
+      yield* runScenario("session-revoked-before-invalidation");
+      yield* runScenario("backpressured-unshare-pending");
+      yield* runScenario("backpressured-unshare-revoked");
     }),
 );

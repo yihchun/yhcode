@@ -2072,6 +2072,196 @@ describe("DesktopPinnedTlsForward", () => {
               }),
             ),
           );
+
+          // 4a. redeemPairing preserves pqKem: true when an existing installed context ratchets
+          // before savePin (even if the background markPqKemRatcheted write was dropped).
+          const envRedeemRatchet = EnvironmentId.make("env-redeem-live-ratchet");
+          const redeemCode1 = "ABCDEFGHJKMNPQRSTV23";
+          const boxRedeemOld = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envRedeemRatchet,
+                identities: [p256_1],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxRedeemNew = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envRedeemRatchet,
+                identities: [p256_2],
+                pairingCode: redeemCode1,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envRedeemRatchet,
+              entry: { pin: pin1Classical },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envRedeemRatchet,
+              remoteHttpBaseUrl: boxRedeemOld.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-redeem-old")),
+            });
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(ensured.localHttpBaseUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+
+            // Bootstrap a classical re-pair against a new certificate before the old context ratchets.
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxRedeemNew.origin,
+              pairingCode: redeemCode1,
+              expectedEnvironmentId: envRedeemRatchet,
+            });
+            expect(bootstrapped.posture).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: false,
+            });
+
+            // Ratchet the old installed context in memory (with background markPqKemRatcheted dropped).
+            boxRedeemOld.replaceIdentities([p256_1], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(ensured.localHttpBaseUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+            expect(Option.getOrThrow(yield* store.getPin(envRedeemRatchet)).pin.pqKem).toBe(false);
+
+            assert(bootstrapped.forwardClaim !== undefined);
+            const redeemed = yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim,
+              pairingCode: redeemCode1,
+            });
+            expect(redeemed.posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: true,
+              pin: computeCertPin(p256_2.certDer),
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envRedeemRatchet)).pin).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: true,
+            });
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  markPqKemRatcheted: () => Effect.void,
+                }),
+              }),
+            ),
+          );
+
+          // 4b. redeemPairing quiesces an existing classical context before savePin begins so a
+          // concurrent handshake on the old forwarder cannot silently ratchet past savePin.
+          const envRedeemQuiesce = EnvironmentId.make("env-redeem-quiesce");
+          const redeemCode2 = "WXYZ23456789ABCDEFGH";
+          const boxRedeemQuiesceOld = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envRedeemQuiesce,
+                identities: [p256_1],
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          const boxRedeemQuiesceNew = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envRedeemQuiesce,
+                identities: [p256_2],
+                pairingCode: redeemCode2,
+                ecdhCurve: CLASSICAL_ECDH_CURVE,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: envRedeemQuiesce,
+              entry: { pin: pin1Classical },
+            });
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir)));
+          let redeemOldForwardUrl = "";
+          let redeemMidWriteRejected = false;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envRedeemQuiesce,
+              remoteHttpBaseUrl: boxRedeemQuiesceOld.origin,
+              bearerToken: makeSignedToken(AuthSessionId.make("sess-redeem-quiesce")),
+            });
+            redeemOldForwardUrl = ensured.localHttpBaseUrl;
+            expect(
+              (yield* Effect.promise(() =>
+                rawHttpGet(redeemOldForwardUrl, "/.well-known/t3/environment"),
+              )).status,
+            ).toBe(200);
+
+            const bootstrapped = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: boxRedeemQuiesceNew.origin,
+              pairingCode: redeemCode2,
+              expectedEnvironmentId: envRedeemQuiesce,
+            });
+            assert(bootstrapped.forwardClaim !== undefined);
+            const redeemed = yield* forward.redeemPairing({
+              forwardClaim: bootstrapped.forwardClaim,
+              pairingCode: redeemCode2,
+            });
+            expect(redeemMidWriteRejected).toBe(true);
+            expect(redeemed.posture).toEqual({
+              mode: "pinned",
+              alg: "p256",
+              pqKem: false,
+              pin: computeCertPin(p256_2.certDer),
+            });
+            expect(Option.getOrThrow(yield* store.getPin(envRedeemQuiesce)).pin).toMatchObject({
+              pin: computeCertPin(p256_2.certDer),
+              pqKem: false,
+            });
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(baseDir, {
+                supportedAlgorithms: ["p256"],
+                wrapStore: (real) => ({
+                  ...real,
+                  savePin: (arg) =>
+                    Effect.promise(async () => {
+                      if (arg.environmentId === envRedeemQuiesce && redeemOldForwardUrl !== "") {
+                        boxRedeemQuiesceOld.replaceIdentities(
+                          [p256_1],
+                          OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                        );
+                        redeemMidWriteRejected = await rawHttpGet(
+                          redeemOldForwardUrl,
+                          "/.well-known/t3/environment",
+                        ).then(
+                          () => false,
+                          () => true,
+                        );
+                      }
+                    }).pipe(Effect.andThen(real.savePin(arg))),
+                }),
+              }),
+            ),
+          );
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );

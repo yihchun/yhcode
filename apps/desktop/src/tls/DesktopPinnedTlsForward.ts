@@ -376,24 +376,20 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
               return live !== undefined && live.pin.pin === repinned.value.pin.pin ? live : null;
             }
             const prevCtx = envContexts.get(environmentId);
+            if (prevCtx !== undefined && prevCtx.pin.pqKem && !repinned.value.pin.pqKem) {
+              yield* store
+                .markPqKemRatcheted({
+                  environmentId,
+                  expectedPin: prevCtx.pin.pin,
+                })
+                .pipe(Effect.ignore);
+              return null;
+            }
             const quiesced = !repinned.value.pin.pqKem && prevCtx !== undefined;
             if (quiesced) {
               // Destroy the old live context before the single durable write so an in-flight
               // handshake cannot ratchet PQ KEM past a classical pin replacement.
               replaceContextForEnvironment(environmentId, null);
-              if (prevCtx.pin.pqKem) {
-                replaceContextForEnvironment(
-                  environmentId,
-                  buildContextForPin(environmentId, prevCtx.pin),
-                );
-                yield* store
-                  .markPqKemRatcheted({
-                    environmentId,
-                    expectedPin: prevCtx.pin.pin,
-                  })
-                  .pipe(Effect.ignore);
-                return null;
-              }
             }
             const applied = yield* store
               .savePin({
@@ -837,7 +833,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
       ),
     );
 
-    const finalPin = pending.context.pin;
     const sessionId = sessionIdFromToken(access.access_token);
     // Persist pin + pinKey inside main's safeStorage; never expose pinKey to the renderer.
     const persistedPin = yield* opLock.withPermits(1)(
@@ -852,25 +847,55 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         const currentStored = yield* store
           .getPin(pending.environmentId)
           .pipe(Effect.mapError(mapStoreError));
+        const finalPin = pending.context.pin;
+        const prevCtx = envContexts.get(pending.environmentId);
+        const priorPqKem =
+          (Option.isSome(currentStored) && currentStored.value.pin.pqKem) ||
+          prevCtx?.pin.pqKem === true;
         const effectivePin: StoredTlsPin =
-          Option.isSome(currentStored) && currentStored.value.pin.pqKem && !finalPin.pqKem
-            ? { ...finalPin, pqKem: true }
-            : finalPin;
+          priorPqKem && !finalPin.pqKem ? { ...finalPin, pqKem: true } : finalPin;
+        // Quiesce any previously installed classical context before saving a classical pin so an
+        // in-flight handshake on the old cert cannot silently ratchet PQ KEM past savePin.
+        const quiesced =
+          !effectivePin.pqKem && prevCtx !== undefined && prevCtx !== pending.context;
+        if (quiesced) {
+          replaceContextForEnvironment(pending.environmentId, null);
+        }
         const committedEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry = {
           pin: effectivePin,
           ...(sessionId !== undefined ? { sessionId } : {}),
           ...(access.pinKey !== undefined ? { pinKey: access.pinKey } : {}),
         };
-        yield* store
-          .savePin({
+        const saved = yield* Effect.result(
+          store.savePin({
             environmentId: pending.environmentId,
             entry: committedEntry,
-          })
-          .pipe(Effect.mapError(mapStoreError));
+          }),
+        );
+        if (Result.isFailure(saved)) {
+          if (quiesced) {
+            const restorePin = Option.isSome(currentStored) ? currentStored.value.pin : prevCtx.pin;
+            replaceContextForEnvironment(
+              pending.environmentId,
+              buildContextForPin(pending.environmentId, restorePin),
+            );
+          }
+          return yield* mapStoreError(saved.failure);
+        }
         // Snapshot the last retained entry only after savePin succeeds and only before the first
         // unretained claim commits; consecutive unretained claims share that baseline.
         if (pending.keepClaimForCatalogSave && !retainedEntryBaseline.has(pending.environmentId)) {
-          retainedEntryBaseline.set(pending.environmentId, currentStored);
+          retainedEntryBaseline.set(
+            pending.environmentId,
+            Option.isSome(currentStored) &&
+              prevCtx?.pin.pqKem === true &&
+              !currentStored.value.pin.pqKem
+              ? Option.some({
+                  ...currentStored.value,
+                  pin: { ...currentStored.value.pin, pqKem: true },
+                })
+              : currentStored,
+          );
         }
         pending.committedEntry = committedEntry;
         pending.committedEpoch = bumpEpoch(pending.environmentId);
@@ -1256,19 +1281,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
           const quiesced = !verified.value.pqKem && prevCtx !== undefined;
           if (quiesced) {
             replaceContextForEnvironment(input.environmentId, null);
-            if (prevCtx.pin.pqKem) {
-              replaceContextForEnvironment(
-                input.environmentId,
-                buildContextForPin(input.environmentId, prevCtx.pin),
-              );
-              yield* store
-                .markPqKemRatcheted({
-                  environmentId: input.environmentId,
-                  expectedPin: prevCtx.pin.pin,
-                })
-                .pipe(Effect.ignore);
-              return postureOf(prevCtx.pin);
-            }
           }
           const replacement = yield* Effect.result(
             store.retirePinKeyAndReplacePin({
