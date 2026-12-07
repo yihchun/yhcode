@@ -31,17 +31,20 @@ export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     const document =
-      input.claimForward === true && renderer !== undefined
+      input.claimForward !== false && renderer !== undefined
         ? SshOnboardingClaims.watchDocument(renderer)
         : undefined;
     return yield* pinnedTls.bootstrapPairing(input).pipe(
       Effect.tap((bootstrapped) => {
         const claim = bootstrapped.forwardClaim;
-        if (claim === undefined || input.claimForward !== true) return Effect.void;
-        const finish = (retain: boolean) => pinnedTls.finishForwardClaim(claim, retain);
+        if (claim === undefined || input.claimForward === false) return Effect.void;
+        const handlers: SshOnboardingClaims.ClaimHandlers = {
+          finish: (retain) => pinnedTls.finishForwardClaim(claim, retain),
+          save: (write) => pinnedTls.finalizeForwardClaim(claim, write),
+        };
         return renderer === undefined || document === undefined
-          ? finish(false)
-          : SshOnboardingClaims.track(renderer, document, claim, finish);
+          ? handlers.finish(false).pipe(Effect.asVoid)
+          : SshOnboardingClaims.track(renderer, document, claim, handlers);
       }),
       Effect.mapError(encodeIpcPinnedTlsError),
     );
@@ -65,10 +68,19 @@ export const releasePinnedTlsForwardClaim = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.pinnedTls.releaseForwardClaim")(function* (claim, event) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
-    if (renderer !== undefined) {
-      yield* SshOnboardingClaims.finish(renderer, claim);
+    const released =
+      renderer !== undefined ? yield* SshOnboardingClaims.finish(renderer, claim) : true;
+    const finalReleased = released ? yield* pinnedTls.finishForwardClaim(claim, false) : false;
+    if (!finalReleased) {
+      return yield* Effect.fail(
+        encodeIpcPinnedTlsError(
+          new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+            reason: "storage_unavailable",
+            message: "Could not roll back the pending pinned TLS claim.",
+          }),
+        ),
+      );
     }
-    yield* pinnedTls.finishForwardClaim(claim, false);
   }),
 });
 
@@ -98,7 +110,9 @@ export const forgetPinnedTlsEnvironment = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.pinnedTls.forgetEnvironment")(function* (environmentId) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-    yield* pinnedTls.forgetEnvironment(environmentId);
+    yield* pinnedTls
+      .forgetEnvironment(environmentId)
+      .pipe(Effect.mapError(encodeIpcPinnedTlsError));
   }),
 });
 

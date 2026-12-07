@@ -28,6 +28,11 @@ import {
   runCloudCommand,
   waitForReachability,
 } from "./connect.ts";
+import {
+  connectRequestCommand,
+  hostRequestFlags,
+  requestHostEnrollment,
+} from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
@@ -39,7 +44,7 @@ interface Setup {
   readonly service: BootService.BootServiceStatus;
   /** Null in builds without T3 Connect. Off when T3 Connect revoked the link. */
   readonly connect: boolean | null;
-  /** T3 Connect revoked the link; `t3 connect` links again. */
+  /** T3 Connect revoked the link; `yhcode connect` links again. */
   readonly connectRevoked: boolean;
   readonly lan: boolean;
   /** An installed service with no T3CODE_LAN or T3CODE_HOST keeps the old default: on. */
@@ -92,7 +97,7 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
 });
 
 /**
- * The routes `t3 up` starts from. With no route flag it asks about every
+ * The routes `yhcode up` starts from. With no route flag it asks about every
  * route, starting a machine with no service from T3 Connect. Any route flag
  * means it asks nothing and keeps the routes not named as they are.
  */
@@ -338,7 +343,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       ? (yield* disconnectCloud({ clearAuthorization: false })).status === "failed"
       : false;
   const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.T3CODE_LAN;
-  // Also with no service manager: the file records the choice that `t3 status` shows.
+  // Also with no service manager: the file records the choice that `yhcode status` shows.
   yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: String(routes.lan) });
   // When the service step fails, an installed service still runs with the old
   // value, so the file goes back to match it.
@@ -495,19 +500,50 @@ export const upCommand = Command.make("up", {
 export const connectCommand = Command.make("connect", {
   ...projectLocationFlags,
   headless: headlessFlag,
+  ...hostRequestFlags,
 }).pipe(
-  Command.withDescription("Set up T3 Connect for this machine. Same as `yhcode up --connect`."),
+  Command.withDescription(
+    "Set up T3 Connect for this machine. Same as `yhcode up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+  ),
+  Command.withExamples([
+    { command: "yhcode connect", description: "Sign in here and turn on T3 Connect." },
+    {
+      command: "yhcode connect --for you@example.com --json",
+      description: "Ask to join that account. Approve from a signed-in device, even hours later.",
+    },
+    { command: "yhcode connect request status", description: "Check that request." },
+  ]),
   Command.withHandler((flags) =>
     runCloudCommand(
       flags,
-      setUp({ ...flags, connect: Option.some(true), lan: Option.none(), yes: false }),
+      Effect.gen(function* () {
+        if (Option.isSome(flags.for)) {
+          return yield* requestHostEnrollment({
+            baseDir: flags.baseDir,
+            address: flags.for.value,
+            json: flags.json,
+          });
+        }
+        if (flags.json) {
+          return yield* new CliError.UserError({
+            cause: "connect",
+            userMessage: "--json needs --for.",
+          });
+        }
+        return yield* setUp({
+          ...flags,
+          connect: Option.some(true),
+          lan: Option.none(),
+          yes: false,
+        });
+      }),
       { quietLogs: true },
     ),
   ),
-  Command.withSubcommands(connectSubcommands),
+  Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
 );
 
-/** `t3 status --json`, for scripts and agents. */
+/** `yhcode status --json`, for scripts and agents. */
 const setupJson = (setup: Setup) =>
   JSON.stringify(
     {

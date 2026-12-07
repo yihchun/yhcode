@@ -21,7 +21,9 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
+  type ConnectionCredential,
   PrimaryConnectionRegistration,
+  RelayConnectionRegistration,
 } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
@@ -30,12 +32,20 @@ import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   PrimaryConnectionTarget,
+  RelayConnectionTarget,
 } from "./model.ts";
 import * as Onboarding from "./onboarding.ts";
 import { prepareBearerConnectionUpdate, preparePairingRegistration } from "./onboarding.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
+import {
+  connectionRoutes,
+  entryWithRoutes,
+  isLearned,
+  mergeLearnedRoutes,
+  routeHttpBaseUrl,
+  savedEditableBearerRoute,
+} from "./routes.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 
 const layerClientPresentation = (collaboratorAccess: boolean) =>
@@ -178,10 +188,13 @@ function layerPairingOnboarding(
     Layer.mock(Persistence.ConnectionTargetStore)({
       list: Effect.succeed([]),
       listDisabled: Effect.succeed([]),
+      listRemoving: Effect.succeed([]),
+      listPinned: Effect.succeed([]),
     }),
     Layer.mock(Persistence.ConnectionRegistrationStore)({
       register: () => Effect.void,
       setEnabled: () => Effect.void,
+      setPinned: () => Effect.void,
     }),
     Layer.mock(Persistence.EnvironmentCacheStore)({}),
     Layer.mock(ConnectionProfileStore.ConnectionProfileStore)({}),
@@ -306,29 +319,31 @@ describe("connection onboarding", () => {
     }),
   );
 
-  it.effect("turns a switched-off environment back on, keeping its label, when paired again", () =>
-    Effect.gen(function* () {
-      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-      const onboarding = yield* Onboarding.ConnectionOnboarding;
-      yield* registerSwitchedOffEnvironment;
+  it.effect(
+    "turns a switched-off environment back on, with the server's name, when paired again",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const onboarding = yield* Onboarding.ConnectionOnboarding;
+        yield* registerSwitchedOffEnvironment;
 
-      const environmentId = yield* onboarding.registerPairing(PAIRING_INPUT);
+        const environmentId = yield* onboarding.registerPairing(PAIRING_INPUT);
 
-      expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
-      const entries = yield* SubscriptionRef.get(registry.entries);
-      const entry = entries.get(environmentId);
-      expect(entries.size).toBe(1);
-      expect(entry?.enabled).toBe(true);
-      expect(entry?.unsupportedReason).toBeUndefined();
-      expect(entry?.profile).toEqual(Option.some(PAIRED_PROFILE));
-      expect(entry?.target).toEqual(
-        new BearerConnectionTarget({
-          environmentId,
-          connectionId: PAIRED_PROFILE.connectionId,
-          label: "Old label",
-        }),
-      );
-    }).pipe(Effect.provide(layerPairingOnboarding())),
+        expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const entry = entries.get(environmentId);
+        expect(entries.size).toBe(1);
+        expect(entry?.enabled).toBe(true);
+        expect(entry?.unsupportedReason).toBeUndefined();
+        expect(entry?.profile).toEqual(Option.some(PAIRED_PROFILE));
+        expect(entry?.target).toEqual(
+          new BearerConnectionTarget({
+            environmentId,
+            connectionId: PAIRED_PROFILE.connectionId,
+            label: "Paired environment",
+          }),
+        );
+      }).pipe(Effect.provide(layerPairingOnboarding())),
   );
 
   it.effect("refuses a pairing link that claims a saved environment from a new address", () => {
@@ -413,7 +428,7 @@ describe("connection onboarding", () => {
       const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
       expect(entry?.enabled).toBe(true);
       expect(entry?.unsupportedReason).toBeUndefined();
-      expect(entry?.target.label).toBe("Old label");
+      expect(entry?.target.label).toBe("Remote development box");
       expect(settlements).toEqual([true]);
     }).pipe(
       Effect.provide(
@@ -637,13 +652,12 @@ describe("connection onboarding", () => {
     }),
   );
 
-  it.effect("updates bearer metadata while preserving the credential and identity", () =>
+  it.effect("updates a bearer address while preserving the name, credential and identity", () =>
     Effect.gen(function* () {
       const environmentId = EnvironmentId.make("environment-paired");
       const registration = yield* prepareBearerConnectionUpdate({
         input: {
           environmentId,
-          label: "  Renamed environment  ",
           httpBaseUrl: "http://100.65.180.100:3773/path",
         },
         entry: Option.some({
@@ -669,12 +683,12 @@ describe("connection onboarding", () => {
       expect(registration).toMatchObject({
         target: {
           environmentId,
-          label: "Renamed environment",
+          label: "Old label",
           connectionId: "bearer:environment-paired",
         },
         profile: {
           environmentId,
-          label: "Renamed environment",
+          label: "Old label",
           httpBaseUrl: "http://100.65.180.100:3773/",
           wsBaseUrl: "ws://100.65.180.100:3773/",
         },
@@ -789,7 +803,6 @@ describe("connection onboarding", () => {
         const updatedPinned = yield* prepareBearerConnectionUpdate({
           input: {
             environmentId: envId,
-            label: "Renamed Pinned Box",
             httpBaseUrl: "http://192.168.1.20:3773/",
           },
           entry: Option.some({
@@ -800,7 +813,130 @@ describe("connection onboarding", () => {
           credential: Option.some(pinnedReg.credential),
         });
         expect(updatedPinned._tag).toBe("PinnedTlsConnectionRegistration");
-        expect(updatedPinned.target.label).toBe("Renamed Pinned Box");
+        expect(updatedPinned.target.label).toBe(pinnedReg.target.label);
+      }),
+  );
+
+  it.effect(
+    "updateBearer edits the non-learned saved HTTPS route even when a learned LAN route has higher priority",
+    () =>
+      Effect.gen(function* () {
+        const envId = EnvironmentId.make("environment-mixed-learned");
+        const savedConnectionId = "bearer:saved-https";
+        const savedCredential = new BearerConnectionCredential({ token: "saved-https-token" });
+        const credentials = new Map<string, ConnectionCredential>([
+          [savedConnectionId, savedCredential],
+        ]);
+        const deps = Layer.mergeAll(
+          layerClientPresentation(true),
+          layerPairingHttp([]),
+          Layer.mock(Persistence.ConnectionTargetStore)({
+            list: Effect.succeed([]),
+            listDisabled: Effect.succeed([]),
+            listRemoving: Effect.succeed([]),
+            listPinned: Effect.succeed([]),
+          }),
+          Layer.mock(Persistence.ConnectionRegistrationStore)({
+            register: () => Effect.void,
+            setRoutes: () => Effect.void,
+            setEnabled: () => Effect.void,
+            setPinned: () => Effect.void,
+          }),
+          Layer.mock(Persistence.EnvironmentCacheStore)({}),
+          Layer.mock(ConnectionProfileStore.ConnectionProfileStore)({}),
+          Layer.mock(ConnectionCredentialStore.ConnectionCredentialStore)({
+            get: (connectionId) =>
+              Effect.succeed(Option.fromUndefinedOr(credentials.get(connectionId))),
+            put: (connectionId, credential) =>
+              Effect.sync(() => {
+                credentials.set(connectionId, credential);
+              }),
+          }),
+          Layer.mock(ClientCapabilities.SshEnvironmentGateway)({}),
+          Layer.succeed(
+            Connectivity.Connectivity,
+            Connectivity.Connectivity.of({
+              status: Effect.succeed("online"),
+              changes: Stream.never,
+            }),
+          ),
+          Layer.mock(ConnectionDriver.ConnectionDriver)({ connect: () => Effect.never }),
+          Layer.succeed(
+            ConnectionWakeups.ConnectionWakeups,
+            ConnectionWakeups.ConnectionWakeups.of({ changes: Stream.never }),
+          ),
+        );
+        const testLayer = Onboarding.layer.pipe(
+          Layer.provideMerge(EnvironmentRegistry.layer.pipe(Layer.provideMerge(deps))),
+        );
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const onboarding = yield* Onboarding.ConnectionOnboarding;
+
+          const savedTarget = new BearerConnectionTarget({
+            environmentId: envId,
+            label: "Home Box",
+            connectionId: savedConnectionId,
+          });
+          const savedProfile = new BearerConnectionProfile({
+            connectionId: savedConnectionId,
+            environmentId: envId,
+            label: "Home Box",
+            httpBaseUrl: "https://box.tail.ts.net/",
+            wsBaseUrl: "wss://box.tail.ts.net/",
+          });
+          yield* registry.register(
+            new BearerConnectionRegistration({
+              target: savedTarget,
+              profile: savedProfile,
+              credential: savedCredential,
+            }),
+          );
+          yield* registry.register(
+            new RelayConnectionRegistration({
+              target: new RelayConnectionTarget({
+                environmentId: envId,
+                label: "Home Box",
+              }),
+            }),
+          );
+
+          const beforeLearn = (yield* SubscriptionRef.get(registry.entries)).get(envId)!;
+          const merged = mergeLearnedRoutes({
+            entry: beforeLearn,
+            activeRoute: { target: savedTarget, profile: Option.some(savedProfile) },
+            reported: [{ httpBaseUrl: "https://192.168.1.42:3773/" }],
+            allowInsecure: true,
+          });
+          assert(merged !== null);
+          yield* SubscriptionRef.update(registry.entries, (current) =>
+            new Map(current).set(envId, entryWithRoutes(beforeLearn, merged)),
+          );
+
+          const withLearned = (yield* SubscriptionRef.get(registry.entries)).get(envId)!;
+          const routesBefore = connectionRoutes(withLearned);
+          // Learned LAN route ranks ahead of the saved HTTPS route, and has no direct entry in credentials.
+          expect(isLearned(routesBefore[0]!)).toBe(true);
+          expect(routeHttpBaseUrl(routesBefore[0]!)).toBe("https://192.168.1.42:3773/");
+          expect(routeHttpBaseUrl(savedEditableBearerRoute(withLearned)!)).toBe(
+            "https://box.tail.ts.net/",
+          );
+
+          yield* onboarding.updateBearer({
+            environmentId: envId,
+            httpBaseUrl: "https://updated.tail.ts.net",
+          });
+
+          const afterUpdate = (yield* SubscriptionRef.get(registry.entries)).get(envId)!;
+          const updatedSaved = savedEditableBearerRoute(afterUpdate);
+          assert(updatedSaved !== undefined);
+          expect(updatedSaved.target._tag).toBe("BearerConnectionTarget");
+          if (updatedSaved.target._tag === "BearerConnectionTarget") {
+            expect(updatedSaved.target.connectionId).toBe(savedConnectionId);
+          }
+          expect(routeHttpBaseUrl(updatedSaved)).toBe("https://updated.tail.ts.net/");
+        }).pipe(Effect.provide(testLayer));
       }),
   );
 });

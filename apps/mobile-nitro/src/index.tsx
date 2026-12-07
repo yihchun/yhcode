@@ -3,6 +3,7 @@ import "./platform/globals.ts";
 import { Component, type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { registerApp, ScrollView, ScrollViewContent, Text } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "./cloud/config.ts";
 import { markStartupPhase, onLiveThreadShellSubmitted } from "./platform/startupTrace.ts";
 
 // Pool simulators do not stream app logs back, so startup failures render on screen.
@@ -59,7 +60,7 @@ const appLoad = Promise.all([import("./state/environments.ts"), import("./state/
       let stopLiveListener: (() => void) | undefined;
 
       const triggerCloudStart = () => {
-        if (cloudStarted) return;
+        if (cloudStarted || !hasCloudPublicConfig()) return;
         cloudStarted = true;
         if (cloudFallbackTimer !== undefined) {
           clearTimeout(cloudFallbackTimer);
@@ -86,7 +87,7 @@ const appLoad = Promise.all([import("./state/environments.ts"), import("./state/
                 prewarmStops.push(appAtomRegistry.mount(environmentShell.stateAtom(id)));
               }
             }
-            if (!cloudStarted && entries.length > 0) {
+            if (hasCloudPublicConfig() && !cloudStarted && entries.length > 0) {
               const hasEnabledRelay = enabled.some(
                 (entry) => entry.target._tag === "RelayConnectionTarget",
               );
@@ -124,7 +125,7 @@ const appLoad = Promise.all([import("./state/environments.ts"), import("./state/
         const { ensureGTInitialized } = await import("./i18n/messages.ts");
         await ensureGTInitialized();
         markStartupPhase("App import started");
-        if (!cloudStarted && stopLiveListener === undefined) {
+        if (hasCloudPublicConfig() && !cloudStarted && stopLiveListener === undefined) {
           // Empty or still-loading catalog: ensure cloud account starts promptly if no direct target claims priority.
           cloudFallbackTimer = setTimeout(triggerCloudStart, 250);
         }

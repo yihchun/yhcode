@@ -130,7 +130,9 @@ export interface PinnedTlsEnvironmentGatewayService {
   readonly disconnect: (
     input: DesktopPinnedTlsDisconnectInput,
   ) => Effect.Effect<void, ConnectionAttemptError>;
-  readonly forgetEnvironment: (environmentId: EnvironmentId) => Effect.Effect<void>;
+  readonly forgetEnvironment: (
+    environmentId: EnvironmentId,
+  ) => Effect.Effect<void, ConnectionAttemptError>;
   readonly syncReportedPins: (
     input: DesktopPinnedTlsSyncReportedPinsInput,
   ) => Effect.Effect<DesktopPinnedTlsPosture | null>;

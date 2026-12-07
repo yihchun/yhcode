@@ -20,6 +20,7 @@ export interface ConnectedEnvironmentSummary {
   readonly displayUrl: string;
   readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
+  readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
   readonly i18nConnectionError?: MarkedText;

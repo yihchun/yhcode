@@ -976,6 +976,16 @@ export const make = Effect.gen(function* () {
           yield* writeUpdateInProgressMarker;
           const { downloadedVersion } = yield* Ref.get(updateStateRef);
           if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          // Flush and close pinned TLS forwards before stopping backends so a flush failure
+          // aborts quitAndInstall without interrupting an in-flight backend stop.
+          yield* Effect.serviceOption(DesktopPinnedTlsForward.DesktopPinnedTlsForward).pipe(
+            Effect.flatMap(
+              Option.match({
+                onNone: () => Effect.void,
+                onSome: (pinnedTls) => pinnedTls.closeAll,
+              }),
+            ),
+          );
           // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -992,14 +1002,6 @@ export const make = Effect.gen(function* () {
                 { concurrency: "unbounded" },
               ),
               sshEnvironment.closeAllTunnels,
-              Effect.serviceOption(DesktopPinnedTlsForward.DesktopPinnedTlsForward).pipe(
-                Effect.flatMap(
-                  Option.match({
-                    onNone: () => Effect.void,
-                    onSome: (pinnedTls) => pinnedTls.closeAll,
-                  }),
-                ),
-              ),
             ],
             { concurrency: "unbounded" },
           );
@@ -1010,6 +1012,17 @@ export const make = Effect.gen(function* () {
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
+            DesktopPinnedTlsError: Effect.fn("desktop.updates.handlePinnedTlsCloseFailure")(
+              function* (error) {
+                yield* recoverFailedInstall(error.message);
+                yield* logUpdaterError(error.message, {
+                  errorTag: error._tag,
+                  reason: error.reason,
+                  cause: describeUpdateErrorCause(error.cause),
+                });
+                return { accepted: true, completed: false, failed: true };
+              },
+            ),
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
                 yield* recoverFailedInstall(error.message);

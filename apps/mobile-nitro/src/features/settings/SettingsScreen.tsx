@@ -6,6 +6,7 @@ import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { useMessages, type MessageResolver } from "../../i18n/messages.ts";
 import {
   NAVIGATION_TAB_SETTINGS_LABELS,
@@ -176,21 +177,25 @@ function settingsSections(input: {
     {
       title: m(msg("Connections")),
       rows: [
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
-          terms: [
-            msg({ context: "settings search keyword" })`sign in`,
-            msg({ context: "settings search keyword" })`sign out`,
-            msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
-          ],
-          open: () => openAccount(),
-        },
+        ...(hasCloudPublicConfig()
+          ? [
+              {
+                id: "account",
+                icon: "person.crop.circle",
+                title: m(msg("T3 Account")),
+                detail: input.accountLabel,
+                disabled: !input.accountLoaded,
+                terms: [
+                  msg({ context: "settings search keyword" })`sign in`,
+                  msg({ context: "settings search keyword" })`sign out`,
+                  msg({ context: "settings search keyword" })`login`,
+                  "clerk",
+                  msg({ context: "settings search keyword" })`connect`,
+                ],
+                open: () => openAccount(),
+              },
+            ]
+          : []),
         {
           id: "environments",
           icon: "desktopcomputer",
@@ -264,10 +269,25 @@ function settingsSections(input: {
           title: m(msg("Thread rows")),
           terms: [
             msg({ context: "settings search keyword" })`thread list`,
+            msg({ context: "settings search keyword" })`customize`,
+            msg({ context: "settings search keyword" })`layout`,
             msg({ context: "settings search keyword" })`row layout`,
+            msg({ context: "settings search keyword" })`sidebar`,
+            msg({ context: "settings search keyword" })`card`,
+            msg({ context: "settings search keyword" })`branch`,
+            msg({ context: "settings search keyword" })`worktree`,
+            msg({ context: "settings search keyword" })`project name`,
+            msg({ context: "settings search keyword" })`environment`,
+            msg({ context: "settings search keyword" })`machine`,
+            msg({ context: "settings search keyword" })`pull request`,
+            msg({ context: "settings search keyword" })`issues`,
+            msg({ context: "settings search keyword" })`provider`,
+            msg({ context: "settings search keyword" })`agents`,
+            msg({ context: "settings search keyword" })`subagents`,
+            msg({ context: "settings search keyword" })`spacer`,
+            msg({ context: "settings search keyword" })`hide`,
             msg({ context: "settings search keyword" })`row height`,
             msg({ context: "settings search keyword" })`density`,
-            msg({ context: "settings search keyword" })`spacer`,
           ],
           open: openPage("ThreadRows"),
         },
@@ -441,6 +461,9 @@ function settingsSections(input: {
           title: m(msg("Labs")),
           terms: [
             msg({ context: "settings search keyword" })`beta`,
+            msg({ context: "settings search keyword" })`boring sidebar`,
+            msg({ context: "settings search keyword" })`group by project`,
+            msg({ context: "settings search keyword" })`project folders`,
             msg({ context: "settings search keyword" })`linked environments`,
             msg({ context: "settings search keyword" })`fast worktree checkout`,
             msg({ context: "settings search keyword" })`agent feedback`,

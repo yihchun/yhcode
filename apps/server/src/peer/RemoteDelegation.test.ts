@@ -780,6 +780,7 @@ const makeLaptop = (
             });
             const tappedMcp = yield* PeerMcpClient.layer.pipe(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, wrappedLinks)),
+              Layer.provide(Layer.succeedContext(rawLinking)),
               Layer.provide(FetchHttpClient.layer),
               Layer.build,
             );

@@ -674,7 +674,9 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
   readonly ecdhCurveOverride?: string;
   readonly timeoutMs?: number;
   /** Runs after TLS handshake completes and right before sending POST /api/auth/key-pin. */
-  readonly onBeforeSendRequest?: () => Effect.Effect<void, PinnedTlsError>;
+  readonly onBeforeSendRequest?: (info: {
+    readonly pqKem: boolean;
+  }) => Effect.Effect<void, PinnedTlsError>;
   /** Runs after receiving the MAC response and before accepting the pin. */
   readonly onAfterResponse?: () => Effect.Effect<void, PinnedTlsError>;
 }) {
@@ -762,7 +764,7 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
         restore(
           Effect.gen(function* () {
             if (input.onBeforeSendRequest !== undefined) {
-              yield* input.onBeforeSendRequest();
+              yield* input.onBeforeSendRequest({ pqKem: bootstrap.pqKem });
             }
 
             const response = yield* sendBootstrapKeyPinRequest({

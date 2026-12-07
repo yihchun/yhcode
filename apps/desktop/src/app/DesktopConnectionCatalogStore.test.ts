@@ -323,4 +323,163 @@ describe("DesktopConnectionCatalogStore", () => {
       }),
     ),
   );
+
+  it.effect(
+    "readStatus reports missing, ok, unavailable, and undecryptable states without mutating backups",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-readstatus-",
+        });
+        const stateDir = path.join(baseDir, "userdata");
+        const key = yield* Ref.make("key-v1");
+
+        // 1. Missing catalog & empty legacy registry -> missing.
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.deepStrictEqual(yield* store.readStatus, { _tag: "missing" });
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 2. Populated encrypted catalog -> ok when key matches.
+        const savedCatalog = '{"schemaVersion":1,"targets":[]}';
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.isTrue(yield* store.set(savedCatalog));
+          assert.deepStrictEqual(yield* store.readStatus, { _tag: "ok", raw: savedCatalog });
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 3. Existing catalog with safeStorage unavailable -> unreadable (storage_unavailable),
+        // even though `get` returns Option.none().
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.deepStrictEqual(yield* store.get, Option.none());
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "storage_unavailable");
+          }
+        }).pipe(Effect.provide(layerFor(baseDir, false, key)));
+
+        // 4. Undecryptable ciphertext -> unreadable (store_corrupt) with ZERO backup files written.
+        yield* Ref.set(key, "key-v2");
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "store_corrupt");
+          }
+          const entries = yield* fileSystem.readDirectory(stateDir);
+          assert.isFalse(entries.some((name) => name.includes(".undecryptable")));
+        }).pipe(Effect.provide(layerFor(baseDir, true, key)));
+
+        // 5. Missing catalog with non-empty legacy savedEnvironments and !encryptionAvailable ->
+        // unreadable (storage_unavailable).
+        const legacyDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-legacy-",
+        });
+        yield* Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFileString(
+            environment.savedEnvironmentRegistryPath,
+            yield* encodeLegacySavedEnvironments({
+              version: 1,
+              records: [
+                {
+                  environmentId: EnvironmentId.make("legacy-env-1"),
+                  label: "Legacy",
+                  httpBaseUrl: "http://127.0.0.1:4321/",
+                  wsBaseUrl: "ws://127.0.0.1:4321/",
+                  createdAt: "2026-06-01T00:00:00.000Z",
+                  lastConnectedAt: null,
+                },
+              ],
+            }),
+          );
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "unreadable");
+          if (status._tag === "unreadable") {
+            assert.strictEqual(status.reason, "storage_unavailable");
+          }
+        }).pipe(Effect.provide(layerFor(legacyDir, false)));
+
+        // 6. R12-B2: Missing catalog with non-empty legacy savedEnvironments and encryptionAvailable ->
+        // readStatus returns ok WITHOUT writing connection-catalog.json to disk.
+        yield* Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+          assert.isFalse(yield* fileSystem.exists(catalogPath));
+          const status = yield* store.readStatus;
+          assert.strictEqual(status._tag, "ok");
+          if (status._tag === "ok") {
+            const decoded = yield* decodeConnectionCatalog(status.raw);
+            assert.equal(decoded.profiles.length, 1);
+            assert.equal(decoded.profiles[0]?.environmentId, EnvironmentId.make("legacy-env-1"));
+          }
+          assert.isFalse(yield* fileSystem.exists(catalogPath));
+        }).pipe(Effect.provide(layerFor(legacyDir, true)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "R15-B1: compareAndSet stores on matching previous value, rejects stale writers with conflict, and returns unavailable when safeStorage is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-connection-catalog-cas-",
+        });
+        const firstCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a")],
+        });
+        const secondCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a")],
+          removingEnvironmentIds: [EnvironmentId.make("env-b")],
+        });
+        const staleCatalog = JSON.stringify({
+          schemaVersion: 1,
+          targets: [],
+          profiles: [],
+          credentials: [],
+          remoteDpopTokens: [],
+          disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [EnvironmentId.make("env-a"), EnvironmentId.make("env-c")],
+        });
+
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.strictEqual(yield* store.compareAndSet(firstCatalog, "wrong-initial"), "conflict");
+          assert.strictEqual(yield* store.compareAndSet(firstCatalog, null), "stored");
+          assert.strictEqual(yield* store.compareAndSet(secondCatalog, firstCatalog), "stored");
+          // Overlapping stale write expecting firstCatalog fails with conflict without erasing removingEnvironmentIds.
+          assert.strictEqual(yield* store.compareAndSet(staleCatalog, firstCatalog), "conflict");
+          assert.deepStrictEqual(yield* store.get, Option.some(secondCatalog));
+        }).pipe(Effect.provide(layerFor(baseDir, true)));
+
+        yield* Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          assert.strictEqual(
+            yield* store.compareAndSet(staleCatalog, secondCatalog),
+            "unavailable",
+          );
+        }).pipe(Effect.provide(layerFor(baseDir, false)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

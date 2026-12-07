@@ -34,3 +34,27 @@ export const setConnectionCatalog = DesktopIpc.makeIpcMethod({
       : yield* SshOnboardingClaims.save(renderer, input.sshTunnelClaim, store.set(input.catalog));
   }),
 });
+
+export const compareAndSetConnectionCatalog = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.COMPARE_AND_SET_CONNECTION_CATALOG_CHANNEL,
+  payload: Schema.Struct({
+    catalog: Schema.String,
+    expectedPrevious: Schema.NullOr(Schema.String),
+    sshTunnelClaim: Schema.optionalKey(Schema.String),
+  }),
+  result: Schema.Literals(["stored", "conflict", "unavailable"]),
+  handler: Effect.fn("desktop.ipc.connectionCatalog.compareAndSet")(function* (input, event) {
+    const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+    if (input.sshTunnelClaim === undefined) {
+      return yield* store.compareAndSet(input.catalog, input.expectedPrevious);
+    }
+    const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
+    return renderer === undefined
+      ? ("unavailable" as const)
+      : yield* SshOnboardingClaims.compareAndSet(
+          renderer,
+          input.sshTunnelClaim,
+          store.compareAndSet(input.catalog, input.expectedPrevious),
+        );
+  }),
+});

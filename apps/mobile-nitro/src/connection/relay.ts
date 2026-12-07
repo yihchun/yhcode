@@ -14,6 +14,6 @@ const layerDpopSigner = DpopProof.layerSigner({
 });
 
 export const layer = ManagedRelay.layer({
-  relayUrl: RELAY_URL,
+  relayUrl: RELAY_URL ?? "http://relay.invalid",
   clientId: RelayMobileClientId,
 }).pipe(Layer.provideMerge(layerDpopSigner));

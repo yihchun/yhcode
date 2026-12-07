@@ -6,6 +6,8 @@ import {
   EnvironmentHttpApi,
   EnvironmentId,
   type ExecutionEnvironmentCapabilities,
+  isManagedSettingPath,
+  managedPolicyDeniedMessage,
   MCP_PEER_LINK_SOFTWARE_ID,
   normalizePairingCode,
   type PeerLink,
@@ -387,6 +389,16 @@ const make = Effect.gen(function* () {
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
   );
+
+  const policy = serverSettings.managedPolicy;
+  const policyDenial =
+    policy !== undefined && isManagedSettingPath(policy, "linkedEnvironmentsEnabled")
+      ? enabled.pipe(
+          Effect.map((on) =>
+            on ? undefined : managedPolicyDeniedMessage(policy.organization, "linked environments"),
+          ),
+        )
+      : Effect.undefined;
 
   /** Per-environment active TLS pin contexts; destroyed on pin change, unlink, or shutdown. */
   const pinnedContexts = new Map<
@@ -1221,6 +1233,14 @@ const make = Effect.gen(function* () {
       toLink(row).pipe(Effect.map((link) => ({ row, link }))),
     );
     const now = yield* DateTime.now;
+    const denial = yield* policyDenial;
+    if (denial !== undefined) {
+      return links.map(({ link }) => ({
+        ...link,
+        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
+        lastError: denial,
+      }));
+    }
     return yield* Effect.forEach(links, ({ row, link }) => statusOf(row, link, now), {
       concurrency: "unbounded",
     });
@@ -1619,6 +1639,10 @@ const make = Effect.gen(function* () {
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
+      const denial = yield* policyDenial;
+      if (denial !== undefined) {
+        return yield* new PeerLinkError({ reason: "disabled", message: denial });
+      }
       const notLinked = new PeerLinkError({
         reason: "unknown_link",
         message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,

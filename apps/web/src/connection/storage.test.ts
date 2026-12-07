@@ -3,10 +3,16 @@ import {
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ConnectionCatalogDocument, Persistence } from "@t3tools/client-runtime/platform";
+import {
+  ConnectionCatalogDocument,
+  markConnectionRemovingInCatalog,
+  Persistence,
+  setConnectionPinnedInCatalog,
+} from "@t3tools/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -21,6 +27,7 @@ const emptyCatalog = {
   credentials: [],
   remoteDpopTokens: [],
   disabledEnvironmentIds: [],
+  pinnedEnvironmentIds: [],
 } as const;
 const decodeCatalog = Schema.decodeUnknownSync(Schema.fromJsonString(ConnectionCatalogDocument));
 const encodeCatalog = Schema.encodeSync(Schema.fromJsonString(ConnectionCatalogDocument));
@@ -61,6 +68,96 @@ describe("ConnectionStorage.makeCatalogStore", () => {
 
       expect(yield* Effect.flip(store.read)).toBe(failure);
     }),
+  );
+
+  it.effect("a write keeps what another tab stored after this tab last read", () =>
+    Effect.gen(function* () {
+      let stored = encodeCatalog(emptyCatalog);
+      const backend = {
+        read: Effect.sync(() => stored),
+        write: (raw: string) => Effect.sync(() => void (stored = raw)),
+      };
+      const first = yield* ConnectionStorage.makeCatalogStore(backend);
+      const second = yield* ConnectionStorage.makeCatalogStore(backend);
+      yield* second.read;
+      const removed = EnvironmentId.make("removed");
+
+      yield* first.update((document) => ({ ...document, removedEnvironmentIds: [removed] }));
+      yield* second.update((document) => ({ ...document, disabledEnvironmentIds: [removed] }));
+
+      expect(decodeCatalog(stored)).toMatchObject({
+        disabledEnvironmentIds: [removed],
+        removedEnvironmentIds: [removed],
+      });
+      expect((yield* first.read).disabledEnvironmentIds).toEqual([]);
+      expect((yield* first.readStored).disabledEnvironmentIds).toEqual([removed]);
+    }),
+  );
+
+  it.effect(
+    "R15-B1: overlapping cross-window catalog updates retry on CAS conflict and preserve removingEnvironmentIds",
+    () =>
+      Effect.gen(function* () {
+        const envRemoving = EnvironmentId.make("env-removing");
+        const envPinned = EnvironmentId.make("env-pinned");
+        let stored: string | null = encodeCatalog(emptyCatalog);
+        const windowBReadEntered = yield* Deferred.make<void>();
+        const releaseWindowBWrite = yield* Deferred.make<void>();
+        let windowBReadCount = 0;
+        let casConflicts = 0;
+
+        const makeSharedCasBackend = (
+          delayFirstWrite: boolean,
+        ): ConnectionStorage.CatalogBackend => ({
+          read: Effect.sync(() => stored),
+          write: (raw) => Effect.sync(() => void (stored = raw)),
+          compareAndSet: (raw, expectedPrevious) =>
+            Effect.gen(function* () {
+              if (delayFirstWrite && windowBReadCount === 0) {
+                windowBReadCount += 1;
+                yield* Deferred.succeed(windowBReadEntered, undefined);
+                yield* Deferred.await(releaseWindowBWrite);
+              }
+              if (stored !== expectedPrevious) {
+                casConflicts += 1;
+                return "conflict" as const;
+              }
+              stored = raw;
+              return "stored" as const;
+            }),
+        });
+
+        const windowA = yield* ConnectionStorage.makeCatalogStore(makeSharedCasBackend(false));
+        const windowB = yield* ConnectionStorage.makeCatalogStore(makeSharedCasBackend(true));
+
+        // Window B reads the initial catalog and pauses before committing its pin update.
+        const windowBFiber = yield* Effect.forkChild(
+          windowB.update((document) => setConnectionPinnedInCatalog(document, envPinned, true)),
+          { startImmediately: true },
+        );
+        yield* Deferred.await(windowBReadEntered);
+
+        // Window A marks envRemoving as removing while Window B's stale update is in flight.
+        yield* windowA.update((document) => markConnectionRemovingInCatalog(document, envRemoving));
+        yield* Deferred.succeed(releaseWindowBWrite, undefined);
+        yield* Fiber.join(windowBFiber);
+
+        expect(casConflicts).toBe(1);
+        const finalDoc = decodeCatalog(stored!);
+        expect(finalDoc.removingEnvironmentIds).toEqual([envRemoving]);
+        expect(finalDoc.pinnedEnvironmentIds).toEqual([envPinned]);
+
+        // Exhausting CAS retries fails cleanly with ConnectionTransientError.
+        const perpetualConflictStore = yield* ConnectionStorage.makeCatalogStore({
+          read: Effect.sync(() => stored),
+          write: () => Effect.void,
+          compareAndSet: () => Effect.succeed("conflict" as const),
+        });
+        const conflictErr = yield* Effect.flip(
+          perpetualConflictStore.update((document) => document),
+        );
+        expect(conflictErr).toBeInstanceOf(ConnectionTransientError);
+      }),
   );
 });
 

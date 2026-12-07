@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
+import { Platform } from "nitro-ui-core";
 
 import { RELAY_URL } from "../cloud/config.ts";
 import * as Crypto from "../platform/crypto.ts";
@@ -28,7 +29,7 @@ const tracedConnectionRequests = new Map([
   ["/api/orchestration/shell", "HTTP shell snapshot"],
 ]);
 
-const relayOrigin = new URL(RELAY_URL).origin;
+const relayOrigin = RELAY_URL === null ? null : new URL(RELAY_URL).origin;
 const relayConnectPath = /^\/v1\/environments\/[^/]+\/connect$/;
 let tracedRequestCount = 0;
 
@@ -82,7 +83,7 @@ const traceStartupFetch: typeof platformFetch = (input, init) => {
   if (endpoint === null) return platformFetch(input, init);
   const path = endpoint.pathname;
   const request =
-    endpoint.origin === relayOrigin
+    relayOrigin !== null && endpoint.origin === relayOrigin
       ? path === "/v1/client/dpop-token"
         ? "T3 Connect DPoP token"
         : relayConnectPath.test(path)
@@ -148,6 +149,7 @@ const layerHostWithRelay = Relay.layer.pipe(Layer.provideMerge(layerHost));
 
 export const serverConfigOptions = {
   omitKeybindings: true,
+  sparseSettings: true,
   usageLimitSources: true,
   usageLimitsCommand: true,
   providerCatalogsOnDemand: true,
@@ -166,6 +168,7 @@ const layerConnection = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(
     Connection.layerWithOptions({
+      routeOrder: Platform.OS === "android" ? "saved" : "responsive",
       ...serverConfigOptions,
       directWebSocketHeaders: true,
       pingInterval: "10 seconds",

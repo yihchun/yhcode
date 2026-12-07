@@ -690,11 +690,15 @@ it.live(
         cwd: app,
         localOnly: true,
       });
+      assert.isFalse("omitted" in ownerStatus);
+      if ("omitted" in ownerStatus) return;
       assert.deepEqual(
         ownerStatus.workingTree.files.map((file) => file.path),
         ["secret.txt"],
       );
       const subfolderStatus = yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: app });
+      assert.isFalse("omitted" in subfolderStatus);
+      if ("omitted" in subfolderStatus) return;
       assert.isFalse(subfolderStatus.hasWorkingTreeChanges);
       assert.deepEqual(subfolderStatus.workingTree, { files: [], insertions: 0, deletions: 0 });
       assert.isUndefined(subfolderStatus.branchChanges);
@@ -757,6 +761,8 @@ it.live(
       );
       assert.notInclude(wholeRepoDiff ?? "", "larger than the folder shared with you");
       const wholeRepoStatus = yield* readerRpc[WS_METHODS.vcsRefreshStatus]({ cwd: repo });
+      assert.isFalse("omitted" in wholeRepoStatus);
+      if ("omitted" in wholeRepoStatus) return;
       assert.deepEqual(
         wholeRepoStatus.workingTree.files.map((file) => file.path),
         ["secret.txt"],
