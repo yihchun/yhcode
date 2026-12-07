@@ -549,6 +549,28 @@ const make = Effect.gen(function* () {
     { count: number; readonly idle: Deferred.Deferred<void> }
   >();
 
+  const acquireCollabRevocationGate = (collaboratorId: CollaboratorId): (() => void) => {
+    let entry = inFlightRevocations.get(collaboratorId);
+    if (entry !== undefined) {
+      entry.count += 1;
+    } else {
+      entry = { count: 1, idle: Deferred.makeUnsafe<void>() };
+      inFlightRevocations.set(collaboratorId, entry);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      entry.count -= 1;
+      if (entry.count === 0) {
+        if (inFlightRevocations.get(collaboratorId) === entry) {
+          inFlightRevocations.delete(collaboratorId);
+        }
+        Deferred.doneUnsafe(entry.idle, Effect.void);
+      }
+    };
+  };
+
   const revoke: CollaboratorService["Service"]["revoke"] = Effect.fn("CollaboratorService.revoke")(
     function* (input) {
       const revokedAt = DateTime.formatIso(yield* DateTime.now);
@@ -572,59 +594,41 @@ const make = Effect.gen(function* () {
             ]),
           ),
         );
-      // Gate collaborator and session reads across the transaction and in-memory forget so a
-      // concurrent access check never observes a stale active collaborator or session mid-commit.
+      // Acquire the SQLite writer BEFORE registering collaborator/session revocation gates so a
+      // transaction holding the writer (e.g. EventSink.commitCommand calling collaborators.get)
+      // can never deadlock against a revoke waiting for the writer.
       const activeSessionStore =
         layerSessionStore ??
         Option.getOrUndefined(yield* Effect.serviceOption(SessionStore.SessionStore));
-      const withSessionGate = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-        activeSessionStore?.withRevocationGate
-          ? activeSessionStore.withRevocationGate(effect)
-          : effect;
-      const result = yield* Effect.acquireUseRelease(
-        Effect.sync(() => {
-          const existing = inFlightRevocations.get(input.collaboratorId);
-          if (existing !== undefined) {
-            existing.count += 1;
-            return existing;
-          }
-          const entry = { count: 1, idle: Deferred.makeUnsafe<void>() };
-          inFlightRevocations.set(input.collaboratorId, entry);
-          return entry;
-        }),
-        () =>
-          withSessionGate(
-            Effect.uninterruptible(
-              sql
-                .withTransaction(
-                  Effect.gen(function* () {
-                    const revoked = yield* repository.revoke({
-                      id: input.collaboratorId,
-                      revokedAt,
-                    });
-                    if (revoked.kind === "ok") {
-                      yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
-                    }
-                    return revoked;
-                  }),
-                )
-                .pipe(
-                  Effect.catch(persistenceFailed),
-                  Effect.tap((revoked) => (revoked.kind === "ok" ? forget(revoked) : Effect.void)),
-                ),
-            ),
-          ),
-        (entry) =>
-          Effect.sync(() => {
-            entry.count -= 1;
-            if (entry.count === 0) {
-              if (inFlightRevocations.get(input.collaboratorId) === entry) {
-                inFlightRevocations.delete(input.collaboratorId);
+      let releaseCollabGate: (() => void) | undefined;
+      let releaseSessionGate: (() => void) | undefined;
+      const result = yield* sql
+        .withTransaction(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              releaseCollabGate = acquireCollabRevocationGate(input.collaboratorId);
+              releaseSessionGate = activeSessionStore?.enterRevocationGate?.();
+              const revoked = yield* repository.revoke({
+                id: input.collaboratorId,
+                revokedAt,
+              });
+              if (revoked.kind === "ok") {
+                yield* environmentAuth.revokeByCollaboratorId(input.collaboratorId);
+                yield* sql.afterCommit(forget(revoked));
               }
-              Deferred.doneUnsafe(entry.idle, Effect.void);
-            }
-          }),
-      );
+              return revoked;
+            }),
+          ),
+        )
+        .pipe(
+          Effect.catch(persistenceFailed),
+          Effect.ensuring(
+            Effect.sync(() => {
+              releaseCollabGate?.();
+              releaseSessionGate?.();
+            }),
+          ),
+        );
       if (result.kind === "not_found") return yield* new CollaboratorError({ reason: "not_found" });
       return result.collaborator;
     },

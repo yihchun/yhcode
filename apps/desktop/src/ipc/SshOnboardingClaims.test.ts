@@ -128,4 +128,58 @@ describe("desktop SSH onboarding claims", () => {
       expect(staleWriteCalls).toBe(0);
     }),
   );
+
+  it.effect(
+    "retries abandoned and detached rollbacks in the main process until rollback succeeds",
+    () =>
+      Effect.gen(function* () {
+        // 1. Renderer navigates away (abandon) while rollback fails twice, then succeeds on 3rd attempt.
+        const { renderer: r1, reload: reload1 } = openRenderer();
+        const doc1 = Claims.watchDocument(r1);
+        const abandonedResolved = yield* Deferred.make<number>();
+        let abandonAttempts = 0;
+        yield* Claims.track(r1, doc1, "abandoned-retry", {
+          finish: () =>
+            Effect.gen(function* () {
+              abandonAttempts += 1;
+              if (abandonAttempts < 3) return false;
+              yield* Deferred.succeed(abandonedResolved, abandonAttempts);
+              return true;
+            }),
+        });
+        reload1();
+        expect(yield* Deferred.await(abandonedResolved)).toBe(3);
+
+        // 2. Renderer navigates away during an in-flight retryable save whose initial rollback fails.
+        const { renderer: r2, reload: reload2 } = openRenderer();
+        const doc2 = Claims.watchDocument(r2);
+        const saveEntered = yield* Deferred.make<void>();
+        const releaseSave = yield* Deferred.make<void>();
+        const detachedResolved = yield* Deferred.make<number>();
+        let detachedAttempts = 0;
+        yield* Claims.track(r2, doc2, "detached-save-retry", {
+          finish: () =>
+            Effect.gen(function* () {
+              detachedAttempts += 1;
+              if (detachedAttempts < 2) return false;
+              yield* Deferred.succeed(detachedResolved, detachedAttempts);
+              return true;
+            }),
+          save: () =>
+            Deferred.succeed(saveEntered, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseSave)),
+              Effect.as({ saved: false, retryable: true }),
+            ),
+        });
+        const saveFiber = yield* Effect.forkChild(
+          Claims.save(r2, "detached-save-retry", Effect.succeed(true)),
+          { startImmediately: true },
+        );
+        yield* Deferred.await(saveEntered);
+        reload2();
+        yield* Deferred.succeed(releaseSave, undefined);
+        expect(yield* Fiber.join(saveFiber)).toBe(false);
+        expect(yield* Deferred.await(detachedResolved)).toBe(2);
+      }),
+  );
 });

@@ -10,7 +10,9 @@ import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -689,9 +691,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
           const releaseStaleRead = yield* Deferred.make<void>();
           const revokeEntered = yield* Deferred.make<void>();
           const releaseRevoke = yield* Deferred.make<void>();
+          const replaceEntered = yield* Deferred.make<void>();
+          const releaseReplace = yield* Deferred.make<void>();
           let holdNextGetById = false;
           let getByIdCalls = 0;
           let holdNextRevoke = false;
+          let holdNextReplace = false;
 
           const wrappedAuthSessions = Layer.effect(
             AuthSessions.AuthSessionRepository,
@@ -718,6 +723,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
                       yield* Deferred.await(releaseRevoke);
                     }
                     return yield* base.revoke(input);
+                  }),
+                createReplacingActive: (input) =>
+                  Effect.gen(function* () {
+                    const replaced = yield* base.createReplacingActive(input);
+                    if (holdNextReplace) {
+                      holdNextReplace = false;
+                      yield* Deferred.succeed(replaceEntered, undefined);
+                      yield* Deferred.await(releaseReplace);
+                    }
+                    return replaced;
                   }),
               });
             }),
@@ -870,6 +885,83 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
             yield* Deferred.succeed(releaseCommitTx, undefined);
             expect(yield* Fiber.join(commitTxFiber)).toBe(1);
             expect(yield* Fiber.join(activeDuringCommitTx)).toBe(false);
+
+            // 5. R9-B2(a): Rolling back a transactional SessionStore.revoke never poisons revokedSessionIdsCache.
+            const sessionRollbackRevoke = yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "race-client-rollback-revoke",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            const revokeRollbackErr = yield* sql
+              .withTransaction(
+                sessions
+                  .revoke(sessionRollbackRevoke.sessionId)
+                  .pipe(Effect.andThen(Effect.fail("rollback-direct-revoke"))),
+              )
+              .pipe(Effect.flip);
+            expect(revokeRollbackErr).toBe("rollback-direct-revoke");
+            expect(yield* sessions.isActive(sessionRollbackRevoke.sessionId)).toBe(true);
+
+            // 6. R9-B2(b): Standalone owner replacement runs createReplacingActive + sql.afterCommit
+            //    in one enclosing transaction: interrupting after createReplacingActive rolls back
+            //    atomically (no split between DB commit and cache/clientRemoved), and a completed
+            //    replacement atomically revokes + emits clientRemoved.
+            const changes = yield* Queue.unbounded<SessionStore.SessionCredentialChange>();
+            yield* Stream.runForEach(sessions.streamChanges, (change) =>
+              Queue.offer(changes, change),
+            ).pipe(Effect.forkScoped({ startImmediately: true }));
+            const ownerReplaced = yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "owner-replace-atomic",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+            });
+            holdNextReplace = true;
+            const ownerReplaceFiber = yield* Effect.forkScoped(
+              sessions.issue({
+                principal: SessionStore.OWNER_PRINCIPAL,
+                subject: "owner-replace-atomic",
+                method: "bearer-access-token",
+                ttl: Duration.hours(1),
+                replaceSessionId: ownerReplaced.sessionId,
+              }),
+              { startImmediately: true },
+            );
+            yield* Deferred.await(replaceEntered);
+            const interruptOwnerReplace = yield* Effect.forkScoped(
+              Fiber.interrupt(ownerReplaceFiber),
+              { startImmediately: true },
+            );
+            yield* Deferred.succeed(releaseReplace, undefined);
+            yield* Fiber.join(interruptOwnerReplace);
+            // Rolled back cleanly: original owner session stays active and no clientRemoved emitted.
+            expect(yield* sessions.isActive(ownerReplaced.sessionId)).toBe(true);
+            const drainedAfterInterrupt = yield* Queue.clear(changes);
+            expect(
+              drainedAfterInterrupt.some(
+                (event) =>
+                  event.type === "clientRemoved" && event.sessionId === ownerReplaced.sessionId,
+              ),
+            ).toBe(false);
+
+            // Uninterrupted owner replacement commits DB, cache, and clientRemoved together.
+            yield* sessions.issue({
+              principal: SessionStore.OWNER_PRINCIPAL,
+              subject: "owner-replace-atomic",
+              method: "bearer-access-token",
+              ttl: Duration.hours(1),
+              replaceSessionId: ownerReplaced.sessionId,
+            });
+            expect(yield* sessions.isActive(ownerReplaced.sessionId)).toBe(false);
+            let sawRemoved = false;
+            while (!sawRemoved) {
+              const event = yield* Queue.take(changes);
+              if (event.type === "clientRemoved" && event.sessionId === ownerReplaced.sessionId) {
+                sawRemoved = true;
+              }
+            }
+            expect(sawRemoved).toBe(true);
           }).pipe(Effect.provide(testLayer));
         }),
       ),

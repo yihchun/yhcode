@@ -1028,10 +1028,32 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const withSessionRevocationGate = <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, E, R> =>
-    sessions.withRevocationGate ? sessions.withRevocationGate(effect) : effect;
+  // Acquire the SQLite writer before entering the session revocation gate so no fiber holds the
+  // gate while queued behind a write transaction that reads collaborator/session state.
+  const withTransactionalSessionGate = <A, E>(
+    body: Effect.Effect<A, E>,
+    mapSqlError: (cause: SqlError.SqlError) => E,
+  ): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      let releaseSessionGate: (() => void) | undefined;
+      return sql
+        .withTransaction(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              releaseSessionGate = sessions.enterRevocationGate?.();
+              return yield* body;
+            }),
+          ),
+        )
+        .pipe(
+          Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(mapSqlError(cause))),
+          Effect.ensuring(
+            Effect.sync(() => {
+              releaseSessionGate?.();
+            }),
+          ),
+        );
+    });
 
   /**
    * Checks a collaborator and issues their session in one write transaction. Revoking one and
@@ -1059,14 +1081,9 @@ export const make = Effect.gen(function* () {
     ]).pipe(
       Effect.flatMap(([collaborator]) => Effect.map(issue, (a) => [collaborator, a] as const)),
     );
-    return withSessionRevocationGate(
-      sql
-        .withTransaction(checked)
-        .pipe(
-          Effect.catchIf(SqlError.isSqlError, (cause) =>
-            Effect.fail(new ServerAuthCollaboratorLookupError({ cause })),
-          ),
-        ),
+    return withTransactionalSessionGate(
+      checked,
+      (cause) => new ServerAuthCollaboratorLookupError({ cause }),
     );
   };
 
@@ -2205,25 +2222,18 @@ export const make = Effect.gen(function* () {
         ? Effect.map(sharingDisables.observed, (observed) => observed === disablesSeen)
         : Effect.succeed(true);
       const clear = Effect.gen(function* () {
-        const { revoked, cleared } = yield* withSessionRevocationGate(
-          sql
-            .withTransaction(
-              Effect.gen(function* () {
-                // From the table, not a cache: a collaborator created moments ago is signed out too.
-                const active = yield* collaborators.activeIds.pipe(
-                  Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
-                );
-                const revoked = yield* Effect.forEach(active, revokeByCollaboratorId);
-                const cleared = yield* unchangedSinceStart;
-                if (cleared) yield* persistPending(false);
-                return { revoked, cleared };
-              }),
-            )
-            .pipe(
-              Effect.catchIf(SqlError.isSqlError, (cause) =>
-                Effect.fail(new ServerAuthSessionRevocationError({ cause })),
-              ),
-            ),
+        const { revoked, cleared } = yield* withTransactionalSessionGate(
+          Effect.gen(function* () {
+            // From the table, not a cache: a collaborator created moments ago is signed out too.
+            const active = yield* collaborators.activeIds.pipe(
+              Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+            );
+            const revoked = yield* Effect.forEach(active, revokeByCollaboratorId);
+            const cleared = yield* unchangedSinceStart;
+            if (cleared) yield* persistPending(false);
+            return { revoked, cleared };
+          }),
+          (cause) => new ServerAuthSessionRevocationError({ cause }),
         );
         if (cleared) yield* Ref.set(signOutPending, false);
         if (sharingDisables) yield* sharingDisables.settle(disablesSeen);

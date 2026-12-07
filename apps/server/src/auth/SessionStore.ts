@@ -23,6 +23,7 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
@@ -533,6 +534,8 @@ export class SessionStore extends Context.Service<
     readonly withRevocationGate?: <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
+    /** Enters the revocation gate once the SQLite writer is owned; returns an idempotent release fn. */
+    readonly enterRevocationGate?: () => () => void;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     /** Derives the 256-bit base64url pin key for a session just issued on a direct TLS socket. */
@@ -701,25 +704,57 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  const enterRevocationGate = (): (() => void) => {
+    revocationVersion += 1;
+    if (inFlightRevocations === 0) {
+      revocationsIdle = Deferred.makeUnsafe<void>();
+    }
+    inFlightRevocations += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      revocationVersion += 1;
+      inFlightRevocations = Math.max(0, inFlightRevocations - 1);
+      if (inFlightRevocations === 0) {
+        Deferred.doneUnsafe(revocationsIdle, Effect.void);
+      }
+    };
+  };
+
   const withRevocationGate = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.acquireUseRelease(
-      Effect.sync(() => {
-        revocationVersion += 1;
-        if (inFlightRevocations === 0) {
-          revocationsIdle = Deferred.makeUnsafe<void>();
-        }
-        inFlightRevocations += 1;
-      }),
+      Effect.sync(enterRevocationGate),
       () => effect,
-      () =>
-        Effect.sync(() => {
-          revocationVersion += 1;
-          inFlightRevocations = Math.max(0, inFlightRevocations - 1);
-          if (inFlightRevocations === 0) {
-            Deferred.doneUnsafe(revocationsIdle, Effect.void);
-          }
-        }),
+      (release) => Effect.sync(release),
     );
+
+  // Acquires the SQLite writer before entering the revocation gate so callers that read sessions
+  // inside a write transaction can never invert lock order with a waiting revocation.
+  const runTransactionalRevocation = <A, E>(
+    body: Effect.Effect<A, E>,
+    mapSqlError: (cause: SqlError.SqlError) => E,
+  ): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      let releaseGate: (() => void) | undefined;
+      return sql
+        .withTransaction(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              releaseGate = enterRevocationGate();
+              return yield* body;
+            }),
+          ),
+        )
+        .pipe(
+          Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(mapSqlError(cause))),
+          Effect.ensuring(
+            Effect.sync(() => {
+              releaseGate?.();
+            }),
+          ),
+        );
+    });
 
   const emitUpsert = (clientSession: AuthClientSession) =>
     PubSub.publish(changesPubSub, {
@@ -942,7 +977,12 @@ export const make = Effect.gen(function* () {
           }),
         );
       });
-      yield* isReplacing ? withRevocationGate(runIssueWrite) : runIssueWrite;
+      yield* isReplacing
+        ? runTransactionalRevocation(
+            runIssueWrite,
+            (cause) => new SessionCredentialIssueError({ sessionId, cause }),
+          )
+        : runIssueWrite;
 
       return {
         sessionId,
@@ -1334,30 +1374,34 @@ export const make = Effect.gen(function* () {
   const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
     function* (sessionId) {
       const revokedAt = yield* DateTime.now;
-      const revoked = yield* withRevocationGate(
-        authSessions
-          .revoke({
-            sessionId,
-            revokedAt,
-          })
-          .pipe(
-            Effect.tap((wasRevoked) =>
+      return yield* runTransactionalRevocation(
+        Effect.gen(function* () {
+          const wasRevoked = yield* authSessions
+            .revoke({
+              sessionId,
+              revokedAt,
+            })
+            .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
+          if (wasRevoked) {
+            yield* sql.afterCommit(
               Effect.sync(() => {
-                if (wasRevoked) markRevokedSessions([sessionId]);
-              }),
-            ),
-            Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })),
-          ),
+                markRevokedSessions([sessionId]);
+              }).pipe(
+                Effect.andThen(
+                  Ref.update(connectedSessionsRef, (current) => {
+                    const next = new Map(current);
+                    next.delete(sessionId);
+                    return next;
+                  }),
+                ),
+                Effect.andThen(emitRemoved(sessionId)),
+              ),
+            );
+          }
+          return wasRevoked;
+        }),
+        (cause) => new SessionRevocationError({ sessionId, cause }),
       );
-      if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
-      }
-      return revoked;
     },
   );
 
@@ -1370,22 +1414,33 @@ export const make = Effect.gen(function* () {
     "SessionStore.revokeByProofKey",
   )(function* (proofKeyThumbprint) {
     const revokedAt = yield* DateTime.now;
-    const revokedSessionIds = yield* withRevocationGate(
-      authSessions.revokeByProofKey({ proofKeyThumbprint, revokedAt }).pipe(
-        Effect.tap((ids) =>
-          Effect.sync(() => {
-            markRevokedSessions(ids);
-          }),
-        ),
-        Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })),
-      ),
+    const revokedSessionIds = yield* runTransactionalRevocation(
+      Effect.gen(function* () {
+        const ids = yield* authSessions
+          .revokeByProofKey({ proofKeyThumbprint, revokedAt })
+          .pipe(
+            Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })),
+          );
+        if (ids.length > 0) {
+          yield* sql.afterCommit(
+            Effect.sync(() => {
+              markRevokedSessions(ids);
+            }).pipe(
+              Effect.andThen(
+                Ref.update(connectedSessionsRef, (current) => {
+                  const next = new Map(current);
+                  for (const revokedSessionId of ids) next.delete(revokedSessionId);
+                  return next;
+                }),
+              ),
+              Effect.andThen(Effect.forEach(ids, emitRemoved, { discard: true })),
+            ),
+          );
+        }
+        return ids;
+      }),
+      (cause) => new ProofKeySessionsError({ operation: "revoke", cause }),
     );
-    yield* Ref.update(connectedSessionsRef, (current) => {
-      const next = new Map(current);
-      for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
-      return next;
-    });
-    yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
     return revokedSessionIds.length;
   });
 
@@ -1393,7 +1448,7 @@ export const make = Effect.gen(function* () {
     "SessionStore.revokeByCollaborator",
   )(function* (collaboratorId) {
     const revokedAt = yield* DateTime.now;
-    const revokedSessionIds = yield* withRevocationGate(
+    const revokedSessionIds = yield* runTransactionalRevocation(
       Effect.gen(function* () {
         const ids = yield* authSessions
           .revokeByCollaborator({ collaboratorId, revokedAt })
@@ -1417,6 +1472,7 @@ export const make = Effect.gen(function* () {
         );
         return ids;
       }),
+      (cause) => new CollaboratorSessionsRevocationError({ cause }),
     );
     return revokedSessionIds.length;
   });
@@ -1425,40 +1481,45 @@ export const make = Effect.gen(function* () {
     "SessionStore.revokeAllExcept",
   )(function* (sessionId) {
     const revokedAt = yield* DateTime.now;
-    const revokedSessionIds = yield* withRevocationGate(
-      authSessions
-        .revokeAllExcept({
-          currentSessionId: sessionId,
-          revokedAt,
-        })
-        .pipe(
-          Effect.tap((ids) =>
+    const revokedSessionIds = yield* runTransactionalRevocation(
+      Effect.gen(function* () {
+        const ids = yield* authSessions
+          .revokeAllExcept({
+            currentSessionId: sessionId,
+            revokedAt,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
+            ),
+          );
+        if (ids.length > 0) {
+          yield* sql.afterCommit(
             Effect.sync(() => {
               markRevokedSessions(ids);
-            }),
-          ),
-          Effect.mapError(
-            (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
-          ),
-        ),
-    );
-    if (revokedSessionIds.length > 0) {
-      yield* Ref.update(connectedSessionsRef, (current) => {
-        const next = new Map(current);
-        for (const revokedSessionId of revokedSessionIds) {
-          next.delete(revokedSessionId);
+            }).pipe(
+              Effect.andThen(
+                Ref.update(connectedSessionsRef, (current) => {
+                  const next = new Map(current);
+                  for (const revokedSessionId of ids) {
+                    next.delete(revokedSessionId);
+                  }
+                  return next;
+                }),
+              ),
+              Effect.andThen(
+                Effect.forEach(ids, (revokedSessionId) => emitRemoved(revokedSessionId), {
+                  concurrency: "unbounded",
+                  discard: true,
+                }),
+              ),
+            ),
+          );
         }
-        return next;
-      });
-      yield* Effect.forEach(
-        revokedSessionIds,
-        (revokedSessionId) => emitRemoved(revokedSessionId),
-        {
-          concurrency: "unbounded",
-          discard: true,
-        },
-      );
-    }
+        return ids;
+      }),
+      (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
+    );
     return revokedSessionIds.length;
   });
 
@@ -1675,6 +1736,7 @@ export const make = Effect.gen(function* () {
     revokeByProofKey,
     revokeByCollaborator,
     withRevocationGate,
+    enterRevocationGate,
     markConnected,
     markDisconnected,
     derivePinKeyForIssuedSession,

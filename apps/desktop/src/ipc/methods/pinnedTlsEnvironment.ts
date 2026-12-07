@@ -68,11 +68,19 @@ export const releasePinnedTlsForwardClaim = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.pinnedTls.releaseForwardClaim")(function* (claim, event) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
-    if (renderer !== undefined) {
-      const released = yield* SshOnboardingClaims.finish(renderer, claim);
-      if (!released) return;
+    const released =
+      renderer !== undefined ? yield* SshOnboardingClaims.finish(renderer, claim) : true;
+    const finalReleased = released ? yield* pinnedTls.finishForwardClaim(claim, false) : false;
+    if (!finalReleased) {
+      return yield* Effect.fail(
+        encodeIpcPinnedTlsError(
+          new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+            reason: "storage_unavailable",
+            message: "Could not roll back the pending pinned TLS claim.",
+          }),
+        ),
+      );
     }
-    yield* pinnedTls.finishForwardClaim(claim, false);
   }),
 });
 

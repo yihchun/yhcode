@@ -1,3 +1,5 @@
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -14,6 +16,84 @@ type Claim = {
   readonly finish: (retain: boolean) => Effect.Effect<boolean | void>;
   readonly save?: ClaimHandlers["save"];
   saving: boolean;
+};
+
+const ABANDONED_RETRY_INITIAL_DELAY_MS = 25;
+const ABANDONED_RETRY_MAX_DELAY_MS = 5_000;
+const ABANDONED_RETRY_MAX_ATTEMPTS = 20;
+
+interface AbandonedClaimEntry {
+  readonly finish: Claim["finish"];
+  attempts: number;
+  nextRetryAtMs: number;
+}
+
+const abandonedClaims = new Set<AbandonedClaimEntry>();
+let abandonedRetryRunning = false;
+
+const startAbandonedRetryLoop = () => {
+  if (abandonedRetryRunning || abandonedClaims.size === 0) return;
+  abandonedRetryRunning = true;
+  Effect.runFork(drainAbandonedClaims);
+};
+
+const drainAbandonedClaims: Effect.Effect<void> = Effect.gen(function* () {
+  while (abandonedClaims.size > 0) {
+    const now = yield* Clock.currentTimeMillis;
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const entry of abandonedClaims) {
+      if (entry.nextRetryAtMs < earliest) earliest = entry.nextRetryAtMs;
+    }
+    const delayMs = earliest - now;
+    if (delayMs > 0) {
+      yield* Effect.sleep(Duration.millis(delayMs));
+    }
+    const tickNow = yield* Clock.currentTimeMillis;
+    for (const entry of Array.from(abandonedClaims)) {
+      if (entry.nextRetryAtMs > tickNow) continue;
+      const exit = yield* Effect.exit(entry.finish(false).pipe(Effect.uninterruptible));
+      if (Exit.isSuccess(exit) && exit.value !== false) {
+        abandonedClaims.delete(entry);
+        continue;
+      }
+      entry.attempts += 1;
+      if (entry.attempts >= ABANDONED_RETRY_MAX_ATTEMPTS) {
+        abandonedClaims.delete(entry);
+        continue;
+      }
+      const backoffMs = Math.min(
+        ABANDONED_RETRY_INITIAL_DELAY_MS * 2 ** (entry.attempts - 1),
+        ABANDONED_RETRY_MAX_DELAY_MS,
+      );
+      entry.nextRetryAtMs = (yield* Clock.currentTimeMillis) + backoffMs;
+    }
+  }
+}).pipe(
+  Effect.ensuring(
+    Effect.sync(() => {
+      abandonedRetryRunning = false;
+      if (abandonedClaims.size > 0) {
+        startAbandonedRetryLoop();
+      }
+    }),
+  ),
+);
+
+const enqueueAbandonedClaim = (finish: Claim["finish"]) => {
+  Effect.runFork(
+    Clock.currentTimeMillis.pipe(
+      Effect.tap((now) =>
+        Effect.sync(() => {
+          abandonedClaims.add({
+            finish,
+            attempts: 1,
+            nextRetryAtMs: now + ABANDONED_RETRY_INITIAL_DELAY_MS,
+          });
+          startAbandonedRetryLoop();
+        }),
+      ),
+    ),
+  );
 };
 
 const documents = new WeakMap<Renderer, Map<string, Claim>>();
@@ -38,8 +118,9 @@ export function watchDocument(renderer: Renderer) {
             Effect.onExit((exit) =>
               Effect.sync(() => {
                 claim.saving = false;
-                if (Exit.isSuccess(exit) && exit.value !== false) {
-                  claims.delete(token);
+                claims.delete(token);
+                if (!Exit.isSuccess(exit) || exit.value === false) {
+                  enqueueAbandonedClaim(claim.finish);
                 }
               }),
             ),
@@ -65,7 +146,10 @@ export const track = Effect.fn("desktop.sshOnboarding.track")(function* (
   const normalized: ClaimHandlers =
     typeof handlers === "function" ? { finish: handlers } : handlers;
   if (documents.get(renderer) !== document) {
-    yield* normalized.finish(false);
+    const exit = yield* Effect.exit(normalized.finish(false).pipe(Effect.uninterruptible));
+    if (!Exit.isSuccess(exit) || exit.value === false) {
+      enqueueAbandonedClaim(normalized.finish);
+    }
     return;
   }
   document.set(token, {
@@ -117,11 +201,13 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
           const result = exit.value;
           if (result.retryable) {
             if (documents.get(renderer) !== document) {
-              // The renderer already navigated away while save was in flight; release if possible.
-              const released = yield* claim.finish(false);
+              // The renderer navigated away while save was in flight: transfer failed rollbacks to
+              // the main-process retry queue so unretained pins cannot linger without an owner.
+              const releaseExit = yield* Effect.exit(claim.finish(false));
               claim.saving = false;
-              if (released !== false) {
-                document?.delete(token);
+              document?.delete(token);
+              if (!Exit.isSuccess(releaseExit) || releaseExit.value === false) {
+                enqueueAbandonedClaim(claim.finish);
               }
             } else {
               claim.saving = false;
@@ -132,10 +218,11 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
           return result.saved;
         }
         if (documents.get(renderer) !== document) {
-          const released = yield* claim.finish(false);
+          const releaseExit = yield* Effect.exit(claim.finish(false));
           claim.saving = false;
-          if (released !== false) {
-            document?.delete(token);
+          document?.delete(token);
+          if (!Exit.isSuccess(releaseExit) || releaseExit.value === false) {
+            enqueueAbandonedClaim(claim.finish);
           }
         } else {
           claim.saving = false;
@@ -147,10 +234,13 @@ export const save = Effect.fn("desktop.sshOnboarding.save")(function* <E, R>(
   return yield* write.pipe(
     Effect.onExit((exit) =>
       Effect.gen(function* () {
-        const finished = yield* claim.finish(Exit.isSuccess(exit) && exit.value);
+        const releaseExit = yield* Effect.exit(claim.finish(Exit.isSuccess(exit) && exit.value));
         claim.saving = false;
-        if (finished !== false) {
+        if (Exit.isSuccess(releaseExit) && releaseExit.value !== false) {
           document?.delete(token);
+        } else if (documents.get(renderer) !== document) {
+          document?.delete(token);
+          enqueueAbandonedClaim(claim.finish);
         }
       }),
     ),

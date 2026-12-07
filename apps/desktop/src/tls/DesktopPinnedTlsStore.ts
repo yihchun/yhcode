@@ -133,6 +133,7 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly retirePinKeyAndReplacePin: (input: {
       readonly environmentId: EnvironmentId;
       readonly pin: StoredTlsPin;
+      readonly origin?: string;
     }) => Effect.Effect<
       { readonly replaced: boolean; readonly pin: StoredTlsPin },
       DesktopPinnedTlsStoreError
@@ -384,7 +385,10 @@ const make = Effect.gen(function* () {
         }
         const nextPin: StoredTlsPin =
           existing?.pin.pqKem === true ? { ...input.pin, pqKem: true } : input.pin;
-        const retainedOrigins = mergeKnownOrigins(existing?.knownOrigins, undefined);
+        const retainedOrigins = mergeKnownOrigins(
+          existing?.knownOrigins,
+          input.origin !== undefined ? [input.origin] : undefined,
+        );
         const nowMs = yield* Clock.currentTimeMillis;
         yield* persistUnlocked({
           version: 1,
