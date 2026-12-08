@@ -11,6 +11,8 @@ import {
   HashIcon,
   LogOutIcon,
   type LucideIcon,
+  ListTreeIcon,
+  UngroupIcon,
   MailOpenIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
@@ -33,6 +35,8 @@ import {
 import type { ThreadActionMenuId } from "./threadActionMenu.logic";
 
 const ICONS: Record<string, LucideIcon> = {
+  "list-tree": ListTreeIcon,
+  ungroup: UngroupIcon,
   archive: ArchiveIcon,
   "arrow-left-right": ArrowLeftRightIcon,
   "circle-check": CircleCheckIcon,

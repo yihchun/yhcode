@@ -649,6 +649,8 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput,
+      /** Only a proof from this key redeems the code. */
+      proofKeyThumbprint?: string,
     ) => Effect.Effect<
       AuthPairingCredentialResult,
       | ServerAuthInternalError
@@ -1768,7 +1770,7 @@ export const make = Effect.gen(function* () {
 
   const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
     "EnvironmentAuth.issuePairingCredential",
-  )(function* (input) {
+  )(function* (input, proofKeyThumbprint) {
     const collaboratorId = input?.collaboratorId;
     const collaborator =
       collaboratorId !== undefined
@@ -1778,6 +1780,7 @@ export const make = Effect.gen(function* () {
       collaborator?.scopes ??
       (input?.access ? mcpClientScopes(input.access) : (input?.scopes ?? AuthStandardClientScopes));
     const issued = yield* createPairingLink({
+      ...(proofKeyThumbprint ? { proofKeyThumbprint } : {}),
       scopes,
       subject:
         input?.purpose === "peer-link" && input.access

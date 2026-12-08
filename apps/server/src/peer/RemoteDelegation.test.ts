@@ -37,6 +37,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -1085,27 +1086,29 @@ const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, ta
       ),
     );
 
-const captureThreadReads = () => {
+const captureThreadReads = (dropRead?: (input: OrchestratorMcpThreadReadInput) => boolean) => {
   const reads: Array<OrchestratorMcpThreadReadInput> = [];
   const tapHttpClient = (client: HttpClient.HttpClient) =>
-    HttpClient.tapRequest(client, (request) =>
-      Effect.sync(() => {
-        if (request.body._tag !== "Uint8Array") return;
-        const body = new TextDecoder().decode(request.body.body);
-        if (!body.startsWith("{")) return;
-        const rpc: {
-          method?: string;
-          params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
-        } = JSON.parse(body);
-        if (
-          rpc.method === "tools/call" &&
-          rpc.params?.name === "t3_thread_read" &&
-          rpc.params.arguments !== undefined
-        ) {
-          reads.push(rpc.params.arguments);
-        }
-      }),
-    );
+    HttpClient.transform(client, (response, request) => {
+      if (request.body._tag !== "Uint8Array") return response;
+      const body = new TextDecoder().decode(request.body.body);
+      if (!body.startsWith("{")) return response;
+      const rpc: {
+        method?: string;
+        params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
+      } = JSON.parse(body);
+      if (
+        rpc.method !== "tools/call" ||
+        rpc.params?.name !== "t3_thread_read" ||
+        rpc.params.arguments === undefined
+      ) {
+        return response;
+      }
+      reads.push(rpc.params.arguments);
+      return dropRead?.(rpc.params.arguments)
+        ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 503 })))
+        : response;
+    });
   return { reads, tapHttpClient };
 };
 
@@ -2344,14 +2347,18 @@ it.effect("a follow-up sent after the parent's own run ended is still a task", (
 );
 
 /** A finished task there, then one follow-up that starts its run and, unless told not to, one queued behind it. */
-const followUpsBehindEachOther = Effect.fnUntraced(function* (queueBehind = true) {
+const followUpsBehindEachOther = Effect.fnUntraced(function* (
+  queueBehind = true,
+  realRuns = false,
+  tapHttpClient?: (client: HttpClient.HttpClient) => HttpClient.HttpClient,
+) {
   const thread = yield* makeBoxThread;
   const b = yield* serveBox(thread);
   const offers = yield* SubscriptionRef.make<
     ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
   >([]);
   const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-  const a = yield* makeLaptop(database, offers);
+  const a = yield* makeLaptop(database, offers, undefined, Effect.void, tapHttpClient);
   yield* a.remote.start();
   yield* linkTo(a.links, b, "full-access");
   yield* seedParent(a);
@@ -2360,19 +2367,88 @@ const followUpsBehindEachOther = Effect.fnUntraced(function* (queueBehind = true
   yield* Ref.set(thread.status, "completed");
   yield* Deferred.succeed(thread.finished, undefined);
   yield* taskResult(a, delegated.taskId);
+  const remoteThreadId = delegated.remoteChild.threadId;
+  if (realRuns) {
+    yield* a.orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("command:create:box-follow-ups"),
+      createdBy: "user",
+      creationSource: "web",
+      threadId: remoteThreadId,
+      projectId: boxProject,
+      title: "Suite on the box",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* Ref.set(thread.real, a.threads);
+  }
   const send = (message: string, mode?: "queue") =>
     a
       .call("t3_thread_send", {
         environmentId: box.environmentId,
-        threadId: delegated.remoteChild.threadId,
+        threadId: remoteThreadId,
         message,
         ...(mode === undefined ? {} : { mode }),
       })
-      .pipe(Effect.map((sent) => (sent.structuredContent as { taskId: NodeId }).taskId));
+      .pipe(
+        Effect.map((sent) => {
+          expect(sent.isError, JSON.stringify(sent.structuredContent)).toBe(false);
+          return (sent.structuredContent as { taskId: NodeId }).taskId;
+        }),
+      );
   const started = yield* send("Now run the slow suite too.");
   const queued = queueBehind ? yield* send("Then the e2e suite.", "queue") : undefined;
-  return { thread, a, started, queued };
+  return { thread, a, started, queued, remoteThreadId };
 });
+
+it.effect(
+  "cancelling a queued remote task leaves the rest of the queue unheld after a failed read",
+  () =>
+    Effect.gen(function* () {
+      let statusUnavailable = false;
+      const { tapHttpClient } = captureThreadReads(
+        (input) => statusUnavailable && input.limit === 1 && input.runLimit === 50,
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { a, queued, remoteThreadId } = yield* followUpsBehindEachOther(
+            true,
+            true,
+            tapHttpClient,
+          );
+          const localMessageId = MessageId.make("message:box-local");
+          yield* a.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("command:send:box-local"),
+            createdBy: "user",
+            creationSource: "web",
+            threadId: remoteThreadId,
+            messageId: localMessageId,
+            text: "Summarize the suite results afterward.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+          const before = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+          const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+          const targetRunId = parent.subagents.find((task) => task.id === queued)?.remoteChild
+            ?.runId;
+          expect(before.runs.find((run) => run.id === targetRunId)?.status).toBe("queued");
+          const localRun = before.runs.find((run) => run.userMessageId === localMessageId);
+          expect(localRun?.status).toBe("queued");
+          expect(localRun?.queueHeld ?? false).toBe(false);
+          statusUnavailable = true;
+          const cancel = yield* a.call("task_cancel", { taskId: queued });
+          expect(cancel.structuredContent).toEqual({ taskId: queued, status: "cancel_requested" });
+
+          const after = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+          expect(after.runs.find((run) => run.id === localRun?.id)?.queueHeld ?? false).toBe(false);
+        }),
+      );
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a follow-up queued there is pending here until its run starts there", () =>
   Effect.scoped(

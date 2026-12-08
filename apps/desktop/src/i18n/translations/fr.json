@@ -1,5 +1,10 @@
 {
   "0cf6f82dc50aaae5": "Échec du démarrage de YHcode",
+  "4ecb4f443b64be5a": "Ce home YHcode n’est pas disponible",
+  "fa0c1aadd23892dd": "Saisissez l’URL racine d’un serveur de développement YHcode actif sur cet appareil, votre réseau local ou votre tailnet.",
+  "be9c862bf6362cf6": "Saisissez le chemin complet du dossier de compilation contenant index.html.",
+  "2fcf62b16083c240": "Impossible d’enregistrer le choix de l’interface",
+  "e65bbe9fcd576a10": "OK",
   "0d4569fb5cff90e0": "Recherche d’une version plus récente…",
   "be924a534cb8ecc5": [
     "La version ",
@@ -42,6 +47,39 @@
   "a180a8504f59e69d": "YHcode utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "a02d9141cfb944e9": "Retour au backend Windows pour que YHcode puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
+  "cca3c9a515f3652d": "Un autre serveur YHcode, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `yhcode update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `yhcode service uninstall` puis, si besoin, réinstallez avec `yhcode service install` depuis une CLI à jour. Réinstallez la CLI `yhcode` si elle est absente ou obsolète, et passez `--base-dir` avec le home YHcode du service à chaque commande. Rouvrez ensuite YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
+  "e9e97c211e3e193c": [
+    "Le service en arrière-plan de YHcode utilise ce home YHcode (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Arrêtez-le avec `yhcode service uninstall` en passant `--base-dir` avec ce home YHcode, puis rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "e7cbb107682f049b": [
+    "Le service en arrière-plan de YHcode utilise ce home YHcode (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Arrêtez-le avec `yhcode service uninstall` en passant `--base-dir` avec ce home YHcode, puis rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "54846dddce44aaac": [
+    "Un autre serveur YHcode (par exemple `yhcode serve`, ou un serveur démarré via SSH) utilise ce home YHcode (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Si une app YHcode sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "52b2e41a08e217fa": [
+    "Un autre serveur YHcode (par exemple `yhcode serve`, ou un serveur démarré via SSH) utilise ce home YHcode (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Si une app YHcode sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",
   "b4083a48aa3b4572": "Configurer l’accès complet au disque",
@@ -77,7 +115,6 @@
     ["origin"],
     " veut voir le texte et les images copiés dans le presse-papiers"
   ],
-  "e65bbe9fcd576a10": "OK",
   "a9eedce2cb498305": "Autorisez YHcode dans Réglages Système › Confidentialité et sécurité, puis redémarrez YHcode.",
   "2605288cfd106cc8": ["Aperçu · ", ["title"]],
   "5fc83e63e028cfed": "Aperçu du navigateur",
@@ -146,6 +183,10 @@
   "cc423ba542c74378": "Recharger",
   "f3ff0e3448460f67": "Forcer le rechargement",
   "27887a295c8c4ffa": "Afficher/masquer les outils de développement",
+  "dd0d11e600a7b1c0": "Utiliser une interface personnalisée…",
+  "2460235e5d97a094": "Interface enregistrée indisponible",
+  "65b878f79a7dbd5a": "Rétablir l’interface par défaut",
+  "0ab7f3c4b5dc0f32": "Rétablir l’interface intégrée",
   "3f9808d216329e7f": "Taille réelle",
   "02adc8412a6aa3bf": "Zoom avant",
   "5cba23e34a00dd4f": "Zoom arrière",
@@ -155,44 +196,28 @@
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Tout ramener au premier plan",
   "b6cdad5a66a21f36": "Aide",
+  "cfbdf75fdb0c8102": "Interface personnalisée",
+  "a18576fe6e590858": "YHcode chargera cette interface au démarrage. Revenez à l’originale via Affichage.",
+  "8186594f19285dea": "URL du serveur de développement ou dossier de compilation",
+  "d0e24bc088b596e9": "Parcourir…",
+  "823f1de841139edb": "N’utilisez que du code de confiance.",
+  "bcc8af7701664bbc": "Cette interface et ses futures modifications peuvent accéder à vos environnements connectés et exécuter des commandes avec vos droits.",
+  "9b93b3c15f62a3ed": "Utilisation à vos propres risques.",
+  "da5fddb339325f89": "Guide des interfaces personnalisées",
+  "cb27bf7770f47446": "Faire confiance et utiliser",
+  "248cca9d2ff58753": "Frontend personnalisé indisponible",
+  "8d0e24a49eef1cd1": "Vérifiez le serveur de développement et réessayez.",
+  "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
+  "54aa046892677e0e": "Réessayer",
+  "986a47a9a75b3176": "Utiliser le frontend intégré",
+  "b98a6454af6f04d4": "En HTTP non chiffré, votre code et le trafic de rechargement à chaud peuvent être visibles. Utilisez HTTPS ou Tailscale sur les réseaux partagés.",
+  "4a406815f8830c75": "Comparez cette empreinte à celle du terminal du serveur. Continuez uniquement si elles correspondent et si vous faites confiance au réseau.",
+  "0b5b18ce5695dd0c": "L’identité du serveur de l’interface a changé",
+  "15966797423d9820": "Faire confiance à ce serveur d’interface ?",
   "45e4a6de6b15817b": "Aucune suggestion",
   "65f3b974446a77d7": "Copier le lien",
   "699e785bd8e7ccee": "Copier l’adresse e-mail",
   "7b82ecc522028dbb": "Copier l’image",
   "a99041bf11de0677": "Configuration du bureau",
-  "4188ef53a7b02ef1": "Images",
-  "4ecb4f443b64be5a": "Ce home YHcode n’est pas disponible",
-  "cca3c9a515f3652d": "Un autre serveur YHcode, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `yhcode update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `yhcode service uninstall` puis, si besoin, réinstallez avec `yhcode service install` depuis une CLI à jour. Réinstallez la CLI `yhcode` si elle est absente ou obsolète, et passez `--base-dir` avec le home YHcode du service à chaque commande. Rouvrez ensuite YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "e9e97c211e3e193c": [
-    "Le service en arrière-plan de YHcode utilise ce home YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Arrêtez-le avec `yhcode service uninstall` en passant `--base-dir` avec ce home YHcode, puis rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ],
-  "e7cbb107682f049b": [
-    "Le service en arrière-plan de YHcode utilise ce home YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Arrêtez-le avec `yhcode service uninstall` en passant `--base-dir` avec ce home YHcode, puis rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ],
-  "54846dddce44aaac": [
-    "Un autre serveur YHcode (par exemple `yhcode serve`, ou un serveur démarré via SSH) utilise ce home YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Si une app YHcode sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ],
-  "52b2e41a08e217fa": [
-    "Un autre serveur YHcode (par exemple `yhcode serve`, ou un serveur démarré via SSH) utilise ce home YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Si une app YHcode sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez YHcode. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ]
+  "4188ef53a7b02ef1": "Images"
 }

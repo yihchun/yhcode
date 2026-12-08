@@ -585,6 +585,15 @@ it("resolves what each command needs from a collaborator", () => {
   expect(
     collaboratorCommandRequirement({ type: "thread.settle", commandId, threadId } as never),
   ).toEqual({ kind: "threads", grants: [{ threadId, minimum: "write_full" }] });
+  // Groups organize the owner's sidebar, so even full access cannot regroup a thread.
+  expect(
+    collaboratorCommandRequirement({
+      type: "thread.group.set",
+      commandId,
+      threadId,
+      group: null,
+    } as never),
+  ).toEqual({ kind: "deny" });
   expect(
     collaboratorCommandRequirement({
       type: "thread.fork",

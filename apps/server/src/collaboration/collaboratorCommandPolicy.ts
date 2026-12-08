@@ -93,6 +93,8 @@ const COLLABORATOR_COMMAND_POLICY = {
   "thread.created.record": "deny",
   "thread.share.set": "deny",
   "thread.share.remove": "deny",
+  // Groups organize the owner's sidebar across their threads and machines.
+  "thread.group.set": "deny",
 } as const satisfies Record<OrchestrationV2Command["type"], CollaboratorCommandRule>;
 
 /** Server-internal commands have no rule: a collaborator may never send one. */

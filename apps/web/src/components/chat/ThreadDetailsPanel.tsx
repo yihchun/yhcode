@@ -212,7 +212,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             ((visible.gitActions && canChangeCheckout) || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories:
-            offersGit && density !== "essential" && visible.gitActions && canChangeCheckout,
+            offersGit && density !== "essential" && visible.repositories && canChangeCheckout,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (

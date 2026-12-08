@@ -58,10 +58,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.metadata)
@@ -511,8 +513,29 @@ const make = Effect.gen(function* () {
 
   // Only the origin checked may receive a pairing code or token:
   // a redirect could forward them anywhere, including plain http.
+  // Their connections look names up through the peer gate, so names the resolver does not
+  // answer cannot hold up other outbound requests.
+  const clock = yield* Clock.clockWith(Effect.succeed);
+  const peerNameResolver =
+    (yield* PeerNameLookup.Resolver) ??
+    (yield* Effect.acquireRelease(
+      Effect.all({
+        executable: HostProcess.ExecutablePath,
+        isExecutable: HostProcess.IsExecutable,
+        environment: HostProcess.Environment,
+      }).pipe(Effect.map(PeerNameLookup.makeWorkerResolver)),
+      (resolver) => Effect.sync(resolver.close),
+    ));
+  const peerNames = PeerNameLookup.make(peerNameResolver, () => clock.currentTimeMillisUnsafe());
+  const peerFetch = yield* Effect.acquireRelease(
+    Effect.sync(() => PeerNameLookup.makeFetch(peerNames.lookup)),
+    (made) => Effect.promise(() => made.close()),
+  );
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
-    Effect.provideService(response, FetchHttpClient.RequestInit, { redirect: "manual" }),
+    response.pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      Effect.provideService(FetchHttpClient.Fetch, peerFetch.fetch),
+    ),
   );
 
   const clientFor = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) =>

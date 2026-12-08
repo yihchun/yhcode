@@ -43,6 +43,12 @@ vi.mock("../state/collaborators", () => ({
 }));
 vi.mock("../components/chat/threadShareDialogState", () => ({ openThreadShareDialog: vi.fn() }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => false } }));
+vi.mock("../components/ThreadGroupDialog", () => ({
+  joinableGroups: () => [],
+  openThreadGroupDialog: vi.fn(),
+  ungrouped: vi.fn(),
+  useSetThreadGroups: () => vi.fn(),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),

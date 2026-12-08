@@ -169,3 +169,5 @@ export const PINNED_TLS_DISCONNECT_CHANNEL = "desktop:pinned-tls-disconnect";
 export const PINNED_TLS_FORGET_ENVIRONMENT_CHANNEL = "desktop:pinned-tls-forget-environment";
 export const PINNED_TLS_SYNC_REPORTED_PINS_CHANNEL = "desktop:pinned-tls-sync-reported-pins";
 export const PINNED_TLS_GET_POSTURE_CHANNEL = "desktop:pinned-tls-get-posture";
+export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
+export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";

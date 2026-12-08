@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ThreadCollaborationKind } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadCollaborationKind, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -20,6 +20,7 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | GroupMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -37,6 +38,9 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete";
+
+/** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
+export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
 
 export type DraftActionMenuId =
   | "copy"
@@ -106,6 +110,9 @@ export interface ThreadActionMenuState {
   readonly canFind?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
+  readonly grouped?: boolean;
+  /** The groups this thread can join. */
+  readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly projectFilter: {
     readonly label: string;
@@ -172,6 +179,10 @@ const LIFECYCLE_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "delete",
 ]);
 
+// Groups organize the owner's sidebar; the host refuses a collaborator's group change.
+const isGroupMenuId = (id: ThreadActionMenuId) =>
+  id === "groups" || id === "group" || id === "ungroup" || id.startsWith("group:");
+
 /** What a collaborator's level leaves of the menu; owners keep every item. */
 function withCollaborationItems(
   items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -183,7 +194,7 @@ function withCollaborationItems(
       (collaboration.canManageLifecycle || !LIFECYCLE_ACTIONS.has(item.id)) &&
       !(
         collaboration.isCollaborator &&
-        (item.id === "mark-unread" || item.id === "project-settings")
+        (item.id === "mark-unread" || item.id === "project-settings" || isGroupMenuId(item.id))
       ) &&
       (collaboration.canLaunch || item.id !== "new-thread-on-branch"),
   );
@@ -260,6 +271,52 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
+/** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
+export function buildGroupMenuItems(
+  state: {
+    readonly grouped: boolean;
+    readonly groups: ReadonlyArray<ThreadGroup>;
+    readonly disabled?: boolean;
+  },
+  resolve: MessageResolver = m,
+): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
+  const { grouped, groups } = state;
+  const lock = state.disabled ? { disabled: true } : {};
+  return [
+    groups.length === 0
+      ? {
+          id: "group",
+          label: grouped ? resolve(msg("Move to group…")) : resolve(msg("Add to group…")),
+          icon: "list-tree",
+          ...lock,
+        }
+      : {
+          id: "groups",
+          label: grouped ? resolve(msg("Move to group")) : resolve(msg("Add to group")),
+          icon: "list-tree",
+          ...lock,
+          children: [
+            ...groups.map((group) => ({
+              id: `group:${group.id}` as const,
+              label: group.name,
+              ...lock,
+            })),
+            { id: "group", label: resolve(msg("New group…")), separatorBefore: true, ...lock },
+          ],
+        },
+    ...(grouped
+      ? [
+          {
+            id: "ungroup" as const,
+            label: resolve(msg("Remove from group")),
+            icon: "ungroup",
+            ...lock,
+          },
+        ]
+      : []),
+  ];
+}
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,
@@ -318,6 +375,9 @@ export function buildThreadActionMenuItems(
                 ],
               },
         ]
+      : []),
+    ...(state.grouped !== undefined
+      ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
     {
       id: "rename",

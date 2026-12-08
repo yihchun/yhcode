@@ -370,7 +370,14 @@ export const issueDelegatedPairingCredential = Effect.fn(
         return yield* failEnvironmentScopeRequired(delegatedScope);
       }
     }
-    return yield* serverAuth.issuePairingCredential(payload);
+    const bindToSessionKey = payload.purpose !== "peer-link" && payload.bindToSessionKey === true;
+    if (bindToSessionKey && !session.proofKeyThumbprint) {
+      return yield* failEnvironmentInvalidRequest("session_key_required");
+    }
+    return yield* serverAuth.issuePairingCredential(
+      payload,
+      bindToSessionKey ? session.proofKeyThumbprint : undefined,
+    );
   },
   Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
     failEnvironmentInternal("pairing_credential_issuance_failed", error),
