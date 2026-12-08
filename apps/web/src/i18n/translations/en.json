@@ -2717,6 +2717,11 @@
   "5ec39810fe974f5c": ["T3 Connect could not reach ", ["host"], "'s tunnel"],
   "2f1e968b129b3266": ["YHcode on ", ["host"], " did not accept this device"],
   "136b56df5c3427cc": ["YHcode on ", ["host"], " did not answer"],
+  "f46c9139888c875f": [
+    "On ",
+    ["host"],
+    ", check Settings > Sharing & access or run `yhcode connect status`."
+  ],
   "0e47c8c86871a0c5": "Connect this device to the internet. YHcode reconnects on its own.",
   "f4834b8d7bf5c822": "Wait a moment. YHcode retries on its own.",
   "3c2fa5079bd5c39e": "If it keeps waiting, reload or restart YHcode on this device.",
@@ -2731,6 +2736,13 @@
     "On a device already connected to ",
     ["host"],
     ", open Settings > Sharing & access and approve this device."
+  ],
+  "79b4b4503218e394": [
+    "Or run `yhcode auth connect-device approve ",
+    ["code"],
+    "` on ",
+    ["host"],
+    "."
   ],
   "e490bd7dcdebd86d": ["Update YHcode on ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -2966,6 +2978,7 @@
   ],
   "0711643f9d3fb731": "Relay rejected an expired agent activity publish proof.",
   "57a2b2f0a8bbe64e": ["Relay rejected the agent activity publish proof (", ["reason"], ")."],
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
   "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "2bd26446508bc312": "This machine request no longer exists.",
@@ -3114,6 +3127,7 @@
   "805d4132c9755233": "Versions have not been checked. Reconnect the host and check versions.",
   "ee8f10f9673d9aa2": "Update pending. Required tools will install automatically when next used. The host needs network access; an older install is not used as a fallback.",
   "97ecf466ac79272d": "Required tools are installed automatically when needed. Checking versions does not install or start anything.",
+  "248a4d240512d167": "This environment's YHcode server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.",
   "eb6ece736b73c30b": "No DPoP signer is available to authorize the environment request.",
   "1cc3606699b32265": "Could not create the environment request authorization proof.",
   "80f2e896f90df81a": "The environment is not connected.",
@@ -3369,7 +3383,20 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
+  "fb2f32fa4eaf583b": [
+    "Could not confirm that the server resumed on yhcode@",
+    ["version"],
+    ". Reconnect to check the update outcome."
+  ],
+  "e42494c997fb1dd3": [
+    "The yhcode@",
+    ["version"],
+    " update ended before the server accepted the restart."
+  ],
   "a21dc78925a16ea3": "The desktop app resumed without installing the prepared update.",
+  "3d9ec7eae1f627b0": ["The yhcode@", ["version"], " update committed."],
+  "1a1d174f0003236c": ["The yhcode@", ["version"], " update rolled-back."],
+  "df0dd6887608d4e1": ["The yhcode@", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
   "65a0c52354e19a48": [
     "This ",
@@ -3531,6 +3558,7 @@
     ]
   ],
   "e9f7bbee69f6ff6b": [["items"], " and ", ["last"]],
+  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
   "6c9cb181dee397d3": ["Waiting · ", ["label"]],
   "d6e16bc660376879": ["Running · ", ["label"]],
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
@@ -5654,6 +5682,11 @@
   "96b21f8050dde3fb": "This link names a pull request YHcode cannot read.",
   "7e2a2a42f64ae9aa": "This link has no prompt.",
   "39e1cf4ffe46b437": "This link names a repository YHcode cannot read.",
+  "761b897b203780fe": [
+    "After you stop, ",
+    ["environment"],
+    " sends the recording to OpenRouter. OpenRouter chooses who runs your model. YHcode requests zero data retention; your OpenRouter account may allow safety retention."
+  ],
   "3dddfb8a85fbfab9": [
     "After you stop, ",
     ["environment"],
@@ -7233,6 +7266,22 @@
   "bc8ab792af1d656f": "Run on your computer:",
   "0ba14e4e920cfa00": "Or download the desktop app",
   "0e79b7a6508a6286": "Then",
+  "4d210ff4dbed6346": [
+    "Skip the install if you already have ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode"
+    },
+    ". If",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "yhcode"
+    },
+    " is not found after installing, add the folder the installer names to your PATH."
+  ],
   "ba27e7c4e7a7e907": "Unable to open keybindings file",
   "36c667ef3056f8c7": "Unknown error opening file.",
   "72a2da9567734e5e": [
@@ -7665,6 +7714,7 @@
   "ec8df24926ead85a": [["serverLabel"], " update failed"],
   "29a18fcd5f9d57b0": [["serverLabel"], " updated"],
   "4b827101f8a6eebf": ["Desktop app relaunched on ", ["version"], "."],
+  "b7edf7efb4d6c4e4": ["Reconnected on yhcode@", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API is unavailable while copying update command.",
   "a44c52a5872e5f6a": "Failed to copy update command to the clipboard.",
   "a97cd5e6e7af05b1": [
@@ -7674,6 +7724,13 @@
   ],
   "4b615738deb70c94": "Update all",
   "fcd997c4fbc229c5": "Update command copied",
+  "f408a8dc553e1ec4": [
+    "Run `",
+    ["command"],
+    "` on ",
+    ["serverLabel"],
+    ", then restart the server the way it prints. If yhcode is missing there, install it from GitHub Releases first."
+  ],
   "bb3c0629dd10fa7b": "Could not copy update command",
   "437ec6e36791bd16": [
     "Update the YHcode desktop app that runs the ",
@@ -9144,6 +9201,16 @@
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
   "e9f4b93c4ec30453": "Sign-in code",
+  "e60552d711e6fc7f": [
+    "Get one from Use YHcode in another app (MCP), Settings → Sharing & access, or",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "yhcode auth pairing create"
+    },
+    " on this machine."
+  ],
   "49e3cf16b3ac3e5f": "Access",
   "9699d255b374e215": "What it may do",
   "86f5769278f5fa4d": "Beyond read only, it can start, message and stop threads, and none of them can run with more than the mode you pick.",
@@ -9237,6 +9304,7 @@
   "9e1e62e0dcb6c4a6": "Cite selection in composer",
   "3f14c9a413fb5094": "Shorten selection",
   "66181bbbc33b88fc": "Cite",
+  "b6b373dd217d8ca9": "Ask in side chat",
   "a64fc1719e73c34e": "Read from here",
   "b4e94c16db1d9373": "subagent",
   "a296bc3c238859b9": "command",
@@ -9648,6 +9716,7 @@
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
   "03c1eb603c112f47": "Don't send",
   "653405e4ed498d9f": "Send",
+  "f983c86e40757526": ["Line ", ["lineStart"]],
   "a2d36524ccd2b5fb": ["Lines ", ["lineStart"], "–", ["lineEnd"]],
   "f63fb71a692af97e": "File contents",
   "a74ff7b09cc64019": [
@@ -9882,6 +9951,7 @@
   ],
   "247271111f0b1553": ["Sign in to ", ["server"]],
   "03266c0790a8be16": ["Signed in to ", ["server"]],
+  "7c0778836627688b": [["server"], " needs a sign-in in YHcode"],
   "40444c5493b45927": "The agent needs this sign-in to use the server. You'll finish it in your browser.",
   "8aecbd38f1facf71": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
   "2281dc87b05d4a4c": "Starting the sign-in…",
@@ -10219,7 +10289,6 @@
   "f89100d54ae622a7": "cancelled",
   "80c1884a08d542b2": "interrupted",
   "a004925201ea5f96": ["Terminal excerpt, ", ["label"]],
-  "f983c86e40757526": ["Line ", ["lineStart"]],
   "5ab46cb99970414f": "Captured terminal output",
   "557a3ede45db441c": ["Terminal excerpt, ", ["label"], ", expired"],
   "ebd68575d384a0ee": [
@@ -11680,6 +11749,7 @@
   "c246e33dafd359cc": "Add",
   "6e9c8c936d00accd": "Authorization request",
   "574d77de110f6229": "This connect link is incomplete",
+  "5f6c4fff081bfa28": "The link is missing its authorization request. Re-run `yhcode connect` in your terminal and open the freshly printed URL.",
   "07f8d431b51259fc": "Browser authorization",
   "4875506ed308b0d1": "Connecting your terminal",
   "1bde34f41322fad2": "Redirecting to authorize T3 Connect for your CLI…",
@@ -12425,6 +12495,7 @@
   "21737fd15a710fa9": "Open file",
   "25a3381da355603a": "Search files…",
   "12e0b17270235916": "Open a project to search its files.",
+  "00599d4c3d46849e": "Find in file",
   "6717e2e8af697d48": "Image decoding cancelled.",
   "3923e90b159dc12f": "This image took too long to decode.",
   "2f6d3ddf55da6c24": "Could not load the image decoder.",
@@ -13072,12 +13143,12 @@
   "df94c015517e1027": "Set up an agent",
   "1f8486f9b5a75976": "Could not save usage access",
   "76b95046237ec3d3": ["Could not check projects. ", ["error"]],
-  "86035892a3da1db2": [
+  "9af3044441db5f02": [
     [
       "count",
       "plural",
       {
-        "one": ["Import ", ["count"], " project and their threads"],
+        "one": ["Import ", ["count"], " project and its threads"],
         "other": ["Import ", ["count"], " projects and their threads"]
       }
     ]
@@ -13426,6 +13497,7 @@
   "60abb7032bfcfda5": "Open in desktop app",
   "74da45ffb53c3ab1": "This prompt had hidden characters, it may be malicious",
   "2053d7c11214c657": "Continue here",
+  "64c62a2ae6e3e59a": "Get YHcode",
   "d2e48075c05360e5": "Remember my choice",
   "f3498c9e655a4498": [
     "The link asked for ",
@@ -15612,6 +15684,11 @@
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "92d06a062c5b5236": "Add Environment",
   "57523972fdd8efe5": "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
+  "0ac86bdb2f9af95f": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in its Settings → Sharing & access or with `yhcode auth pairing create`, and enter it here."
+  ],
   "b8202934a70c3f04": "Pair another environment to this client.",
   "6376c778fad07067": "Enter a backend host and pairing code.",
   "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
@@ -16289,6 +16366,7 @@
   "90f46dbf8782cfde": "Connect",
   "2c2103f711ffceb5": "Try sign-in in your browser",
   "f2400365e53495c3": "Other ways to connect",
+  "b0e65072e9f4fa17": "Use the YHcode desktop app for automatic return",
   "ee07cdc25d1562d0": "Update Codex",
   "c4e68ca143d1cb28": "Change account",
   "d356add77d113720": "Disconnect",
@@ -16724,6 +16802,7 @@
   "e2ac02a6e1c73828": ["Failed to send ", ["signal"], "."],
   "ce6972cd8f367f64": ["Could not send ", ["signal"]],
   "ffdd21efa04271ce": "Process already exited",
+  "fc76a58643a01776": "The process is not a child of the YHcode server. It might already have exited.",
   "ed33043f6024489c": "Connect an environment to see diagnostics.",
   "09dcfad3da6317c4": "Checking diagnostics access…",
   "3eb589386105b027": "Live Processes",
@@ -16738,6 +16817,7 @@
   "d489f6ab9a0ef0cd": "Resource History",
   "2f19f17367b3ab23": "Refresh resource history",
   "cb4cf9fd738f6d4d": "CPU Time",
+  "fea2d30f340c15b0": "Approximate active CPU time for the YHcode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
   "683c45c1912cd9de": "Samples",
   "c3b9d0afcb711282": "In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.",
   "6fc1033f8bf7f4ed": "Interval",
@@ -17441,6 +17521,7 @@
   "67b629d0f2dcabdb": "When I ask",
   "7649181bd2173f19": "Automatic",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
+  "c22bd65bb789c0bb": "When you ask, agents show you a short report about YHcode and send it to the T3 team if you approve.",
   "755fdd4f9dcdfa9f": "Agents also report YHcode problems they hit on their own, such as a YHcode tool that failed.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
@@ -17451,6 +17532,7 @@
   "8d64869059ad6f90": "Guest links",
   "1c1929d5704758d3": "Linked environments",
   "82a4527547df986a": "Collaborator sharing",
+  "12ed34f77da28aca": "Run multi-step workflows from files in the workflows folder of this server's YHcode home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
@@ -17458,8 +17540,10 @@
   "bb45f1f3e73b1a88": "Mixed",
   "1fdf38562bbcf86e": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
+  "53555f5434d268d9": "Agents reach HTTP MCP servers through YHcode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "889c35cc22f62748": "MCP gateway",
   "a9a30551ce8c448f": "Simlock device hosts",
+  "003398b1408f56eb": "On a Mac, clone new worktrees from a checkout cached in the YHcode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Fast worktree checkout",
   "c883c4e2a030429c": "The selected machines use different agent feedback modes.",
   "81db114dcfa23e26": "Agent feedback",
@@ -17611,6 +17695,7 @@
     ["target"],
     " at full access, so it gets the pairing code. No code to paste."
   ],
+  "0bd56dc5c1f91430": "From Sharing & access there, or yhcode pair",
   "6cb06b0b48367329": ["Also link ", ["target"], " back to ", ["source"]],
   "0af6c0790a164197": ["Agents on ", ["target"], " can then work on ", ["source"], " too."],
   "390b19792f7b1601": [
@@ -17655,9 +17740,12 @@
   "d4a54e392cc7b9aa": ["Added ", ["server"]],
   "f59c4eab59b5c8dd": "Add an MCP server",
   "d3262164682ff1f5": ["Edit ", ["server"]],
+  "a3401194bbea65f7": ["Add ", ["server"], " to YHcode"],
+  "6f559c6419b31a06": "How YHcode reaches it",
   "b9c4c7d3dfe7987e": "Client registration",
   "e97d4e7821636f8b": "Saved. Type to replace it.",
   "29dd981bf838aad1": "Only if the client has one",
+  "a9e8511f4b0e5462": ["YHcode doesn't keep these settings: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Header name",
   "1894118c5ac15892": "Variable name",
   "3bcdb4aa83c99ebf": "Value",
@@ -17665,6 +17753,7 @@
   "9d81377ebcc1ad8c": ["Value of ", ["name"]],
   "305dbd9eab931373": "Remove header",
   "a8f1086a51ee475d": "Remove variable",
+  "c47e4946e61dd33f": "Every agent gets it from YHcode. The agent's own config stays as it is.",
   "c6441dec648218e1": "Every agent in this environment gets it.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Arguments, one per line",
@@ -17684,11 +17773,14 @@
   "8bc4b2121710b2ea": "Client registration",
   "5f35cdb6701a255d": "Automatic",
   "503855211a14e0ae": "Manual",
+  "07d2846b111c6e3a": "Use a client you registered with the server, for servers such as Google's that don't let YHcode register one.",
+  "b3247f712285ba86": "YHcode registers a client itself when the server signs in with OAuth and allows it.",
   "43c1f0f9ff920a00": "Client ID",
   "c684ff9c409fc8c0": "Client secret",
   "2645be659a9140fb": "Issuer, if not the server's own",
   "7cdd2d273988c65d": "Token endpoint, if not on the issuer's address",
   "27b44316eab62b46": "Add server",
+  "2baf211d6344d27e": "YHcode already has a server with this name.",
   "d5ae1220fef464ca": "Use lowercase letters, digits, - and _, starting with a letter.",
   "b8f689eb90bde889": "Enter the command that starts the server.",
   "5997d8db800cf069": "Enter the server's URL.",
@@ -18517,6 +18609,7 @@
   "400a0f9306c4cf67": "Renderer",
   "c087e1da0dc9378b": "Electron utility",
   "3cbac41eddac50a5": "Monitor",
+  "a0ce21661f7cf0ad": "YHcode process",
   "addc78bb457301d6": "Storage bytes",
   "dbcb24b060cb8669": "Logical bytes",
   "002cdca641ce0cb6": "All I/O bytes",
@@ -18652,6 +18745,7 @@
   "cd6fd6913adfa373": "Count",
   "4d05417a58dd4fc2": "No instrumented application I/O has been recorded yet.",
   "ca04162de1fbce83": "Refresh telemetry snapshot",
+  "50270a3790dedc3c": "YHcode system footprint",
   "68adbf70a881158a": "Live native counters for the server, providers, terminals, desktop processes, and the monitor itself.",
   "d8aa38c63052c605": "Retry monitor",
   "1486685f8451aff4": "Host state",
@@ -18668,6 +18762,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logical bytes by operation",
+  "64f44765b1143763": "Native counters identify which process is reading or writing. These application-level counters identify known YHcode operations so process spikes can be correlated with specific persistence and logging paths.",
   "e3349eb2353ee27c": "Approval for new devices is off, so a revoked device signed in to your T3 Connect account can connect again on its own.",
   "080160002915c666": "Require approval for new devices",
   "73dd0f86f5363431": "The device has to be approved here before it can connect again.",
@@ -18735,6 +18830,8 @@
   "ab9e1df2e5b6ad0b": "T3 Connect is on, but other devices cannot reach this environment.",
   "62af7bbbac72b205": "T3 Connect is on. Reachability has not been checked yet.",
   "fecead165d17a845": "T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.",
+  "970d6d3d958a85e5": "This environment was removed from T3 Connect. Run `yhcode connect link` on the host to link it again.",
+  "4cfec4a0ec783883": "Run `yhcode connect link` on the host, then restart YHcode there.",
   "6e2e0ba1e1976ebf": "Sign in to send activity to mobile notifications and Live Activities.",
   "ca17332d83eb1bd3": "Send activity to mobile notifications and Live Activities without T3 Connect.",
   "d7034d415686736e": "Publish agent activity to mobile clients",
@@ -18765,11 +18862,6 @@
   "0f484a0f0e6fd385": ["Loading scheduled tasks on ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Could not load scheduled tasks: ", ["environments"]],
   "8e9ec7138b378b59": ["No tasks on ", ["environments"]],
-  "ee29435a561b86a5": "Not scheduled",
-  "91c0fe1419e4a850": "in under a minute",
-  "7137f6f0bd5b92f5": ["in ", ["minutes"], "m"],
-  "6a7f69bef2f46ade": ["in ", ["hours"], "h"],
-  "1f2255cd761b5a11": ["in ", ["days"], "d"],
   "c234d189cb320d47": "Never run",
   "fc52382a95ac165d": "Running",
   "5ff891d376a6312e": "Succeeded",
@@ -18795,6 +18887,7 @@
   "916cac37cfe13e64": "This cannot be undone.",
   "b0526919863fa87e": "Could not update scheduled task",
   "1c4e8f979f5fe1f0": "Listening",
+  "ee29435a561b86a5": "Not scheduled",
   "9eef6c4b1c023fee": ["Enable ", ["title"]],
   "8e922e5211799412": ["Actions for ", ["title"]],
   "8b56e0605e19e3dc": "Scheduled run",
@@ -20193,6 +20286,7 @@
   "4d6851557ad60082": "Uncommitted changes",
   "768b9a26068535b1": "Edited tracked files",
   "80efb3b748eec039": [["counts"], " on every machine"],
+  "fb9a22775554edbd": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the YHcode home folder.",
   "d8db23c37e3b4683": "Reset worktree location to default",
   "06488e13efb35ebc": "Worktree location",
   "95e2dbc011342486": ["Decrease ", ["label"]],
@@ -20656,6 +20750,7 @@
   "2d5c2ae988aab0e2": "That theme file is invalid.",
   "e0dba26c06830eb7": "Choose files",
   "7a0519cb192a9918": "Reading…",
+  "8e7a936172ab36e7": "Drop YHcode or VS Code .json files",
   "d9b33fc9ec6e71e5": "Add a theme",
   "bd980445dcea2bc1": "or import a file",
   "00980f2deaad3a4c": "Theme JSON",
@@ -20802,7 +20897,6 @@
   "ac0e43322ffe0fa7": "Show servers from",
   "c3a126ca36f5e69b": "Already in YHcode.",
   "178054ab70763475": "Uses SSE, which YHcode doesn't support.",
-  "a3401194bbea65f7": ["Add ", ["server"], " to YHcode"],
   "62f675cebd956a18": "Turned off",
   "91a0b14a2b07d89d": "Turned off in settings. YHcode still holds its sign-in.",
   "0462bb0803bc46c8": "Local",
@@ -21126,6 +21220,10 @@
   "422484200eafc3e7": "Too old",
   "f7dd19c838cedc00": "Opened window",
   "501f7cad16bb6365": "Ran",
+  "91c0fe1419e4a850": "in under a minute",
+  "7137f6f0bd5b92f5": ["in ", ["minutes"], "m"],
+  "6a7f69bef2f46ade": ["in ", ["hours"], "h"],
+  "1f2255cd761b5a11": ["in ", ["days"], "d"],
   "78f1a93496fc08c7": "This setting is environment-wide and cannot be overridden by a project.",
   "2cd5344147152fed": "Connect the selected checkouts, or update their environments, to save a project override.",
   "7adfab5b775b2fbe": ["Connect ", ["environment"], " to save this setting."],
@@ -22943,99 +23041,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "f46c9139888c875f": [
-    "On ",
-    ["host"],
-    ", check Settings > Sharing & access or run `yhcode connect status`."
-  ],
-  "79b4b4503218e394": [
-    "Or run `yhcode auth connect-device approve ",
-    ["code"],
-    "` on ",
-    ["host"],
-    "."
-  ],
-  "248a4d240512d167": "This environment's YHcode server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.",
-  "fb2f32fa4eaf583b": [
-    "Could not confirm that the server resumed on yhcode@",
-    ["version"],
-    ". Reconnect to check the update outcome."
-  ],
-  "e42494c997fb1dd3": [
-    "The yhcode@",
-    ["version"],
-    " update ended before the server accepted the restart."
-  ],
-  "3d9ec7eae1f627b0": ["The yhcode@", ["version"], " update committed."],
-  "1a1d174f0003236c": ["The yhcode@", ["version"], " update rolled-back."],
-  "df0dd6887608d4e1": ["The yhcode@", ["version"], " update failed."],
-  "761b897b203780fe": [
-    "After you stop, ",
-    ["environment"],
-    " sends the recording to OpenRouter. OpenRouter chooses who runs your model. YHcode requests zero data retention; your OpenRouter account may allow safety retention."
-  ],
-  "4d210ff4dbed6346": [
-    "Skip the install if you already have ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "yhcode"
-    },
-    ". If",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "yhcode"
-    },
-    " is not found after installing, add the folder the installer names to your PATH."
-  ],
-  "b7edf7efb4d6c4e4": ["Reconnected on yhcode@", ["version"], "."],
-  "f408a8dc553e1ec4": [
-    "Run `",
-    ["command"],
-    "` on ",
-    ["serverLabel"],
-    ", then restart the server the way it prints. If yhcode is missing there, install it from GitHub Releases first."
-  ],
-  "e60552d711e6fc7f": [
-    "Get one from Use YHcode in another app (MCP), Settings → Sharing & access, or",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "yhcode auth pairing create"
-    },
-    " on this machine."
-  ],
-  "7c0778836627688b": [["server"], " needs a sign-in in YHcode"],
-  "5f6c4fff081bfa28": "The link is missing its authorization request. Re-run `yhcode connect` in your terminal and open the freshly printed URL.",
-  "64c62a2ae6e3e59a": "Get YHcode",
-  "0ac86bdb2f9af95f": [
-    "Create a pairing code on ",
-    ["environment"],
-    ", in its Settings → Sharing & access or with `yhcode auth pairing create`, and enter it here."
-  ],
-  "b0e65072e9f4fa17": "Use the YHcode desktop app for automatic return",
-  "fc76a58643a01776": "The process is not a child of the YHcode server. It might already have exited.",
-  "fea2d30f340c15b0": "Approximate active CPU time for the YHcode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
-  "c22bd65bb789c0bb": "When you ask, agents show you a short report about YHcode and send it to the T3 team if you approve.",
-  "12ed34f77da28aca": "Run multi-step workflows from files in the workflows folder of this server's YHcode home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
-  "53555f5434d268d9": "Agents reach HTTP MCP servers through YHcode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
-  "003398b1408f56eb": "On a Mac, clone new worktrees from a checkout cached in the YHcode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
-  "0bd56dc5c1f91430": "From Sharing & access there, or yhcode pair",
-  "6f559c6419b31a06": "How YHcode reaches it",
-  "a9e8511f4b0e5462": ["YHcode doesn't keep these settings: ", ["settings"], "."],
-  "c47e4946e61dd33f": "Every agent gets it from YHcode. The agent's own config stays as it is.",
-  "07d2846b111c6e3a": "Use a client you registered with the server, for servers such as Google's that don't let YHcode register one.",
-  "b3247f712285ba86": "YHcode registers a client itself when the server signs in with OAuth and allows it.",
-  "2baf211d6344d27e": "YHcode already has a server with this name.",
-  "a0ce21661f7cf0ad": "YHcode process",
-  "50270a3790dedc3c": "YHcode system footprint",
-  "64f44765b1143763": "Native counters identify which process is reading or writing. These application-level counters identify known YHcode operations so process spikes can be correlated with specific persistence and logging paths.",
-  "970d6d3d958a85e5": "This environment was removed from T3 Connect. Run `yhcode connect link` on the host to link it again.",
-  "4cfec4a0ec783883": "Run `yhcode connect link` on the host, then restart YHcode there.",
-  "fb9a22775554edbd": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the YHcode home folder.",
-  "8e7a936172ab36e7": "Drop YHcode or VS Code .json files"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

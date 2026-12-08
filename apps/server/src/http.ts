@@ -681,6 +681,7 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
       EnvironmentInternalError: HttpServerRespondable.toResponse,
       EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
     }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
     Effect.withTracerEnabled(false),
   ),
 );

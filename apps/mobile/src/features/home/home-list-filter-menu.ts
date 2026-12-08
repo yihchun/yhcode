@@ -46,10 +46,21 @@ export function buildHomeListFilterMenuItems(
     readonly onProjectChange: (projectKey: string | null) => void;
     /** The owner's Show/Hide Borrowed control, absent until sharing is on and something is borrowed. */
     readonly borrowed?: HomeListBorrowedFilter | null;
+    readonly onSelectThreads?: () => void;
   },
   resolve: MessageResolver = m,
 ): AppBarMenuItem[] {
   const items: AppBarMenuItem[] = [
+    ...(props.onSelectThreads
+      ? [
+          {
+            id: "select-threads",
+            title: resolve(msg("Select threads")),
+            icon: "checkmark.circle",
+            onPress: props.onSelectThreads,
+          },
+        ]
+      : []),
     {
       id: "environment",
       title: resolve(msg({ context: "filter menu heading" })`Environment`),

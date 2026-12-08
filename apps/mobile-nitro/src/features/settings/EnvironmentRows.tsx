@@ -381,13 +381,14 @@ export function ConnectionEnvironmentRow(props: {
               fontWeight="bold"
               color={theme.foreground}
               numberOfLines={1}
+              iosRenderer="core-text"
               layout={{ flexShrink: 1 }}
             >
               {label}
             </Text>
           </View>
           {urlMode === "editable" && displayUrl.trim() !== "" ? (
-            <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
+            <Text fontSize={12} color={theme.secondary} numberOfLines={1} iosRenderer="core-text">
               {displayUrl}
             </Text>
           ) : null}
@@ -564,6 +565,7 @@ function CloudRowShell(props: {
             fontWeight="bold"
             color={theme.foreground}
             numberOfLines={1}
+            iosRenderer="core-text"
             layout={{ flexShrink: 1 }}
           >
             {props.label}
