@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
+import { threadLifecycleAllowed } from "../collaboration.ts";
 import { threadRuntimeCanArchive } from "./models.ts";
 import type { EnvironmentThreadShell } from "./shell.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
@@ -168,8 +169,9 @@ export function resolveBulkThreadActions(input: {
   for (const thread of input.threads) {
     const envId = thread.environmentId;
     const key = threadSelectionKey(thread);
-    const canOperate = input.canOperateEnvironment(envId);
-    const canTriage = canOperate || input.isTriageAllowed(envId);
+    const lifecycleAllowed = threadLifecycleAllowed(thread);
+    const canOperate = lifecycleAllowed && input.canOperateEnvironment(envId);
+    const canTriage = lifecycleAllowed && (canOperate || input.isTriageAllowed(envId));
     const settlementSupported = input.settlementEnvironmentIds.has(envId);
     const snoozeSupported = input.snoozeEnvironmentIds.has(envId);
     const pinningSupported = input.pinningEnvironmentIds.has(envId);
