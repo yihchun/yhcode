@@ -240,20 +240,26 @@ function routeStateLabel(state: FleetRouteState, gt: GT): string {
   }
 }
 
+const EMPTY_CONNECT_MACHINES: ReturnType<typeof useRetainedRelayEnvironments> = new Map();
+
 /** Asks T3 Connect for the account's machines once, as the list's own rows do on mount. */
 function useConnectMachines() {
   const gt = useGT();
   const m = useMessages();
+  const cloudEnabled = hasCloudPublicConfig();
   const discovery = useRelayEnvironmentDiscovery();
   const refresh = useAtomCommand(relayEnvironmentDiscovery.refresh, { reportFailure: false });
   const discoverIfUnasked = useEffectEvent(() => {
-    if (hasCloudPublicConfig() && !discovery.listed && !discovery.refreshing) void refresh();
+    if (cloudEnabled && !discovery.listed && !discovery.refreshing) void refresh();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one T3 Connect listing when the map mounts, the request the list makes on mount
   useEffect(() => {
     discoverIfUnasked();
   }, []);
   const machines = useRetainedRelayEnvironments();
+  if (!cloudEnabled) {
+    return { machines: EMPTY_CONNECT_MACHINES, problem: null };
+  }
   // A failed listing is not an account with no machines: say so, with a way to ask again.
   const message = discovery.refreshing
     ? null

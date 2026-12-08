@@ -384,7 +384,13 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
             offline: true,
           }))
         : Ref.get(hasRefreshed).pipe(
-            Effect.flatMap((shouldRefresh) => (shouldRefresh ? refresh : Effect.void)),
+            Effect.flatMap((shouldRefresh) =>
+              shouldRefresh
+                ? refresh
+                : SubscriptionRef.update(state, (current) =>
+                    current.offline ? { ...current, offline: false } : current,
+                  ),
+            ),
           ),
     ),
     Effect.forkScoped,
