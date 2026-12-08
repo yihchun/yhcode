@@ -16,6 +16,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStreamItem,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -1027,6 +1028,37 @@ it.effect("passes the owner's private shells through untouched", () =>
       { id: ThreadId.make("thread:read") } as OrchestrationV2ThreadShell,
     ]);
     expect(sharedShell?.participants?.map((badge) => badge.name)).toEqual(["Bob"]);
+  }).pipe(Effect.provide(layerAccess())),
+);
+
+it.effect("keeps the owner's thread groups from collaborators in shells and thread streams", () =>
+  Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    // Named after a parent thread that is not shared.
+    const group = { id: "group-1", name: "Private parent" };
+    const shell = { id: ThreadId.make("thread:read"), group } as OrchestrationV2ThreadShell;
+    const [owners] = yield* access.decorateShells({ kind: "owner" }, [shell]);
+    expect(owners?.group).toEqual(group);
+    const [bobs] = yield* access.decorateShells(
+      { kind: "collaborator", collaboratorId: bob, via: "client" },
+      [shell],
+    );
+    expect(bobs?.group).toBeNull();
+
+    const thread = { id: ThreadId.make("thread:read"), group } as OrchestrationV2AppThread;
+    expect(ThreadAccessService.projectionForCollaborator({ thread }).thread.group).toBeNull();
+    const forBob = (item: unknown) =>
+      ThreadAccessService.threadStreamItemForCollaborator(item as OrchestrationV2ThreadStreamItem);
+    expect(forBob({ kind: "snapshot", snapshotSequence: 1, projection: { thread } })).toMatchObject(
+      { projection: { thread: { group: null } } },
+    );
+    expect(
+      forBob({
+        kind: "event",
+        sequence: 2,
+        event: { type: "thread.metadata-updated", payload: thread },
+      }),
+    ).toMatchObject({ event: { payload: { group: null } } });
   }).pipe(Effect.provide(layerAccess())),
 );
 

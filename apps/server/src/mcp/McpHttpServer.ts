@@ -47,6 +47,8 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { restrictedMcpActor } from "./McpCollaboratorAccess.ts";
 import {
   type AgentThread,
   agentToolProperties,
@@ -355,6 +357,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const collaborators = yield* Effect.serviceOption(CollaboratorService);
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -428,8 +431,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const flags = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows } = flags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
+    // Groups are the owner's and are named after their threads, so restricted callers see none.
+    const threadGroups =
+      flags.threadGroups &&
+      (Option.isSome(collaborators)
+        ? Option.isNone(yield* restrictedMcpActor(limited, collaborators.value))
+        : limited.client?.collaboratorId === undefined);
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
     // abandoned wait must not interrupt the lookup, or every retry starts it over.

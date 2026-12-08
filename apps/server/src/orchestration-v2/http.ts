@@ -7,6 +7,7 @@ import {
   type CollaboratorId,
   OrchestrationV2ThreadBoundedSnapshot,
   type OrchestrationProjectShell,
+  type OrchestrationV2ThreadProjection,
   type ThreadId,
 } from "@t3tools/contracts";
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
@@ -41,7 +42,10 @@ import {
   withCollaborationServices,
 } from "../collaboration/collaboratorHttp.ts";
 import { affectsCollaborator, CollaboratorService } from "../collaboration/CollaboratorService.ts";
-import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import {
+  projectionForCollaborator,
+  ThreadAccessService,
+} from "../collaboration/ThreadAccessService.ts";
 import { makeCollaboratorShellView, makeOwnerShellView } from "../collaboration/ShellView.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
@@ -240,6 +244,18 @@ export const layer = HttpApiBuilder.group(
       if (!readable) return yield* failEnvironmentNotFound("thread_not_found");
     });
 
+    /** A collaborator's snapshot leaves out the owner's thread group. */
+    const forViewer = <Snapshot extends { readonly projection: OrchestrationV2ThreadProjection }>(
+      snapshot: Snapshot,
+    ) =>
+      EnvironmentAuthenticatedPrincipal.pipe(
+        Effect.map((principal): Snapshot =>
+          principal.collaboratorId === undefined
+            ? snapshot
+            : { ...snapshot, projection: projectionForCollaborator(snapshot.projection) },
+        ),
+      );
+
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
       threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
       failureReason:
@@ -252,6 +268,7 @@ export const layer = HttpApiBuilder.group(
           ...snapshot,
           projection: projectThreadProjectionForWire(snapshot.projection),
         })),
+        Effect.flatMap(forViewer),
         Effect.catch(
           Effect.fnUntraced(function* (error) {
             if (isThreadNotFound(error)) {
@@ -292,6 +309,7 @@ export const layer = HttpApiBuilder.group(
               ...snapshot,
               projection: projectThreadProjectionForWire(snapshot.projection),
             })),
+            Effect.flatMap(forViewer),
             Effect.catch(
               Effect.fnUntraced(function* (error) {
                 if (isThreadNotFound(error)) {

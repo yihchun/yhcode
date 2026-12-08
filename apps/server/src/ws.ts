@@ -2318,6 +2318,14 @@ export const layerWsRpc = (
               ),
             ),
       );
+      const projectionForViewer = <
+        Projection extends { readonly thread: OrchestrationV2ThreadProjection["thread"] },
+      >(
+        projection: Projection,
+      ) =>
+        viewerCollaboratorId === undefined
+          ? projection
+          : ThreadAccessService.projectionForCollaborator(projection);
       const decorateForViewer = <Shell extends OrchestrationV2ThreadShell>(
         shells: ReadonlyArray<Shell>,
       ) =>
@@ -3017,7 +3025,9 @@ export const layerWsRpc = (
                 ),
                 Effect.map((result) => ({
                   ...result,
-                  projection: projectThreadProjectionForWire(result.projection),
+                  projection: projectionForViewer(
+                    projectThreadProjectionForWire(result.projection),
+                  ),
                 })),
                 Effect.catchTags({
                   LaunchedThreadNotVisibleError: (cause) =>
@@ -3777,6 +3787,7 @@ export const layerWsRpc = (
                 ),
               ),
             ),
+            Effect.map(projectionForViewer),
           );
         },
         [ORCHESTRATION_V2_WS_METHODS.launchThread]: (received) =>
@@ -3821,6 +3832,11 @@ export const layerWsRpc = (
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(threadViewers.view(input.threadId)),
               Effect.andThen(subscribeOrchestrationV2Thread(input)),
+              Effect.map((stream) =>
+                viewerCollaboratorId === undefined
+                  ? stream
+                  : Stream.map(stream, ThreadAccessService.threadStreamItemForCollaborator),
+              ),
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>

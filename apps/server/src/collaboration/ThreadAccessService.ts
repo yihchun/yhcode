@@ -13,6 +13,7 @@ import {
   type OrchestrationMessageContext,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStreamItem,
   type ProjectId,
   type RunId,
   type RuntimeMode,
@@ -153,6 +154,32 @@ const commandThreadIds = (command: OrchestrationV2ServerCommand): ReadonlyArray<
     const value: unknown = (command as Record<string, unknown>)[field];
     return typeof value === "string" ? [value as ThreadId] : [];
   });
+
+/**
+ * A projection as a collaborator sees it. Groups are the owner's and are named after their
+ * threads, which may not be shared.
+ */
+export const projectionForCollaborator = <
+  Projection extends { readonly thread: OrchestrationV2AppThread },
+>(
+  projection: Projection,
+): Projection =>
+  projection.thread.group == null
+    ? projection
+    : { ...projection, thread: { ...projection.thread, group: null } };
+
+/** A thread stream item as a collaborator sees it: no thread record in it carries a group. */
+export const threadStreamItemForCollaborator = (
+  item: OrchestrationV2ThreadStreamItem,
+): OrchestrationV2ThreadStreamItem => {
+  if (item.kind === "snapshot") {
+    return { ...item, projection: projectionForCollaborator(item.projection) };
+  }
+  if (item.kind !== "event") return item;
+  const payload: object = item.event.payload;
+  if (!("group" in payload) || payload.group == null) return item;
+  return { ...item, event: { ...item.event, payload: { ...payload, group: null } } } as typeof item;
+};
 
 /** The viewer-specific collaboration fields of a thread shell; all absent on private threads. */
 export type ThreadShellCollaborationFields = Pick<
@@ -761,7 +788,12 @@ const make = Effect.gen(function* () {
               Effect.flatMap((thread) =>
                 decorateShell(actor, { id: shell.id, collaboration: thread?.collaboration }),
               ),
-              Effect.map((fields): Shell => ({ ...shell, ...fields })),
+              // Groups are the owner's and are named after their threads, shared or not.
+              Effect.map((fields): Shell =>
+                actor.kind === "collaborator"
+                  ? { ...shell, ...fields, group: null }
+                  : { ...shell, ...fields },
+              ),
             ),
       { concurrency: 4 },
     );

@@ -6,6 +6,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CollaboratorId,
   DeviceId,
   EnvironmentId,
   OrchestratorMcpEnvironmentTarget,
@@ -24,6 +25,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -53,6 +55,7 @@ import * as GitManager from "../git/GitManager.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
+import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -1562,6 +1565,131 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       for (const token of ["agentToken", "cliToken"]) {
         expect(yield* listed(token)).toEqual(["t3_feedback"]);
       }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("keeps thread groups from a collaborator's link and a fenced thread's agent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const agentScope = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
+        environmentId,
+        requestNamespace: token,
+        thread: {
+          threadId: ThreadId.make(`thread-${token}`),
+          providerSessionId: token,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      });
+      const clientScope = (
+        token: string,
+        collaboratorId?: CollaboratorId,
+      ): McpInvocationContext.McpInvocationScope => ({
+        environmentId,
+        requestNamespace: token,
+        thread: undefined,
+        client: {
+          sessionId: token,
+          label: token,
+          access: "full-access",
+          ...(collaboratorId === undefined ? {} : { collaboratorId }),
+        },
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      });
+      const agents = new Map([
+        ["agentToken", agentScope("agentToken")],
+        ["fencedToken", agentScope("fencedToken")],
+      ]);
+      const clients = new Map([
+        ["ownerToken", clientScope("ownerToken")],
+        ["collaboratorToken", clientScope("collaboratorToken", CollaboratorId.make("collab:bob"))],
+      ]);
+      const seen: Array<boolean | undefined> = [];
+      const ProbeToolkit = Toolkit.make(
+        Tool.make("probe", {
+          description: "Reports the caller.",
+          success: Schema.Struct({ ok: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+          dependencies: [McpInvocationContext.McpInvocationContext],
+        }),
+      );
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          ProbeToolkit,
+          McpToolAccess.toLayer(ProbeToolkit, {
+            probe: McpToolAccess.reads(() =>
+              McpInvocationContext.McpInvocationContext.pipe(
+                Effect.tap((scope) => Effect.sync(() => seen.push(scope.threadGroups))),
+                Effect.as({ ok: true }),
+              ),
+            ),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(ServerSettings.layerTest({ threadGroupsEnabled: true })),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (token) => Effect.succeed(agents.get(token)),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(McpHttpServer.McpClientAuthenticator)({
+            authenticate: (request) =>
+              Effect.succeed(
+                clients.get(request.headers.authorization?.replace("Bearer ", "") ?? ""),
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(CollaboratorService)({
+            mcpFence: (threadId) =>
+              Effect.succeed(
+                threadId === "thread-fencedToken"
+                  ? Option.some({ kind: "thread_subagents" as const, rootThreadId: threadId })
+                  : Option.none(),
+              ),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const probe = (token: string) =>
+        Effect.gen(function* () {
+          const headers = {
+            accept: "application/json, text/event-stream",
+            authorization: `Bearer ${token}`,
+          };
+          const initialize = yield* httpClient.post("/mcp", {
+            headers,
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+              "application/json",
+            ),
+          });
+          yield* httpClient.post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"probe","arguments":{}}}`,
+              "application/json",
+            ),
+          });
+        });
+
+      for (const token of ["agentToken", "ownerToken", "fencedToken", "collaboratorToken"]) {
+        yield* probe(token);
+      }
+      expect(seen).toEqual([true, true, false, false]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
