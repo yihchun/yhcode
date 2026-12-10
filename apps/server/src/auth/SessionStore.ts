@@ -1059,13 +1059,6 @@ export const make = Effect.gen(function* () {
       // A peer link's session renews while it is used and its token is never
       // reissued, so the session row holds its deadline, not the token.
       const rowHoldsDeadline = claims.plk === 1;
-      if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
-        return yield* new SessionTokenExpiredError({
-          sessionId: claims.sid,
-          expiresAt: expiresAt.value,
-          observedAt,
-        });
-      }
 
       const row = yield* authSessions
         .getById({ sessionId: claims.sid })
@@ -1087,10 +1080,14 @@ export const make = Effect.gen(function* () {
       if (!sameCollaborator(claims.cid, row.value)) {
         return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
       }
-      if (
-        rowHoldsDeadline &&
-        row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds
-      ) {
+      if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
+        return yield* new SessionTokenExpiredError({
+          sessionId: claims.sid,
+          expiresAt: expiresAt.value,
+          observedAt,
+        });
+      }
+      if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: row.value.expiresAt,
@@ -1313,13 +1310,6 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(row)) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
-    if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
-      return yield* new WebSocketSessionExpiredError({
-        sessionId: claims.sid,
-        expiresAt: row.value.expiresAt,
-        observedAt,
-      });
-    }
     if (row.value.revokedAt !== null) {
       return yield* new WebSocketSessionRevokedError({
         sessionId: claims.sid,
@@ -1328,6 +1318,13 @@ export const make = Effect.gen(function* () {
     }
     if (!sameCollaborator(claims.cid, row.value)) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+    }
+    if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
+      return yield* new WebSocketSessionExpiredError({
+        sessionId: claims.sid,
+        expiresAt: row.value.expiresAt,
+        observedAt,
+      });
     }
 
     return {

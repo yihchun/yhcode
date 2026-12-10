@@ -65,7 +65,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "list",
         Effect.fn("environment.collaborators.list")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessReadScope);
           return yield* collaborators
             .list({ includeRevoked: args.query.includeRevoked === "1" })
@@ -78,7 +78,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "create",
         Effect.fn("environment.collaborators.create")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           const { enableSharing, ...input } = args.payload;
           if (enableSharing !== true) {
@@ -117,7 +117,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "update",
         Effect.fn("environment.collaborators.update")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* collaborators.update(args.payload).pipe(
             Effect.map((collaborator) => ({ collaborator })),
@@ -128,14 +128,14 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "pairingCredential",
         Effect.fn("environment.collaborators.pairingCredential")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           return yield* issueDelegatedPairingCredential(args.payload);
         }),
       )
       .handle(
         "revoke",
         Effect.fn("environment.collaborators.revoke")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* collaborators.revoke(args.payload).pipe(
             Effect.map((collaborator) => ({ collaborator })),
@@ -146,7 +146,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "threadShares",
         Effect.fn("environment.collaborators.threadShares")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessReadScope);
           return yield* readThreadShares(threads, args.params.threadId).pipe(
             Effect.catch(badRequest),
@@ -156,7 +156,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "setThreadShare",
         Effect.fn("environment.collaborators.setThreadShare")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* share((commandId) => ({
             type: "thread.share.set",
@@ -172,7 +172,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "removeThreadShare",
         Effect.fn("environment.collaborators.removeThreadShare")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthAccessWriteScope);
           return yield* share((commandId) => ({
             type: "thread.share.remove",
