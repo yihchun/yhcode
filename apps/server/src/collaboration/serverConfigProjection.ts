@@ -71,6 +71,20 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
   skills: provider.skills.map(({ path: _path, ...skill }) => ({ ...skill, path: skill.name })),
 });
 
+/** Collaborator clients cannot use host peer links, so hide link affordances on the host. */
+const projectEnvironment = (
+  environment: ServerConfig["environment"],
+): ServerConfig["environment"] =>
+  environment?.capabilities === undefined
+    ? environment
+    : {
+        ...environment,
+        capabilities: {
+          ...environment.capabilities,
+          peerLinks: false,
+        },
+      };
+
 /**
  * What a collaborator's client is told about this host: enough to render shared threads and pick
  * a model, nothing about its folders, keybindings, editors, routes, accounts, telemetry or
@@ -78,7 +92,7 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
  * required fields carry neutral values so older clients still decode it.
  */
 export const projectServerConfigForCollaborator = (config: ServerConfig): ServerConfig => ({
-  environment: config.environment,
+  environment: projectEnvironment(config.environment),
   auth: config.auth,
   cwd: "~",
   keybindingsConfigPath: "~",

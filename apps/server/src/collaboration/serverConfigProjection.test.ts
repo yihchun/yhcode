@@ -13,7 +13,7 @@ import { projectServerConfigForCollaborator } from "./serverConfigProjection.ts"
 
 it("tells a collaborator nothing about the host's folders, routes, editors or settings", () => {
   const config = {
-    environment: { environmentId: "env" },
+    environment: { environmentId: "env", capabilities: { peerLinks: true, threadGroups: true } },
     auth: {},
     cwd: "/Users/owner/secret",
     hostname: "owners-mac",
@@ -91,6 +91,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
     },
   ]);
   expect(projected.settings.ownerDisplayName).toBe("Alice");
+  expect(projected.environment.capabilities.peerLinks).toBe(false);
   expect(projected.threadFind).toBe(true);
   expect(projected.threadFindServerSkills).toBe(true);
 });
