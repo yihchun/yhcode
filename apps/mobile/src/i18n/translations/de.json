@@ -2588,8 +2588,6 @@
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "2f50aa20dc2b1bf0": "Thread-Gruppen",
   "af6b4f3907152a1f": "Hält zusammengehörige Threads eines Rechners in der Thread-Liste zusammen, auch mit Threads aus anderen Projekten und von anderen Rechnern. Seine Agenten können Gruppen lesen und ändern. Schalte es für jeden Rechner ein. Gruppen erstellst und bearbeitest du im Web oder auf dem Desktop.",
-  "1c1929d5704758d3": "Verknüpfte Umgebungen",
-  "c7bf5f50c9f01bd4": "Lass Agenten auf einem Rechner auf deinen anderen Rechnern arbeiten und deren Agenten auf ihm. Schalte es für jeden Rechner ein. Solange es aus ist, startet nichts Neues über eine Verknüpfung; laufende Aufgaben werden beendet.",
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "003398b1408f56eb": "Auf einem Mac neue Worktrees aus einem im YHcode-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "6bcab932555ed08c": "Berichte gehen an das T3-Team. Ein von dir angeforderter Bericht wird dir zuerst in einer Karte mit einer Übersicht der letzten Runden angezeigt. Aktiviere dort „Unterhaltung mitsenden“, um die Nachrichten der Runden hinzuzufügen, um die es im Bericht geht.",
@@ -3710,6 +3708,7 @@
   "13f7bdd4cffdd47c": "Modell nicht verfügbar. Modelleinstellungen öffnen.",
   "d718fdf33b5ef28a": "Deine nächste Nachricht startet eine neue Sitzung. Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
   "4fd2650e76e97386": "Wird transkribiert",
+  "771962ef67527f6f": "Leertaste zum Übernehmen",
   "59d08d0655f9c685": "Diese Verbindung kann diese Aufgabe nicht steuern. Du kannst deinen Entwurf weiterhin bearbeiten.",
   "0fd616f271df36e3": "offen",
   "d373676784a91203": "geschlossen",
@@ -3788,6 +3787,11 @@
     " verknüpft. Der Agent kann diese Verknüpfung so verwenden, wie sie ist; ändere ihren Zugriff unter Einstellungen → Umgebungen."
   ],
   "d2a1bf41151c3ed6": "Code einfügen",
+  "ed38905fcb789a13": [
+    "Deine Sitzung auf ",
+    ["targetName"],
+    " kann keine Kopplungscodes erstellen."
+  ],
   "3fe4e2693d596ef8": "Erstelle auf einem Rechner einen Link: Einstellungen → Freigabe & Zugriff → Autorisierte Clients → Link erstellen, und füge dann seinen Code hier ein.",
   "5ae70b7170d030dc": [
     "Erstelle einen Link auf ",
@@ -3798,6 +3802,8 @@
   "39b198b273068df8": "Wird verknüpft…",
   "27c5912abdd81aef": "Diesen Link verwenden",
   "b99a1372e730f8ce": "Verknüpfen",
+  "3736b4f57bef5d72": "Einschalten",
+  "1ea17acfdb86b419": "Stattdessen einen Kopplungscode verwenden",
   "f5416717675d12c3": "Verknüpft",
   "5d012fd36123ffc3": "Angezeigt wird, was zuvor gelesen wurde.",
   "91dd9851247de1ac": "diese Umgebung",
@@ -3834,6 +3840,7 @@
   "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "26b95e1b582381ed": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "08ace06c89b1257e": "Anmeldung abschließen",
+  "688280f8a1e75025": "Deaktivieren",
   "702686f194689cec": "Nicht mehr fragen",
   "da64789fe051c23a": "Datei",
   "59663bc2895bd020": "Thread nicht gefunden",
@@ -4946,6 +4953,14 @@
   "8e4409d2062d8f3d": "Dort konnte kein Kopplungscode erstellt werden",
   "123b603bb41f3798": "Verknüpfen fehlgeschlagen",
   "778771cda9fabf61": "einen Rechner",
+  "0f383e3376d7de0b": ["Zugriff auf ", ["target"], " wird geprüft…"],
+  "375a5129f8602c27": [["target"], " ist in dieser App ausgeschaltet."],
+  "99cddd640ca89e9f": "Einschalten, um ohne Kopplungscode zu verknüpfen.",
+  "36f90da0385c22bf": ["Verbindung zu ", ["target"], " wird hergestellt…"],
+  "a225a064cdcfc41a": [["target"], " hat dieses Gerät noch nicht genehmigt."],
+  "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
+  "5b5b5e1fd15b70d0": [["target"], " ist in YHcode nicht online."],
+  "986a799a4ef26ece": "Starte YHcode dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "3286abe604774ebb": "Wartet auf eine Antwort im ursprünglichen Thread",
   "c2214771bde36125": "Rechner verknüpft",
   "2cf067643b7be5e5": [["target"], " verknüpft"],
@@ -8677,7 +8692,6 @@
   "8596c2ed86e11334": "Ungültige Antwort des Sprachstreams.",
   "f821e2d5a7b9f13b": "Die Sprachverbindung wurde getrennt. Bitte nimm erneut auf.",
   "08a665e9d68c0120": "Verbindung zur Live-Transkription fehlgeschlagen.",
-  "83d4b58f3b272668": "Sprachaufnahmen sind auf fünf Minuten begrenzt.",
   "e5dd1bc7e06d05c5": "Mikrofonaudio konnte nicht gesendet werden.",
   "2aa7bc5b038bc9b2": "Die Live-Transkription konnte nicht abgeschlossen werden.",
   "35bce3e0c031e2f9": "Komprimieren des Kontexts fehlgeschlagen",
@@ -12824,6 +12838,7 @@
   ],
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
   "caa740edef55246a": "Zeitüberschreitung bei der Suche nach Updates. Versuch es erneut.",
+  "a9030c9eba6d00fd": "rechner verknüpfen",
   "843add799b088347": "schriftgröße",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
@@ -12858,7 +12873,6 @@
   "4fa5f8de74277060": "thread-verhalten",
   "71f9ecae9e2b676f": "co-autoren",
   "b97458947ebf9019": "in host-ordner klonen",
-  "a9030c9eba6d00fd": "rechner verknüpfen",
   "1760c55a7a195c2c": "klon-cache",
   "e35396ecf826c594": "Geteilte Inhalte konnten nicht importiert werden",
   "e081de9587c0d7b0": "Die geteilten Inhalte konnten nicht gespeichert werden.",
@@ -13102,6 +13116,7 @@
     " kann nicht geladen werden"
   ],
   "22061afc7cad5f74": "Adresse der Seite, die dein Browser geöffnet hat",
+  "a50406888843548f": [["server"], " für Agenten in YHcode deaktivieren"],
   "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "4740c38b2edd194d": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
   "5a0125dd9241cdec": "Wird geladen…",
@@ -13260,10 +13275,16 @@
   ],
   "3c7d6219554ab7dc": "Zu viele Anhänge.",
   "7a107d22578ec4fd": ["Referenz für ", ["label"], " in ", ["source"]],
-  "6de8e51516a62beb": ["Workflow ", ["label"], " wird gestoppt"],
-  "008cfd4cecc13fd4": ["Workflow ", ["label"], " stoppen"],
-  "c601a451642efad7": ["Agent ", ["label"], " wird gestoppt"],
-  "30fce0881e60f363": ["Agent ", ["label"], " stoppen"],
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " läuft"],
+        "other": [["count"], " laufen"]
+      }
+    ]
+  ],
   "721cb639ea5ceb9c": "Vom Anbieter verwalteter Agent. Seine Arbeit erscheint im Transkript.",
   "80c7d5ba3fa1bc47": "Öffnet den Thread dieses Agenten",
   "1d6d80b2f96bbc4e": [
@@ -13413,7 +13434,6 @@
   "93588122692ad0be": "Thread wird geöffnet…",
   "8f8642c009bcb299": [["environment"], " ist ausgeschaltet"],
   "25d88defe97b83fd": "Schalte sie ein, um diesen Thread zu öffnen.",
-  "3736b4f57bef5d72": "Einschalten",
   "867fcf71df86d4e0": ["Verbindung zu ", ["environment"], " wird hergestellt"],
   "004a7c346792b455": [["environment"], " nicht erreichbar"],
   "b0ef7fe4b1bf4c1d": "Der Thread wird geöffnet, sobald die Verbindung steht.",
@@ -13648,6 +13668,7 @@
   "7d74a624fd65f8a2": "Lange drücken zum Kopieren.",
   "5bc8a1e94c73fec7": [["preview"], ", Tool-Aufruf fehlgeschlagen"],
   "8c619cae0c6c6a08": [["preview"], ", angemeldet"],
+  "a10f79215faceff5": [["preview"], ", deaktiviert"],
   "366f45c9a43941f7": "Öffnet den Thread dieses Agenten. Lange drücken zum Kopieren.",
   "ab6c733017464571": "Öffnet die Anmeldung. Lange drücken zum Kopieren.",
   "27846e85774afe71": "Doppeltippen, um alle Details auszublenden. Lange drücken zum Kopieren.",
@@ -13674,6 +13695,7 @@
   ],
   "e7588632064e0364": "Kopiert",
   "83be7aade7ff6360": "Angemeldet",
+  "2f534072153fe558": "Deaktiviert",
   "ec21b232e0eacd4a": "Anmelden",
   "fb0dd04bced1d557": "Weniger anzeigen",
   "44ac2acedecb3119": "Vollständiges Skript anzeigen",
@@ -13719,6 +13741,10 @@
       }
     ]
   ],
+  "6de8e51516a62beb": ["Workflow ", ["label"], " wird gestoppt"],
+  "008cfd4cecc13fd4": ["Workflow ", ["label"], " stoppen"],
+  "c601a451642efad7": ["Agent ", ["label"], " wird gestoppt"],
+  "30fce0881e60f363": ["Agent ", ["label"], " stoppen"],
   "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
   "270bc6ec122a3a2f": "Umlenkung wartet darauf, dass der Agent sie nach Ende des laufenden Befehls liest",
   "f79d0bbc0cdc88f6": "Umlenkung",

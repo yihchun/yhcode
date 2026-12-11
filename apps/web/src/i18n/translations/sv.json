@@ -266,6 +266,14 @@
   "8e4409d2062d8f3d": "Kunde inte hämta en parkopplingskod där",
   "123b603bb41f3798": "Kunde inte länka",
   "778771cda9fabf61": "en dator",
+  "0f383e3376d7de0b": ["Kontrollerar åtkomst på ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " är avstängd i den här appen."],
+  "99cddd640ca89e9f": "Slå på den för att länka utan parkopplingskod.",
+  "36f90da0385c22bf": ["Ansluter till ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " har inte godkänt den här enheten än."],
+  "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
+  "5b5b5e1fd15b70d0": [["target"], " är inte online i YHcode."],
+  "986a799a4ef26ece": "Starta YHcode där och återanslut sedan för att länka utan parkopplingskod.",
   "3286abe604774ebb": "Väntar på svar i den ursprungliga tråden",
   "c2214771bde36125": "Länkade en dator",
   "2cf067643b7be5e5": ["Länkade ", ["target"]],
@@ -3993,7 +4001,6 @@
   "8596c2ed86e11334": "Ogiltigt svar från talströmmen.",
   "f821e2d5a7b9f13b": "Röstanslutningen stängdes. Spela in igen.",
   "08a665e9d68c0120": "Kunde inte ansluta till livetranskribering.",
-  "83d4b58f3b272668": "Röstinspelningar är begränsade till fem minuter.",
   "e5dd1bc7e06d05c5": "Kunde inte skicka ljud från mikrofonen.",
   "2aa7bc5b038bc9b2": "Kunde inte slutföra livetranskriberingen.",
   "35bce3e0c031e2f9": "Kontextkomprimeringen misslyckades",
@@ -6732,12 +6739,13 @@
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
   "9a9813c9ac981d18": "Triagera ett ärende",
   "188c755d4a3fa4ac": "En agent undersöker ett problem i YHcode och hjälper till att skapa ett ärende",
+  "cfbdf75fdb0c8102": "Anpassat gränssnitt",
+  "3fe91fa543770231": "Konfigurera…",
+  "a348c948219c6dbf": "Återställ det medföljande gränssnittet",
   "f6386ab1adfc0f0a": "Sök i aktuell tråd",
   "0a11016604287688": "Sök på sidan i webbläsaren",
   "1e4799a24780496c": "Kopiera promptlänk",
   "e7c030ee935e6eff": "Kopiera promptlänk med repo och modell",
-  "39314babd17a059d": "Kopiera PR-länk",
-  "646a8bc95b317f8c": "Kopiera tråd",
   "a9d175e987c826db": "Länka pull request till tråd",
   "521642b9445bb6f1": "Visa länkade objekt",
   "1157f537c401b4c1": "Visa subagenter",
@@ -8405,6 +8413,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Terminalprocess körs",
+  "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Ärende ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkat ärende"],
+        "other": [["count"], " länkade ärenden"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8620,6 +8640,7 @@
   "6fe02f72ebeedc56": "Konfigurera",
   "1a1f6c37865a03ce": "Bygg",
   "b4126ac8b7bff51c": "Felsök",
+  "a58c31c2faf929f3": "Skriptet hittades inte.",
   "d24bd290598ff8dc": "Den här anslutningen kan inte ändra projektåtgärder.",
   "63e94a56d1d6fda2": "Den här anslutningen kan inte ändra kortkommandon.",
   "23aec268bfdb8bfa": "Namn krävs.",
@@ -9142,10 +9163,98 @@
       }
     ]
   ],
-  "7bd8c69e96c39d0f": "Urklipps-API:t är inte tillgängligt vid kopiering av länken till pull requesten.",
-  "094eb44f1a7fd0a1": "Kunde inte kopiera länken till pull requesten till urklipp.",
+  "0105dde41a49394c": [
+    "Urklipps-API:t är inte tillgängligt vid kopiering av länken till ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    "."
+  ],
+  "107f6f2346d8a602": [
+    "Kunde inte kopiera länken till ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    " till urklipp."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Kopiera ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegärans",
+        "mr": "MR-",
+        "other": "PR-"
+      }
+    ],
+    "länk"
+  ],
+  "c1326b53eb15df5e": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Ändringsbegärans",
+        "mr": "MR-",
+        "other": "PR-"
+      }
+    ],
+    "länk kopierad"
+  ],
+  "0132728080519974": [
+    "Kunde inte kopiera länken till ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "MR:en",
+        "other": "PR:en"
+      }
+    ]
+  ],
   "4bb536911ff6387f": "Urklipps-API:t är inte tillgängligt vid kopiering av tråden.",
   "c9a0425e19eb9812": "Kunde inte kopiera tråden till urklipp.",
+  "646a8bc95b317f8c": "Kopiera tråd",
+  "48bc18e9f974edac": "Urklipps-API:t är inte tillgängligt vid kopiering av filsökvägen.",
+  "368555ae3a707e23": "Kunde inte kopiera filsökvägen till urklipp.",
+  "11e0375b8134ab22": "Filsökväg kopierad",
+  "b8cf40695721fb68": "Kunde inte kopiera filsökväg",
+  "2eb72a7acdbc040b": "Urklipps-API är inte tillgängligt när webbläsarens URL kopieras.",
+  "1ea98fb1513b6a6b": "Kunde inte kopiera webbläsarens URL till urklipp.",
+  "59cd571af059f811": "Kopiera webbläsarens URL",
+  "c0f31b9d40b4aa85": "Webbläsarens URL kopierad",
+  "d5b4e63a37c269b0": "Kunde inte kopiera webbläsarens URL",
+  "b05ae817465ddd3d": "Urklipps-API är inte tillgängligt när ärendelänken kopieras.",
+  "8b6b2e00da0850df": "Kunde inte kopiera ärendelänken till urklipp.",
+  "00db45070352eb0e": "Kopiera ärendelänk",
+  "c1239f4991e5cfc4": "Ärendelänk kopierad",
+  "6e4585dde54a2de5": "Kunde inte kopiera ärendelänk",
+  "05194d9cc16021dc": "Urklipps-API är inte tillgängligt när mappsökvägen kopieras.",
+  "d5e3da8fe4351191": "Kunde inte kopiera mappsökvägen till urklipp.",
+  "bffc0568e5a8a02f": "Kopiera mappsökväg",
+  "0a764ad416af5d9f": "Mappsökväg kopierad",
+  "8b7fe7c0b46f87af": "Kunde inte kopiera mappsökväg",
+  "105692901fd804b5": "Urklipps-API är inte tillgängligt när commit-SHA kopieras.",
+  "6073fdce618424d0": "Kunde inte kopiera commit-SHA till urklipp.",
+  "2c3e0ec0fbb00819": "Kopiera commit-SHA",
+  "a045b52b2f442f74": "Commit-SHA kopierat",
+  "04e228d8ab05eeb2": "Kunde inte kopiera commit-SHA",
+  "7bd8c69e96c39d0f": "Urklipps-API:t är inte tillgängligt vid kopiering av länken till pull requesten.",
+  "094eb44f1a7fd0a1": "Kunde inte kopiera länken till pull requesten till urklipp.",
   "7f7093c3dd4d29db": "Filen har ändrats sedan diffen lästes in. Uppdatera diffen för att fälla ut den.",
   "faeae1a4eb3f9ca2": "Diff-formatet stöds inte. Visar rå patch.",
   "75e52cedfdbdcedd": "Det gick inte att tolka patchen. Visar rå patch.",
@@ -10052,6 +10161,14 @@
     " som en annan dator kan nå. Ange dess adress (http:// eller https://)."
   ],
   "7ebb23e6bf9b19e8": "Parkopplingskod",
+  "fa895ba7c209a3e5": [
+    "Din session på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan inte skapa parkopplingskoder."
+  ],
   "e8235ebb43ad7228": "Skapa en länk på en dator: Inställningar → Delning och åtkomst → Auktoriserade klienter → Skapa länk, och klistra sedan in koden här.",
   "328711cef53afae8": [
     "Skapa en länk på ",
@@ -10118,7 +10235,6 @@
   "1b701d046029f013": "Det gick inte att öppna filen i webbläsaren",
   "e302f2ff8b95e12b": "Det gick inte att kopiera den relativa sökvägen",
   "62464c2e857ca14f": "Det gick inte att kopiera den fullständiga sökvägen",
-  "b0f0eb1ac68d5dc8": "Urklipps-API:t är inte tillgängligt.",
   "c0da2587fc795ced": "Förhandsvisa media",
   "ca22903258f8a238": "Öppna i den integrerade webbläsaren",
   "46377bad527326ed": "Ladda ned",
@@ -10175,7 +10291,10 @@
     }
   ],
   "247271111f0b1553": ["Logga in på ", ["server"]],
+  "a50406888843548f": ["Stäng av ", ["server"], " för agenter i YHcode"],
   "44217ed844aab32e": ["Fråga inte igen om inloggning till ", ["server"]],
+  "f43fa890850a3e27": "Avstängd",
+  "34866ffe6c166212": "Stäng av",
   "7833bb766b06f6d4": "Fråga inte igen",
   "03266c0790a8be16": ["Inloggad på ", ["server"]],
   "7c0778836627688b": [["server"], " behöver en inloggning i YHcode"],
@@ -10641,7 +10760,6 @@
     },
     " till"
   ],
-  "35e3215e8ad8e268": ["Ärende ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11567,6 +11685,7 @@
   "0a58171324dc365f": "Kunde inte öppna förhandsvisningen",
   "d20f79d41609a48e": "Kodblock i chatten",
   "31b60d3150b19482": "Den här frågan kan inte ta emot bilagor.",
+  "422734bb99eac85f": ["Du kan bifoga upp till ", ["max"], " filer per meddelande."],
   "ae7c801438d57a3c": ["”", ["name"], "” kunde inte läsas som en bild."],
   "e6fe89c225496515": [
     "'",
@@ -11574,7 +11693,6 @@
     "' är inte en bildtyp som stöds. Bifoga GIF-, HEIC-, HEIF-, JPEG-, PNG- eller WebP-bilder."
   ],
   "019717b4c58809c6": ["”", ["name"], "” är för stor att bifoga, även efter komprimering."],
-  "422734bb99eac85f": ["Du kan bifoga upp till ", ["max"], " filer per meddelande."],
   "d4e09351930b6f94": ["'", ["name"], "' är tom eller kunde inte läsas."],
   "c6ccb0295c76cfbb": ["Stor inklistring bifogad som ", ["name"]],
   "e21de5544877528d": [
@@ -11671,6 +11789,8 @@
   "5608ecc50b01947d": "Undanlagda datorer kan inte ingå i ett svar",
   "ef4cb923bcc27e45": "Undanlagda filer tillhör en annan miljö",
   "accf62d0df299c53": "Återställ den här prompten i miljön som tog emot dess filer.",
+  "3a642798c6a63f6d": "Undanlagda trådomnämnanden tillhör en annan miljö",
+  "766a05f89d701f65": "Återställ den här prompten i en miljö som kan läsa de trådarna.",
   "0fd73b26bb7d56d5": "Återställ den här prompten när dess bilder har sparats.",
   "ba7c2c6a906261d5": "Den återställda prompten kan dyka upp bland de undanlagda igen",
   "8cab6f88570418eb": "Webbläsarens lagring avvisade uppdateringen, så posten kan finnas kvar efter en omladdning.",
@@ -11776,7 +11896,6 @@
   "403ea72058c9e917": "Försök igen",
   "0b4734029bbd1829": "Skriptet togs bort, men dess kortkommando kunde inte tas bort eftersom behörigheten ändrades.",
   "547d15c444d601ac": "Skriptet sparades, men den här anslutningen kan inte längre ändra kortkommandon.",
-  "a58c31c2faf929f3": "Skriptet hittades inte.",
   "ba23dd67ab86b83e": ["Tog bort åtgärden ”", ["name"], "”"],
   "a2a2f8a1295648e2": "Okänd",
   "5fb57d41f6b19fc6": "Kunde inte ta bort åtgärden",
@@ -13195,8 +13314,6 @@
   "adf5b34fa8c2558e": "Kunde inte spara videon",
   "2bf54d619b02857b": "Kunde inte kopiera bilden",
   "8e895f4bf587d789": "Kunde inte slutföra medieåtgärden",
-  "48bc18e9f974edac": "Urklipps-API:t är inte tillgängligt vid kopiering av filsökvägen.",
-  "368555ae3a707e23": "Kunde inte kopiera filsökvägen till urklipp.",
   "1e881dda0ba6c531": "Urklipps-API:t är inte tillgängligt vid kopiering av URL:en.",
   "bcc11c0a63bb6a3c": "Kunde inte kopiera URL:en till urklipp.",
   "ae26a6644424c579": "Förbereder nedladdning av bild…",
@@ -13699,6 +13816,7 @@
   "fd70fd2901ce4695": "Bifoga i chatten",
   "f5c8b08a9b00899b": "Det gick inte att kopiera skärmbildens sökväg",
   "a46a40ee11ab130e": "Det gick inte att kopiera inspelningens sökväg",
+  "b0f0eb1ac68d5dc8": "Urklipps-API:t är inte tillgängligt.",
   "409b7b3fddc75973": "Det gick inte att stoppa inspelningen",
   "cb25da6e6a0ee47f": "Det gick inte att starta inspelningen",
   "51c6114e19228270": "Det gick inte att ta en skärmbild",
@@ -13812,18 +13930,6 @@
   "2fa87a620c5db1e0": "Länka pull request",
   "49c4ec00e1d9271b": "Koppla en pull request till den här tråden med dess URL, eller med dess nummer för trådens repo.",
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
-  "0132728080519974": [
-    "Kunde inte kopiera länken till ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "MR:en",
-        "other": "PR:en"
-      }
-    ]
-  ],
   "df7748381aa2e73b": [
     "Kunde inte kopiera numret på ",
     [
@@ -14818,6 +14924,7 @@
   "4a0fe16bbac8d9cf": "Lägg till en reaktion",
   "0a1e46afca4b6be6": "Markera som olöst",
   "fa70d2a49fb3a393": "Markera som löst",
+  "80b5e637e4e2b99b": "Kommentarer måste förankras på en rad i diffen.",
   "704006c1c712ddb9": "Kasta den här kommentaren",
   "7df673527a70fc21": [
     [
@@ -15439,32 +15546,6 @@
   "ab01f9bb26df7457": "Alla",
   "b665a3402d3b6132": "Uppdatera pull requests",
   "3e68dc9ebf575f54": "Pull requests",
-  "0105dde41a49394c": [
-    "Urklipps-API:t är inte tillgängligt vid kopiering av länken till ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    "."
-  ],
-  "107f6f2346d8a602": [
-    "Kunde inte kopiera länken till ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    " till urklipp."
-  ],
   "a29603c0eaad2794": "Sök pull requests eller label:bug",
   "15ee8bc75c1646fe": "Välj en pull request först",
   "73b5306b70c02abc": "Läser in pull requests…",
@@ -16075,16 +16156,16 @@
   "e15dec65e9af7991": "Inga arkiverade trådar",
   "d0091af66f464127": "Kontrollerar anslutna miljöer.",
   "733f2678bd120c7e": "Arkiverade trådar visas här.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Arkiverad ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Skapad ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -16116,6 +16197,7 @@
   "0f789aa53e979191": "Återkallar…",
   "c3634a39f8c033a6": "Återkalla",
   "09ba343962484e0f": "Slutpunkt som parkopplingens QR-kod och URL använder",
+  "a04b8b310b86dada": "Kopiera bara koden",
   "dd89d1ad1667ec1e": ["Ansluten i ", ["duration"]],
   "4c036a30f07c7caf": ["Senast ansluten ", ["time"]],
   "3590f38baae16865": "Inte ansluten än.",
@@ -16136,7 +16218,6 @@
   "c70997735272aa6c": "Kopiera token och parkoppla från en annan klient med den här backendens nåbara värd.",
   "13488d9b83ff07dc": "Dela",
   "5adbfd44f824ee4e": "Nå den här datorn via",
-  "8da0cf9e4d783da6": "Kopiera bara koden",
   "ee9a4237b04b3cf5": "Ingen QR-kod för den här slutpunkten. En annan enhet som skannar en loopback-länk skulle ringa upp sig själv; kopiera URL:en för att använda den på den här datorn i stället.",
   "415be9664d98e332": "Den här enheten",
   "ee9249732796c1e0": "Använd i en annan app (MCP)",
@@ -16653,7 +16734,6 @@
     }
   ],
   "ef0bb301e77bf3f4": "Hens agenter använder den en gång för att logga in här som hen. De når bara trådar du delar med hen, på den lägsta av den här nivån och varje delnings nivå.",
-  "52bed374a2cdfc2e": "Länkade miljöer är avstängt under Inställningar > Labs. Slå på det här och på hens dator innan koden används.",
   "9be1e1c9c28af123": "Skapa kod",
   "a7c971fa72a5be93": "T3 Connect-enheter",
   "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
@@ -16961,6 +17041,7 @@
   "0b94a344e96fcd76": "Redan tillgänglig lokalt",
   "6f07262f55e55748": "Ansluten",
   "d0ff3301635f91ab": "Visa fel",
+  "2a2a42b92a143046": "Enhetsvärden finns inte längre.",
   "22ae7f418a124cfb": "Spara värd",
   "95ba87d3f22e9cdd": "Enhetslistan kan vara ofullständig",
   "265a9156386708bf": "iOS-listan kan vara ofullständig",
@@ -17636,7 +17717,7 @@
   "b5bff551bd7a6858": "Inmatningsfält: starta eller avsluta diktering",
   "2f33fd4ba878579a": "Kö: skicka första köade meddelandet",
   "f86dc7ceaa1160a9": "Kö: redigera senaste köade meddelandet",
-  "e0d3d1518b158237": "Pull request: kopiera länk eller tråd",
+  "10f133661b6c6ca9": "Kopiera länk: Högerpanel eller tråd",
   "7becdc6f3255bcdb": "Sidofält: växla",
   "1f7a97cb2d7aeefd": "Navigering: bakåt",
   "c772c85d5f2f8eea": "Navigering: framåt",
@@ -17769,7 +17850,6 @@
   "d5955ff43dc976f4": "Fristående trådfönster",
   "53d1365efb943e75": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
   "8d64869059ad6f90": "Gästlänkar",
-  "1c1929d5704758d3": "Länkade miljöer",
   "82a4527547df986a": "Delning med medarbetare",
   "12ed34f77da28aca": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns YHcode-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "b43641ed4dc3539a": "Arbetsflöden",
@@ -17795,16 +17875,6 @@
       "c": "Delning och åtkomst"
     },
     ". Om du stänger av det stoppas alla gästlänkar."
-  ],
-  "bff0033ea41eb38e": [
-    "Låt agenter här arbeta på dina andra datorer, och deras här. Aktivera det på varje dator och länka dem sedan under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Anslutningar"
-    },
-    ". När det är av startar inget nytt via en länk; pågående uppgifter slutförs."
   ],
   "6aa996486d10da8d": [
     "Dela enskilda trådar med kollegor som ansluter direkt. Lägg till dem under",
@@ -17839,6 +17909,7 @@
   "3aea27773d2ebc38": "En annan adress…",
   "9cab5bd6475291cf": "Kontrollera den här adressen",
   "03ce9bea5f88ddbd": "Appen kan inte bekräfta att det är en av dina datorer. Parkopplingskoden du klistrar in skickas dit.",
+  "906ff163a619191c": "Använd en parkopplingskod i stället",
   "30b696434167411f": "Länkad",
   "80bbda74ee500b82": "Dator",
   "613383a88d730855": "Länka flera miljöer",
@@ -18018,6 +18089,7 @@
   "c684ff9c409fc8c0": "Klienthemlighet",
   "2645be659a9140fb": "Utfärdare, om det inte är serverns egen",
   "7cdd2d273988c65d": "Tokenslutpunkt, om den inte finns på utfärdarens adress",
+  "ef9d2fa913e924e7": "MCP-servern finns inte längre.",
   "27b44316eab62b46": "Lägg till server",
   "2baf211d6344d27e": "YHcode har redan en server med det här namnet.",
   "d5ae1220fef464ca": "Använd gemener, siffror, - och _, och börja med en bokstav.",
@@ -19276,6 +19348,7 @@
   "a844a27ea5562bea": "Sammanslagning kör den senaste nyttolasten en gång när fönstret från den första leveransen stängs. Tomma nycklar körs som vanligt.",
   "3251afd79525a3fd": "Kräv signatur",
   "c44384bc2871dca0": "Avvisa begäranden utan en giltig HMAC-SHA256-signatur av brödtexten.",
+  "b2c855fe7aff25cf": "Kör den",
   "aceef99b454c3fd2": "Kör kl.",
   "06c1387ed52a09c7": "på",
   "c252355a8f2e8f2d": "Kör var",
@@ -20122,7 +20195,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -20531,6 +20604,16 @@
   "06488e13efb35ebc": "Plats för worktrees",
   "95e2dbc011342486": ["Minska ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " i dagar"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "dag",
+        "other": "dagar"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Öka ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Roterade loggar",
@@ -20846,6 +20929,7 @@
   "2e487089c231536b": "Tjänst",
   "c732b08a5fa8c3d7": "Bas-URL",
   "3953d1cccd71ab7e": "Namn (valfritt)",
+  "ab87d14b862648c5": "Textgeneratorn finns inte längre.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -21154,6 +21238,7 @@
   "ca1bdac0c5379462": ["Kontrollera ", ["server"], " igen"],
   "4f9386d0bebc066a": ["Mer för ", ["server"]],
   "68175de4e6df4d1d": ["Ta bort ", ["server"], "?"],
+  "10ebe16c71b3b32f": ["Slå på ", ["server"], " igen för agenter i YHcode"],
   "ed16b7112186fcee": "Hittade i dina agenter",
   "ac0e43322ffe0fa7": "Visa servrar från",
   "c3a126ca36f5e69b": "Redan i YHcode.",
@@ -21190,6 +21275,7 @@
   "ce3e67b64d87bb9c": "Loggar ut …",
   "6d033587bd5d0c9e": "Agenterna slutar få den från YHcode, och YHcode loggar ut från den.",
   "7832d1b3e8c06483": "Agenterna slutar få den från YHcode.",
+  "6e033e6754f40bdd": "Slå på",
   "a2855d0bcd631136": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till YHcode utan att ändra deras filer.",
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
@@ -21426,6 +21512,7 @@
     "” används två gånger."
   ],
   "5f56e603cfa1d39e": "Flera värdar matchar det här SSH-målet. Välj miljön för att redigera dess värdar.",
+  "ab997b43212e2afa": "Enhetsvärden finns inte längre.",
   "95718a00df63ac3d": "Expo-simulatorer",
   "7d2a93d7aab29b08": [
     "Upp till ",
@@ -21596,7 +21683,6 @@
   "c5fe746ec731243f": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "6a6e92b79568d715": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",
   "88a0f175a2ee5030": "beta dela gäst bjud in länk kollega titta t3 connect tunnel",
-  "5100b41c18d510a4": "beta länka en annan dator vps peer agenter arbetar där delegera",
   "6c3a192d6ffa515e": "beta dela tråd kollega medarbetare endast läsa forka lånad personer",
   "aea749becfa4a2ea": "dela tråd kollega personer parkoppling peer link initialer åtkomstnivå återkalla ägare namn",
   "250a9fc4b7e8bbda": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
@@ -21742,6 +21828,7 @@
   "918229b38ab2c831": "Förhandsgranskningstunnel",
   "f3ad6fb1c4a347e5": "localhost loopback portvidarebefordran öppna på den här enheten webbläsarflikar strömma säkerhet port forwarding",
   "c9830652a255727f": "anslutningar server backend lokal fjärråtkomst administrativa behörigheter omfång parkopplingslänkar qr-kod auktoriserade klienter sessioner återkalla slutpunkt",
+  "1c1929d5704758d3": "Länkade miljöer",
   "7a08bf5ecf7df3eb": "länka peer annan dator vps agenter arbetar där överlämning parkopplingskod",
   "e20f0878193be8ee": "lägg till parkoppla backend värd kod ssh-konfiguration agent tunnel sparad t3 connect",
   "4bfcc5874edbfbc4": "Lastbalansering",
@@ -21930,17 +22017,6 @@
   "615d2fdc0a93bb24": "Väckt",
   "3289313a9cc92802": "Klar",
   "915c92ecde05b381": "Väntar",
-  "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " länkat ärende"],
-        "other": [["count"], " länkade ärenden"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Fäst",
   "c44f94c59e5d5430": [
     [

@@ -90,7 +90,6 @@ export function CollaboratorsSettings({
       ownerDisplayName={settings.ownerDisplayName}
       ownerInitials={settings.ownerInitials}
       enabledShareAccessLevels={settings.enabledShareAccessLevels}
-      linkedEnvironmentsEnabled={settings.linkedEnvironmentsEnabled}
     />
   );
 }
@@ -102,7 +101,6 @@ function CollaboratorsSection({
   ownerDisplayName,
   ownerInitials,
   enabledShareAccessLevels,
-  linkedEnvironmentsEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canWriteAccess: boolean;
@@ -110,7 +108,6 @@ function CollaboratorsSection({
   readonly ownerDisplayName: string | null;
   readonly ownerInitials: string | null;
   readonly enabledShareAccessLevels: ReadonlyArray<CollaboratorAccessLevel>;
-  readonly linkedEnvironmentsEnabled: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -355,7 +352,6 @@ function CollaboratorsSection({
         <PeerLinkCodeDialog
           environmentId={environmentId}
           collaborator={peerLinkFor}
-          linkedEnvironmentsEnabled={linkedEnvironmentsEnabled}
           onClose={() => setPeerLinkFor(null)}
         />
       ) : null}
@@ -548,12 +544,10 @@ function CollaboratorDialog({
 function PeerLinkCodeDialog({
   environmentId,
   collaborator,
-  linkedEnvironmentsEnabled,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly collaborator: Collaborator;
-  readonly linkedEnvironmentsEnabled: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -609,16 +603,6 @@ function PeerLinkCodeDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-3">
-            {!linkedEnvironmentsEnabled ? (
-              <Alert variant="info">
-                <AlertDescription>
-                  <T>
-                    Linked environments is off in Settings &gt; Labs. Turn it on here and on their
-                    machine before they use the code.
-                  </T>
-                </AlertDescription>
-              </Alert>
-            ) : null}
             {code === null ? (
               <Select
                 value={access}

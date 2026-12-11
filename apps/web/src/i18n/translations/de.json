@@ -273,6 +273,14 @@
   "8e4409d2062d8f3d": "Dort konnte kein Kopplungscode erstellt werden",
   "123b603bb41f3798": "Verknüpfen fehlgeschlagen",
   "778771cda9fabf61": "einen Rechner",
+  "0f383e3376d7de0b": ["Zugriff auf ", ["target"], " wird geprüft…"],
+  "375a5129f8602c27": [["target"], " ist in dieser App ausgeschaltet."],
+  "99cddd640ca89e9f": "Einschalten, um ohne Kopplungscode zu verknüpfen.",
+  "36f90da0385c22bf": ["Verbindung zu ", ["target"], " wird hergestellt…"],
+  "a225a064cdcfc41a": [["target"], " hat dieses Gerät noch nicht genehmigt."],
+  "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
+  "5b5b5e1fd15b70d0": [["target"], " ist in YHcode nicht online."],
+  "986a799a4ef26ece": "Starte YHcode dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "3286abe604774ebb": "Wartet auf eine Antwort im ursprünglichen Thread",
   "c2214771bde36125": "Rechner verknüpft",
   "2cf067643b7be5e5": [["target"], " verknüpft"],
@@ -4056,7 +4064,6 @@
   "8596c2ed86e11334": "Ungültige Antwort des Sprachstreams.",
   "f821e2d5a7b9f13b": "Die Sprachverbindung wurde getrennt. Bitte nimm erneut auf.",
   "08a665e9d68c0120": "Verbindung zur Live-Transkription fehlgeschlagen.",
-  "83d4b58f3b272668": "Sprachaufnahmen sind auf fünf Minuten begrenzt.",
   "e5dd1bc7e06d05c5": "Mikrofonaudio konnte nicht gesendet werden.",
   "2aa7bc5b038bc9b2": "Die Live-Transkription konnte nicht abgeschlossen werden.",
   "35bce3e0c031e2f9": "Komprimieren des Kontexts fehlgeschlagen",
@@ -6859,12 +6866,13 @@
   "571ffaa4bc0b1432": "Neuer Thread ohne Projekt",
   "9a9813c9ac981d18": "Ein Issue einordnen",
   "188c755d4a3fa4ac": "Ein Agent untersucht ein Problem mit YHcode und hilft beim Erstellen eines Issues",
+  "cfbdf75fdb0c8102": "Eigenes Frontend",
+  "3fe91fa543770231": "Konfigurieren…",
+  "a348c948219c6dbf": "Mitgeliefertes Frontend wiederherstellen",
   "f6386ab1adfc0f0a": "Im aktuellen Thread suchen",
   "0a11016604287688": "Auf der Seite im Browser suchen",
   "1e4799a24780496c": "Prompt-Link kopieren",
   "e7c030ee935e6eff": "Prompt-Link mit Repo und Modell kopieren",
-  "39314babd17a059d": "PR-Link kopieren",
-  "646a8bc95b317f8c": "Thread kopieren",
   "a9d175e987c826db": "Pull Request mit Thread verknüpfen",
   "521642b9445bb6f1": "Verknüpfte Elemente anzeigen",
   "1157f537c401b4c1": "Subagenten anzeigen",
@@ -8508,6 +8516,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Terminal-Prozess läuft",
+  "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpftes Issue"],
+        "other": [["count"], " verknüpfte Issues"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8726,6 +8746,7 @@
   "6fe02f72ebeedc56": "Konfigurieren",
   "1a1f6c37865a03ce": "Build",
   "b4126ac8b7bff51c": "Debuggen",
+  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "d24bd290598ff8dc": "Diese Verbindung kann keine Projektaktionen ändern.",
   "63e94a56d1d6fda2": "Diese Verbindung kann keine Tastenkürzel ändern.",
   "23aec268bfdb8bfa": "Name ist erforderlich.",
@@ -9277,10 +9298,92 @@
       }
     ]
   ],
-  "7bd8c69e96c39d0f": "Die Zwischenablage-API ist beim Kopieren des Pull-Request-Links nicht verfügbar.",
-  "094eb44f1a7fd0a1": "Der Pull-Request-Link konnte nicht in die Zwischenablage kopiert werden.",
+  "0105dde41a49394c": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Die Zwischenablage-API ist beim Kopieren des Änderungsanfrage-Links nicht verfügbar.",
+        "mr": "Die Zwischenablage-API ist beim Kopieren des Merge-Request-Links nicht verfügbar.",
+        "other": "Die Zwischenablage-API ist beim Kopieren des Pull-Request-Links nicht verfügbar."
+      }
+    ]
+  ],
+  "107f6f2346d8a602": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Der Änderungsanfrage-Link konnte nicht in die Zwischenablage kopiert werden.",
+        "mr": "Der Merge-Request-Link konnte nicht in die Zwischenablage kopiert werden.",
+        "other": "Der Pull-Request-Link konnte nicht in die Zwischenablage kopiert werden."
+      }
+    ]
+  ],
+  "ade31d8f3cd4a6ba": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Change-Request",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    "-Link kopieren"
+  ],
+  "c1326b53eb15df5e": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Change-Request",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    "-Link kopiert"
+  ],
+  "0132728080519974": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Änderungsanfrage-Link konnte nicht kopiert werden",
+        "mr": "MR-Link konnte nicht kopiert werden",
+        "other": "PR-Link konnte nicht kopiert werden"
+      }
+    ]
+  ],
   "4bb536911ff6387f": "Die Zwischenablage-API ist beim Kopieren des Threads nicht verfügbar.",
   "c9a0425e19eb9812": "Der Thread konnte nicht in die Zwischenablage kopiert werden.",
+  "646a8bc95b317f8c": "Thread kopieren",
+  "48bc18e9f974edac": "Die Zwischenablage-API ist beim Kopieren des Dateipfads nicht verfügbar.",
+  "368555ae3a707e23": "Der Dateipfad konnte nicht in die Zwischenablage kopiert werden.",
+  "11e0375b8134ab22": "Dateipfad kopiert",
+  "b8cf40695721fb68": "Dateipfad konnte nicht kopiert werden",
+  "2eb72a7acdbc040b": "Die Zwischenablage-API ist beim Kopieren der Browser-URL nicht verfügbar.",
+  "1ea98fb1513b6a6b": "Browser-URL konnte nicht in die Zwischenablage kopiert werden.",
+  "59cd571af059f811": "Browser-URL kopieren",
+  "c0f31b9d40b4aa85": "Browser-URL kopiert",
+  "d5b4e63a37c269b0": "Browser-URL konnte nicht kopiert werden",
+  "b05ae817465ddd3d": "Die Zwischenablage-API ist beim Kopieren des Issue-Links nicht verfügbar.",
+  "8b6b2e00da0850df": "Issue-Link konnte nicht in die Zwischenablage kopiert werden.",
+  "00db45070352eb0e": "Issue-Link kopieren",
+  "c1239f4991e5cfc4": "Issue-Link kopiert",
+  "6e4585dde54a2de5": "Issue-Link konnte nicht kopiert werden",
+  "05194d9cc16021dc": "Die Zwischenablage-API ist beim Kopieren des Ordnerpfads nicht verfügbar.",
+  "d5e3da8fe4351191": "Ordnerpfad konnte nicht in die Zwischenablage kopiert werden.",
+  "bffc0568e5a8a02f": "Ordnerpfad kopieren",
+  "0a764ad416af5d9f": "Ordnerpfad kopiert",
+  "8b7fe7c0b46f87af": "Ordnerpfad konnte nicht kopiert werden",
+  "105692901fd804b5": "Die Zwischenablage-API ist beim Kopieren des Commit-SHA nicht verfügbar.",
+  "6073fdce618424d0": "Commit-SHA konnte nicht in die Zwischenablage kopiert werden.",
+  "2c3e0ec0fbb00819": "Commit-SHA kopieren",
+  "a045b52b2f442f74": "Commit-SHA kopiert",
+  "04e228d8ab05eeb2": "Commit-SHA konnte nicht kopiert werden",
+  "7bd8c69e96c39d0f": "Die Zwischenablage-API ist beim Kopieren des Pull-Request-Links nicht verfügbar.",
+  "094eb44f1a7fd0a1": "Der Pull-Request-Link konnte nicht in die Zwischenablage kopiert werden.",
   "7f7093c3dd4d29db": "Diese Datei hat sich seit dem Laden des Diffs geändert. Aktualisiere den Diff, um sie auszuklappen.",
   "faeae1a4eb3f9ca2": "Nicht unterstütztes Diff-Format. Roher Patch wird angezeigt.",
   "75e52cedfdbdcedd": "Patch konnte nicht geparst werden. Roher Patch wird angezeigt.",
@@ -10191,6 +10294,14 @@
     ", die ein anderer Rechner erreichen kann. Gib die Adresse (http:// oder https://) ein."
   ],
   "7ebb23e6bf9b19e8": "Kopplungscode",
+  "fa895ba7c209a3e5": [
+    "Deine Sitzung auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kann keine Kopplungscodes erstellen."
+  ],
   "e8235ebb43ad7228": "Erstelle auf einem Rechner einen Link: Einstellungen → Freigabe & Zugriff → Autorisierte Clients → Link erstellen, und füge dann seinen Code hier ein.",
   "328711cef53afae8": [
     "Erstelle einen Link auf ",
@@ -10253,7 +10364,6 @@
   "1b701d046029f013": "Datei kann nicht im Browser geöffnet werden",
   "e302f2ff8b95e12b": "Relativer Pfad konnte nicht kopiert werden",
   "62464c2e857ca14f": "Vollständiger Pfad konnte nicht kopiert werden",
-  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "c0da2587fc795ced": "Medienvorschau",
   "ca22903258f8a238": "Im integrierten Browser öffnen",
   "46377bad527326ed": "Herunterladen",
@@ -10311,7 +10421,10 @@
     " kann nicht geladen werden"
   ],
   "247271111f0b1553": ["Bei ", ["server"], " anmelden"],
+  "a50406888843548f": [["server"], " für Agenten in YHcode deaktivieren"],
   "44217ed844aab32e": ["Nicht mehr nach der Anmeldung bei ", ["server"], " fragen"],
+  "f43fa890850a3e27": "Deaktiviert",
+  "34866ffe6c166212": "Deaktivieren",
   "7833bb766b06f6d4": "Nicht mehr fragen",
   "03266c0790a8be16": ["Bei ", ["server"], " angemeldet"],
   "7c0778836627688b": [["server"], " braucht eine Anmeldung in YHcode"],
@@ -10787,7 +10900,6 @@
     },
     " weitere anzeigen"
   ],
-  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11737,6 +11849,7 @@
   "0a58171324dc365f": "Vorschau konnte nicht geöffnet werden",
   "d20f79d41609a48e": "Codeblock im Chat",
   "31b60d3150b19482": "Diese Frage kann keine Anhänge annehmen.",
+  "422734bb99eac85f": ["Du kannst bis zu ", ["max"], " Dateien pro Nachricht anhängen."],
   "ae7c801438d57a3c": ["„", ["name"], "“ konnte nicht als Bild gelesen werden."],
   "e6fe89c225496515": [
     "'",
@@ -11744,7 +11857,6 @@
     "' ist kein unterstützter Bildtyp. Hänge GIF-, HEIC-, HEIF-, JPEG-, PNG- oder WebP-Bilder an."
   ],
   "019717b4c58809c6": ["„", ["name"], "“ ist zu groß zum Anhängen, selbst nach der Komprimierung."],
-  "422734bb99eac85f": ["Du kannst bis zu ", ["max"], " Dateien pro Nachricht anhängen."],
   "d4e09351930b6f94": ["'", ["name"], "' ist leer oder konnte nicht gelesen werden."],
   "c6ccb0295c76cfbb": ["Großer eingefügter Text als ", ["name"], " angehängt"],
   "e21de5544877528d": [
@@ -11840,6 +11952,8 @@
   "5608ecc50b01947d": "Abgelegte Rechner können nicht in eine Antwort",
   "ef4cb923bcc27e45": "Abgelegte Dateien gehören zu einer anderen Umgebung",
   "accf62d0df299c53": "Stelle diesen Prompt in der Umgebung wieder her, die seine Dateien erhalten hat.",
+  "3a642798c6a63f6d": "Abgelegte Thread-Erwähnungen gehören zu einer anderen Umgebung",
+  "766a05f89d701f65": "Stelle diesen Prompt in einer Umgebung wieder her, die diese Threads lesen kann.",
   "0fd73b26bb7d56d5": "Stelle diesen Prompt wieder her, sobald seine Bilder gespeichert sind.",
   "ba7c2c6a906261d5": "Wiederhergestellter Prompt erscheint möglicherweise wieder in der Ablage",
   "8cab6f88570418eb": "Der Browserspeicher hat die Aktualisierung abgelehnt, daher könnte dieser Eintrag nach dem Neuladen noch da sein.",
@@ -11949,7 +12063,6 @@
   "403ea72058c9e917": "Wiederholen",
   "0b4734029bbd1829": "Das Skript wurde gelöscht, aber sein Tastenkürzel konnte nicht entfernt werden, weil sich die Berechtigung geändert hat.",
   "547d15c444d601ac": "Das Skript wurde gespeichert, aber diese Verbindung kann keine Tastenkürzel mehr ändern.",
-  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "ba23dd67ab86b83e": ["Aktion „", ["name"], "“ gelöscht"],
   "a2a2f8a1295648e2": "Unbekannt",
   "5fb57d41f6b19fc6": "Aktion konnte nicht gelöscht werden",
@@ -13387,8 +13500,6 @@
   "adf5b34fa8c2558e": "Video konnte nicht gespeichert werden",
   "2bf54d619b02857b": "Bild konnte nicht kopiert werden",
   "8e895f4bf587d789": "Medienaktion konnte nicht abgeschlossen werden",
-  "48bc18e9f974edac": "Die Zwischenablage-API ist beim Kopieren des Dateipfads nicht verfügbar.",
-  "368555ae3a707e23": "Der Dateipfad konnte nicht in die Zwischenablage kopiert werden.",
   "1e881dda0ba6c531": "Die Zwischenablage-API ist beim Kopieren der URL nicht verfügbar.",
   "bcc11c0a63bb6a3c": "Die URL konnte nicht in die Zwischenablage kopiert werden.",
   "ae26a6644424c579": "Bild-Download wird vorbereitet…",
@@ -13903,6 +14014,7 @@
   "fd70fd2901ce4695": "An Chat anhängen",
   "f5c8b08a9b00899b": "Screenshot-Pfad kann nicht kopiert werden",
   "a46a40ee11ab130e": "Aufnahmepfad kann nicht kopiert werden",
+  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "409b7b3fddc75973": "Aufnahme kann nicht gestoppt werden",
   "cb25da6e6a0ee47f": "Aufnahme kann nicht gestartet werden",
   "51c6114e19228270": "Screenshot kann nicht erstellt werden",
@@ -14020,17 +14132,6 @@
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
   "49c4ec00e1d9271b": "Hänge einen Pull Request über seine URL an diesen Thread an oder über seine Nummer im Repository dieses Threads.",
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
-  "0132728080519974": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Änderungsanfrage-Link konnte nicht kopiert werden",
-        "mr": "MR-Link konnte nicht kopiert werden",
-        "other": "PR-Link konnte nicht kopiert werden"
-      }
-    ]
-  ],
   "df7748381aa2e73b": [
     [
       "term",
@@ -14968,6 +15069,7 @@
   "4a0fe16bbac8d9cf": "Reaktion hinzufügen",
   "0a1e46afca4b6be6": "Wieder öffnen",
   "fa70d2a49fb3a393": "Auflösen",
+  "80b5e637e4e2b99b": "Kommentare müssen an einer Zeile innerhalb des Diffs verankert sein.",
   "704006c1c712ddb9": "Diesen Kommentar verwerfen",
   "7df673527a70fc21": [
     [
@@ -15572,28 +15674,6 @@
   "ab01f9bb26df7457": "Alle",
   "b665a3402d3b6132": "Pull Requests aktualisieren",
   "3e68dc9ebf575f54": "Pull Requests",
-  "0105dde41a49394c": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Die Zwischenablage-API ist beim Kopieren des Änderungsanfrage-Links nicht verfügbar.",
-        "mr": "Die Zwischenablage-API ist beim Kopieren des Merge-Request-Links nicht verfügbar.",
-        "other": "Die Zwischenablage-API ist beim Kopieren des Pull-Request-Links nicht verfügbar."
-      }
-    ]
-  ],
-  "107f6f2346d8a602": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Der Änderungsanfrage-Link konnte nicht in die Zwischenablage kopiert werden.",
-        "mr": "Der Merge-Request-Link konnte nicht in die Zwischenablage kopiert werden.",
-        "other": "Der Pull-Request-Link konnte nicht in die Zwischenablage kopiert werden."
-      }
-    ]
-  ],
   "a29603c0eaad2794": "Pull Requests durchsuchen oder label:bug",
   "15ee8bc75c1646fe": "Wähle zuerst einen Pull Request",
   "73b5306b70c02abc": "Pull Requests werden geladen…",
@@ -16215,16 +16295,16 @@
   "e15dec65e9af7991": "Keine archivierten Threads",
   "d0091af66f464127": "Verbundene Umgebungen werden geprüft.",
   "733f2678bd120c7e": "Archivierte Threads erscheinen hier.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archiviert ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Erstellt ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -16256,6 +16336,7 @@
   "0f789aa53e979191": "Wird widerrufen…",
   "c3634a39f8c033a6": "Widerrufen",
   "09ba343962484e0f": "Endpunkt, den QR-Code und URL der Kopplung verwenden",
+  "a04b8b310b86dada": "Nur Code kopieren",
   "dd89d1ad1667ec1e": ["Seit ", ["duration"], " verbunden"],
   "4c036a30f07c7caf": ["Zuletzt verbunden um ", ["time"]],
   "3590f38baae16865": "Noch nicht verbunden.",
@@ -16276,7 +16357,6 @@
   "c70997735272aa6c": "Kopiere das Token und kopple von einem anderen Client über den erreichbaren Host dieses Backends.",
   "13488d9b83ff07dc": "Teilen",
   "5adbfd44f824ee4e": "Diesen Rechner erreichen über",
-  "8da0cf9e4d783da6": "Nur Code kopieren",
   "ee9a4237b04b3cf5": "Kein QR-Code für diesen Endpunkt. Ein anderes Gerät, das einen Loopback-Link scannt, würde sich selbst anwählen; kopiere stattdessen die URL zur Verwendung auf diesem Rechner.",
   "415be9664d98e332": "Dieses Gerät",
   "ee9249732796c1e0": "In einer anderen App verwenden (MCP)",
@@ -16806,7 +16886,6 @@
     }
   ],
   "ef0bb301e77bf3f4": "Ihre Agenten melden sich damit einmal hier als diese Person an. Sie erreichen nur Threads, die du mit ihr teilst, mit der niedrigeren Stufe aus dieser und der jeweiligen Freigabe.",
-  "52bed374a2cdfc2e": "Verknüpfte Umgebungen ist unter Einstellungen > Labs aus. Schalte es hier und auf ihrem Rechner ein, bevor sie den Code verwenden.",
   "9be1e1c9c28af123": "Code erstellen",
   "a7c971fa72a5be93": "T3-Connect-Geräte",
   "9cadf972da80c2d7": [["name"], " widerrufen?"],
@@ -17120,6 +17199,7 @@
   "0b94a344e96fcd76": "Lokal bereits verfügbar",
   "6f07262f55e55748": "Verbunden",
   "d0ff3301635f91ab": "Fehler anzeigen",
+  "2a2a42b92a143046": "Dieser Geräte-Host existiert nicht mehr.",
   "22ae7f418a124cfb": "Host speichern",
   "95ba87d3f22e9cdd": "Geräteliste ist möglicherweise unvollständig",
   "265a9156386708bf": "iOS-Liste ist möglicherweise unvollständig",
@@ -17810,7 +17890,7 @@
   "b5bff551bd7a6858": "Eingabefeld: Diktat starten oder beenden",
   "2f33fd4ba878579a": "Warteschlange: Erste eingereihte Nachricht senden",
   "f86dc7ceaa1160a9": "Warteschlange: Letzte eingereihte Nachricht bearbeiten",
-  "e0d3d1518b158237": "Pull Request: Link oder Thread kopieren",
+  "10f133661b6c6ca9": "Link kopieren: Rechtes Panel oder Thread",
   "7becdc6f3255bcdb": "Seitenleiste: Umschalten",
   "1f7a97cb2d7aeefd": "Navigation: Zurück",
   "c772c85d5f2f8eea": "Navigation: Vorwärts",
@@ -17943,7 +18023,6 @@
   "d5955ff43dc976f4": "Thread-Pop-out-Fenster",
   "53d1365efb943e75": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei T3 Connect an, um Gastlinks zu nutzen.",
   "8d64869059ad6f90": "Gastlinks",
-  "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "82a4527547df986a": "Freigabe für Mitwirkende",
   "12ed34f77da28aca": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des YHcode-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
   "b43641ed4dc3539a": "Workflows",
@@ -17969,16 +18048,6 @@
       "c": "Freigabe & Zugriff"
     },
     ". Beim Ausschalten werden alle Gastlinks beendet."
-  ],
-  "bff0033ea41eb38e": [
-    "Lass Agenten hier auf deinen anderen Rechnern arbeiten und deren Agenten hier. Schalte es für jeden Rechner ein und verknüpfe sie dann unter",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Verbindungen"
-    },
-    ". Solange es aus ist, startet nichts Neues über eine Verknüpfung; laufende Aufgaben werden beendet."
   ],
   "6aa996486d10da8d": [
     "Teile einzelne Threads mit Teammitgliedern, die sich direkt verbinden. Füge sie unter",
@@ -18013,6 +18082,7 @@
   "3aea27773d2ebc38": "Andere Adresse…",
   "9cab5bd6475291cf": "Diese Adresse prüfen",
   "03ce9bea5f88ddbd": "Diese App kann nicht bestätigen, dass es einer deiner Rechner ist. Der eingefügte Kopplungscode wird dorthin gesendet.",
+  "906ff163a619191c": "Stattdessen einen Kopplungscode verwenden",
   "30b696434167411f": "Verknüpft",
   "80bbda74ee500b82": "Rechner",
   "613383a88d730855": "Mehrere Umgebungen verknüpfen",
@@ -18196,6 +18266,7 @@
   "c684ff9c409fc8c0": "Client-Secret",
   "2645be659a9140fb": "Aussteller, falls nicht der des Servers",
   "7cdd2d273988c65d": "Token-Endpunkt, falls nicht unter der Adresse des Ausstellers",
+  "ef9d2fa913e924e7": "Dieser MCP-Server existiert nicht mehr.",
   "27b44316eab62b46": "Server hinzufügen",
   "2baf211d6344d27e": "YHcode hat bereits einen Server mit diesem Namen.",
   "d5ae1220fef464ca": "Verwende Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben.",
@@ -19451,6 +19522,7 @@
   "a844a27ea5562bea": "Beim Zusammenfassen wird die neueste Payload einmal ausgeführt, wenn das Zeitfenster ab der ersten Zustellung endet. Leere Schlüssel werden normal ausgeführt.",
   "3251afd79525a3fd": "Signatur verlangen",
   "c44384bc2871dca0": "Anfragen ohne gültige HMAC-SHA256-Signatur des Bodys ablehnen.",
+  "b2c855fe7aff25cf": "Ausführen am",
   "aceef99b454c3fd2": "Ausführen um",
   "06c1387ed52a09c7": "am",
   "c252355a8f2e8f2d": "Ausführen alle",
@@ -20300,13 +20372,13 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
       {
         "one": "Tag",
-        "other": "Tage"
+        "other": "Tagen"
       }
     ]
   ],
@@ -20709,6 +20781,16 @@
   "06488e13efb35ebc": "Worktree-Speicherort",
   "95e2dbc011342486": [["label"], " verringern"],
   "d3f2820b22c3cd5c": [["label"], " in Tagen"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Tag",
+        "other": "Tage"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": [["label"], " erhöhen"],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Rotierte Logs",
@@ -21023,6 +21105,7 @@
   "2e487089c231536b": "Dienst",
   "c732b08a5fa8c3d7": "Basis-URL",
   "3953d1cccd71ab7e": "Name (optional)",
+  "ab87d14b862648c5": "Dieser Textgenerator existiert nicht mehr.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -21329,6 +21412,7 @@
   "ca1bdac0c5379462": [["server"], " erneut prüfen"],
   "4f9386d0bebc066a": ["Mehr zu ", ["server"]],
   "68175de4e6df4d1d": [["server"], " entfernen?"],
+  "10ebe16c71b3b32f": [["server"], " für Agenten in YHcode wieder aktivieren"],
   "ed16b7112186fcee": "In deinen Agenten gefunden",
   "ac0e43322ffe0fa7": "Server anzeigen von",
   "c3a126ca36f5e69b": "Bereits in YHcode.",
@@ -21365,6 +21449,7 @@
   "ce3e67b64d87bb9c": "Wird abgemeldet …",
   "6d033587bd5d0c9e": "Agenten erhalten ihn nicht mehr über YHcode, und YHcode meldet sich von ihm ab.",
   "7832d1b3e8c06483": "Agenten erhalten ihn nicht mehr über YHcode.",
+  "6e033e6754f40bdd": "Aktivieren",
   "a2855d0bcd631136": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach YHcode kopiert, ohne ihre Dateien zu ändern.",
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
@@ -21605,6 +21690,7 @@
     "“ wird doppelt verwendet."
   ],
   "5f56e603cfa1d39e": "Mehrere Hosts passen zu diesem SSH-Ziel. Wähle die Umgebung, um ihre Hosts zu bearbeiten.",
+  "ab997b43212e2afa": "Dieser Geräte-Host existiert nicht mehr.",
   "95718a00df63ac3d": "Expo-Simulatoren",
   "7d2a93d7aab29b08": [
     "Bis zu ",
@@ -21775,7 +21861,6 @@
   "c5fe746ec731243f": "barrierefreiheit a11y screenreader nvda jaws voiceover orca sprachausgabe ansagen vorlesen nachrichten aktivität schritte",
   "6a6e92b79568d715": "barrierefreiheit a11y screenreader nvda jaws voiceover orca sprachausgabe fenstertitel tab-titel alt tab taskleiste thread status reihenfolge arbeitet genehmigung",
   "88a0f175a2ee5030": "beta teilen gast einladen link teammitglied zuschauen t3 connect tunnel",
-  "5100b41c18d510a4": "beta anderen rechner verknüpfen vps peer agenten dort arbeiten delegieren",
   "6c3a192d6ffa515e": "beta teilen thread teammitglied mitwirkende nur lesen forken ausgeliehen personen",
   "aea749becfa4a2ea": "teilen thread teammitglied personen kopplung peer link initialen zugriffsstufe widerrufen besitzer name",
   "250a9fc4b7e8bbda": "beta workflow dauerhafte läufe automatisierung schritte zeitplan webhook ordner",
@@ -21921,6 +22006,7 @@
   "918229b38ab2c831": "Vorschau-Tunnel",
   "f3ad6fb1c4a347e5": "localhost loopback portweiterleitung auf diesem gerät öffnen browser tabs streamen sicherheit port forwarding",
   "c9830652a255727f": "verbindungen server backend lokal remote zugriff administrativ berechtigungen bereich kopplungslinks qr-code autorisierte clients sitzungen widerrufen endpunkt",
+  "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
   "e20f0878193be8ee": "hinzufügen koppeln backend host code ssh konfiguration agent tunnel gespeichert t3 connect",
   "4bfcc5874edbfbc4": "Lastverteilung",
@@ -22118,17 +22204,6 @@
   "615d2fdc0a93bb24": "Aufgeweckt",
   "3289313a9cc92802": "Fertig",
   "915c92ecde05b381": "Ausstehend",
-  "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " verknüpftes Issue"],
-        "other": [["count"], " verknüpfte Issues"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Angeheftet",
   "c44f94c59e5d5430": [
     [

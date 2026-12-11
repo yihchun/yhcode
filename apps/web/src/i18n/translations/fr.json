@@ -273,6 +273,14 @@
   "8e4409d2062d8f3d": "Impossible d’obtenir un code d’appairage là-bas",
   "123b603bb41f3798": "Association impossible",
   "778771cda9fabf61": "une machine",
+  "0f383e3376d7de0b": ["Vérification de l’accès sur ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " est désactivé dans cette app."],
+  "99cddd640ca89e9f": "Activez-le pour associer sans code d’appairage.",
+  "36f90da0385c22bf": ["Connexion à ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " n’a pas encore approuvé cet appareil."],
+  "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
+  "5b5b5e1fd15b70d0": [["target"], " n’est pas en ligne dans YHcode."],
+  "986a799a4ef26ece": "Lancez YHcode dessus, puis reconnectez-vous pour associer sans code d’appairage.",
   "3286abe604774ebb": "En attente d’une réponse dans le fil d’origine",
   "c2214771bde36125": "Machine associée",
   "2cf067643b7be5e5": [["target"], " associé"],
@@ -4051,7 +4059,6 @@
   "8596c2ed86e11334": "Réponse du flux vocal non valide.",
   "f821e2d5a7b9f13b": "La connexion vocale s’est fermée. Veuillez enregistrer à nouveau.",
   "08a665e9d68c0120": "Impossible de se connecter à la transcription en direct.",
-  "83d4b58f3b272668": "Les enregistrements vocaux sont limités à cinq minutes.",
   "e5dd1bc7e06d05c5": "Impossible d’envoyer l’audio du microphone.",
   "2aa7bc5b038bc9b2": "Impossible de terminer la transcription en direct.",
   "35bce3e0c031e2f9": "Échec du compactage du contexte",
@@ -6836,12 +6843,13 @@
   "571ffaa4bc0b1432": "Nouveau fil sans projet",
   "9a9813c9ac981d18": "Trier un ticket",
   "188c755d4a3fa4ac": "Un agent examine un problème de YHcode et vous aide à ouvrir un ticket",
+  "cfbdf75fdb0c8102": "Frontend personnalisé",
+  "3fe91fa543770231": "Configurer…",
+  "a348c948219c6dbf": "Restaurer le frontend intégré",
   "f6386ab1adfc0f0a": "Rechercher dans le fil actuel",
   "0a11016604287688": "Rechercher dans la page du navigateur",
   "1e4799a24780496c": "Copier le lien du prompt",
   "e7c030ee935e6eff": "Copier le lien du prompt avec le dépôt et le modèle",
-  "39314babd17a059d": "Copier le lien de la PR",
-  "646a8bc95b317f8c": "Copier le fil",
   "a9d175e987c826db": "Associer une pull request au fil",
   "521642b9445bb6f1": "Afficher les éléments associés",
   "1157f537c401b4c1": "Afficher les sous-agents",
@@ -8514,6 +8522,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], " : ", ["title"]],
   "81a0a9e28d128393": "Processus du terminal en cours",
+  "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Ticket ", ["key"], " : ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ticket lié"],
+        "other": [["count"], " tickets liés"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8721,6 +8741,7 @@
   "6fe02f72ebeedc56": "Configurer",
   "1a1f6c37865a03ce": "Compiler",
   "b4126ac8b7bff51c": "Déboguer",
+  "a58c31c2faf929f3": "Script introuvable.",
   "d24bd290598ff8dc": "Cette connexion ne peut pas modifier les actions du projet.",
   "63e94a56d1d6fda2": "Cette connexion ne peut pas modifier les raccourcis clavier.",
   "23aec268bfdb8bfa": "Le nom est obligatoire.",
@@ -9245,10 +9266,98 @@
       }
     ]
   ],
-  "7bd8c69e96c39d0f": "L’API Presse-papiers n’est pas disponible pour copier le lien de la pull request.",
-  "094eb44f1a7fd0a1": "Impossible de copier le lien de la pull request dans le presse-papiers.",
+  "0105dde41a49394c": [
+    "L’API Presse-papiers n’est pas disponible pour copier le lien de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "."
+  ],
+  "107f6f2346d8a602": [
+    "Impossible de copier le lien de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " dans le presse-papiers."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Copier le lien ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "de la demande de changement",
+        "mr": "de la MR",
+        "other": "de la PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Lien ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "de la demande de changement",
+        "mr": "de la MR",
+        "other": "de la PR"
+      }
+    ],
+    " copié"
+  ],
+  "0132728080519974": [
+    "Impossible de copier le lien de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
   "4bb536911ff6387f": "L’API Presse-papiers n’est pas disponible pour copier le fil.",
   "c9a0425e19eb9812": "Impossible de copier le fil dans le presse-papiers.",
+  "646a8bc95b317f8c": "Copier le fil",
+  "48bc18e9f974edac": "L’API Presse-papiers n’est pas disponible pour copier le chemin du fichier.",
+  "368555ae3a707e23": "Impossible de copier le chemin du fichier dans le presse-papiers.",
+  "11e0375b8134ab22": "Chemin du fichier copié",
+  "b8cf40695721fb68": "Impossible de copier le chemin du fichier",
+  "2eb72a7acdbc040b": "L'API du presse-papiers est indisponible lors de la copie de l'URL du navigateur.",
+  "1ea98fb1513b6a6b": "Impossible de copier l'URL du navigateur dans le presse-papiers.",
+  "59cd571af059f811": "Copier l'URL du navigateur",
+  "c0f31b9d40b4aa85": "URL du navigateur copiée",
+  "d5b4e63a37c269b0": "Impossible de copier l'URL du navigateur",
+  "b05ae817465ddd3d": "L'API du presse-papiers est indisponible lors de la copie du lien du ticket.",
+  "8b6b2e00da0850df": "Impossible de copier le lien du ticket dans le presse-papiers.",
+  "00db45070352eb0e": "Copier le lien du ticket",
+  "c1239f4991e5cfc4": "Lien du ticket copié",
+  "6e4585dde54a2de5": "Impossible de copier le lien du ticket",
+  "05194d9cc16021dc": "L'API du presse-papiers est indisponible lors de la copie du chemin du dossier.",
+  "d5e3da8fe4351191": "Impossible de copier le chemin du dossier dans le presse-papiers.",
+  "bffc0568e5a8a02f": "Copier le chemin du dossier",
+  "0a764ad416af5d9f": "Chemin du dossier copié",
+  "8b7fe7c0b46f87af": "Impossible de copier le chemin du dossier",
+  "105692901fd804b5": "L'API du presse-papiers est indisponible lors de la copie du SHA du commit.",
+  "6073fdce618424d0": "Impossible de copier le SHA du commit dans le presse-papiers.",
+  "2c3e0ec0fbb00819": "Copier le SHA du commit",
+  "a045b52b2f442f74": "SHA du commit copié",
+  "04e228d8ab05eeb2": "Impossible de copier le SHA du commit",
+  "7bd8c69e96c39d0f": "L’API Presse-papiers n’est pas disponible pour copier le lien de la pull request.",
+  "094eb44f1a7fd0a1": "Impossible de copier le lien de la pull request dans le presse-papiers.",
   "7f7093c3dd4d29db": "Ce fichier a changé depuis le chargement du diff. Actualisez le diff pour le développer.",
   "faeae1a4eb3f9ca2": "Format de diff non pris en charge. Affichage du patch brut.",
   "75e52cedfdbdcedd": "Échec de l’analyse du patch. Affichage du patch brut.",
@@ -10166,6 +10275,14 @@
     " aucune adresse joignable par une autre machine. Saisissez son adresse (http:// ou https://)."
   ],
   "7ebb23e6bf9b19e8": "Code d’appairage",
+  "fa895ba7c209a3e5": [
+    "Votre session sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne peut pas créer de codes d’appairage."
+  ],
   "e8235ebb43ad7228": "Créez un lien sur une machine : Paramètres → Partage et accès → Clients autorisés → Créer un lien, puis collez son code ici.",
   "328711cef53afae8": [
     "Créez un lien sur ",
@@ -10228,7 +10345,6 @@
   "1b701d046029f013": "Impossible d’ouvrir le fichier dans le navigateur",
   "e302f2ff8b95e12b": "Échec de la copie du chemin relatif",
   "62464c2e857ca14f": "Échec de la copie du chemin complet",
-  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "c0da2587fc795ced": "Aperçu du média",
   "ca22903258f8a238": "Ouvrir dans le navigateur intégré",
   "46377bad527326ed": "Télécharger",
@@ -10285,7 +10401,10 @@
     }
   ],
   "247271111f0b1553": ["Se connecter à ", ["server"]],
+  "a50406888843548f": ["Désactiver ", ["server"], " pour les agents dans YHcode"],
   "44217ed844aab32e": ["Ne plus demander de se connecter à ", ["server"]],
+  "f43fa890850a3e27": "Désactivé",
+  "34866ffe6c166212": "Désactiver",
   "7833bb766b06f6d4": "Ne plus demander",
   "03266c0790a8be16": ["Connecté à ", ["server"]],
   "7c0778836627688b": [["server"], " nécessite une connexion dans YHcode"],
@@ -10753,7 +10872,6 @@
     },
     " de plus"
   ],
-  "35e3215e8ad8e268": ["Ticket ", ["key"], " : ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11679,6 +11797,7 @@
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
   "d20f79d41609a48e": "Bloc de code de la discussion",
   "31b60d3150b19482": "Cette question n’accepte pas de pièces jointes.",
+  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
   "e6fe89c225496515": [
     "'",
@@ -11690,7 +11809,6 @@
     ["name"],
     " » est trop volumineux pour être joint, même après compression."
   ],
-  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "d4e09351930b6f94": ["'", ["name"], "' est vide ou illisible."],
   "c6ccb0295c76cfbb": ["Long collage joint sous le nom ", ["name"]],
   "e21de5544877528d": [
@@ -11787,6 +11905,8 @@
   "5608ecc50b01947d": "Les machines mises de côté ne peuvent pas aller dans une réponse",
   "ef4cb923bcc27e45": "Les fichiers mis de côté appartiennent à un autre environnement",
   "accf62d0df299c53": "Restaurez ce prompt dans l’environnement qui a reçu ses fichiers.",
+  "3a642798c6a63f6d": "Les mentions de threads mises de côté appartiennent à un autre environnement",
+  "766a05f89d701f65": "Restaurez ce prompt dans un environnement qui peut lire ces threads.",
   "0fd73b26bb7d56d5": "Restaurez ce prompt une fois ses images enregistrées.",
   "ba7c2c6a906261d5": "Le prompt restauré peut réapparaître dans la réserve",
   "8cab6f88570418eb": "Le stockage du navigateur a refusé la mise à jour ; cette entrée pourrait donc encore être là après un rechargement.",
@@ -11892,7 +12012,6 @@
   "403ea72058c9e917": "Réessayer",
   "0b4734029bbd1829": "Le script a été supprimé, mais son raccourci clavier n’a pas pu être retiré car les autorisations ont changé.",
   "547d15c444d601ac": "Le script a été enregistré, mais cette connexion ne peut plus modifier les raccourcis clavier.",
-  "a58c31c2faf929f3": "Script introuvable.",
   "ba23dd67ab86b83e": ["Action « ", ["name"], " » supprimée"],
   "a2a2f8a1295648e2": "Inconnue",
   "5fb57d41f6b19fc6": "Impossible de supprimer l’action",
@@ -13328,8 +13447,6 @@
   "adf5b34fa8c2558e": "Impossible d’enregistrer la vidéo",
   "2bf54d619b02857b": "Impossible de copier l’image",
   "8e895f4bf587d789": "Impossible de terminer l’action sur le média",
-  "48bc18e9f974edac": "L’API Presse-papiers n’est pas disponible pour copier le chemin du fichier.",
-  "368555ae3a707e23": "Impossible de copier le chemin du fichier dans le presse-papiers.",
   "1e881dda0ba6c531": "L’API Presse-papiers n’est pas disponible pour copier l’URL.",
   "bcc11c0a63bb6a3c": "Impossible de copier l’URL dans le presse-papiers.",
   "ae26a6644424c579": "Préparation du téléchargement de l’image…",
@@ -13834,6 +13951,7 @@
   "fd70fd2901ce4695": "Joindre au chat",
   "f5c8b08a9b00899b": "Impossible de copier le chemin de la capture d’écran",
   "a46a40ee11ab130e": "Impossible de copier le chemin de l’enregistrement",
+  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "409b7b3fddc75973": "Impossible d’arrêter l’enregistrement",
   "cb25da6e6a0ee47f": "Impossible de démarrer l’enregistrement",
   "51c6114e19228270": "Impossible de prendre la capture d’écran",
@@ -13951,18 +14069,6 @@
   "2fa87a620c5db1e0": "Associer une pull request",
   "49c4ec00e1d9271b": "Rattachez une pull request à ce fil par son URL, ou par son numéro pour le dépôt de ce fil.",
   "0c29d9cc83d6b7a4": "Impossible d’enregistrer l’accès des mainteneurs",
-  "0132728080519974": [
-    "Impossible de copier le lien de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "MR",
-        "other": "PR"
-      }
-    ]
-  ],
   "df7748381aa2e73b": [
     "Impossible de copier le numéro de la ",
     [
@@ -14955,6 +15061,7 @@
   "4a0fe16bbac8d9cf": "Ajouter une réaction",
   "0a1e46afca4b6be6": "Rouvrir",
   "fa70d2a49fb3a393": "Résoudre",
+  "80b5e637e4e2b99b": "Les commentaires doivent être rattachés à une ligne du diff.",
   "704006c1c712ddb9": "Abandonner ce commentaire",
   "7df673527a70fc21": [
     [
@@ -15578,32 +15685,6 @@
   "ab01f9bb26df7457": "Tous",
   "b665a3402d3b6132": "Actualiser les pull requests",
   "3e68dc9ebf575f54": "Pull requests",
-  "0105dde41a49394c": [
-    "L’API Presse-papiers n’est pas disponible pour copier le lien de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    "."
-  ],
-  "107f6f2346d8a602": [
-    "Impossible de copier le lien de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " dans le presse-papiers."
-  ],
   "a29603c0eaad2794": "Rechercher des pull requests, ou label:bug",
   "15ee8bc75c1646fe": "Sélectionnez d’abord une pull request",
   "73b5306b70c02abc": "Chargement des pull requests…",
@@ -16225,16 +16306,16 @@
   "e15dec65e9af7991": "Aucun fil archivé",
   "d0091af66f464127": "Vérification des environnements connectés.",
   "733f2678bd120c7e": "Les fils archivés apparaîtront ici.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archivé ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Créé ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -16266,6 +16347,7 @@
   "0f789aa53e979191": "Révocation…",
   "c3634a39f8c033a6": "Révoquer",
   "09ba343962484e0f": "Point de terminaison utilisé par le QR code et l’URL d’appairage",
+  "a04b8b310b86dada": "Copier uniquement le code",
   "dd89d1ad1667ec1e": ["Connecté depuis ", ["duration"]],
   "4c036a30f07c7caf": ["Dernière connexion à ", ["time"]],
   "3590f38baae16865": "Pas encore connecté.",
@@ -16286,7 +16368,6 @@
   "c70997735272aa6c": "Copiez le jeton et appairez-vous depuis un autre client avec l’hôte joignable de ce backend.",
   "13488d9b83ff07dc": "Partager",
   "5adbfd44f824ee4e": "Joindre cette machine via",
-  "8da0cf9e4d783da6": "Copier uniquement le code",
   "ee9a4237b04b3cf5": "Pas de QR code pour ce point de terminaison. Un autre appareil qui scannerait un lien de loopback s’appellerait lui-même ; copiez plutôt l’URL pour l’utiliser sur cette machine.",
   "415be9664d98e332": "Cet appareil",
   "ee9249732796c1e0": "Utiliser dans une autre app (MCP)",
@@ -16811,7 +16892,6 @@
     }
   ],
   "ef0bb301e77bf3f4": "Ses agents l’utilisent une fois pour se connecter ici en son nom. Ils n’atteignent que les fils que vous partagez avec cette personne, au plus bas de ce niveau et de celui de chaque partage.",
-  "52bed374a2cdfc2e": "Environnements associés est désactivé dans Paramètres > Labs. Activez-le ici et sur sa machine avant qu’elle utilise le code.",
   "9be1e1c9c28af123": "Créer un code",
   "a7c971fa72a5be93": "Appareils T3 Connect",
   "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
@@ -17127,6 +17207,7 @@
   "0b94a344e96fcd76": "Déjà disponible localement",
   "6f07262f55e55748": "Connecté",
   "d0ff3301635f91ab": "Afficher l’erreur",
+  "2a2a42b92a143046": "Cet hôte d’appareils n’existe plus.",
   "22ae7f418a124cfb": "Enregistrer l’hôte",
   "95ba87d3f22e9cdd": "La liste des appareils est peut-être incomplète",
   "265a9156386708bf": "La liste iOS est peut-être incomplète",
@@ -17811,7 +17892,7 @@
   "b5bff551bd7a6858": "Zone de saisie : démarrer ou terminer la dictée",
   "2f33fd4ba878579a": "File d’attente : envoyer le premier message en attente",
   "f86dc7ceaa1160a9": "File d’attente : modifier le dernier message en attente",
-  "e0d3d1518b158237": "Pull request : copier le lien ou le fil",
+  "10f133661b6c6ca9": "Copier le lien : Panneau droit ou fil",
   "7becdc6f3255bcdb": "Barre latérale : afficher/masquer",
   "1f7a97cb2d7aeefd": "Navigation : précédent",
   "c772c85d5f2f8eea": "Navigation : suivant",
@@ -17944,7 +18025,6 @@
   "d5955ff43dc976f4": "Fenêtres de fil détachées",
   "53d1365efb943e75": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect pour utiliser les liens invités.",
   "8d64869059ad6f90": "Liens invités",
-  "1c1929d5704758d3": "Environnements associés",
   "82a4527547df986a": "Partage avec des collaborateurs",
   "12ed34f77da28aca": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire YHcode de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
   "b43641ed4dc3539a": "Workflows",
@@ -17970,16 +18050,6 @@
       "c": "Partage et accès"
     },
     ". La désactivation arrête tous les liens invités."
-  ],
-  "bff0033ea41eb38e": [
-    "Permet aux agents d’ici de travailler sur vos autres machines, et aux leurs de travailler ici. Activez l’option sur chaque machine, puis associez-les dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Connexions"
-    },
-    ". Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent."
   ],
   "6aa996486d10da8d": [
     "Partagez des fils précis avec des coéquipiers qui se connectent directement. Ajoutez-les dans",
@@ -18015,6 +18085,7 @@
   "3aea27773d2ebc38": "Autre adresse…",
   "9cab5bd6475291cf": "Vérifier cette adresse",
   "03ce9bea5f88ddbd": "Cette app ne peut pas confirmer qu’il s’agit de l’une de vos machines. Le code d’appairage que vous collez y est envoyé.",
+  "906ff163a619191c": "Utiliser plutôt un code d’appairage",
   "30b696434167411f": "Associé",
   "80bbda74ee500b82": "Machine",
   "613383a88d730855": "Associer plusieurs environnements",
@@ -18203,6 +18274,7 @@
   "c684ff9c409fc8c0": "Secret client",
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
+  "ef9d2fa913e924e7": "Ce serveur MCP n’existe plus.",
   "27b44316eab62b46": "Ajouter un serveur",
   "2baf211d6344d27e": "YHcode a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
@@ -19484,6 +19556,7 @@
   "a844a27ea5562bea": "Le regroupement exécute une fois la dernière charge utile quand la fenêtre ouverte par la première livraison se ferme. Les clés vides s’exécutent normalement.",
   "3251afd79525a3fd": "Exiger une signature",
   "c44384bc2871dca0": "Rejette les requêtes sans signature HMAC-SHA256 valide du corps.",
+  "b2c855fe7aff25cf": "Exécuter le",
   "aceef99b454c3fd2": "Exécuter à",
   "06c1387ed52a09c7": "le",
   "c252355a8f2e8f2d": "Exécuter toutes les",
@@ -20330,7 +20403,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -20739,6 +20812,16 @@
   "06488e13efb35ebc": "Emplacement des worktrees",
   "95e2dbc011342486": ["Diminuer ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " en jours"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "jour",
+        "other": "jours"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Augmenter ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Journaux archivés",
@@ -21054,6 +21137,7 @@
   "2e487089c231536b": "Service",
   "c732b08a5fa8c3d7": "URL de base",
   "3953d1cccd71ab7e": "Nom (facultatif)",
+  "ab87d14b862648c5": "Ce générateur de texte n’existe plus.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -21368,6 +21452,7 @@
   "ca1bdac0c5379462": ["Revérifier ", ["server"]],
   "4f9386d0bebc066a": ["Plus d’options pour ", ["server"]],
   "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
+  "10ebe16c71b3b32f": ["Réactiver ", ["server"], " pour les agents dans YHcode"],
   "ed16b7112186fcee": "Trouvés dans vos agents",
   "ac0e43322ffe0fa7": "Afficher les serveurs de",
   "c3a126ca36f5e69b": "Déjà dans YHcode.",
@@ -21404,6 +21489,7 @@
   "ce3e67b64d87bb9c": "Déconnexion…",
   "6d033587bd5d0c9e": "Les agents ne le reçoivent plus de YHcode, et YHcode s’y déconnecte.",
   "7832d1b3e8c06483": "Les agents ne le reçoivent plus de YHcode.",
+  "6e033e6754f40bdd": "Activer",
   "a2855d0bcd631136": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans YHcode sans modifier leurs fichiers.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
@@ -21643,6 +21729,7 @@
     " » est utilisé deux fois."
   ],
   "5f56e603cfa1d39e": "Plusieurs hôtes correspondent à cette destination SSH. Sélectionnez l’environnement pour modifier ses hôtes.",
+  "ab997b43212e2afa": "Cet hôte d’appareils n’existe plus.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "Jusqu’à ",
@@ -21817,7 +21904,6 @@
   "c5fe746ec731243f": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur synthèse vocale annoncer lire à voix haute messages activité étapes",
   "6a6e92b79568d715": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur titre de fenêtre titre d’onglet alt tab barre des tâches statut du fil ordre en cours approbation",
   "88a0f175a2ee5030": "bêta partager invité invitation lien coéquipier regarder t3 connect tunnel",
-  "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
   "6c3a192d6ffa515e": "bêta partager fil coéquipier collaborateur lecture seule fork emprunté personnes",
   "aea749becfa4a2ea": "partager fil coéquipier personnes appairage peer link initiales niveau d’accès révoquer propriétaire nom",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
@@ -21963,6 +22049,7 @@
   "918229b38ab2c831": "Tunnel d’aperçu",
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
   "c9830652a255727f": "connexions serveur backend local accès distant autorisations administratives portée liens d’appairage code qr clients autorisés sessions révoquer point de terminaison",
+  "1c1929d5704758d3": "Environnements associés",
   "7a08bf5ecf7df3eb": "associer pair autre machine vps agents y travaillent transfert code d’appairage",
   "e20f0878193be8ee": "ajouter appairer backend hôte code ssh config agent tunnel enregistré t3 connect",
   "4bfcc5874edbfbc4": "Répartition de charge",
@@ -22150,17 +22237,6 @@
   "615d2fdc0a93bb24": "Réveillé",
   "3289313a9cc92802": "Terminé",
   "915c92ecde05b381": "En attente",
-  "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ticket lié"],
-        "other": [["count"], " tickets liés"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Épinglés",
   "c44f94c59e5d5430": [
     [

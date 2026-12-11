@@ -281,6 +281,14 @@
   "8e4409d2062d8f3d": "Nie udało się otrzymać tam kodu parowania",
   "123b603bb41f3798": "Nie udało się powiązać",
   "778771cda9fabf61": "komputer",
+  "0f383e3376d7de0b": ["Sprawdzanie dostępu na ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " jest wyłączone w tej aplikacji."],
+  "99cddd640ca89e9f": "Włącz je, aby połączyć bez kodu parowania.",
+  "36f90da0385c22bf": ["Łączenie z ", ["target"], "…"],
+  "a225a064cdcfc41a": ["Urządzenie nie zostało jeszcze zatwierdzone na ", ["target"], "."],
+  "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
+  "5b5b5e1fd15b70d0": [["target"], " nie jest online w YHcode."],
+  "986a799a4ef26ece": "Uruchom tam YHcode, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
   "3286abe604774ebb": "Oczekiwanie na odpowiedź w pierwotnym wątku",
   "c2214771bde36125": "Powiązano komputer",
   "2cf067643b7be5e5": ["Powiązano ", ["target"]],
@@ -4710,7 +4718,6 @@
   "8596c2ed86e11334": "Nieprawidłowa odpowiedź strumienia mowy.",
   "f821e2d5a7b9f13b": "Połączenie głosowe zostało zamknięte. Nagraj ponownie.",
   "08a665e9d68c0120": "Nie udało się połączyć z transkrypcją na żywo.",
-  "83d4b58f3b272668": "Nagrania głosowe są ograniczone do pięciu minut.",
   "e5dd1bc7e06d05c5": "Nie udało się wysłać audio z mikrofonu.",
   "2aa7bc5b038bc9b2": "Nie udało się zakończyć transkrypcji na żywo.",
   "35bce3e0c031e2f9": "Kompaktowanie kontekstu nie powiodło się",
@@ -7523,12 +7530,13 @@
   "571ffaa4bc0b1432": "Nowy wątek bez projektu",
   "9a9813c9ac981d18": "Klasyfikuj zgłoszenie",
   "188c755d4a3fa4ac": "Agent bada problem z YHcode i pomaga utworzyć zgłoszenie",
+  "cfbdf75fdb0c8102": "Własny frontend",
+  "3fe91fa543770231": "Konfiguruj…",
+  "a348c948219c6dbf": "Przywróć wbudowany frontend",
   "f6386ab1adfc0f0a": "Znajdź w bieżącym wątku",
   "0a11016604287688": "Znajdź na stronie w przeglądarce",
   "1e4799a24780496c": "Skopiuj link do promptu",
   "e7c030ee935e6eff": "Skopiuj link do promptu z repo i modelem",
-  "39314babd17a059d": "Skopiuj link do PR",
-  "646a8bc95b317f8c": "Skopiuj wątek",
   "a9d175e987c826db": "Powiąż pull request z wątkiem",
   "521642b9445bb6f1": "Pokaż powiązane elementy",
   "1157f537c401b4c1": "Pokaż subagentów",
@@ -9360,6 +9368,20 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Proces terminala uruchomiony",
+  "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Zgłoszenie ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " powiązane zgłoszenia"],
+        "many": [["count"], " powiązanych zgłoszeń"],
+        "one": [["count"], " powiązane zgłoszenie"],
+        "other": [["count"], " powiązanych zgłoszeń"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -9577,6 +9599,7 @@
   "6fe02f72ebeedc56": "Konfiguruj",
   "1a1f6c37865a03ce": "Buduj",
   "b4126ac8b7bff51c": "Debuguj",
+  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "d24bd290598ff8dc": "To połączenie nie może zmieniać działań projektu.",
   "63e94a56d1d6fda2": "To połączenie nie może zmieniać skrótów klawiszowych.",
   "23aec268bfdb8bfa": "Nazwa jest wymagana.",
@@ -10137,10 +10160,96 @@
       }
     ]
   ],
-  "7bd8c69e96c39d0f": "Clipboard API jest niedostępne podczas kopiowania linku pull requesta.",
-  "094eb44f1a7fd0a1": "Nie udało się skopiować linku pull requesta do schowka.",
+  "0105dde41a49394c": [
+    "API schowka jest niedostępne podczas kopiowania linku do ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ]
+  ],
+  "107f6f2346d8a602": [
+    "Nie udało się skopiować linku do ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " do schowka."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Kopiuj link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "żądania zmiany",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Skopiowano link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "żądania zmiany",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "0132728080519974": [
+    "Nie udało się skopiować linku do ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "zgłoszenia zmiany",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
   "4bb536911ff6387f": "Clipboard API jest niedostępne podczas kopiowania wątku.",
   "c9a0425e19eb9812": "Nie udało się skopiować wątku do schowka.",
+  "646a8bc95b317f8c": "Skopiuj wątek",
+  "48bc18e9f974edac": "Clipboard API jest niedostępne podczas kopiowania ścieżki pliku.",
+  "368555ae3a707e23": "Nie udało się skopiować ścieżki pliku do schowka.",
+  "11e0375b8134ab22": "Skopiowano ścieżkę pliku",
+  "b8cf40695721fb68": "Nie udało się skopiować ścieżki pliku",
+  "2eb72a7acdbc040b": "Interfejs API schowka jest niedostępny podczas kopiowania adresu URL przeglądarki.",
+  "1ea98fb1513b6a6b": "Nie udało się skopiować adresu URL przeglądarki do schowka.",
+  "59cd571af059f811": "Kopiuj URL przeglądarki",
+  "c0f31b9d40b4aa85": "Skopiowano URL przeglądarki",
+  "d5b4e63a37c269b0": "Nie udało się skopiować URL przeglądarki",
+  "b05ae817465ddd3d": "Interfejs API schowka jest niedostępny podczas kopiowania linku zgłoszenia.",
+  "8b6b2e00da0850df": "Nie udało się skopiować linku zgłoszenia do schowka.",
+  "00db45070352eb0e": "Kopiuj link zgłoszenia",
+  "c1239f4991e5cfc4": "Skopiowano link zgłoszenia",
+  "6e4585dde54a2de5": "Nie udało się skopiować linku zgłoszenia",
+  "05194d9cc16021dc": "Interfejs API schowka jest niedostępny podczas kopiowania ścieżki folderu.",
+  "d5e3da8fe4351191": "Nie udało się skopiować ścieżki folderu do schowka.",
+  "bffc0568e5a8a02f": "Kopiuj ścieżkę folderu",
+  "0a764ad416af5d9f": "Skopiowano ścieżkę folderu",
+  "8b7fe7c0b46f87af": "Nie udało się skopiować ścieżki folderu",
+  "105692901fd804b5": "Interfejs API schowka jest niedostępny podczas kopiowania SHA commita.",
+  "6073fdce618424d0": "Nie udało się skopiować SHA commita do schowka.",
+  "2c3e0ec0fbb00819": "Kopiuj SHA commita",
+  "a045b52b2f442f74": "Skopiowano SHA commita",
+  "04e228d8ab05eeb2": "Nie udało się skopiować SHA commita",
+  "7bd8c69e96c39d0f": "Clipboard API jest niedostępne podczas kopiowania linku pull requesta.",
+  "094eb44f1a7fd0a1": "Nie udało się skopiować linku pull requesta do schowka.",
   "7f7093c3dd4d29db": "Ten plik zmienił się od wczytania diff. Odśwież diff, aby go rozwinąć.",
   "faeae1a4eb3f9ca2": "Nieobsługiwany format diff. Wyświetlanie surowej łatki.",
   "75e52cedfdbdcedd": "Nie udało się przeanalizować łatki. Wyświetlanie surowej łatki.",
@@ -11073,6 +11182,14 @@
     " osiągalnego z innego komputera. Podaj jej adres (http:// lub https://)."
   ],
   "7ebb23e6bf9b19e8": "Kod parowania",
+  "fa895ba7c209a3e5": [
+    "Twoja sesja na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie może tworzyć kodów parowania."
+  ],
   "e8235ebb43ad7228": "Utwórz link parowania na komputerze: Ustawienia → Udostępnianie i dostęp → Autoryzowani klienci → Utwórz link parowania, a potem wklej tutaj jego kod.",
   "328711cef53afae8": [
     "Utwórz link parowania na ",
@@ -11135,7 +11252,6 @@
   "1b701d046029f013": "Nie można otworzyć pliku w przeglądarce",
   "e302f2ff8b95e12b": "Nie udało się skopiować ścieżki względnej",
   "62464c2e857ca14f": "Nie udało się skopiować pełnej ścieżki",
-  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "c0da2587fc795ced": "Podejrzyj multimedia",
   "ca22903258f8a238": "Otwórz w zintegrowanej przeglądarce",
   "46377bad527326ed": "Pobierz",
@@ -11193,7 +11309,10 @@
     " "
   ],
   "247271111f0b1553": ["Zaloguj się do ", ["server"]],
+  "a50406888843548f": ["Wyłącz ", ["server"], " dla agentów w YHcode"],
   "44217ed844aab32e": ["Nie pytaj ponownie o logowanie do ", ["server"]],
+  "f43fa890850a3e27": "Wyłączony",
+  "34866ffe6c166212": "Wyłącz",
   "7833bb766b06f6d4": "Nie pytaj ponownie",
   "03266c0790a8be16": ["Zalogowano do ", ["server"]],
   "7c0778836627688b": [["server"], " wymaga zalogowania w YHcode"],
@@ -11665,7 +11784,6 @@
     },
     " więcej"
   ],
-  "35e3215e8ad8e268": ["Zgłoszenie ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -12633,6 +12751,7 @@
   "0a58171324dc365f": "Nie udało się otworzyć podglądu",
   "d20f79d41609a48e": "Blok kodu w czacie",
   "31b60d3150b19482": "To pytanie nie może przyjmować załączników.",
+  "422734bb99eac85f": ["Możesz załączyć do ", ["max"], " plików na wiadomość."],
   "ae7c801438d57a3c": ["Nie udało się odczytać '", ["name"], "' jako obrazu."],
   "e6fe89c225496515": [
     "'",
@@ -12640,7 +12759,6 @@
     "' nie jest obsługiwanym typem obrazu. Załącz obrazy GIF, HEIC, HEIF, JPEG, PNG lub WebP."
   ],
   "019717b4c58809c6": ["'", ["name"], "' jest za duży do załączenia, nawet po kompresji."],
-  "422734bb99eac85f": ["Możesz załączyć do ", ["max"], " plików na wiadomość."],
   "d4e09351930b6f94": ["'", ["name"], "' jest pusty albo nie udało się go odczytać."],
   "c6ccb0295c76cfbb": ["Duże wklejenie załączono jako ", ["name"]],
   "e21de5544877528d": [
@@ -12738,6 +12856,8 @@
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",
   "ef4cb923bcc27e45": "Odłożone pliki należą do innego środowiska",
   "accf62d0df299c53": "Przywróć ten prompt w środowisku, które otrzymało jego pliki.",
+  "3a642798c6a63f6d": "Odłożone wzmianki o wątkach należą do innego środowiska",
+  "766a05f89d701f65": "Przywróć ten prompt w środowisku, które może odczytać te wątki.",
   "0fd73b26bb7d56d5": "Przywróć ten prompt, gdy jego obrazy zostaną zapisane.",
   "ba7c2c6a906261d5": "Przywrócony prompt może ponownie pojawić się w schowku",
   "8cab6f88570418eb": "Pamięć przeglądarki odrzuciła aktualizację, więc ten wpis może nadal tam być po odświeżeniu.",
@@ -12869,7 +12989,6 @@
   "403ea72058c9e917": "Ponów",
   "0b4734029bbd1829": "Skrypt został usunięty, ale nie udało się usunąć jego skrótu klawiszowego, bo zmieniły się uprawnienia.",
   "547d15c444d601ac": "Skrypt został zapisany, ale to połączenie nie może już zmieniać skrótów klawiszowych.",
-  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "ba23dd67ab86b83e": ["Usunięta akcja \\\"", ["name"], "\\\""],
   "a2a2f8a1295648e2": "Nieznane",
   "5fb57d41f6b19fc6": "Nie udało się usunąć akcji",
@@ -14334,8 +14453,6 @@
   "adf5b34fa8c2558e": "Nie udało się zapisać wideo",
   "2bf54d619b02857b": "Nie udało się skopiować obrazu",
   "8e895f4bf587d789": "Nie udało się wykonać działania na multimediach",
-  "48bc18e9f974edac": "Clipboard API jest niedostępne podczas kopiowania ścieżki pliku.",
-  "368555ae3a707e23": "Nie udało się skopiować ścieżki pliku do schowka.",
   "1e881dda0ba6c531": "Clipboard API jest niedostępne podczas kopiowania adresu URL.",
   "bcc11c0a63bb6a3c": "Nie udało się skopiować adresu URL do schowka.",
   "ae26a6644424c579": "Przygotowywanie pobierania obrazu…",
@@ -14880,6 +14997,7 @@
   "fd70fd2901ce4695": "Załącz do czatu",
   "f5c8b08a9b00899b": "Nie udało się skopiować ścieżki zrzutu ekranu",
   "a46a40ee11ab130e": "Nie udało się skopiować ścieżki nagrania",
+  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "409b7b3fddc75973": "Nie udało się zatrzymać nagrywania",
   "cb25da6e6a0ee47f": "Nie udało się rozpocząć nagrywania",
   "51c6114e19228270": "Nie udało się przechwycić zrzutu ekranu",
@@ -14999,18 +15117,6 @@
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
   "49c4ec00e1d9271b": "Dołącz pull request do tego wątku przez jego adres URL lub numer w repozytorium tego wątku.",
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
-  "0132728080519974": [
-    "Nie udało się skopiować linku do ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "zgłoszenia zmiany",
-        "mr": "MR",
-        "other": "PR"
-      }
-    ]
-  ],
   "df7748381aa2e73b": [
     "Nie udało się skopiować numeru ",
     [
@@ -16078,6 +16184,7 @@
   "4a0fe16bbac8d9cf": "Dodaj reakcję",
   "0a1e46afca4b6be6": "Cofnij rozwiązanie",
   "fa70d2a49fb3a393": "Rozwiąż",
+  "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "704006c1c712ddb9": "Odrzuć ten komentarz",
   "7df673527a70fc21": [
     [
@@ -16822,31 +16929,6 @@
   "ab01f9bb26df7457": "Wszystkie",
   "b665a3402d3b6132": "Odśwież pull requesty",
   "3e68dc9ebf575f54": "Pull requesty",
-  "0105dde41a49394c": [
-    "API schowka jest niedostępne podczas kopiowania linku do ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ]
-  ],
-  "107f6f2346d8a602": [
-    "Nie udało się skopiować linku do ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " do schowka."
-  ],
   "a29603c0eaad2794": "Szukaj pull requestów albo label:bug",
   "15ee8bc75c1646fe": "Najpierw wybierz pull request",
   "73b5306b70c02abc": "Wczytywanie pull requestów…",
@@ -17499,16 +17581,16 @@
   "e15dec65e9af7991": "Brak zarchiwizowanych wątków",
   "d0091af66f464127": "Sprawdzanie połączonych środowisk.",
   "733f2678bd120c7e": "Zarchiwizowane wątki pojawią się tutaj.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Zarchiwizowano ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Utworzono ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -17542,6 +17624,7 @@
   "0f789aa53e979191": "Unieważnianie…",
   "c3634a39f8c033a6": "Unieważnij",
   "09ba343962484e0f": "Punkt końcowy używany przez kod QR i adres URL parowania",
+  "a04b8b310b86dada": "Kopiuj tylko kod",
   "dd89d1ad1667ec1e": ["Połączono od ", ["duration"]],
   "4c036a30f07c7caf": ["Ostatnio połączono ", ["time"]],
   "3590f38baae16865": "Jeszcze nie połączono.",
@@ -17562,7 +17645,6 @@
   "c70997735272aa6c": "Skopiuj token i sparuj z innego klienta, używając osiągalnego hosta tego backendu.",
   "13488d9b83ff07dc": "Udostępnij",
   "5adbfd44f824ee4e": "Można dotrzeć do tego komputera przez",
-  "8da0cf9e4d783da6": "Kopiuj tylko kod",
   "ee9a4237b04b3cf5": "Brak kodu QR dla tego punktu końcowego. Inne urządzenie skanujące link pętli zwrotnej wybrałoby samo siebie; zamiast tego skopiuj adres URL do użycia na tym komputerze.",
   "415be9664d98e332": "To urządzenie",
   "ee9249732796c1e0": "Użyj w innej aplikacji (MCP)",
@@ -18116,7 +18198,6 @@
     }
   ],
   "ef0bb301e77bf3f4": "Agenci tej osoby używają go raz, aby zalogować się tu w jej imieniu. Docierają tylko do wątków, które jej udostępnisz, na niższym z tego poziomu i poziomu danego udostępnienia.",
-  "52bed374a2cdfc2e": "Powiązane środowiska są wyłączone w Ustawienia > Laboratorium. Włącz je tutaj i na komputerze tej osoby, zanim użyje kodu.",
   "9be1e1c9c28af123": "Utwórz kod",
   "a7c971fa72a5be93": "Urządzenia T3 Connect",
   "9cadf972da80c2d7": ["Unieważnić ", ["name"], "?"],
@@ -18434,6 +18515,7 @@
   "0b94a344e96fcd76": "Już dostępne lokalnie",
   "6f07262f55e55748": "Połączono",
   "d0ff3301635f91ab": "Pokaż błąd",
+  "2a2a42b92a143046": "Ten host urządzenia już nie istnieje.",
   "22ae7f418a124cfb": "Zapisz host",
   "95ba87d3f22e9cdd": "Lista urządzeń może być niekompletna",
   "265a9156386708bf": "Lista iOS może być niekompletna",
@@ -19149,7 +19231,7 @@
   "b5bff551bd7a6858": "Composer: Rozpocznij lub zakończ dyktowanie",
   "2f33fd4ba878579a": "Kolejka: Wyślij pierwszą wiadomość w kolejce",
   "f86dc7ceaa1160a9": "Kolejka: Edytuj ostatnią wiadomość w kolejce",
-  "e0d3d1518b158237": "Pull request: Kopiuj link lub wątek",
+  "10f133661b6c6ca9": "Kopiuj link: Prawy panel lub wątek",
   "7becdc6f3255bcdb": "Panel boczny: Przełącz",
   "1f7a97cb2d7aeefd": "Nawigacja: Wstecz",
   "c772c85d5f2f8eea": "Nawigacja: Naprzód",
@@ -19282,7 +19364,6 @@
   "d5955ff43dc976f4": "Osobne okna wątków",
   "53d1365efb943e75": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Zaloguj się do T3 Connect, aby korzystać z linków gości.",
   "8d64869059ad6f90": "Linki dla gości",
-  "1c1929d5704758d3": "Powiązane środowiska",
   "82a4527547df986a": "Udostępnianie współpracownikom",
   "12ed34f77da28aca": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym YHcode tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
   "b43641ed4dc3539a": "Przepływy pracy",
@@ -19308,16 +19389,6 @@
       "c": "Udostępnianie i dostęp"
     },
     ". Wyłączenie kończy wszystkie linki gości."
-  ],
-  "bff0033ea41eb38e": [
-    "Pozwól agentom tutaj pracować na Twoich innych komputerach i odwrotnie. Włącz to osobno na każdym komputerze, po czym powiąż je w",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Połączenia"
-    },
-    ". Dopóki jest wyłączone, przez powiązanie nic nowego się nie uruchamia; działające zadania kończą się."
   ],
   "6aa996486d10da8d": [
     "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji",
@@ -19352,6 +19423,7 @@
   "3aea27773d2ebc38": "Inny adres…",
   "9cab5bd6475291cf": "Sprawdź ten adres",
   "03ce9bea5f88ddbd": "Ta aplikacja nie może potwierdzić, że to jeden z Twoich komputerów. Wklejany kod parowania jest tam wysyłany.",
+  "906ff163a619191c": "Użyj zamiast tego kodu parowania",
   "30b696434167411f": "Powiązany",
   "80bbda74ee500b82": "Komputer",
   "613383a88d730855": "Powiąż kilka środowisk",
@@ -19547,6 +19619,7 @@
   "c684ff9c409fc8c0": "Sekret klienta",
   "2645be659a9140fb": "Wystawca, jeśli inny niż serwer",
   "7cdd2d273988c65d": "Endpoint tokenów, jeśli nie pod adresem wystawcy",
+  "ef9d2fa913e924e7": "Ten serwer MCP już nie istnieje.",
   "27b44316eab62b46": "Dodaj serwer",
   "2baf211d6344d27e": "YHcode ma już serwer o tej nazwie.",
   "d5ae1220fef464ca": "Użyj małych liter, cyfr, - i _, zaczynając od litery.",
@@ -20824,6 +20897,7 @@
   "a844a27ea5562bea": "Scalanie uruchamia najnowszy ładunek raz, po zamknięciu okna liczonym od pierwszej dostawy. Puste klucze działają normalnie.",
   "3251afd79525a3fd": "Wymagaj podpisu",
   "c44384bc2871dca0": "Odrzucaj żądania bez prawidłowego podpisu HMAC-SHA256 treści.",
+  "b2c855fe7aff25cf": "Uruchom dnia",
   "aceef99b454c3fd2": "Uruchom o",
   "06c1387ed52a09c7": "w",
   "c252355a8f2e8f2d": "Uruchamiaj co",
@@ -21681,7 +21755,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -22092,6 +22166,18 @@
   "06488e13efb35ebc": "Lokalizacja worktree",
   "95e2dbc011342486": ["Zmniejsz ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " w dniach"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "dni",
+        "many": "dni",
+        "one": "dzień",
+        "other": "dni"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Zwiększ ", ["label"]],
   "643ce90b70e3e880": "Worktree",
   "6b24800eb19dce6d": "Rotowane logi",
@@ -22450,6 +22536,7 @@
   "2e487089c231536b": "Usługa",
   "c732b08a5fa8c3d7": "Bazowy adres URL",
   "3953d1cccd71ab7e": "Nazwa (opcjonalnie)",
+  "ab87d14b862648c5": "Ten generator tekstu już nie istnieje.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -22754,6 +22841,7 @@
   "ca1bdac0c5379462": ["Sprawdź ponownie ", ["server"]],
   "4f9386d0bebc066a": ["Więcej dla ", ["server"]],
   "68175de4e6df4d1d": ["Usunąć ", ["server"], "?"],
+  "10ebe16c71b3b32f": ["Włącz ponownie ", ["server"], " dla agentów w YHcode"],
   "ed16b7112186fcee": "Znalezione u Twoich agentów",
   "ac0e43322ffe0fa7": "Pokaż serwery z",
   "c3a126ca36f5e69b": "Już w YHcode.",
@@ -22790,6 +22878,7 @@
   "ce3e67b64d87bb9c": "Wylogowywanie…",
   "6d033587bd5d0c9e": "Agenci przestają go dostawać od YHcode, a YHcode się z niego wylogowuje.",
   "7832d1b3e8c06483": "Agenci przestają go dostawać od YHcode.",
+  "6e033e6754f40bdd": "Włącz",
   "a2855d0bcd631136": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do YHcode bez zmieniania ich plików.",
   "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
   "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
@@ -23037,6 +23126,7 @@
     "\" jest używany dwukrotnie."
   ],
   "5f56e603cfa1d39e": "Wiele hostów pasuje do tego celu SSH. Wybierz środowisko, aby edytować jego hosty.",
+  "ab997b43212e2afa": "Ten host urządzenia już nie istnieje.",
   "95718a00df63ac3d": "Symulatory Expo",
   "7d2a93d7aab29b08": [
     "Do ",
@@ -23209,7 +23299,6 @@
   "c5fe746ec731243f": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator mowa ogłaszaj czytaj na głos wiadomości aktywność kroki",
   "6a6e92b79568d715": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator tytuł okna tytuł karty alt tab pasek zadań status wątku kolejność praca zatwierdzenie",
   "88a0f175a2ee5030": "beta udostępnianie gość zaproszenie link współpracownik oglądaj t3 connect tunel",
-  "5100b41c18d510a4": "beta link inna maszyna vps peer agenci praca tam deleguj",
   "6c3a192d6ffa515e": "beta udostępnianie wątek członek zespołu współpracownik tylko odczyt fork pożyczony osoby",
   "aea749becfa4a2ea": "udostępnianie wątek członek zespołu osoby parowanie peer link inicjały poziom dostępu cofnij właściciel nazwa",
   "250a9fc4b7e8bbda": "beta przepływ pracy trwałe uruchomienia automatyzacja kroki harmonogram webhook folder",
@@ -23355,6 +23444,7 @@
   "918229b38ab2c831": "Tunel podglądu",
   "f3ad6fb1c4a347e5": "localhost loopback przekazywanie portów otwórz na tym urządzeniu karty przeglądarki strumień bezpieczeństwo",
   "c9830652a255727f": "połączenia serwer backend lokalny zdalny dostęp administracyjne uprawnienia zakres parowanie linki kod qr autoryzowani klienci sesje cofnij punkt końcowy",
+  "1c1929d5704758d3": "Powiązane środowiska",
   "7a08bf5ecf7df3eb": "link peer inna maszyna vps agenci praca tam przekazanie kod parowania",
   "e20f0878193be8ee": "dodaj sparuj backend host kod ssh konfiguracja agent tunel zapisany t3 connect",
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
@@ -23610,19 +23700,6 @@
   "615d2fdc0a93bb24": "Obudzony",
   "3289313a9cc92802": "Gotowe",
   "915c92ecde05b381": "Oczekujące",
-  "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " powiązane zgłoszenia"],
-        "many": [["count"], " powiązanych zgłoszeń"],
-        "one": [["count"], " powiązane zgłoszenie"],
-        "other": [["count"], " powiązanych zgłoszeń"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Przypięty",
   "c44f94c59e5d5430": [
     [

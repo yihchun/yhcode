@@ -46,7 +46,6 @@ vi.mock(import("~/state/presentation"), async (original) => {
                 enabledShareAccessLevels: ["read", "read_fork", "write_content", "write_full"],
                 ownerDisplayName: "Theo Browne",
                 ownerInitials: null,
-                linkedEnvironmentsEnabled: false,
               },
             },
           ],

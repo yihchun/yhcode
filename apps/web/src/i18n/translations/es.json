@@ -264,6 +264,14 @@
   "8e4409d2062d8f3d": "No se pudo obtener un código de emparejamiento allí",
   "123b603bb41f3798": "No se pudo vincular",
   "778771cda9fabf61": "una máquina",
+  "0f383e3376d7de0b": ["Comprobando el acceso en ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " está desactivado en esta app."],
+  "99cddd640ca89e9f": "Actívalo para vincular sin un código de emparejamiento.",
+  "36f90da0385c22bf": ["Conectando con ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " aún no ha aprobado este dispositivo."],
+  "9a0dec0467a9d35e": ["No se pudo conectar con ", ["target"], "."],
+  "5b5b5e1fd15b70d0": [["target"], " no está en línea en YHcode."],
+  "986a799a4ef26ece": "Inicia YHcode allí y vuelve a conectar para vincular sin un código de emparejamiento.",
   "3286abe604774ebb": "Esperando una respuesta en el hilo original",
   "c2214771bde36125": "Se vinculó una máquina",
   "2cf067643b7be5e5": ["Se vinculó ", ["target"]],
@@ -4030,7 +4038,6 @@
   "8596c2ed86e11334": "Respuesta no válida del flujo de voz.",
   "f821e2d5a7b9f13b": "La conexión de voz se cerró. Vuelve a grabar.",
   "08a665e9d68c0120": "No se pudo conectar con la transcripción en directo.",
-  "83d4b58f3b272668": "Las grabaciones de voz están limitadas a cinco minutos.",
   "e5dd1bc7e06d05c5": "No se pudo enviar el audio del micrófono.",
   "2aa7bc5b038bc9b2": "No se pudo terminar la transcripción en directo.",
   "35bce3e0c031e2f9": "Falló la compactación del contexto",
@@ -6796,12 +6803,13 @@
   "571ffaa4bc0b1432": "Nuevo hilo sin proyecto",
   "9a9813c9ac981d18": "Analizar un problema",
   "188c755d4a3fa4ac": "Un agente investiga un problema de YHcode y te ayuda a abrir una issue",
+  "cfbdf75fdb0c8102": "Frontend personalizado",
+  "3fe91fa543770231": "Configurar…",
+  "a348c948219c6dbf": "Restaurar el frontend incluido",
   "f6386ab1adfc0f0a": "Buscar en el hilo actual",
   "0a11016604287688": "Buscar en la página del navegador",
   "1e4799a24780496c": "Copiar enlace del prompt",
   "e7c030ee935e6eff": "Copiar enlace del prompt con repositorio y modelo",
-  "39314babd17a059d": "Copiar enlace de la PR",
-  "646a8bc95b317f8c": "Copiar hilo",
   "a9d175e987c826db": "Vincular una pull request al hilo",
   "521642b9445bb6f1": "Mostrar elementos vinculados",
   "1157f537c401b4c1": "Mostrar subagentes",
@@ -8475,6 +8483,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Proceso de terminal en ejecución",
+  "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " incidencia vinculada"],
+        "other": [["count"], " incidencias vinculadas"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8682,6 +8702,7 @@
   "6fe02f72ebeedc56": "Configurar",
   "1a1f6c37865a03ce": "Compilar",
   "b4126ac8b7bff51c": "Depurar",
+  "a58c31c2faf929f3": "No se encontró el script.",
   "d24bd290598ff8dc": "Esta conexión no puede cambiar las acciones del proyecto.",
   "63e94a56d1d6fda2": "Esta conexión no puede cambiar los atajos de teclado.",
   "23aec268bfdb8bfa": "El nombre es obligatorio.",
@@ -9196,10 +9217,98 @@
       }
     ]
   ],
-  "7bd8c69e96c39d0f": "La API del portapapeles no está disponible al copiar el enlace de la pull request.",
-  "094eb44f1a7fd0a1": "No se pudo copiar el enlace de la pull request al portapapeles.",
+  "0105dde41a49394c": [
+    "La API del portapapeles no está disponible al copiar el enlace de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "."
+  ],
+  "107f6f2346d8a602": [
+    "No se pudo copiar el enlace de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " al portapapeles."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Copiar enlace de ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambio",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Enlace de ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambio",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    " copiado"
+  ],
+  "0132728080519974": [
+    "No se pudo copiar el enlace de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
   "4bb536911ff6387f": "La API del portapapeles no está disponible al copiar el hilo.",
   "c9a0425e19eb9812": "No se pudo copiar el hilo al portapapeles.",
+  "646a8bc95b317f8c": "Copiar hilo",
+  "48bc18e9f974edac": "La API del portapapeles no está disponible al copiar la ruta del archivo.",
+  "368555ae3a707e23": "No se pudo copiar la ruta del archivo al portapapeles.",
+  "11e0375b8134ab22": "Ruta de archivo copiada",
+  "b8cf40695721fb68": "No se pudo copiar la ruta del archivo",
+  "2eb72a7acdbc040b": "La API del portapapeles no está disponible al copiar la URL del navegador.",
+  "1ea98fb1513b6a6b": "No se pudo copiar la URL del navegador al portapapeles.",
+  "59cd571af059f811": "Copiar URL del navegador",
+  "c0f31b9d40b4aa85": "URL del navegador copiada",
+  "d5b4e63a37c269b0": "No se pudo copiar la URL del navegador",
+  "b05ae817465ddd3d": "La API del portapapeles no está disponible al copiar el enlace del issue.",
+  "8b6b2e00da0850df": "No se pudo copiar el enlace del issue al portapapeles.",
+  "00db45070352eb0e": "Copiar enlace del issue",
+  "c1239f4991e5cfc4": "Enlace del issue copiado",
+  "6e4585dde54a2de5": "No se pudo copiar el enlace del issue",
+  "05194d9cc16021dc": "La API del portapapeles no está disponible al copiar la ruta de la carpeta.",
+  "d5e3da8fe4351191": "No se pudo copiar la ruta de la carpeta al portapapeles.",
+  "bffc0568e5a8a02f": "Copiar ruta de la carpeta",
+  "0a764ad416af5d9f": "Ruta de la carpeta copiada",
+  "8b7fe7c0b46f87af": "No se pudo copiar la ruta de la carpeta",
+  "105692901fd804b5": "La API del portapapeles no está disponible al copiar el SHA del commit.",
+  "6073fdce618424d0": "No se pudo copiar el SHA del commit al portapapeles.",
+  "2c3e0ec0fbb00819": "Copiar SHA del commit",
+  "a045b52b2f442f74": "SHA del commit copiado",
+  "04e228d8ab05eeb2": "No se pudo copiar el SHA del commit",
+  "7bd8c69e96c39d0f": "La API del portapapeles no está disponible al copiar el enlace de la pull request.",
+  "094eb44f1a7fd0a1": "No se pudo copiar el enlace de la pull request al portapapeles.",
   "7f7093c3dd4d29db": "Este archivo cambió desde que se cargó el diff. Actualiza el diff para expandirlo.",
   "faeae1a4eb3f9ca2": "Formato de diff no compatible. Se muestra el parche sin procesar.",
   "75e52cedfdbdcedd": "No se pudo analizar el parche. Se muestra el parche sin procesar.",
@@ -10104,6 +10213,14 @@
     " a la que pueda acceder otra máquina. Introduce su dirección (http:// o https://)."
   ],
   "7ebb23e6bf9b19e8": "Código de emparejamiento",
+  "fa895ba7c209a3e5": [
+    "Tu sesión en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no puede crear códigos de emparejamiento."
+  ],
   "e8235ebb43ad7228": "Crea un enlace en una máquina: Ajustes → Compartir y acceso → Clientes autorizados → Crear enlace, y pega aquí su código.",
   "328711cef53afae8": [
     "Crea un enlace en ",
@@ -10166,7 +10283,6 @@
   "1b701d046029f013": "No se puede abrir el archivo en el navegador",
   "e302f2ff8b95e12b": "No se pudo copiar la ruta relativa",
   "62464c2e857ca14f": "No se pudo copiar la ruta completa",
-  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
   "c0da2587fc795ced": "Vista previa del contenido",
   "ca22903258f8a238": "Abrir en el navegador integrado",
   "46377bad527326ed": "Descargar",
@@ -10222,7 +10338,10 @@
     }
   ],
   "247271111f0b1553": ["Iniciar sesión en ", ["server"]],
+  "a50406888843548f": ["Desactivar ", ["server"], " para los agentes en YHcode"],
   "44217ed844aab32e": ["No volver a pedir iniciar sesión en ", ["server"]],
+  "f43fa890850a3e27": "Desactivado",
+  "34866ffe6c166212": "Desactivar",
   "7833bb766b06f6d4": "No volver a preguntar",
   "03266c0790a8be16": ["Sesión iniciada en ", ["server"]],
   "7c0778836627688b": [["server"], " necesita un inicio de sesión en YHcode"],
@@ -10684,7 +10803,6 @@
     },
     " más"
   ],
-  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11610,6 +11728,7 @@
   "0a58171324dc365f": "No se pudo abrir la vista previa",
   "d20f79d41609a48e": "Bloque de código del chat",
   "31b60d3150b19482": "Esta pregunta no admite adjuntos.",
+  "422734bb99eac85f": ["Puedes adjuntar hasta ", ["max"], " archivos por mensaje."],
   "ae7c801438d57a3c": ["'", ["name"], "' no se pudo leer como imagen."],
   "e6fe89c225496515": [
     "'",
@@ -11621,7 +11740,6 @@
     ["name"],
     "' es demasiado grande para adjuntarlo, incluso después de comprimirlo."
   ],
-  "422734bb99eac85f": ["Puedes adjuntar hasta ", ["max"], " archivos por mensaje."],
   "d4e09351930b6f94": ["'", ["name"], "' está vacío o no se pudo leer."],
   "c6ccb0295c76cfbb": ["Texto pegado grande adjuntado como ", ["name"]],
   "e21de5544877528d": [
@@ -11719,6 +11837,8 @@
   "5608ecc50b01947d": "Las máquinas del stash no pueden ir en una respuesta",
   "ef4cb923bcc27e45": "Los archivos del stash pertenecen a otro entorno",
   "accf62d0df299c53": "Restaura este prompt en el entorno que recibió sus archivos.",
+  "3a642798c6a63f6d": "Las menciones de hilos del stash pertenecen a otro entorno",
+  "766a05f89d701f65": "Restaura este prompt en un entorno que pueda leer esos hilos.",
   "0fd73b26bb7d56d5": "Restaura este prompt cuando se hayan guardado sus imágenes.",
   "ba7c2c6a906261d5": "Puede que el prompt restaurado vuelva a aparecer en el stash",
   "8cab6f88570418eb": "El almacenamiento del navegador rechazó la actualización, así que esta entrada podría seguir ahí tras recargar.",
@@ -11820,7 +11940,6 @@
   "403ea72058c9e917": "Reintentar",
   "0b4734029bbd1829": "El script se eliminó, pero no se pudo quitar su atajo de teclado porque cambiaron los permisos.",
   "547d15c444d601ac": "El script se guardó, pero esta conexión ya no puede cambiar los atajos de teclado.",
-  "a58c31c2faf929f3": "No se encontró el script.",
   "ba23dd67ab86b83e": ["Se eliminó la acción \"", ["name"], "\""],
   "a2a2f8a1295648e2": "Desconocida",
   "5fb57d41f6b19fc6": "No se pudo eliminar la acción",
@@ -13256,8 +13375,6 @@
   "adf5b34fa8c2558e": "No se pudo guardar el vídeo",
   "2bf54d619b02857b": "No se pudo copiar la imagen",
   "8e895f4bf587d789": "No se pudo completar la acción",
-  "48bc18e9f974edac": "La API del portapapeles no está disponible al copiar la ruta del archivo.",
-  "368555ae3a707e23": "No se pudo copiar la ruta del archivo al portapapeles.",
   "1e881dda0ba6c531": "La API del portapapeles no está disponible al copiar la URL.",
   "bcc11c0a63bb6a3c": "No se pudo copiar la URL al portapapeles.",
   "ae26a6644424c579": "Preparando la descarga de la imagen…",
@@ -13771,6 +13888,7 @@
   "fd70fd2901ce4695": "Adjuntar al chat",
   "f5c8b08a9b00899b": "No se puede copiar la ruta de la captura de pantalla",
   "a46a40ee11ab130e": "No se puede copiar la ruta de la grabación",
+  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
   "409b7b3fddc75973": "No se puede detener la grabación",
   "cb25da6e6a0ee47f": "No se puede iniciar la grabación",
   "51c6114e19228270": "No se puede capturar la pantalla",
@@ -13884,18 +14002,6 @@
   "2fa87a620c5db1e0": "Vincular pull request",
   "49c4ec00e1d9271b": "Adjunta una pull request a este hilo por su URL, o por su número para el repositorio de este hilo.",
   "0c29d9cc83d6b7a4": "No se pudo guardar el acceso de los mantenedores",
-  "0132728080519974": [
-    "No se pudo copiar el enlace de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "MR",
-        "other": "PR"
-      }
-    ]
-  ],
   "df7748381aa2e73b": [
     "No se pudo copiar el número de la ",
     [
@@ -14889,6 +14995,7 @@
   "4a0fe16bbac8d9cf": "Añadir una reacción",
   "0a1e46afca4b6be6": "Marcar como no resuelta",
   "fa70d2a49fb3a393": "Resolver",
+  "80b5e637e4e2b99b": "Los comentarios deben estar vinculados a una línea dentro del diff.",
   "704006c1c712ddb9": "Descartar este comentario",
   "7df673527a70fc21": [
     [
@@ -15510,32 +15617,6 @@
   "ab01f9bb26df7457": "Todos",
   "b665a3402d3b6132": "Actualizar pull requests",
   "3e68dc9ebf575f54": "Pull requests",
-  "0105dde41a49394c": [
-    "La API del portapapeles no está disponible al copiar el enlace de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    "."
-  ],
-  "107f6f2346d8a602": [
-    "No se pudo copiar el enlace de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " al portapapeles."
-  ],
   "a29603c0eaad2794": "Busca pull requests, o label:bug",
   "15ee8bc75c1646fe": "Selecciona primero una pull request",
   "73b5306b70c02abc": "Cargando pull requests…",
@@ -16158,16 +16239,16 @@
   "e15dec65e9af7991": "No hay hilos archivados",
   "d0091af66f464127": "Comprobando los entornos conectados.",
   "733f2678bd120c7e": "Los hilos archivados aparecerán aquí.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archivado ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Creado ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -16199,6 +16280,7 @@
   "0f789aa53e979191": "Revocando…",
   "c3634a39f8c033a6": "Revocar",
   "09ba343962484e0f": "Endpoint que usan el código QR y la URL de emparejamiento",
+  "a04b8b310b86dada": "Copiar solo el código",
   "dd89d1ad1667ec1e": ["Conectado durante ", ["duration"]],
   "4c036a30f07c7caf": ["Última conexión a las ", ["time"]],
   "3590f38baae16865": "Aún no se ha conectado.",
@@ -16219,7 +16301,6 @@
   "c70997735272aa6c": "Copia el token y empareja desde otro cliente usando el host accesible de este backend.",
   "13488d9b83ff07dc": "Compartir",
   "5adbfd44f824ee4e": "Acceder a esta máquina mediante",
-  "8da0cf9e4d783da6": "Copiar solo el código",
   "ee9a4237b04b3cf5": "No hay QR para este endpoint. Otro dispositivo que escanee un enlace de loopback se conectaría a sí mismo; copia la URL para usarla en esta máquina.",
   "415be9664d98e332": "Este dispositivo",
   "ee9249732796c1e0": "Usar en otra app (MCP)",
@@ -16736,7 +16817,6 @@
     }
   ],
   "ef0bb301e77bf3f4": "Sus agentes lo usan una vez para iniciar sesión aquí en su nombre. Solo llegan a los hilos que compartes con esa persona, con el menor nivel entre este y el de cada uso compartido.",
-  "52bed374a2cdfc2e": "Entornos vinculados está desactivado en Ajustes > Experimentos. Actívalo aquí y en su máquina antes de que usen el código.",
   "9be1e1c9c28af123": "Crear código",
   "a7c971fa72a5be93": "Dispositivos de T3 Connect",
   "9cadf972da80c2d7": ["¿Revocar ", ["name"], "?"],
@@ -17048,6 +17128,7 @@
   "0b94a344e96fcd76": "Ya disponible localmente",
   "6f07262f55e55748": "Conectado",
   "d0ff3301635f91ab": "Mostrar error",
+  "2a2a42b92a143046": "Este host de dispositivos ya no existe.",
   "22ae7f418a124cfb": "Guardar host",
   "95ba87d3f22e9cdd": "La lista de dispositivos puede estar incompleta",
   "265a9156386708bf": "La lista de iOS puede estar incompleta",
@@ -17728,7 +17809,7 @@
   "b5bff551bd7a6858": "Cuadro de mensaje: iniciar o terminar dictado",
   "2f33fd4ba878579a": "Cola: enviar el primer mensaje en cola",
   "f86dc7ceaa1160a9": "Cola: editar el último mensaje en cola",
-  "e0d3d1518b158237": "Pull request: copiar enlace o hilo",
+  "10f133661b6c6ca9": "Copiar enlace: Panel derecho o hilo",
   "7becdc6f3255bcdb": "Barra lateral: alternar",
   "1f7a97cb2d7aeefd": "Navegación: atrás",
   "c772c85d5f2f8eea": "Navegación: adelante",
@@ -17861,7 +17942,6 @@
   "d5955ff43dc976f4": "Ventanas emergentes de hilos",
   "53d1365efb943e75": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
   "8d64869059ad6f90": "Enlaces de invitado",
-  "1c1929d5704758d3": "Entornos vinculados",
   "82a4527547df986a": "Compartir con colaboradores",
   "12ed34f77da28aca": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio YHcode de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
   "b43641ed4dc3539a": "Flujos de trabajo",
@@ -17887,16 +17967,6 @@
       "c": "Compartir y acceso"
     },
     ". Al desactivarlo se detienen todos los enlaces de invitado."
-  ],
-  "bff0033ea41eb38e": [
-    "Permite que los agentes de aquí trabajen en tus otras máquinas, y los de ellas aquí. Actívalo en cada máquina y luego vincúlalas en",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Conexiones"
-    },
-    ". Mientras esté desactivado, no se inicia nada nuevo a través de un vínculo; las tareas en curso terminan."
   ],
   "6aa996486d10da8d": [
     "Comparte hilos concretos con compañeros que se conectan directamente. Añádelos en",
@@ -17931,6 +18001,7 @@
   "3aea27773d2ebc38": "Otra dirección…",
   "9cab5bd6475291cf": "Comprobar esta dirección",
   "03ce9bea5f88ddbd": "Esta app no puede confirmar que sea una de tus máquinas. El código de emparejamiento que pegues se envía allí.",
+  "906ff163a619191c": "Usar un código de emparejamiento en su lugar",
   "30b696434167411f": "Vinculado",
   "80bbda74ee500b82": "Máquina",
   "613383a88d730855": "Vincular varios entornos",
@@ -18122,6 +18193,7 @@
   "c684ff9c409fc8c0": "Secreto de cliente",
   "2645be659a9140fb": "Emisor, si no es el del servidor",
   "7cdd2d273988c65d": "Endpoint de token, si no está en la dirección del emisor",
+  "ef9d2fa913e924e7": "Este servidor MCP ya no existe.",
   "27b44316eab62b46": "Añadir servidor",
   "2baf211d6344d27e": "YHcode ya tiene un servidor con este nombre.",
   "d5ae1220fef464ca": "Usa letras minúsculas, dígitos, - y _, empezando por una letra.",
@@ -19393,6 +19465,7 @@
   "a844a27ea5562bea": "La agrupación ejecuta una vez la carga más reciente cuando se cierra la ventana abierta por la primera entrega. Las claves vacías se ejecutan con normalidad.",
   "3251afd79525a3fd": "Exigir firma",
   "c44384bc2871dca0": "Rechaza las solicitudes sin una firma HMAC-SHA256 válida del cuerpo.",
+  "b2c855fe7aff25cf": "Ejecutar el",
   "aceef99b454c3fd2": "Ejecutar a las",
   "06c1387ed52a09c7": "los",
   "c252355a8f2e8f2d": "Ejecutar cada",
@@ -20239,7 +20312,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -20645,6 +20718,16 @@
   "06488e13efb35ebc": "Ubicación de los worktrees",
   "95e2dbc011342486": ["Reducir ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " en días"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "día",
+        "other": "días"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Aumentar ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Registros rotados",
@@ -20963,6 +21046,7 @@
   "2e487089c231536b": "Servicio",
   "c732b08a5fa8c3d7": "URL base",
   "3953d1cccd71ab7e": "Nombre (opcional)",
+  "ab87d14b862648c5": "Este generador de texto ya no existe.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -21257,6 +21341,7 @@
   "ca1bdac0c5379462": ["Volver a comprobar ", ["server"]],
   "4f9386d0bebc066a": ["Más opciones de ", ["server"]],
   "68175de4e6df4d1d": ["¿Quitar ", ["server"], "?"],
+  "10ebe16c71b3b32f": ["Volver a activar ", ["server"], " para los agentes en YHcode"],
   "ed16b7112186fcee": "Encontrados en tus agentes",
   "ac0e43322ffe0fa7": "Mostrar servidores de",
   "c3a126ca36f5e69b": "Ya está en YHcode.",
@@ -21293,6 +21378,7 @@
   "ce3e67b64d87bb9c": "Cerrando sesión…",
   "6d033587bd5d0c9e": "Los agentes dejan de recibirlo de YHcode, y YHcode cierra su sesión en él.",
   "7832d1b3e8c06483": "Los agentes dejan de recibirlo de YHcode.",
+  "6e033e6754f40bdd": "Activar",
   "a2855d0bcd631136": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a YHcode sin cambiar sus archivos.",
   "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
   "14f96c8b70800339": "No se pudieron leer las configuraciones de tus agentes",
@@ -21529,6 +21615,7 @@
     "\" se usa dos veces."
   ],
   "5f56e603cfa1d39e": "Varios hosts coinciden con este destino SSH. Selecciona el entorno para editar sus hosts.",
+  "ab997b43212e2afa": "Este host de dispositivos ya no existe.",
   "95718a00df63ac3d": "Simuladores de Expo",
   "7d2a93d7aab29b08": [
     "Hasta ",
@@ -21699,7 +21786,6 @@
   "c5fe746ec731243f": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador voz anunciar leer en voz alta mensajes actividad pasos",
   "6a6e92b79568d715": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador título de ventana título de pestaña alt tab barra de tareas estado del hilo orden en curso aprobación",
   "88a0f175a2ee5030": "beta compartir invitado invitar enlace compañero ver t3 connect túnel",
-  "5100b41c18d510a4": "beta vincular otra máquina vps agentes pares trabajar allí delegar",
   "6c3a192d6ffa515e": "beta compartir hilo compañero colaborador solo lectura bifurcar prestado personas",
   "aea749becfa4a2ea": "compartir hilo compañero personas emparejamiento peer link iniciales nivel de acceso revocar propietario nombre",
   "250a9fc4b7e8bbda": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
@@ -21845,6 +21931,7 @@
   "918229b38ab2c831": "Túnel de vista previa",
   "f3ad6fb1c4a347e5": "localhost loopback reenvío de puertos abrir en este dispositivo pestañas navegador transmitir seguridad port forwarding",
   "c9830652a255727f": "conexiones servidor backend local remoto acceso administrativo permisos ámbito enlaces de emparejamiento código qr clientes autorizados sesiones revocar endpoint",
+  "1c1929d5704758d3": "Entornos vinculados",
   "7a08bf5ecf7df3eb": "vincular par otra máquina vps agentes trabajar allí traspaso código de emparejamiento",
   "e20f0878193be8ee": "añadir emparejar backend host código ssh config agente túnel guardado t3 connect",
   "4bfcc5874edbfbc4": "Equilibrio de carga",
@@ -22042,17 +22129,6 @@
   "615d2fdc0a93bb24": "Reactivado",
   "3289313a9cc92802": "Hecho",
   "915c92ecde05b381": "Pendiente",
-  "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " incidencia vinculada"],
-        "other": [["count"], " incidencias vinculadas"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Fijados",
   "c44f94c59e5d5430": [
     [

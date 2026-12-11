@@ -1012,7 +1012,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           ).pipe(Layer.provide(FetchHttpClient.layer));
 
           const linksCtx = yield* PeerLinks.layer.pipe(
-            Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+            Layer.provide(ServerSettings.layerTest()),
             Layer.provide(Sqlite.layerMemory),
             Layer.provide(Layer.mergeAll(ServerSecretStore.layer, rewrittenHttpClient)),
             Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),

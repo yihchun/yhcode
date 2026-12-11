@@ -28,7 +28,7 @@ import { rawRouteThreadAccess } from "../collaboration/collaboratorHttp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
-/** How often an open stream renews its link's session; revocation and settings end it at once. */
+/** How often an open stream renews its link's session; revocation ends it at once. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -39,55 +39,26 @@ const encodeStreamItem = Schema.encodeEffect(
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 
-/**
- * Completes once Linked environments is off. Subscribes before reading the setting, so a change
- * between admission and the stream starting is not missed by the non-replaying change stream.
- */
-export const linkSettingsTurnedOff = (
-  settings: Pick<
-    ServerSettings.ServerSettingsService["Service"],
-    "subscribeChanges" | "getSettings"
-  >,
-) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const changes = yield* settings.subscribeChanges;
-      const enabled = yield* settings.getSettings.pipe(
-        Effect.map((current) => current.linkedEnvironmentsEnabled),
-        Effect.orElseSucceed(() => false),
-      );
-      if (!enabled) return;
-      yield* changes.pipe(
-        Stream.filter((current) => !current.linkedEnvironmentsEnabled),
-        Stream.runHead,
-        // A stream that ends without turning it off revokes nothing.
-        Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: () => Effect.void })),
-      );
-    }),
-  );
-
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
 
 /**
- * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and the
- * Linked environments beta on here. Every access level may read, as each reads through `/mcp`.
+ * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and no
+ * managed policy turning links off here. Every access level may read, as each reads through `/mcp`.
  */
 const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const linksEnabled = settings.getSettings.pipe(
-    Effect.map((current) => current.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
   // Verifying renews the link's session, as each `/mcp` call does.
   const verify = auth.authenticateMcpClient(request).pipe(Effect.option);
   const client = yield* verify;
   if (client._tag === "None") return refusal(401, "unauthorized");
   if (!client.value.peerLink) return refusal(403, "not_a_link_session");
-  if (!(yield* linksEnabled)) return refusal(403, "linked_environments_off");
+  if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
+    return refusal(403, "linked_environments_off");
+  }
   const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
@@ -110,17 +81,16 @@ const admitLink = Effect.gen(function* () {
     threadId: shell.value.id,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
-    /** Completes once the link's session, the beta, or a collaborator's share no longer admits it. */
+    /** Completes once the link's session or a collaborator's share no longer admits it. */
     revoked: Effect.raceAll([
-      Effect.all([verify, linksEnabled]).pipe(
+      verify.pipe(
         Effect.repeat({
           schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-          until: ([current, enabled]) => current._tag === "None" || !enabled,
+          until: (current) => current._tag === "None",
         }),
         Effect.asVoid,
       ),
       sessionEnded,
-      linkSettingsTurnedOff(settings),
       access.value,
     ]),
   };

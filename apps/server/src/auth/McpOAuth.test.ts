@@ -71,7 +71,7 @@ const makeLayerRoutes = (
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
           ),
@@ -921,9 +921,7 @@ it("matches loopback redirects on everything but the port, and https redirects e
 
 const layerCollaboratorOAuth = McpOAuth.layer.pipe(
   Layer.provideMerge(layerEnvironmentAuth),
-  Layer.provide(
-    ServerSettings.layerTest({ linkedEnvironmentsEnabled: true, collaboratorSharingEnabled: true }),
-  ),
+  Layer.provide(ServerSettings.layerTest({ collaboratorSharingEnabled: true })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 

@@ -15,7 +15,7 @@ Share single threads with teammates who connect to your machine with their own T
 2. In **Settings → Sharing & access → Collaborators**, choose **Add collaborator**. Set their name, initials, default access, and optionally a **Highest agent permission** for their agents.
 3. Choose **Invite → Pairing link** (or **Read-only pairing link**) and send them the link from **Authorized clients**. It works once. They need a direct route to your machine, such as your LAN, a tailnet, or an HTTPS address, as in [Pair over a LAN or private network](./remote-access.md#pair-over-a-lan-or-private-network). T3 Connect is not used.
 
-For agents on their machine, choose **Invite → Peer Link code…** instead. Both machines need **Settings → Labs → Linked environments**. Their agents then reach only the threads you share, at the lower of the code's level and each share's.
+For agents on their machine, choose **Invite → Peer Link code…** instead. An older version on either machine also needs **Settings → Labs → Linked environments** turned on. Their agents then reach only the threads you share, at the lower of the code's level and each share's.
 
 On a CLI host: `yhcode auth collaborator create "<name>" --access read`, then `yhcode pair --collaborator <id>` (add `--read-only` for a read-only link). Creating a collaborator turns collaborator sharing on if it is off, and says so. Sharing stays on even if the collaborator is then refused, for example because another one already has that name.
 

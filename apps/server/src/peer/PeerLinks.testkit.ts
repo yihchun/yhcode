@@ -73,12 +73,7 @@ export const descriptorOf = (
 export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provideMerge(
-      ServerSettings.layerTest({
-        linkedEnvironmentsEnabled: true,
-        collaboratorSharingEnabled: true,
-      }),
-    ),
+    Layer.provideMerge(ServerSettings.layerTest({ collaboratorSharingEnabled: true })),
     Layer.provide(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -205,7 +200,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       url,
       auth,
       tlsIdentity,
-      /** Its settings, as for turning its Linked environments beta off. */
+      /** Its settings, as for turning its collaborator sharing off. */
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       /** Its collaborators, for minting a collaborator's Peer Link code there. */
       collaborators: Context.get(authContext, Collaborators.CollaboratorRepository),
@@ -241,10 +236,7 @@ export const layerLinkingEnvironment = <E = never>(
     SqlClient.SqlClient,
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
-  settings = ServerSettings.layerTest({
-    linkedEnvironmentsEnabled: true,
-    collaboratorSharingEnabled: true,
-  }),
+  settings = ServerSettings.layerTest({ collaboratorSharingEnabled: true }),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
