@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node file responses carry a Readable body.
+// oxlint-disable effecttsgo/node-builtin-import -- Node file responses carry a Readable body.
 import * as NodeStream from "node:stream";
 
 import {

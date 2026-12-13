@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The test recomputes the plain digest it must not match.
+// oxlint-disable effecttsgo/node-builtin-import -- The test recomputes the plain digest it must not match.
 import * as NodeCrypto from "node:crypto";
 
 import {

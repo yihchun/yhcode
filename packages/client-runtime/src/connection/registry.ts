@@ -1049,6 +1049,7 @@ export const make = Effect.gen(function* () {
       next.delete(environmentId);
       return next;
     });
+    yield* closeServiceScope(environmentId);
     yield* Effect.all(
       [
         clearEnvironmentCache(environmentId, entry.target).pipe(
@@ -1179,6 +1180,7 @@ export const make = Effect.gen(function* () {
         yield* registrations.setRoutes(input.environmentId, persistedRoutes(next));
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(input.environmentId);
         if (lease !== undefined) {
+          yield* lease.supervisor.updateEntry?.(next) ?? Effect.void;
           yield* SubscriptionRef.update(serviceScopes, (current) =>
             new Map(current).set(input.environmentId, { ...lease, entry: next }),
           );

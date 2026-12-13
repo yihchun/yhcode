@@ -1,3 +1,4 @@
+import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./settings-scoped-server";
 
 export function SettingsLabsRouteScreen() {
+  const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -76,7 +78,6 @@ export function SettingsLabsRouteScreen() {
         <MachineBetaSection
           title={gt`Collaborator sharing`}
           icon="person.2"
-          capability={null}
           setting="collaboratorSharingEnabled"
           description={gt`Share single threads with teammates who connect directly. Add them under each environment's Collaborators. Levels above Read only run agents as you. Off signs collaborators out; they must pair again.`}
         />
@@ -86,6 +87,12 @@ export function SettingsLabsRouteScreen() {
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
           description={gt`On a Mac, clone new worktrees from a checkout cached in the YHcode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
+        />
+        <MachineBetaSection
+          title={gt`Background compaction`}
+          icon="arrow.down.right.and.arrow.up.left"
+          setting="backgroundCompactionEnabled"
+          description={m(backgroundCompactionDescription)}
         />
         <AgentFeedbackSection />
       </ScrollView>
@@ -285,7 +292,8 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "collaboratorSharingEnabled"
-  | "threadGroupsEnabled";
+  | "threadGroupsEnabled"
+  | "backgroundCompactionEnabled";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -379,8 +387,8 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  /** Null for a setting every current server has; it shows only where this session may change it. */
-  readonly capability: "fastWorktreeCheckout" | "threadGroups" | null;
+  /** Omitted for a setting every current server has; it shows only where this session may change it. */
+  readonly capability?: "fastWorktreeCheckout" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
@@ -389,13 +397,14 @@ function MachineBetaSection({
   const connected = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      (capability === null ||
-        environment.serverConfig?.environment.capabilities[capability] === true),
+      environment.serverConfig != null &&
+      (capability === undefined ||
+        environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
   // Collaborator sessions never hold settings:write, so the host's own switch stays the host's.
   const supported =
-    capability === null
+    capability === undefined
       ? connected.filter((environment) => writable.has(environment.environmentId))
       : connected;
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {

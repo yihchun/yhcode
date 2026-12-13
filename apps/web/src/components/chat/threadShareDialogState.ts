@@ -11,9 +11,9 @@ export const threadShareDialogThreadAtom = Atom.make<ScopedThreadRef | null>(nul
   Atom.withLabel("thread-share:dialog-thread"),
 );
 
-registerThreadOverlay((threadKey) => {
+registerThreadOverlay((shown) => {
   const current = appAtomRegistry.get(threadShareDialogThreadAtom);
-  if (current !== null && scopedThreadKey(current) !== threadKey) {
+  if (current !== null && !shown(scopedThreadKey(current))) {
     appAtomRegistry.set(threadShareDialogThreadAtom, null);
   }
 });

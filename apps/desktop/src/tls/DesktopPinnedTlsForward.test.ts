@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Adversarial desktop forward tests bind real Node TLS 1.3 and TCP sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Adversarial desktop forward tests bind real Node TLS 1.3 and TCP sockets.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttp from "node:http";

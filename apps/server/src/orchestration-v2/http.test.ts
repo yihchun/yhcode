@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real HTTP backpressure test inspects raw Node HTTP headers and socket teardown.
+// oxlint-disable effecttsgo/node-builtin-import -- Real HTTP backpressure test inspects raw Node HTTP headers and socket teardown.
 import * as NodeHttp from "node:http";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -58,6 +58,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as Etag from "effect/http/Etag";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ServerHttp from "../http.ts";
@@ -231,7 +232,7 @@ const serveOrchestrationHttp = (
       Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
       Layer.provide(HttpPlatform.layer),
       Layer.provide(Etag.layerWeak),
-      Layer.provide(NodeServices.layer),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
@@ -1995,6 +1996,7 @@ it.effect(
 
             const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
               Layer.provide(OrchestrationHttp.layer),
+              Layer.provide(NodeCrypto.layerDigest),
               Layer.provide(
                 Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
                   getEnvironmentId: Effect.succeed(environmentId),
@@ -2386,6 +2388,7 @@ it.effect(
           HttpApiBuilder.layer(TranscriptTestApi).pipe(Layer.provide(OrchestrationHttp.layer)),
           ServerHttp.layerHttpCompression,
         ).pipe(
+          Layer.provide(NodeCrypto.layerDigest),
           Layer.provide(
             Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
               getEnvironmentId: Effect.succeed(environmentId),

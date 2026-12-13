@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - X.509 DER/SPKI self-signed certificate generation uses node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- X.509 DER/SPKI self-signed certificate generation uses node:crypto.
 import * as NodeCrypto from "node:crypto";
 import type { TlsIdentityAlgorithm } from "@t3tools/contracts";
 

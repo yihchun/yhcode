@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - `node:crypto` hashes pairing codes for deadline keys.
+// oxlint-disable effecttsgo/node-builtin-import -- `node:crypto` hashes pairing codes for deadline keys.
 import * as NodeCrypto from "node:crypto";
 
 import {

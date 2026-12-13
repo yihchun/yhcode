@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Pinned TLS client tests bind a real Node TLS/HTTP server.
+// oxlint-disable effecttsgo/node-builtin-import -- Pinned TLS client tests bind a real Node TLS/HTTP server.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";

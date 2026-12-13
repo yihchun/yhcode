@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- an aborted executable probe must not wait for the child to exit a stalled mount.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
 import * as NodeChildProcess from "node:child_process";
 
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
@@ -4073,7 +4073,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) {
     const key = toSessionKey(threadId, terminalId);
     const session = Option.fromNullishOr(yield* reserveSession(key));
-    const closedEventSequence = Option.isSome(session) ? session.value.eventSequence + 1 : 0;
 
     if (Option.isSome(session)) {
       yield* stopProcess(session.value);
@@ -4087,7 +4086,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     yield* flushPersist(threadId, terminalId);
 
-    const removed = yield* modifyManagerState((state) => {
+    // Stamped at removal: output drained while the process stopped has taken earlier sequences.
+    const closedEventSequence = yield* modifyManagerState((state) => {
       closedSessionKeys.add(key);
       pendingStartErrors.delete(key);
       const live = state.sessions.get(key);
@@ -4098,12 +4098,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         closedHistories.add(session.value.history);
       }
       if (live === undefined) {
-        return [false, state] as const;
+        return [Option.none<number>(), state] as const;
       }
+      const eventStamp = advanceEventSequence(live);
       const sessions = new Map(state.sessions);
       sessions.delete(key);
       enqueueMetadataChange({ type: "removed", threadId, terminalId });
-      return [true, { ...state, sessions }] as const;
+      return [Option.some(eventStamp.sequence), { ...state, sessions }] as const;
     });
 
     if (discardHistory) {
@@ -4111,9 +4112,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       yield* flushPersist(threadId, terminalId);
     }
 
-    if (!removed) return null;
+    if (Option.isNone(closedEventSequence)) return null;
     const closed: ClosedEvent = {
-      event: { type: "closed", threadId, terminalId, sequence: closedEventSequence },
+      event: { type: "closed", threadId, terminalId, sequence: closedEventSequence.value },
       generation: Option.isSome(session) ? session.value.generation : null,
     };
     return closed;

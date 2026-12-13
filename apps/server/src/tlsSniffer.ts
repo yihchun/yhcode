@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Multiplexes TLS 1.3 and HTTP on a raw Node http.Server listener with a per-socket sniff deadline.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Multiplexes TLS 1.3 and HTTP on a raw Node http.Server listener with a per-socket sniff deadline.
 import type { TlsIdentityAlgorithm } from "@t3tools/contracts";
 import { computeCertPin, extractCertSpkiAlgorithm } from "@t3tools/shared/keyPin";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";

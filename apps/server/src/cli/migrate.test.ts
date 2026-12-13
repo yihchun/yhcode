@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - tests assert directory listing invariance on ~/.t3.
+// oxlint-disable effecttsgo/node-builtin-import -- tests assert directory listing invariance on ~/.t3.
 import * as NodeFS from "node:fs";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,7 +20,12 @@ import { makeCli } from "../binCli.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 
 const NOW_ISO = "2026-10-01T12:00:00.000Z";
-const layerCli = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
+const layerCli = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  FetchHttpClient.layer,
+);
 
 const runMigrateCli = (args: ReadonlyArray<string>, fakeHome: string) =>
   Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(

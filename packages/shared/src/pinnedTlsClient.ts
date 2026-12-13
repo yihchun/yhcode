@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalTimersInEffect:off - Low-level Node TLS 1.3 socket and pinned-agent transport adapter.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-timers-in-effect -- Low-level Node TLS 1.3 socket and pinned-agent transport adapter.
 import {
   AUTH_KEY_PIN_PATH,
   AuthKeyPinRequest,

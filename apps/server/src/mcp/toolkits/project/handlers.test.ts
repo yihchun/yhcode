@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
+// oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";

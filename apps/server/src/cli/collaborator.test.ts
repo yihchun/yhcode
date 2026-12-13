@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives the CLI against a stand-in server over Node HTTP.
+// oxlint-disable effecttsgo/node-builtin-import -- drives the CLI against a stand-in server over Node HTTP.
 import * as NodeHttp from "node:http";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -13,6 +13,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -158,6 +159,7 @@ const runCli = (args: ReadonlyArray<string>) =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
+        FetchHttpClient.layer,
         Layer.fresh(TestConsole.layer),
       ),
     ),

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Peer testkit binds a real Node HTTP server with the TLS sniffer.
+// oxlint-disable effecttsgo/node-builtin-import -- Peer testkit binds a real Node HTTP server with the TLS sniffer.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";

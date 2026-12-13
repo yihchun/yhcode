@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - migration uses worker SQLite snapshots, O_NOFOLLOW copies, inode checks, and statfs.
+// oxlint-disable effecttsgo/node-builtin-import -- migration uses worker SQLite snapshots, O_NOFOLLOW copies, inode checks, and statfs.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -2507,10 +2507,8 @@ const stageImportFromT3 = Effect.fn("T3CodeMigration.stageImportFromT3")(functio
     });
     return { ...counts, copiedItems };
   }).pipe(
-    Effect.onExit((exit) =>
-      Exit.isFailure(exit)
-        ? Effect.sync(() => NodeFS.rmSync(input.stagingDir, { recursive: true, force: true }))
-        : Effect.void,
+    Effect.onError(() =>
+      Effect.sync(() => NodeFS.rmSync(input.stagingDir, { recursive: true, force: true })),
     ),
   );
 });

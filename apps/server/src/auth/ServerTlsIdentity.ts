@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - TLS session ticket keys use node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- TLS session ticket keys use node:crypto.
 import type { ServerTlsPinInfo, TlsIdentityAlgorithm } from "@t3tools/contracts";
 import { computeCertPin, encodeCertPem, extractCertSpkiAlgorithm } from "@t3tools/shared/keyPin";
 import {

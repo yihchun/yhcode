@@ -40,6 +40,7 @@ import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
 import { environmentCatalog } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
+import { forgetRelayAccount, rememberRelayAccount } from "./relaySessionRestore.ts";
 
 export interface CloudAccount {
   readonly userId: string;
@@ -170,10 +171,12 @@ function activate(): void {
     deactivate();
     return;
   }
+  // The same account keeps the session restored at launch, so its connects stay authorized.
   setManagedRelaySession(appAtomRegistry, {
     accountId: user.id,
     readClerkToken: readRelayClerkToken,
   });
+  rememberRelayAccount(user.id, readRelayClerkToken);
   const managedSession = appAtomRegistry.get(managedRelaySessionAtom);
   setPushRegistrationSession(
     managedSession && {
@@ -185,6 +188,7 @@ function activate(): void {
 }
 
 function deactivate(): void {
+  forgetRelayAccount();
   setPushRegistrationSession(null);
   setManagedRelaySession(appAtomRegistry, null);
   appAtomRegistry.set(cloudAccountAtom, null);

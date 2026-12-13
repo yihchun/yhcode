@@ -294,7 +294,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
           }),
           forwardClaim: claim,
         };
-      }).pipe(Effect.onExit((exit) => (Exit.isFailure(exit) ? releaseIfClaimed() : Effect.void)));
+      }).pipe(Effect.onError(() => releaseIfClaimed()));
     }
   }
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Adversarial TLS server tests construct raw sockets and servers.
+// oxlint-disable effecttsgo/node-builtin-import -- Adversarial TLS server tests construct raw sockets and servers.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import type * as NodeTls from "node:tls";

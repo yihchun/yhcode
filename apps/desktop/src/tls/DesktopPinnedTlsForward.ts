@@ -1,6 +1,5 @@
 import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import { decodeConnectionCatalogDocumentRecoverable } from "@t3tools/client-runtime/platform";
-// @effect-diagnostics nodeBuiltinImport:off - `node:net` runs the local loopback TCP-to-TLS forward.
 import * as NodeNet from "node:net";
 
 import {

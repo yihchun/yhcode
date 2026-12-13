@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- resolves real paths with Node fs and path.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

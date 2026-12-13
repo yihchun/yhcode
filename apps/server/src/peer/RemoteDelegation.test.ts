@@ -778,6 +778,33 @@ const adapter = {
  * its own scope so a test can tear it down and build it again on the same
  * database, as a restart does.
  */
+
+/** Wraps each resolved link's HTTP client, and the peer MCP client built on those links. */
+const tapLinkHttpClients = (
+  rawLinking: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
+  tapHttpClient: (client: HttpClient.HttpClient) => HttpClient.HttpClient,
+) =>
+  Effect.gen(function* () {
+    const baseLinks = Context.get(rawLinking, PeerLinks.PeerLinks);
+    const wrappedLinks = PeerLinks.PeerLinks.of({
+      ...baseLinks,
+      resolve: (environmentId) =>
+        baseLinks.resolve(environmentId).pipe(
+          Effect.map((resolved) => ({
+            ...resolved,
+            httpClient: tapHttpClient(resolved.httpClient),
+          })),
+        ),
+    });
+    const tappedMcp = yield* PeerMcpClient.layer.pipe(
+      Layer.provide(Layer.succeed(PeerLinks.PeerLinks, wrappedLinks)),
+      Layer.provide(Layer.succeedContext(rawLinking)),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.build,
+    );
+    return Context.merge(rawLinking, Context.add(tappedMcp, PeerLinks.PeerLinks, wrappedLinks));
+  });
+
 const makeLaptop = (
   database: Context.Context<SqlClient.SqlClient>,
   offers: SubscriptionRef.SubscriptionRef<
@@ -795,29 +822,7 @@ const makeLaptop = (
     const linking =
       tapHttpClient === undefined
         ? rawLinking
-        : yield* Effect.gen(function* () {
-            const baseLinks = Context.get(rawLinking, PeerLinks.PeerLinks);
-            const wrappedLinks = PeerLinks.PeerLinks.of({
-              ...baseLinks,
-              resolve: (environmentId) =>
-                baseLinks.resolve(environmentId).pipe(
-                  Effect.map((resolved) => ({
-                    ...resolved,
-                    httpClient: tapHttpClient(resolved.httpClient),
-                  })),
-                ),
-            });
-            const tappedMcp = yield* PeerMcpClient.layer.pipe(
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, wrappedLinks)),
-              Layer.provide(Layer.succeedContext(rawLinking)),
-              Layer.provide(FetchHttpClient.layer),
-              Layer.build,
-            );
-            return Context.merge(
-              rawLinking,
-              Context.add(tappedMcp, PeerLinks.PeerLinks, wrappedLinks),
-            );
-          });
+        : yield* tapLinkHttpClients(rawLinking, tapHttpClient);
     const layerDatabase = Layer.succeedContext(database);
     const layerOrchestrator = Layer.mergeAll(
       layerDatabase,
@@ -825,14 +830,17 @@ const makeLaptop = (
       ProviderReplayHarness.layerWithRegistry(
         { name: "remote-delegation-laptop" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
-      ),
-    ).pipe(
-      Layer.provide(
-        Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
-          offer: (request) => SubscriptionRef.update(offers, (seen) => [...seen, request]),
-          take: Effect.never,
-        }),
+        {
+          databaseLayer: layerDatabase,
+          runEffectWorker: false,
+          continuationRequests: Layer.succeed(
+            ProviderContinuationRequests.ProviderContinuationRequests,
+            {
+              offer: (request) => SubscriptionRef.update(offers, (seen) => [...seen, request]),
+              take: Effect.never,
+            },
+          ),
+        },
       ),
     );
     const layerThreads = ThreadManagement.layer.pipe(

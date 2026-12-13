@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Cryptographic pin and SPKI tests generate real keys with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- Cryptographic pin and SPKI tests generate real keys with node:crypto.
 import * as NodeCrypto from "node:crypto";
 import { describe, expect, it } from "vite-plus/test";
 

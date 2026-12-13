@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - Integration tests bind real TLS/HTTP sockets and probe plain HTTP with fetch.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect, effecttsgo/global-timers -- Integration tests bind real TLS/HTTP sockets and probe plain HTTP with fetch.
 import {
   AUTH_KEY_PIN_PATH,
   AuthEnvironmentBootstrapTokenType,

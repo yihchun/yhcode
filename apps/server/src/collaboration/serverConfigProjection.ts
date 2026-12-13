@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A pure projection; a digest needs no service.
+// oxlint-disable effecttsgo/node-builtin-import -- A pure projection; a digest needs no service.
 import * as NodeCrypto from "node:crypto";
 
 import {

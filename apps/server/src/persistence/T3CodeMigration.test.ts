@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - tests assert POSIX permissions, symlink behavior, and directory invariance.
+// oxlint-disable effecttsgo/node-builtin-import -- tests assert POSIX permissions, symlink behavior, and directory invariance.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
@@ -42,7 +42,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import { planShellResume } from "../orchestration-v2/ShellStream.ts";
-import { limitRecoveryCommand } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "../orchestration-v2/usageLimitRecovery.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import { END_STEP } from "../workflows/workflow.ts";
@@ -352,7 +352,7 @@ const seedCompanionFiles = Effect.fn("test.seedCompanionFiles")(function* (
   yield* fs.writeFileString(path.join(baseDir, "worktrees", "wt-1", "README.md"), "wt");
 });
 
-it.layer(NodeServices.layer)("T3CodeMigration", (it) => {
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration", (it) => {
   it.effect(
     "imports idle and live WAL T3 Code databases with zero ~/.t3 writes, FTS5 rebuild, secret scrubbing, and full backup",
     () =>
