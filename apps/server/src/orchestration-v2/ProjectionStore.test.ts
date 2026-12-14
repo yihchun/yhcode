@@ -6,6 +6,7 @@ import {
   EventId,
   CommandId,
   CheckpointId,
+  CollaboratorId,
   ContextTransferId,
   CheckpointRef,
   CheckpointScopeId,
@@ -2605,6 +2606,82 @@ const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {
 
 it.effect("SQL projection keeps background thread updates out of updatedAt", () =>
   backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a fence release batched after a model change keeps both", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const createdAt = DateTime.makeUnsafe("2026-12-14T00:00:00.000Z");
+    const threadId = ThreadId.make("thread:batched-fence-release");
+    const fenced = {
+      kind: "collaboration" as const,
+      mcpFence: {
+        kind: "collaborator" as const,
+        collaboratorId: CollaboratorId.make("collab:guest"),
+      },
+      shares: [],
+    };
+    const thread = {
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      id: threadId,
+      projectId: ProjectId.make("project:batched-fence-release"),
+      title: "Batched fence release",
+      providerInstanceId,
+      modelSelection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt,
+      updatedAt: createdAt,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+      collaboration: fenced,
+    };
+    yield* store.apply({
+      id: EventId.make("event:batched-fence-release:created"),
+      type: "thread.created",
+      threadId,
+      occurredAt: createdAt,
+      payload: thread,
+    });
+    const nextModel = { ...modelSelection, model: "gpt-5.5" };
+    const released = { kind: "collaboration" as const, shares: [] };
+    yield* store.applyStoredEvents([
+      {
+        sequence: 2,
+        commandId: null,
+        event: {
+          id: EventId.make("event:batched-fence-release:model"),
+          type: "thread.model-selection-updated",
+          threadId,
+          occurredAt: createdAt,
+          payload: { ...thread, modelSelection: nextModel },
+        },
+      },
+      {
+        sequence: 3,
+        commandId: null,
+        event: {
+          id: EventId.make("event:batched-fence-release:collaboration"),
+          type: "thread.collaboration-updated",
+          threadId,
+          occurredAt: createdAt,
+          payload: { collaboration: released },
+        },
+      },
+    ]);
+    const projected = yield* store.getThread(threadId);
+    assert.deepEqual(projected.modelSelection, nextModel);
+    assert.deepEqual(projected.collaboration, released);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("stopping a settled thread's idle provider session keeps its updatedAt", () =>
