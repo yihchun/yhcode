@@ -1,7 +1,9 @@
+import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import { Command, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
@@ -22,6 +24,16 @@ import {
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
+class IncompatibleDatabaseError extends Schema.TaggedError<IncompatibleDatabaseError>()(
+  "IncompatibleDatabaseError",
+  { cause: Schema.Defect() },
+) {
+  override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE;
+  override get message() {
+    return "This build cannot use the database's migration history.";
+  }
+}
+
 // Untraced: a span that lasts the whole process would parent everything the server does.
 const runServerCommand = Effect.fnUntraced(function* (
   flags: CliServerFlags,
@@ -36,28 +48,38 @@ const runServerCommand = Effect.fnUntraced(function* (
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
+  // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
+  if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
+    return yield* new CliError.UserError({
+      cause:
+        "Project paths cannot end in whitespace. Rename the folder or start YHcode from another directory.",
+    });
+  }
   // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
   yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
   const run = Effect.raceFirst(
-    runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
+    DatabaseMaintenance.withReclaimOnExit(
+      config,
+      runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
+    ),
     awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
   ).pipe(
-    // Settings' Reclaim and T3 Code migration stop the server; apply once SQLite is closed, before restart.
+    // T3 Code migration stops the server with SIGTERM; apply it once SQLite is closed, before restart.
     Effect.ensuring(
       T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir).pipe(
         Effect.catchCause((cause) =>
           Effect.logError("Staged T3 Code migration failed during shutdown", { cause }),
         ),
-        Effect.andThen(
-          DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
-            Effect.provide(DatabaseMaintenance.layer),
-          ),
-        ),
       ),
     ),
   );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-  return yield* stopOnLauncherLoss(run);
+  return yield* stopOnLauncherLoss(run).pipe(
+    Effect.catchTags({
+      MigrationError: (cause) =>
+        Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),
+    }),
+  );
 });
 
 export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliServerFlags) {

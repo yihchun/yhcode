@@ -31,6 +31,7 @@ import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
@@ -138,7 +139,17 @@ export function LinkedEnvironmentsSettings({
   return (
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
-      title={environmentLabel === null ? search.title : `${search.title} · ${environmentLabel}`}
+      title={
+        environmentLabel === null ? (
+          search.title
+        ) : (
+          <>
+            {search.title}
+            {" · "}
+            <span dir={textDirection(environmentLabel)}>{environmentLabel}</span>
+          </>
+        )
+      }
       headerAction={
         canLink ? (
           <div className="flex items-center gap-2">
@@ -205,7 +216,9 @@ function LinkedEnvironmentRow({
               }
               pingClassName={null}
             />
-            <h3 className="text-sm font-medium text-foreground">{link.label}</h3>
+            <h3 className="text-sm font-medium text-foreground" dir={textDirection(link.label)}>
+              {link.label}
+            </h3>
             {transportLabel !== null ? (
               <Badge
                 variant={link.transport?.mode === "plaintext" ? "warning" : "outline"}

@@ -48,8 +48,7 @@ import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import { END_STEP } from "../workflows/workflow.ts";
 import * as WorkflowStore from "../workflows/WorkflowStore.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
-import { BUILD_MIGRATION_HEAD } from "./databaseMigrationHead.ts";
-import { runMigrations } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, runMigrations } from "./Migrations.ts";
 import * as OrchestrationEventStore from "./OrchestrationEventStore.ts";
 import * as T3CodeMigration from "./T3CodeMigration.ts";
 

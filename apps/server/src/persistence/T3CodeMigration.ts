@@ -41,8 +41,7 @@ import { expandHomePath } from "../os-jank.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { stripInlineSecretsFromRawSettings } from "../settingsSecrets.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
-import { BUILD_MIGRATION_HEAD } from "./databaseMigrationHead.ts";
-import { runMigrations, skippedV2Migrations } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, checkMigrationHistory, runMigrations } from "./Migrations.ts";
 import {
   EVENT_LOG_IMPORT_WATERMARK,
   EVENT_LOG_PRUNED_THROUGH,
@@ -546,9 +545,9 @@ const validateSourceCompatibility = (inspection: SourceInspection): string | und
   if (!reconciled.some((row) => row.id >= FIRST_V2_MIGRATION_ID)) {
     return "This T3 Code database is missing required V2 migration history and cannot be safely imported.";
   }
-  const incompatible = skippedV2Migrations(reconciled);
-  if (incompatible.length > 0) {
-    return `This T3 Code database has an incompatible migration history: ${incompatible.join(", ")}.`;
+  const incompatible = checkMigrationHistory(inspection.migrations).reason;
+  if (incompatible !== undefined) {
+    return `This T3 Code database has an incompatible migration history: ${incompatible}`;
   }
   return undefined;
 };

@@ -29,11 +29,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // CollaboratorViews checks a collaborator gets neither; the page keeps one session per file.
 it("offers the owner pull requests and issues in the sidebar footer", async () => {
   __resetServerAuthBootstrapForTests();

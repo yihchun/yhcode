@@ -258,6 +258,7 @@ export const COLLABORATOR_RPC_POLICY = {
 
   [WS_METHODS.issuesList]: "owner_only",
   [WS_METHODS.issuesDetail]: "owner_only",
+  [WS_METHODS.issuesSummaries]: "owner_only",
   [WS_METHODS.issuesComments]: "owner_only",
   [WS_METHODS.issuesTemplates]: "owner_only",
   [WS_METHODS.issuesCandidates]: "owner_only",
