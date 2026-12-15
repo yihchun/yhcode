@@ -24732,7 +24732,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode na ", ["host"], " był zbyt zajęty, by odpowiedzieć."],
   "2a35521e83ff88a1": "Ten serwer używa starszego kodu parowania i nie potrafi szyfrować bezpośrednich połączeń HTTP. Potwierdź, aby kontynuować przez nieszyfrowane HTTP, lub zaktualizuj serwer.",
-  "3b2261999af320ad": "Nie udało się przygotować sesji parowania z przypiętym TLS.",
   "cb51b615b70b4a07": "Zaktualizuj YHcode w tym środowisku, aby sparować bezpośrednio.",
   "a08850a969ba66b9": [
     "Zaktualizuj YHcode na ",

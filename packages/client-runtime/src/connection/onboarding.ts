@@ -189,7 +189,7 @@ function differentMachineError(label: string) {
 
 const preparePairingRegistrationWithClaim = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistrationWithClaim",
-)(function* (input: PairingConnectionInput, claimForward: boolean) {
+)(function* (input: PairingConnectionInput) {
   const target = yield* resolvePairingTarget(input);
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
@@ -218,12 +218,8 @@ const preparePairingRegistrationWithClaim = Effect.fn(
         ...(input.expectedEnvironmentId !== undefined
           ? { expectedEnvironmentId: input.expectedEnvironmentId }
           : {}),
-        claimForward,
       });
-      const releaseIfClaimed = () =>
-        bootstrapped.forwardClaim !== undefined
-          ? pinnedTls.releaseForwardClaim(bootstrapped.forwardClaim)
-          : Effect.void;
+      const claim = bootstrapped.forwardClaim;
       return yield* Effect.gen(function* () {
         const descriptor = bootstrapped.descriptor;
         if (
@@ -265,13 +261,6 @@ const preparePairingRegistrationWithClaim = Effect.fn(
                 })
                 .pipe(Effect.option)
             : Option.none<string>();
-        const claim = bootstrapped.forwardClaim;
-        if (claim === undefined) {
-          return yield* new ConnectionBlockedError({
-            reason: "configuration",
-            ...translatableDetail(msg("Could not prepare the pinned TLS pairing session.")),
-          });
-        }
         const redeemed = yield* pinnedTls.redeemPairing({
           forwardClaim: claim,
           pairingCode: target.credential,
@@ -293,7 +282,7 @@ const preparePairingRegistrationWithClaim = Effect.fn(
           }),
           forwardClaim: claim,
         };
-      }).pipe(Effect.onError(() => releaseIfClaimed()));
+      }).pipe(Effect.onError(() => pinnedTls.releaseForwardClaim(claim)));
     }
   }
 
@@ -390,10 +379,17 @@ const preparePairingRegistrationWithClaim = Effect.fn(
   };
 });
 
-export const preparePairingRegistration = (input: PairingConnectionInput) =>
-  preparePairingRegistrationWithClaim(input, false).pipe(
-    Effect.map(({ registration }) => registration),
-  );
+export const preparePairingRegistration = Effect.fn(
+  "clientRuntime.connection.onboarding.preparePairingRegistration",
+)(function* (input: PairingConnectionInput) {
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
+  const { registration, forwardClaim } = yield* preparePairingRegistrationWithClaim(input);
+  if (forwardClaim !== undefined) {
+    // Callers using `preparePairingRegistration` do not receive `forwardClaim` to commit or release it.
+    yield* pinnedTls.releaseForwardClaim(forwardClaim);
+  }
+  return registration;
+});
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
@@ -403,7 +399,7 @@ const registerPairingConnection = Effect.fn(
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const { registration, forwardClaim } = yield* restore(
-        preparePairingRegistrationWithClaim(input, true),
+        preparePairingRegistrationWithClaim(input),
       );
       const knownAddressOnly = input.expectedEnvironmentId === undefined;
       const registered = yield* registry
@@ -778,6 +774,7 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTls),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     registerSsh: Effect.fnUntraced(

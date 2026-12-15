@@ -31,16 +31,13 @@ export const bootstrapPinnedTlsPairing = DesktopIpc.makeIpcMethod({
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     const document =
-      input.claimForward !== false && renderer !== undefined
-        ? SshOnboardingClaims.watchDocument(renderer)
-        : undefined;
+      renderer !== undefined ? SshOnboardingClaims.watchDocument(renderer) : undefined;
     return yield* pinnedTls.bootstrapPairing(input).pipe(
       Effect.tap((bootstrapped) => {
         const claim = bootstrapped.forwardClaim;
-        if (claim === undefined || input.claimForward === false) return Effect.void;
         const handlers: SshOnboardingClaims.ClaimHandlers = {
           finish: (retain) => pinnedTls.finishForwardClaim(claim, retain),
-          save: (write) => pinnedTls.finalizeForwardClaim(claim, write),
+          save: (write) => pinnedTls.commitForwardClaim(claim, write),
         };
         return renderer === undefined || document === undefined
           ? handlers.finish(false).pipe(Effect.asVoid)
@@ -68,19 +65,10 @@ export const releasePinnedTlsForwardClaim = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.pinnedTls.releaseForwardClaim")(function* (claim, event) {
     const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
-    const released =
-      renderer !== undefined ? yield* SshOnboardingClaims.finish(renderer, claim) : true;
-    const finalReleased = released ? yield* pinnedTls.finishForwardClaim(claim, false) : false;
-    if (!finalReleased) {
-      return yield* Effect.fail(
-        encodeIpcPinnedTlsError(
-          new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-            reason: "storage_unavailable",
-            message: "Could not roll back the pending pinned TLS claim.",
-          }),
-        ),
-      );
+    if (renderer !== undefined) {
+      yield* SshOnboardingClaims.finish(renderer, claim);
     }
+    yield* pinnedTls.finishForwardClaim(claim, false);
   }),
 });
 

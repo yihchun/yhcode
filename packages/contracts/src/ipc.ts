@@ -579,7 +579,6 @@ export const DesktopPinnedTlsBootstrapPairingInputSchema = Schema.Struct({
   remoteHttpBaseUrl: TrimmedNonEmptyString,
   pairingCode: TrimmedNonEmptyString,
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
-  claimForward: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopPinnedTlsBootstrapPairingInput =
   typeof DesktopPinnedTlsBootstrapPairingInputSchema.Type;
@@ -591,7 +590,7 @@ export const DesktopPinnedTlsBootstrapPairingResultSchema = Schema.Struct({
   localHttpBaseUrl: TrimmedNonEmptyString,
   localWsBaseUrl: TrimmedNonEmptyString,
   posture: DesktopPinnedTlsPostureSchema,
-  forwardClaim: Schema.optionalKey(TrimmedNonEmptyString),
+  forwardClaim: TrimmedNonEmptyString,
 });
 export type DesktopPinnedTlsBootstrapPairingResult =
   typeof DesktopPinnedTlsBootstrapPairingResultSchema.Type;

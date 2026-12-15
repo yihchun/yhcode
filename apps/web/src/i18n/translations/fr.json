@@ -23163,7 +23163,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode sur ", ["host"], " était trop occupé pour répondre."],
   "2a35521e83ff88a1": "Ce serveur utilise un ancien code d’appairage et ne peut pas chiffrer les connexions HTTP directes. Confirmez pour continuer en HTTP non chiffré ou mettez le serveur à jour.",
-  "3b2261999af320ad": "Impossible de préparer la session d’appairage TLS épinglée.",
   "cb51b615b70b4a07": "Mettez à jour YHcode sur cet environnement pour l’associer directement.",
   "a08850a969ba66b9": [
     "Mettez à jour YHcode sur ",

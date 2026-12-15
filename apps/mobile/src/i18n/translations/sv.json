@@ -13998,7 +13998,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode på ", ["host"], " var för upptagen för att svara."],
   "2a35521e83ff88a1": "Den här servern använder en äldre parkopplingskod och kan inte kryptera direkta HTTP-anslutningar. Bekräfta för att fortsätta över okrypterad HTTP eller uppgradera servern.",
-  "3b2261999af320ad": "Det gick inte att förbereda parkopplingssessionen för fäst TLS.",
   "cb51b615b70b4a07": "Uppdatera YHcode i den här miljön för att parkoppla direkt.",
   "a08850a969ba66b9": [
     "Uppdatera YHcode på ",

@@ -22769,7 +22769,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode on ", ["host"], " was too busy to answer."],
   "2a35521e83ff88a1": "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
-  "3b2261999af320ad": "Could not prepare the pinned TLS pairing session.",
   "cb51b615b70b4a07": "Update YHcode on this environment to pair directly.",
   "a08850a969ba66b9": ["Update YHcode on ", ["host"], " manually; it cannot update itself."],
   "ef62a58572011c75": [["host"], " did not come back on a compatible YHcode version."],
