@@ -73,7 +73,10 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
+import {
+  type ProjectEnrichmentChange,
+  ProjectEnrichmentService,
+} from "../project/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "./http.ts";
 import { OrchestratorProjectionError } from "./Orchestrator.ts";
 import { EventSinkV2 } from "./EventSink.ts";
@@ -85,7 +88,7 @@ import {
   encodeThreadHistoryCursor,
   THREAD_HISTORY_DETACH_MIN_ROWS,
 } from "./threadHistoryPaging.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 class TranscriptTestApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
@@ -229,7 +232,28 @@ const serveOrchestrationHttp = (
               }),
         ),
       ),
-      Layer.provide(Layer.mock(ProjectEnrichmentService)({})),
+      Layer.provide(
+        Layer.effect(
+          ProjectEnrichmentService,
+          Effect.gen(function* () {
+            const changes = yield* PubSub.unbounded<ProjectEnrichmentChange>();
+            const empty = {
+              repositoryIdentity: null,
+              faviconPath: null,
+              repositoryIdentityResolved: false,
+            };
+            return ProjectEnrichmentService.of({
+              peek: () => Effect.succeed(empty),
+              request: () => Effect.void,
+              getAvailable: () => Effect.succeed(empty),
+              readRepositoryIdentity: () => Effect.succeed(null),
+              invalidate: () => Effect.void,
+              refreshRepositoryIdentity: () => Effect.void,
+              subscribeChanges: PubSub.subscribe(changes),
+            });
+          }),
+        ),
+      ),
       Layer.provide(HttpPlatform.layer),
       Layer.provide(Etag.layerWeak),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)),

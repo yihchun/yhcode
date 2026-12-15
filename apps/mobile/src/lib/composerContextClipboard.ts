@@ -1,7 +1,7 @@
 import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import { requireNativeModule } from "expo";
-import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
+import { getMessages, msg } from "gt-react-native";
+import { translatableError } from "@t3tools/client-runtime/errors";
 import {
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
@@ -72,7 +72,7 @@ export function writeComposerContextClipboard(
   const encoded = encodeComposerContextFragment(fragment);
   if (!encoded)
     return Promise.reject(
-      new Error(m(msg("This context selection is too large to copy. Select fewer items."))),
+      translatableError(msg("This context selection is too large to copy. Select fewer items.")),
     );
   return nativeClipboard().writeContextClipboard(text, encoded);
 }
@@ -87,7 +87,7 @@ export function attachComposerContextClipboard(
   const encoded = encodeComposerContextFragment(fragment);
   if (!encoded)
     return Promise.reject(
-      new Error(m(msg("This context selection is too large to copy. Select fewer items."))),
+      translatableError(msg("This context selection is too large to copy. Select fewer items.")),
     );
   const clipboard = nativeClipboard();
   if (clipboard.attachContextClipboard) {
@@ -107,6 +107,7 @@ export async function importComposerContextClipboard(
   /** Server attachments the destination already sends, such as a queued edit's own files. */
   sentAttachmentIds: ReadonlySet<string> = new Set(),
 ) {
+  const m = await getMessages();
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
   // A thread link becomes a chip only where this agent can read its machine; others stay links.
@@ -210,6 +211,7 @@ async function importAttachment(
   sourceThreadId: ThreadId | null,
   signal: AbortSignal,
 ): Promise<DraftComposerAttachment> {
+  const m = await getMessages();
   await waitForComposerDraftsLoaded();
   checkAborted(signal);
   const local = findLocalComposerClipboardAttachment(

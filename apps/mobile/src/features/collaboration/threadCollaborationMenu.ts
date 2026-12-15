@@ -10,9 +10,9 @@ import type {
   ThreadParticipantBadge,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface ThreadCollaborationMenuState {
   /** The owner, with sharing on, may open Share. */
@@ -113,7 +113,7 @@ function filterActions(
 /** The Share, Borrowed/Collaboration and Leave items a thread's state offers, in menu order. */
 export function threadCollaborationMenuItems(
   state: ThreadCollaborationMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly direct: MenuAction[]; readonly leave: MenuAction | null } {
   const direct: MenuAction[] = [];
   if (state.canShare) {
@@ -156,7 +156,7 @@ export function threadCollaborationMenuItems(
 export function withThreadCollaborationMenuActions(
   actions: MenuAction[],
   state: ThreadCollaborationMenuState | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): MenuAction[] {
   if (state === null) return actions;
   const kept = filterActions(actions, state);

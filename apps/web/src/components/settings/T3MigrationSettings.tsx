@@ -6,11 +6,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, T3ExportResult, T3ImportStatus } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { useConnectedEnvironmentIds } from "../../state/environments";
@@ -123,6 +122,7 @@ function T3ExportSettingsRow({
   readonly primaryRow: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const setting = useSearchableSetting();
   const exportToT3 = useAtomCommand(serverEnvironment.exportToT3);
   const [folderName, setFolderName] = useState("");
@@ -336,6 +336,7 @@ function T3ImportAvailableRow({
   readonly primaryRow: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const setting = useSearchableSetting();
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
   const [confirming, setConfirming] = useState(false);

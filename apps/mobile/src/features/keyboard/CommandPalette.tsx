@@ -507,8 +507,12 @@ export function CommandPalette(props: {
             title: item.title,
             searchTerms: ["share", "collaborator", "borrowed", "collaboration", "leave"],
             run: () =>
-              void runThreadCollaborationAction(id, activeThreadRef, activeThread.title, (ref) =>
-                navigation.navigate("ThreadCollaboratorShare", ref),
+              void runThreadCollaborationAction(
+                id,
+                activeThreadRef,
+                activeThread.title,
+                (ref) => navigation.navigate("ThreadCollaboratorShare", ref),
+                messages,
               ),
           });
         }

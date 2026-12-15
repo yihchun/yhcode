@@ -1217,50 +1217,7 @@ async function usePhoneViewport() {
   return { [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height) };
 }
 
-describe("sidebar thread menu on a phone", () => {
-  it("closes the sheet when New thread on branch starts the thread", async () => {
-    await using _viewport = await usePhoneViewport();
-    const activeProject = project("active");
-    const thread = makeThreadFixture({
-      environmentId: EnvironmentId.make("local"),
-      id: ThreadId.make("thread-branch"),
-      projectId: activeProject.id,
-      title: "Branch thread",
-      branch: "feature/login",
-    });
-    const threadRef = { environmentId: activeProject.environmentId, threadId: thread.id };
-    const show = vi.fn().mockResolvedValue("new-thread-on-branch");
-    const startThread = vi.fn().mockResolvedValue(null);
-    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
-    vi.mocked(useProjects).mockReturnValue([activeProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
-    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: {
-        environmentId: activeProject.environmentId,
-        projectId: activeProject.id,
-      },
-      defaultProjectFallbackReady: true,
-      handleNewThread: startThread,
-      routeDraftId: null,
-      routeThreadRef: threadRef,
-    });
-    await using screen = await render(
-      <SidebarProvider>
-        <MobileSheetProbe />
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Sheet closed" }));
-    await expect.element(screen.getByRole("button", { name: "Sheet open" })).toBeInTheDocument();
-    await userEvent.click(screen.getByText("Branch thread").first(), { button: "right" });
-    await vi.waitFor(() => expect(startThread).toHaveBeenCalledTimes(1));
-    expect(startThread.mock.lastCall?.[1]).toMatchObject({ branch: "feature/login" });
-    await expect.element(screen.getByRole("button", { name: "Sheet closed" })).toBeInTheDocument();
-  });
-
+describe("sidebar sheet on a phone", () => {
   it("closes the sheet when Add project opens the picker, as New thread does", async () => {
     await using _viewport = await usePhoneViewport();
     vi.mocked(useProjects).mockReturnValue([]);

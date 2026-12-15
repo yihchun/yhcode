@@ -74,7 +74,7 @@ import {
   withVisibleControlCharacters,
 } from "@t3tools/client-runtime/work-log/command-label";
 
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, type AppTextProps } from "../../components/ui/AppText";
 import { T3Wordmark } from "../../components/T3Wordmark";
 import { BrowserAppIcon } from "./BrowserAppIcon";
 import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
@@ -124,7 +124,7 @@ import Animated, {
 import { useAssetUrl } from "../../state/assets";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
-import { useThreadShell } from "../../state/entities";
+import { useQuietThreadShell } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -913,10 +913,11 @@ function ToolCodeText({
   return <HighlightedCodeText code={code} lines={lines} />;
 }
 
-function CommandCodeText({
+export function CommandCodeText({
   command,
   theme,
-}: {
+  ...textProps
+}: Pick<AppTextProps, "numberOfLines" | "onTextLayout"> & {
   readonly command: string;
   readonly theme: "light" | "dark";
 }) {
@@ -925,13 +926,14 @@ function CommandCodeText({
     () => highlightCommand(code, commandHighlightLanguage(code), theme),
     [code, theme],
   );
-  return <HighlightedCodeText code={code} lines={lines} />;
+  return <HighlightedCodeText code={code} lines={lines} {...textProps} />;
 }
 
 function HighlightedCodeText({
   code,
   lines,
-}: {
+  ...textProps
+}: Pick<AppTextProps, "numberOfLines" | "onTextLayout"> & {
   readonly code: string;
   readonly lines: HighlightedLines | null;
 }) {
@@ -950,7 +952,7 @@ function HighlightedCodeText({
     ];
   });
   return (
-    <Text selectable className="font-mono text-2xs leading-normal text-foreground">
+    <Text selectable className="font-mono text-2xs leading-normal text-foreground" {...textProps}>
       {highlighted ?? code}
     </Text>
   );
@@ -1037,7 +1039,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     (environment) => environment?.connection.phase ?? null,
   );
   const targetConnected = targetConnectionPhase === "connected";
-  const readShell = useThreadShell(readRef);
+  const readShell = useQuietThreadShell(readRef);
   const readTitleLookup = useEnvironmentQuery(
     readRef && readShell === null && (!remoteRead || targetConnected)
       ? orchestrationEnvironment.threadTitles({

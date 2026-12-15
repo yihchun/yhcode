@@ -581,7 +581,8 @@ describe("terminal output stream", () => {
       yield* emit!(output("a"));
       yield* emit!(filling);
       yield* emit!(closed, true);
-      assert.deepEqual(yield* pull, [output("a"), filling, closed]);
+      // One pull coalesces the queued output.
+      assert.deepEqual(yield* pull, [output(`a${"x".repeat(1024 - 128 - 15)}`), closed]);
     }),
   );
 

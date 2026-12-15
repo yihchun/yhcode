@@ -21,7 +21,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m as resolveMessage } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { collaboratorEnvironment } from "~/state/collaborators";
 import { environmentPresentations } from "~/state/presentation";
@@ -44,11 +44,13 @@ import { threadShareDialogThreadAtom } from "./threadShareDialogState";
 
 const EMPTY_COLLABORATORS: ReadonlyArray<Collaborator> = [];
 
-function failureMessage(result: { readonly cause: Cause.Cause<unknown> }, fallback: string) {
+function failureMessage(
+  result: { readonly cause: Cause.Cause<unknown> },
+  fallback: string,
+  m: MessageResolver,
+) {
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error
-    ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-    : fallback;
+  return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : fallback;
 }
 
 export function ThreadShareDialogHost() {
@@ -114,7 +116,7 @@ export function ThreadShareDialog({
     const result = await action();
     setPending(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      setError(failureMessage(result, fallback));
+      setError(failureMessage(result, fallback, m));
       return false;
     }
     return result._tag === "Success";

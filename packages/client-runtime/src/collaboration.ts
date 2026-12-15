@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 /** The principal a client acts as on one environment: null for the owner. */
 export type CollaboratorViewer = CollaboratorId | null;
@@ -199,14 +199,14 @@ const ACCESS_LEVEL_DESCRIPTIONS: Record<CollaboratorAccessLevel, string> = {
 
 export function collaboratorAccessLabel(
   level: CollaboratorAccessLevel,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return resolve(ACCESS_LEVEL_LABELS[level]);
 }
 
 export function collaboratorAccessDescription(
   level: CollaboratorAccessLevel,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return resolve(ACCESS_LEVEL_DESCRIPTIONS[level]);
 }

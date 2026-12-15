@@ -35,7 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -3101,7 +3101,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
                 status: "running",
                 cwd: "/tmp/mid",
                 model: "gpt-6",
-                capabilities: CodexProviderCapabilitiesV2,
+                capabilities: CodexProviderCapabilities,
                 createdAt: NOW_ISO,
                 updatedAt: NOW_ISO,
                 lastError: null,

@@ -25,7 +25,7 @@ import type * as Cause from "effect/Cause";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { m as resolveMessage } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { ensureLocalApi } from "~/localApi";
 import { authEnvironment } from "~/state/auth";
 import { collaboratorEnvironment } from "~/state/collaborators";
@@ -55,11 +55,13 @@ import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-function failureMessage(result: { readonly cause: Cause.Cause<unknown> }, fallback: string) {
+function failureMessage(
+  result: { readonly cause: Cause.Cause<unknown> },
+  fallback: string,
+  m: MessageResolver,
+) {
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error
-    ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-    : fallback;
+  return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : fallback;
 }
 
 /**
@@ -150,7 +152,7 @@ function CollaboratorsSection({
       toastManager.add({
         type: "error",
         title: gt`Could not create a pairing link`,
-        description: failureMessage(result, gt`An error occurred.`),
+        description: failureMessage(result, gt`An error occurred.`, m),
       });
     }
   };
@@ -166,7 +168,7 @@ function CollaboratorsSection({
       toastManager.add({
         type: "error",
         title: gt`Could not revoke the collaborator`,
-        description: failureMessage(result, gt`An error occurred.`),
+        description: failureMessage(result, gt`An error occurred.`, m),
       });
     }
   };
@@ -418,7 +420,7 @@ function CollaboratorDialog({
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
-      setError(failureMessage(result, gt`Could not save the collaborator.`));
+      setError(failureMessage(result, gt`Could not save the collaborator.`, m));
     }
   };
 
@@ -576,7 +578,7 @@ function PeerLinkCodeDialog({
     setPending(false);
     if (result._tag === "Success") setCode(result.value.credential);
     else if (!isAtomCommandInterrupted(result)) {
-      setError(failureMessage(result, gt`Could not create a code.`));
+      setError(failureMessage(result, gt`Could not create a code.`, m));
     }
   };
 

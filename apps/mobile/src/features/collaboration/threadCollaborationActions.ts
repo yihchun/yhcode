@@ -9,7 +9,7 @@ import type { ScopedThreadRef, ThreadCollaborationKind } from "@t3tools/contract
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { canShareWithCollaboratorsAtom, collaboratorEnvironment } from "../../state/collaborators";
 import {
@@ -19,9 +19,10 @@ import {
   threadCollaborationMenuState,
 } from "./threadCollaborationMenu";
 
-export function alertCollaborationFailure(
+function alertCollaborationFailure(
   title: string,
   result: AtomCommandResult<unknown, unknown>,
+  m: MessageResolver,
 ): boolean {
   if (result._tag !== "Failure") return false;
   if (!isAtomCommandInterrupted(result)) {
@@ -43,9 +44,10 @@ export function readThreadCollaborationMenuState(
   );
 }
 
-export async function setThreadCollaborationKind(
+async function setThreadCollaborationKind(
   threadRef: ScopedThreadRef,
   kind: ThreadCollaborationKind,
+  m: MessageResolver,
 ): Promise<void> {
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -53,10 +55,10 @@ export async function setThreadCollaborationKind(
     { environmentId: threadRef.environmentId, input: { threadId: threadRef.threadId, kind } },
     { reportFailure: false },
   );
-  alertCollaborationFailure(m(msg("Could not change the thread's kind")), result);
+  alertCollaborationFailure(m(msg("Could not change the thread's kind")), result, m);
 }
 
-export function confirmLeaveThread(threadRef: ScopedThreadRef, title: string): void {
+function confirmLeaveThread(threadRef: ScopedThreadRef, title: string, m: MessageResolver): void {
   Dialog.confirm({
     title: m(msg`Leave "${{ title }}"?`),
     message: m(msg("It disappears from your threads until it is shared with you again.")),
@@ -68,7 +70,9 @@ export function confirmLeaveThread(threadRef: ScopedThreadRef, title: string): v
         collaboratorEnvironment.leave,
         { environmentId: threadRef.environmentId, input: { threadId: threadRef.threadId } },
         { reportFailure: false },
-      ).then((result) => alertCollaborationFailure(m(msg("Could not leave the thread")), result));
+      ).then((result) =>
+        alertCollaborationFailure(m(msg("Could not leave the thread")), result, m),
+      );
     },
   });
 }
@@ -82,19 +86,20 @@ export function runThreadCollaborationAction(
   threadRef: ScopedThreadRef,
   title: string,
   openShare: (threadRef: ScopedThreadRef) => void,
+  m: MessageResolver,
 ): boolean {
   switch (actionId) {
     case THREAD_COLLABORATION_ACTION_IDS.share:
       openShare(threadRef);
       return true;
     case THREAD_COLLABORATION_ACTION_IDS.toBorrowed:
-      void setThreadCollaborationKind(threadRef, "borrowed");
+      void setThreadCollaborationKind(threadRef, "borrowed", m);
       return true;
     case THREAD_COLLABORATION_ACTION_IDS.toCollaboration:
-      void setThreadCollaborationKind(threadRef, "collaboration");
+      void setThreadCollaborationKind(threadRef, "collaboration", m);
       return true;
     case THREAD_COLLABORATION_ACTION_IDS.leave:
-      confirmLeaveThread(threadRef, title);
+      confirmLeaveThread(threadRef, title, m);
       return true;
     default:
       return false;

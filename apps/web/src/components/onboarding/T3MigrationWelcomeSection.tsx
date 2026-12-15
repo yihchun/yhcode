@@ -6,12 +6,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, T3ImportStatus } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowRightLeftIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import { useConnectedEnvironmentIds } from "../../state/environments";
@@ -210,6 +209,7 @@ function T3MigrationWelcomeCard({
   readonly onDismiss: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const busy = busyPhase !== "idle";
   const importFromT3 = useAtomCommand(serverEnvironment.importFromT3);
   const [confirming, setConfirming] = useState(false);

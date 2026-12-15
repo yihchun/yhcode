@@ -1991,4 +1991,38 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nYHcode feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing YHcode feedback",
+            completed: "Wrote YHcode feedback",
+            failed: "Failed to write YHcode feedback",
+            declined: "Declined to write YHcode feedback",
+            stopped: "Stopped writing YHcode feedback",
+            other: "Writing YHcode feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nYHcode tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching YHcode tools",
+            completed: "Searched YHcode tools",
+            failed: "Failed to search YHcode tools",
+            declined: "Declined to search YHcode tools",
+            stopped: "Stopped searching YHcode tools",
+            other: "Searching YHcode tools",
+          },
+        )}`,
+    },
+  ],
 ]);

@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import {
   ClientCapabilities,
   PlatformConnectionSource,
@@ -70,7 +70,7 @@ import {
 import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import { clientPresentationMetadata } from "./clientMetadata";
-import { m } from "../i18n/messages";
+import { translatableDetail } from "@t3tools/client-runtime/errors";
 
 function currentNetworkStatus(): "unknown" | "offline" | "online" {
   if (typeof navigator === "undefined") {
@@ -215,7 +215,7 @@ function sshPreparationError(cause: unknown) {
   }
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    detail: m(msg`Could not prepare the SSH environment: ${{ message }}`),
+    ...translatableDetail(msg`Could not prepare the SSH environment: ${{ message }}`),
   });
 }
 
@@ -226,7 +226,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
       return new ConnectionBlockedError({
         reason: "configuration",
         failureCause: "plaintext_opt_in_required",
-        detail: m(
+        ...translatableDetail(
           msg(
             "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
           ),
@@ -235,13 +235,13 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "invalid_url":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: m(msg("The environment URL is invalid.")),
+        ...translatableDetail(msg("The environment URL is invalid.")),
       });
     case "old_server":
       return new ConnectionBlockedError({
         reason: "configuration",
         failureCause: "pinned_tls_old_server",
-        detail: m(
+        ...translatableDetail(
           msg(
             "This server does not support encrypted direct connections on this port. Upgrade the server or connect over HTTPS.",
           ),
@@ -250,28 +250,28 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "pin_missing":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg("No pinned TLS certificate is stored for this environment. Re-add it to pair again."),
         ),
       });
     case "environment_mismatch":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg("That address authenticated as a different machine. Add it as its own environment."),
         ),
       });
     case "code_deadline_expired":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg("This pairing code is more than 15 minutes past its first use. Get a new code."),
         ),
       });
     case "mac_mismatch":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg(
             "The server failed to prove ownership of its TLS certificate. Revoke the pairing code and get a new one.",
           ),
@@ -280,14 +280,14 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "algorithm_downgrade":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg("The server attempted to downgrade its TLS identity algorithm. Refusing connection."),
         ),
       });
     case "certificate_rejected":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg(
             "The server's TLS certificate did not match the pinned certificate. Pair again if the server was recovered.",
           ),
@@ -296,7 +296,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "pq_kem_required":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg(
             "The server did not negotiate post-quantum key exchange required for this pinned environment.",
           ),
@@ -305,7 +305,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "not_direct_tls":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg(
             "Key pinning was refused because TLS did not terminate directly on the target server.",
           ),
@@ -316,17 +316,17 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "redeem_failed":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(msg`Pairing was rejected: ${{ message }}`),
+        ...translatableDetail(msg`Pairing was rejected: ${{ message }}`),
       });
     case "rate_limited":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: m(msg("Too many key-pin attempts. Wait a moment and try again.")),
+        ...translatableDetail(msg("Too many key-pin attempts. Wait a moment and try again.")),
       });
     case "store_corrupt":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: m(
+        ...translatableDetail(
           msg(
             "The stored pinned TLS keys file is corrupt. Delete pinned-tls-pins.json from your YHcode data folder and pair your environments again.",
           ),
@@ -335,7 +335,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case "storage_unavailable":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: m(
+        ...translatableDetail(
           msg(
             "OS secure storage is temporarily unavailable for pinned TLS credentials. If your OS keychain was reset, delete pinned-tls-pins.json from your YHcode data folder and pair again.",
           ),
@@ -347,7 +347,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
     case undefined:
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: m(msg`Could not reach the environment over pinned TLS: ${{ message }}`),
+        ...translatableDetail(msg`Could not reach the environment over pinned TLS: ${{ message }}`),
       });
   }
 }
@@ -441,6 +441,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
   bootstrap: DesktopSshEnvironmentBootstrap,
   expectedEnvironmentId: EnvironmentId | undefined,
 ) {
+  const m = yield* Effect.promise(() => getMessages());
   const pairingToken = bootstrap.pairingToken;
   if (pairingToken === null) {
     return yield* new ConnectionBlockedError({
@@ -499,6 +500,7 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
       readonly bearerToken?: string;
     },
   ) {
+    const m = yield* Effect.promise(() => getMessages());
     const bearerToken = input.bearerToken;
     if (bearerToken !== undefined) {
       const bootstrap = yield* Effect.tryPromise({
@@ -566,6 +568,7 @@ const layerCapabilities = Layer.effectContext(
         Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
       ),
       clerkToken: Effect.gen(function* () {
+        const m = yield* Effect.promise(() => getMessages());
         const session = appAtomRegistry.get(managedRelaySessionAtom);
         if (session === null) {
           return yield* new ConnectionBlockedError({
@@ -600,7 +603,7 @@ const layerCapabilities = Layer.effectContext(
         catch: (cause) =>
           new ConnectionTransientError({
             reason: "remote-unavailable",
-            detail: m(
+            ...translatableDetail(
               msg`Could not load the desktop primary credential: ${{ cause: String(cause) }}`,
             ),
           }),
@@ -609,6 +612,7 @@ const layerCapabilities = Layer.effectContext(
     const ssh = ClientCapabilities.SshEnvironmentGateway.of({
       provision: Effect.fn("web.connectionPlatform.ssh.provision")(
         function* (target, expectedEnvironmentId) {
+          const m = yield* Effect.promise(() => getMessages());
           const bridge = window.desktopBridge;
           if (bridge === undefined) {
             return yield* new ConnectionBlockedError({
@@ -620,6 +624,7 @@ const layerCapabilities = Layer.effectContext(
         },
       ),
       prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
+        const m = yield* Effect.promise(() => getMessages());
         const bridge = window.desktopBridge;
         if (bridge === undefined) {
           return yield* new ConnectionBlockedError({
@@ -630,6 +635,7 @@ const layerCapabilities = Layer.effectContext(
         return yield* prepareDesktopSshEnvironment(bridge, input);
       }),
       disconnect: Effect.fn("web.connectionPlatform.ssh.disconnect")(function* (target) {
+        const m = yield* Effect.promise(() => getMessages());
         const bridge = window.desktopBridge;
         if (bridge === undefined) {
           return;
@@ -656,14 +662,18 @@ const layerCapabilities = Layer.effectContext(
               Effect.fail(
                 new ConnectionBlockedError({
                   reason: "unsupported",
-                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                  ...translatableDetail(
+                    msg("Pinned direct TLS is only available in the desktop app."),
+                  ),
                 }),
               ),
             redeemPairing: () =>
               Effect.fail(
                 new ConnectionBlockedError({
                   reason: "unsupported",
-                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                  ...translatableDetail(
+                    msg("Pinned direct TLS is only available in the desktop app."),
+                  ),
                 }),
               ),
             releaseForwardClaim: () => Effect.void,
@@ -671,7 +681,9 @@ const layerCapabilities = Layer.effectContext(
               Effect.fail(
                 new ConnectionBlockedError({
                   reason: "unsupported",
-                  detail: m(msg("Pinned direct TLS is only available in the desktop app.")),
+                  ...translatableDetail(
+                    msg("Pinned direct TLS is only available in the desktop app."),
+                  ),
                 }),
               ),
             disconnect: () => Effect.void,
@@ -761,6 +773,7 @@ const loadPrimaryConnectionRegistration = Effect.fn(
 const loadSecondaryConnectionRegistration = Effect.fn(
   "web.connectionPlatform.loadSecondaryConnectionRegistration",
 )(function* (entry: DesktopEnvironmentBootstrap) {
+  const m = yield* Effect.promise(() => getMessages());
   if (
     entry.httpBaseUrl === null ||
     entry.wsBaseUrl === null ||

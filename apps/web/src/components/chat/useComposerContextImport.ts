@@ -1,6 +1,5 @@
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
-import { m } from "~/i18n/messages";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -124,6 +123,7 @@ export function useComposerContextImport(input: {
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
+  const m = useStableCallback(useMessages());
   const {
     environmentId,
     linkedEnvironments,

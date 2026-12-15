@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Adversarial desktop forward tests bind real Node TLS 1.3 and TCP sockets.
+// Sets GT up, as the app entry does: pairing errors resolve marked text to English.
+import "../i18n/messages.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttp from "node:http";

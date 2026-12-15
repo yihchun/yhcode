@@ -8,11 +8,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { EyeIcon, GitForkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { newThreadId } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { collaboratorEnvironment } from "~/state/collaborators";
@@ -66,6 +65,7 @@ function CollaboratorReadOnlyBar({
   readonly canFork: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const thread = useThreadShell(threadRef);
   const forkLatest = useAtomCommand(threadEnvironment.forkLatest, { reportFailure: false });
