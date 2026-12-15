@@ -463,14 +463,9 @@ describe("plaintext opt-in and transport posture helpers", () => {
 
   it("formats transport posture labels clearly", () => {
     expect(peerLinkTransportLabel(undefined)).toBeNull();
-    expect(peerLinkTransportLabel({ mode: "pinned", alg: "ml-dsa-65", pqKem: true })).toBe(
-      "Pinned TLS (PQC)",
-    );
-    expect(peerLinkTransportLabel({ mode: "pinned", alg: "p256", pqKem: true })).toBe(
+    expect(peerLinkTransportLabel({ mode: "pinned", alg: "ml-dsa-65" })).toBe("Pinned TLS (PQC)");
+    expect(peerLinkTransportLabel({ mode: "pinned", alg: "p256" })).toBe(
       "Pinned TLS (PQ key exchange, P-256)",
-    );
-    expect(peerLinkTransportLabel({ mode: "pinned", alg: "p256", pqKem: false })).toBe(
-      "Pinned TLS (classical)",
     );
     expect(peerLinkTransportLabel({ mode: "https" })).toBe("HTTPS");
     expect(peerLinkTransportLabel({ mode: "loopback" })).toBe("Local");

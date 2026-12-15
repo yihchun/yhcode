@@ -7,7 +7,6 @@ export const PeerLinkTransportPosture = Schema.Union([
   Schema.Struct({
     mode: Schema.Literal("pinned"),
     alg: TlsIdentityAlgorithm,
-    pqKem: Schema.Boolean,
   }),
   Schema.Struct({ mode: Schema.Literal("https") }),
   Schema.Struct({ mode: Schema.Literal("loopback") }),

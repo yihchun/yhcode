@@ -130,7 +130,6 @@ export const make = Effect.fn("desktop.backend.makeLocalTlsForwarder")(function*
     create: Effect.fn("desktop.backend.localTlsForward.create")(function* (instanceId) {
       let closed = false;
       let generation = 0;
-      let pqKemRatcheted = false;
       let upstream: LoopbackForwardUpstream | undefined;
 
       const managed = yield* startLoopbackForward({
@@ -190,7 +189,6 @@ export const make = Effect.fn("desktop.backend.makeLocalTlsForwarder")(function*
           const verified = yield* fetchAndVerifyLearnedPin({
             baseUrl: remote.origin,
             reportedPins: [targetPin],
-            requirePqKem: pqKemRatcheted,
             supportedAlgorithms: [targetPin.alg],
             ...(options.ecdhCurveOverride !== undefined
               ? { ecdhCurveOverride: options.ecdhCurveOverride }
@@ -214,25 +212,14 @@ export const make = Effect.fn("desktop.backend.makeLocalTlsForwarder")(function*
             });
           }
 
-          if (verified.pqKem) {
-            pqKemRatcheted = true;
-          }
           const nextContext = yield* Effect.try({
             try: () =>
-              createPinnedTlsContext(
-                pqKemRatcheted && !verified.pqKem ? { ...verified, pqKem: true } : verified,
-                {
-                  ...(options.ecdhCurveOverride !== undefined
-                    ? { ecdhCurveOverride: options.ecdhCurveOverride }
-                    : {}),
-                  ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-                  onPqKemRatcheted: () => {
-                    if (!closed) {
-                      pqKemRatcheted = true;
-                    }
-                  },
-                },
-              ),
+              createPinnedTlsContext(verified, {
+                ...(options.ecdhCurveOverride !== undefined
+                  ? { ecdhCurveOverride: options.ecdhCurveOverride }
+                  : {}),
+                ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+              }),
             catch: (cause) =>
               new LocalBackendTlsForwardError({
                 reason: "context_failed",

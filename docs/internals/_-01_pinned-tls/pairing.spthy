@@ -13,7 +13,9 @@ begin
  *   whenever authenticated algorithms are 'dual'.
  * - Leak_TLS_Key models either a host/memory key leak or a CRQC breaking a
  *   'p256' key while 'mldsa' and symmetric keys remain intact.
- * - Break_Classical_KEX models HNDL breaking classical-ECDHE redemptions.
+ * - Hybrid PQ KEM is mandatory on every direct pinned TLS handshake; a disjoint
+ *   unsafe alternative (Client_Redeem_Classical_Unsafe + Break_Classical_KEX)
+ *   confirms that classical-ECDHE redemption would leak pinKey under HNDL.
  */
 
 builtins: hashing, asymmetric-encryption, symmetric-encryption
@@ -117,19 +119,11 @@ rule Client_Pair_Verify_NoAlgs:
   --[ ClientPinnedNoAlgs(cid, env, 'p256', pkS, c, n) ]->
   [ ]
 
-/* Redemption over pinned TLS: PQ hybrid KEM or classical ECDHE (e.g. iOS 18-25). */
+/* Redemption over pinned TLS: hybrid PQ KEM is unconditionally required. */
 rule Client_Redeem_PQ:
   [ CPair3(cid, $cap, env, c, $certAlg, pkS), Fr(~k) ]
   --[ ClientRedeemed(cid, $cap, env, $certAlg, pkS, 'pq', c) ]->
   [ CPair5(cid, $cap, env, c, $certAlg, pkS, 'pq', ~k),
-    Out(aenc(~k, pkS)),
-    Out(senc(<'redeem', c>, ~k)) ]
-
-rule Client_Redeem_Classical:
-  [ CPair3(cid, $cap, env, c, $certAlg, pkS), Fr(~k) ]
-  --[ ClientRedeemed(cid, $cap, env, $certAlg, pkS, 'classical', c) ]->
-  [ CPair5(cid, $cap, env, c, $certAlg, pkS, 'classical', ~k),
-    ClassicalKEX(~k),
     Out(aenc(~k, pkS)),
     Out(senc(<'redeem', c>, ~k)) ]
 
@@ -144,6 +138,18 @@ rule Client_Pair_Done:
   --[ ClientPaired(cid, $cap, env, sid, P, $certAlg, pkS, $kem, c) ]->
   [ ]
 
+/* Unsafe alternative (disjoint fresh code & tags, terminal): if classical-ECDHE
+   redemption were allowed, HNDL (Break_Classical_KEX) exposes pinKey with zero
+   key compromise and zero code guessing. */
+rule Classical_Redeem_Unsafe:
+  [ !EnvKey(env, $alg, ltk, $srvAlgs), Fr(~cid), Fr(~c_cl), Fr(~k), Fr(~sid), Fr(~P) ]
+  --[ PinKeyIssuedClassical(env, ~sid, ~P),
+      ClientPairedClassical(~cid, env, ~sid, ~P, $alg, pk(ltk), ~c_cl) ]->
+  [ ClassicalKEX(~k),
+    Out(aenc(~k, pk(ltk))),
+    Out(senc(<'redeem_classical_unsafe', ~c_cl>, ~k)),
+    Out(senc(<'session_classical_unsafe', ~sid, ~P>, ~k)) ]
+
 /* Helpers */
 
 lemma pinned_code_was_issued [reuse]:
@@ -156,8 +162,7 @@ lemma code_secrecy [reuse, use_induction]:
      (Ex #r. RevealCode(c) @r & #r < #i)
    | (Ex e k #m. LeakKey(e, 'mldsa', k) @m & #m < #i)
    | (Ex cid cap e k kem #m #d. LeakKey(e, 'p256', k) @m & #m < #i
-      & ClientRedeemed(cid, cap, e, 'p256', k, kem, c) @d & #d < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)"
+      & ClientRedeemed(cid, cap, e, 'p256', k, kem, c) @d & #d < #i)"
 
 /* Sanity: honest runs exist */
 
@@ -166,8 +171,7 @@ lemma exec_pair_pq_mldsa: exists-trace
      ClientPaired(cid, 'pq_cap', env, sid, P, 'mldsa', pk, 'pq', c) @i
    & (Ex #a. KeyCreated(env, 'mldsa', pk) @a)
    & not (Ex c2 #r. RevealCode(c2) @r)
-   & not (Ex e a k #m. LeakKey(e, a, k) @m)
-   & not (Ex sk #b. BreakClassical(sk) @b)"
+   & not (Ex e a k #m. LeakKey(e, a, k) @m)"
 
 lemma exec_pair_pq_to_p256_only_server: exists-trace
   "Ex cid env sid P pk c #i.
@@ -175,8 +179,7 @@ lemma exec_pair_pq_to_p256_only_server: exists-trace
    & (Ex #a. EnvCreated(env, 'p256') @a)
    & (Ex #k. KeyCreated(env, 'p256', pk) @k)
    & not (Ex c2 #r. RevealCode(c2) @r)
-   & not (Ex e a k #m. LeakKey(e, a, k) @m)
-   & not (Ex sk #b. BreakClassical(sk) @b)"
+   & not (Ex e a k #m. LeakKey(e, a, k) @m)"
 
 lemma exec_pair_p256_client_dual_server: exists-trace
   "Ex cid env sid P pk c #i.
@@ -184,8 +187,7 @@ lemma exec_pair_p256_client_dual_server: exists-trace
    & (Ex #a. EnvCreated(env, 'dual') @a)
    & (Ex #k. KeyCreated(env, 'p256', pk) @k)
    & not (Ex c2 #r. RevealCode(c2) @r)
-   & not (Ex e a k #m. LeakKey(e, a, k) @m)
-   & not (Ex sk #b. BreakClassical(sk) @b)"
+   & not (Ex e a k #m. LeakKey(e, a, k) @m)"
 
 /* Expected to FAIL: finding the code in time breaks pairing. */
 lemma pair_pin_auth_ignoring_guesses:
@@ -196,10 +198,9 @@ lemma pair_pin_auth_ignoring_guesses:
 /* Expected to FAIL: pairing over classical KEX leaks the pin key under HNDL
    (BreakClassical) even with zero key compromise and zero code guessing. */
 lemma pin_key_secrecy_classical_hndl:
-  "All cid cap env sid P alg pk c #i.
-     ClientPaired(cid, cap, env, sid, P, alg, pk, 'classical', c) @i ==>
-     (Ex #s. PinKeyIssued(env, sid, P) @s & #s < #i & not (Ex #k. K(P) @k))
-   | (Ex #r. RevealCode(c) @r & #r < #i)
+  "All cid env sid P alg pk c #i.
+     ClientPairedClassical(cid, env, sid, P, alg, pk, c) @i ==>
+     (Ex #s. PinKeyIssuedClassical(env, sid, P) @s & not (Ex #k. K(P) @k))
    | (Ex e a k #m. LeakKey(e, a, k) @m)"
 
 /* Expected to FAIL: if a second P-256-only device reuses the same code c on a
@@ -210,8 +211,7 @@ lemma no_pqc_downgrade_if_p256_device_reuses_code:
      ClientPinned(cid, 'pq_cap', env, 'p256', pk, srvAlgs, c, n) @i
    & EnvCreated(env, 'dual') @e ==>
      (Ex #r. RevealCode(c) @r & #r < #i)
-   | (Ex e2 k #m. LeakKey(e2, 'mldsa', k) @m & #m < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)"
+   | (Ex e2 k #m. LeakKey(e2, 'mldsa', k) @m & #m < #i)"
 
 /* Authentication */
 lemma pair_pin_auth [reuse]:
@@ -221,13 +221,12 @@ lemma pair_pin_auth [reuse]:
    | (Ex #r. RevealCode(c) @r & #r < #i)
    | (Ex e k #m. LeakKey(e, 'mldsa', k) @m & #m < #i)
    | (Ex cid2 cap2 e k kem #m #d. LeakKey(e, 'p256', k) @m & #m < #i
-      & ClientRedeemed(cid2, cap2, e, 'p256', k, kem, c) @d & #d < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)"
+      & ClientRedeemed(cid2, cap2, e, 'p256', k, kem, c) @d & #d < #i)"
 
 /* Anti-downgrade: an ML-DSA-capable client pairing with a dual-cert server NEVER
    pins 'p256', even if CRQC breaks the server's P-256 key, unless c leaked
-   before acceptance (by guessing, ML-DSA leak, classical KEX HNDL, or a second
-   P-256 client redeeming the same code c under the broken P-256 key). */
+   before acceptance (by guessing, ML-DSA leak, or a second P-256 client
+   redeeming the same code c under the broken P-256 key). */
 lemma no_pqc_downgrade_pairing:
   "All cid env pk srvAlgs c n #i #e.
      ClientPinned(cid, 'pq_cap', env, 'p256', pk, srvAlgs, c, n) @i
@@ -235,8 +234,7 @@ lemma no_pqc_downgrade_pairing:
      (Ex #r. RevealCode(c) @r & #r < #i)
    | (Ex e2 k #m. LeakKey(e2, 'mldsa', k) @m & #m < #i)
    | (Ex cid2 cap2 e2 k kem #m #d. LeakKey(e2, 'p256', k) @m & #m < #i
-      & ClientRedeemed(cid2, cap2, e2, 'p256', k, kem, c) @d & #d < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)"
+      & ClientRedeemed(cid2, cap2, e2, 'p256', k, kem, c) @d & #d < #i)"
 
 /* Pin key secrecy on PQ-KEM ML-DSA pairing: P came from the real server and stays
    secret even if CRQC breaks P-256, unless c leaked before pairing or the pinned
@@ -249,7 +247,6 @@ lemma pin_key_secrecy_pq [heuristic=I]:
    | (Ex e2 k #m. LeakKey(e2, 'mldsa', k) @m & #m < #i)
    | (Ex cid2 cap2 e2 k kem #m #d. LeakKey(e2, 'p256', k) @m & #m < #i
       & ClientRedeemed(cid2, cap2, e2, 'p256', k, kem, c) @d & #d < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)
    | (Ex #m. LeakKey(env, 'mldsa', pk) @m)"
 
 /* Expected to FAIL: without algorithms in the MAC, CRQC breaking P-256 downgrades
@@ -262,8 +259,7 @@ lemma no_pqc_downgrade_without_algs:
      (Ex #r. RevealCode(c) @r & #r < #i)
    | (Ex e2 k #m. LeakKey(e2, 'mldsa', k) @m & #m < #i)
    | (Ex cid2 cap2 e2 k kem #m #d. LeakKey(e2, 'p256', k) @m & #m < #i
-      & ClientRedeemed(cid2, cap2, e2, 'p256', k, kem, c) @d & #d < #i)
-   | (Ex sk #b. BreakClassical(sk) @b & #b < #i)"
+      & ClientRedeemed(cid2, cap2, e2, 'p256', k, kem, c) @d & #d < #i)"
 
 
 end

@@ -734,7 +734,7 @@ describe("connection onboarding", () => {
                 },
                 localHttpBaseUrl: "http://127.0.0.1:41234/",
                 localWsBaseUrl: "ws://127.0.0.1:41234/",
-                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:test" },
+                posture: { mode: "pinned", alg: "ml-dsa-65", pin: "sha256:test" },
                 forwardClaim: "claim-1",
               };
             }),
@@ -746,7 +746,7 @@ describe("connection onboarding", () => {
                 access_token: "pinned-access-token",
                 token_type: "Bearer",
                 expires_in: 3600,
-                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:test" },
+                posture: { mode: "pinned", alg: "ml-dsa-65", pin: "sha256:test" },
               };
             }),
           releaseForwardClaim: (claim) =>

@@ -15181,8 +15181,6 @@
   "986a799a4ef26ece": "Uruchom tam YHcode, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
   "6d74eb6c2c8956ee": "Przypięty TLS (PQC)",
   "27c51f7ecd5a3d33": "Przypięty TLS (wymiana kluczy PQ, P-256)",
-  "977394631a2dcf86": "Przypięty TLS (ML-DSA-65)",
-  "74c98abe36b28608": "Przypięty TLS (klasyczny)",
   "2e7904864cb7d053": "Przypięty TLS",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Lokalny",

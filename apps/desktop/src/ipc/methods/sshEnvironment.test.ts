@@ -612,11 +612,9 @@ describe("SSH environment IPC", () => {
                 certDerBase64: Base64.encode(victimIdentity.certDer),
                 alg: "p256",
                 pin: computeCertPin(victimIdentity.certDer),
-                pqKem: true,
               },
               sessionId: AuthSessionId.make("victim-sess-1"),
               pinKey: "victim-secret-pin-key-value",
-              knownOrigins: ["http://192.168.1.10:3773"],
             };
             yield* store.savePin({ environmentId: victimEnvId, entry: victimStoredEntry });
 
@@ -966,7 +964,6 @@ describe("SSH environment IPC", () => {
                   certDerBase64: Base64.encode(victimIdentity.certDer),
                   alg: "p256",
                   pin: victimPin.pin,
-                  pqKem: true,
                 },
                 pinKey: "victim-key",
               },

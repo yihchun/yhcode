@@ -28,42 +28,24 @@ import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 /** Clients stop using a pairing code 15 minutes after first sending a key-pin request with it. */
 const PAIRING_CODE_DEADLINE_MS = 15 * 60 * 1000;
 
+// Unknown legacy fields (such as `pqKem`, `knownOrigins`, and `pendingRollback`) are stripped on decode.
 const StoredPinSchema = Schema.Struct({
   certDerBase64: TrimmedNonEmptyString,
   alg: TlsIdentityAlgorithm,
   pin: TrimmedNonEmptyString,
-  pqKem: Schema.Boolean,
 });
 
-// Unknown legacy fields (such as `pendingRollback` from older builds) are stripped on decode.
 const StoredDesktopTlsPinEntrySchema = Schema.Struct({
   pin: StoredPinSchema,
   sessionId: Schema.optionalKey(AuthSessionId),
   pinKey: Schema.optionalKey(TrimmedNonEmptyString),
-  knownOrigins: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 
 export interface StoredDesktopTlsPinEntry {
   readonly pin: StoredTlsPin;
   readonly sessionId?: AuthSessionId;
   readonly pinKey?: string;
-  readonly knownOrigins?: ReadonlyArray<string>;
 }
-
-const mergeKnownOrigins = (
-  existing: ReadonlyArray<string> | undefined,
-  incoming: ReadonlyArray<string> | undefined,
-): ReadonlyArray<string> | undefined => {
-  const merged = new Set<string>();
-  for (const list of [existing, incoming]) {
-    if (list === undefined) continue;
-    for (const origin of list) {
-      const trimmed = origin.trim();
-      if (trimmed.length > 0) merged.add(trimmed);
-    }
-  }
-  return merged.size > 0 ? [...merged] : undefined;
-};
 
 const PinnedTlsStorePayloadSchema = Schema.Struct({
   version: Schema.Literal(1),
@@ -127,26 +109,10 @@ export class DesktopPinnedTlsStore extends Context.Service<
     readonly retirePinKeyAndReplacePin: (input: {
       readonly environmentId: EnvironmentId;
       readonly pin: StoredTlsPin;
-      readonly origin?: string;
     }) => Effect.Effect<
       { readonly replaced: boolean; readonly pin: StoredTlsPin },
       DesktopPinnedTlsStoreError
     >;
-    readonly markPqKemRatcheted: (input: {
-      readonly environmentId: EnvironmentId;
-      readonly expectedPin?: string;
-      readonly origins?: ReadonlyArray<string>;
-    }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
-    readonly recordKnownOrigin: (input: {
-      readonly environmentId: EnvironmentId;
-      readonly origin: string;
-    }) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
-    readonly listEnvironmentIdsForOrigin: (
-      origin: string,
-    ) => Effect.Effect<ReadonlyArray<EnvironmentId>, DesktopPinnedTlsStoreError>;
-    readonly hasOriginlessPqPin: (
-      isLivePq?: (environmentId: EnvironmentId) => boolean,
-    ) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly deletePin: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, DesktopPinnedTlsStoreError>;
@@ -349,18 +315,14 @@ const make = Effect.gen(function* () {
             (input.expectedPinKey !== undefined && existing?.pinKey !== input.expectedPinKey) ||
             (input.expectedSessionId !== undefined &&
               existing?.sessionId !== input.expectedSessionId) ||
-            (existing !== undefined &&
-              isAlgorithmDowngrade(existing.pin.alg, input.entry.pin.alg)) ||
-            (existing?.pin.pqKem === true && !input.entry.pin.pqKem)
+            (existing !== undefined && isAlgorithmDowngrade(existing.pin.alg, input.entry.pin.alg))
           ) {
             return false;
           }
-          const mergedOrigins = mergeKnownOrigins(existing?.knownOrigins, input.entry.knownOrigins);
           const entry: StoredDesktopTlsPinEntry = {
             pin: input.entry.pin,
             ...(input.entry.sessionId !== undefined ? { sessionId: input.entry.sessionId } : {}),
             ...(input.entry.pinKey !== undefined ? { pinKey: input.entry.pinKey } : {}),
-            ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
           };
           yield* persistPinsUnlocked(current, { ...current.pins, [input.environmentId]: entry });
           input.onPersisted?.(entry);
@@ -375,109 +337,18 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const current = yield* loadUnlocked;
             const existing = current.pins[input.environmentId];
-            if (
-              existing !== undefined &&
-              (isAlgorithmDowngrade(existing.pin.alg, input.pin.alg) ||
-                (existing.pin.pqKem &&
-                  !input.pin.pqKem &&
-                  (existing.pin.pin !== input.pin.pin || existing.pin.alg !== input.pin.alg)))
-            ) {
+            if (existing !== undefined && isAlgorithmDowngrade(existing.pin.alg, input.pin.alg)) {
               return { replaced: false, pin: existing.pin };
             }
-            const nextPin: StoredTlsPin =
-              existing?.pin.pqKem === true ? { ...input.pin, pqKem: true } : input.pin;
-            const retainedOrigins = mergeKnownOrigins(
-              existing?.knownOrigins,
-              input.origin !== undefined ? [input.origin] : undefined,
-            );
             yield* persistPinsUnlocked(current, {
               ...current.pins,
-              [input.environmentId]: {
-                pin: nextPin,
-                ...(retainedOrigins !== undefined ? { knownOrigins: retainedOrigins } : {}),
-              },
+              [input.environmentId]: { pin: input.pin },
             });
-            return { replaced: true, pin: nextPin };
+            return { replaced: true, pin: input.pin };
           }),
         );
       },
     ),
-
-    markPqKemRatcheted: Effect.fn("DesktopPinnedTlsStore.markPqKemRatcheted")(function* (input) {
-      return yield* withLock(
-        Effect.gen(function* () {
-          const current = yield* loadUnlocked;
-          const existing = current.pins[input.environmentId];
-          if (
-            existing === undefined ||
-            (input.expectedPin !== undefined && existing.pin.pin !== input.expectedPin)
-          ) {
-            return false;
-          }
-          const mergedOrigins = mergeKnownOrigins(existing.knownOrigins, input.origins);
-          const originsChanged =
-            mergedOrigins !== undefined &&
-            mergedOrigins.some((origin) => existing.knownOrigins?.includes(origin) !== true);
-          if (existing.pin.pqKem && !originsChanged) return true;
-          yield* persistPinsUnlocked(current, {
-            ...current.pins,
-            [input.environmentId]: {
-              ...existing,
-              pin: existing.pin.pqKem ? existing.pin : { ...existing.pin, pqKem: true },
-              ...(mergedOrigins !== undefined ? { knownOrigins: mergedOrigins } : {}),
-            },
-          });
-          return true;
-        }),
-      );
-    }),
-
-    recordKnownOrigin: Effect.fn("DesktopPinnedTlsStore.recordKnownOrigin")(function* (input) {
-      yield* withLock(
-        Effect.gen(function* () {
-          const origin = input.origin.trim();
-          if (origin.length === 0) return;
-          const current = yield* loadUnlocked;
-          const existing = current.pins[input.environmentId];
-          if (existing === undefined || existing.knownOrigins?.includes(origin) === true) return;
-          const knownOrigins = mergeKnownOrigins(existing.knownOrigins, [origin]);
-          yield* persistPinsUnlocked(current, {
-            ...current.pins,
-            [input.environmentId]: {
-              ...existing,
-              ...(knownOrigins !== undefined ? { knownOrigins } : {}),
-            },
-          });
-        }),
-      );
-    }),
-
-    listEnvironmentIdsForOrigin: Effect.fn("DesktopPinnedTlsStore.listEnvironmentIdsForOrigin")(
-      function* (origin) {
-        return yield* withLock(
-          Effect.gen(function* () {
-            const trimmed = origin.trim();
-            if (trimmed.length === 0) return [];
-            const current = yield* loadUnlocked;
-            return Object.entries(current.pins)
-              .filter(([, entry]) => entry.knownOrigins?.includes(trimmed) === true)
-              .map(([envId]) => envId as EnvironmentId);
-          }),
-        );
-      },
-    ),
-
-    hasOriginlessPqPin: Effect.fn("DesktopPinnedTlsStore.hasOriginlessPqPin")(function* (isLivePq) {
-      return yield* withLock(
-        Effect.map(loadUnlocked, (current) =>
-          Object.entries(current.pins).some(
-            ([envId, entry]) =>
-              (entry.pin.pqKem || isLivePq?.(envId as EnvironmentId) === true) &&
-              (entry.knownOrigins === undefined || entry.knownOrigins.length === 0),
-          ),
-        ),
-      );
-    }),
 
     deletePin: Effect.fn("DesktopPinnedTlsStore.deletePin")(function* (environmentId) {
       yield* withLock(

@@ -23,7 +23,6 @@ import {
   deriveKeyPinKey,
   deriveSessionPinKey,
   encodePinKey,
-  type StoredTlsPin,
 } from "@t3tools/shared/keyPin";
 import {
   CLASSICAL_ECDH_CURVE,
@@ -32,7 +31,6 @@ import {
 } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -44,7 +42,6 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
-import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopPinnedTlsForward from "./DesktopPinnedTlsForward.ts";
@@ -124,7 +121,6 @@ function makeDesktopLayers(
   options?: DesktopPinnedTlsForward.DesktopPinnedTlsForwardOptions & {
     readonly encryptionAvailable?: boolean;
     readonly decryptFails?: boolean;
-    readonly catalogStore?: DesktopConnectionCatalogStore.DesktopConnectionCatalogStore["Service"];
     readonly wrapStore?: (
       store: DesktopPinnedTlsStore.DesktopPinnedTlsStore["Service"],
     ) => DesktopPinnedTlsStore.DesktopPinnedTlsStore["Service"];
@@ -145,20 +141,12 @@ function makeDesktopLayers(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: baseDir })),
     ),
   );
-  const catalogLayer =
-    options?.catalogStore !== undefined
-      ? Layer.succeed(
-          DesktopConnectionCatalogStore.DesktopConnectionCatalogStore,
-          options.catalogStore,
-        )
-      : Layer.empty;
   const baseDeps = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorageFor(options?.encryptionAvailable ?? true, options?.decryptFails ?? false),
     NodeServices.layer,
     NodeCrypto.layer,
     FetchHttpClient.layer,
-    catalogLayer,
   );
   const baseStoreLayer = DesktopPinnedTlsStore.layer.pipe(Layer.provideMerge(baseDeps));
   const storeLayer =
@@ -516,7 +504,6 @@ describe("DesktopPinnedTlsForward", () => {
             readonly environmentId: EnvironmentId;
             readonly resumed: boolean;
             readonly kemGroup: string;
-            readonly pqKem: boolean;
           }> = [];
 
           yield* Effect.gen(function* () {
@@ -532,7 +519,6 @@ describe("DesktopPinnedTlsForward", () => {
             expect(bootstrapped.posture).toEqual({
               mode: "pinned",
               alg: "ml-dsa-65",
-              pqKem: true,
               pin: computeCertPin(mldsa.certDer),
             });
             expect(bootstrapped.localHttpBaseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
@@ -550,7 +536,6 @@ describe("DesktopPinnedTlsForward", () => {
             expect(redeemed.posture).toEqual({
               mode: "pinned",
               alg: "ml-dsa-65",
-              pqKem: true,
               pin: computeCertPin(mldsa.certDer),
             });
             expect("pinKey" in redeemed).toBe(false);
@@ -566,7 +551,6 @@ describe("DesktopPinnedTlsForward", () => {
             expect(yield* forward.finishForwardClaim(bootstrapped.forwardClaim, true)).toBe(true);
             const stored = Option.getOrThrow(yield* store.getPin(envId));
             expect(stored.pin.alg).toBe("ml-dsa-65");
-            expect(stored.pin.pqKem).toBe(true);
             expect(stored.sessionId).toBe(box.sessionId);
             expect(stored.pinKey).toBe(box.expectedPinKey);
 
@@ -587,7 +571,7 @@ describe("DesktopPinnedTlsForward", () => {
               rawWebSocketEcho(ensured.localHttpBaseUrl, "hello-pqc-ws"),
             );
             expect(wsReply).toBe("hello-pqc-ws");
-            expect(handshakes.some((h) => h.pqKem)).toBe(true);
+            expect(handshakes.length).toBeGreaterThan(0);
           }).pipe(
             Effect.provide(
               makeDesktopLayers(baseDir, {
@@ -912,7 +896,6 @@ describe("DesktopPinnedTlsForward", () => {
                   certDerBase64: Buffer.from(p256_2.certDer).toString("base64"),
                   alg: "p256",
                   pin: computeCertPin(p256_2.certDer),
-                  pqKem: true,
                 },
               },
             });
@@ -933,7 +916,7 @@ describe("DesktopPinnedTlsForward", () => {
   );
 
   it.live(
-    "persists PQ KEM ratchet on upgrade and refuses classical ECDHE downgrades across restart, re-pair, and syncReportedPins",
+    "requires hybrid PQ KEM unconditionally and refuses classical-only servers on bootstrap and live forwards",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -942,7 +925,6 @@ describe("DesktopPinnedTlsForward", () => {
           const envId = EnvironmentId.make("env-desktop-pq");
           const code = "FGHJKLMNPQRSTUVWX234";
           const p256 = generateSelfSignedTlsIdentity("p256");
-          const p256Alt = generateSelfSignedTlsIdentity("p256");
 
           const box = yield* Effect.acquireRelease(
             Effect.promise(() =>
@@ -956,59 +938,34 @@ describe("DesktopPinnedTlsForward", () => {
             (srv) => Effect.promise(() => srv.close()),
           );
 
-          // Phase 1: Pair classical, then server upgrades to hybrid PQ -> ratchet persists to disk.
-          const pqPersisted = yield* Deferred.make<void>();
+          // 1. Classical-only server fails closed BEFORE /api/auth/key-pin is ever sent.
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            const bootErr = yield* forward
+              .bootstrapPairing({ remoteHttpBaseUrl: box.origin, pairingCode: code })
+              .pipe(Effect.flip);
+            expect(bootErr.reason).toBe("bootstrap_failed");
+            expect(box.getReceivedKeyPinRequests()).toBe(0);
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })));
 
+          // 2. Pair against PQ-enabled server, then verify a subsequent classical downgrade fails closed.
+          box.replaceIdentities([p256], OPENSSL_HYBRID_PQ_ECDH_CURVE);
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
             const boot = yield* forward.bootstrapPairing({
               remoteHttpBaseUrl: box.origin,
               pairingCode: code,
             });
-            expect(boot.posture.pqKem).toBe(false);
             yield* forward.redeemPairing({ forwardClaim: boot.forwardClaim, pairingCode: code });
             expect(yield* forward.finishForwardClaim(boot.forwardClaim, true)).toBe(true);
-            expect(Option.getOrThrow(yield* store.getPin(envId)).pin.pqKem).toBe(false);
-
-            // Server enables hybrid PQ; next request triggers onPqKemRatcheted -> persists pqKem: true.
-            box.replaceIdentities([p256], OPENSSL_HYBRID_PQ_ECDH_CURVE);
             expect(
               (yield* Effect.promise(() => rawHttpGet(boot.localHttpBaseUrl, "/ping"))).status,
             ).toBe(200);
-            expect((yield* forward.getPosture(envId))?.pqKem).toBe(true);
-            yield* Deferred.await(pqPersisted);
-            expect(Option.getOrThrow(yield* store.getPin(envId)).pin.pqKem).toBe(true);
-          }).pipe(
-            Effect.provide(
-              makeDesktopLayers(baseDir, {
-                supportedAlgorithms: ["p256"],
-                wrapStore: (real) => ({
-                  ...real,
-                  markPqKemRatcheted: (input) =>
-                    real
-                      .markPqKemRatcheted(input)
-                      .pipe(Effect.tap(() => Deferred.succeed(pqPersisted, undefined))),
-                }),
-              }),
-            ),
-          );
+          }).pipe(Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })));
 
-          // Phase 2: Server downgrades back to classical ECDHE; restarted client refuses everywhere.
           box.replaceIdentities([p256], CLASSICAL_ECDH_CURVE);
           yield* Effect.gen(function* () {
             const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
-
-            const keyPinBefore = box.getReceivedKeyPinRequests();
-            // Re-pair (without expectedEnvironmentId) refuses classical ECDHE BEFORE /api/auth/key-pin.
-            const bootErr = yield* forward
-              .bootstrapPairing({ remoteHttpBaseUrl: box.origin, pairingCode: code })
-              .pipe(Effect.flip);
-            expect(bootErr.reason).toBe("pq_kem_required");
-            expect(box.getReceivedKeyPinRequests()).toBe(keyPinBefore);
-
-            // Live ensureForward refuses classical ECDHE.
             const ensured = yield* forward.ensureForward({
               environmentId: envId,
               remoteHttpBaseUrl: box.origin,
@@ -1018,41 +975,13 @@ describe("DesktopPinnedTlsForward", () => {
               catch: (e) => String(e),
             }).pipe(Effect.flip);
             expect(reqErr).toBeDefined();
-
-            // Store savePin (with and without expectedCurrentPin) and retirePinKeyAndReplacePin refuse classical downgrade.
-            const existing = Option.getOrThrow(yield* store.getPin(envId));
-            const classicalPin: StoredTlsPin = {
-              certDerBase64: Buffer.from(p256Alt.certDer).toString("base64"),
-              alg: "p256",
-              pin: computeCertPin(p256Alt.certDer),
-              pqKem: false,
-            };
-            expect(
-              yield* store.savePin({
-                environmentId: envId,
-                entry: { pin: classicalPin },
-                expectedCurrentPin: existing.pin.pin,
-              }),
-            ).toBe(false);
-            expect(
-              yield* store.savePin({
-                environmentId: envId,
-                entry: { pin: classicalPin },
-              }),
-            ).toBe(false);
-            expect(
-              (yield* store.retirePinKeyAndReplacePin({
-                environmentId: envId,
-                pin: classicalPin,
-              })).replaced,
-            ).toBe(false);
           }).pipe(Effect.provide(makeDesktopLayers(baseDir, { supportedAlgorithms: ["p256"] })));
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );
 
   it.live(
-    "fences stale onboarding sessions across trusted HTTPS replacement and concurrent commits (B1), coordinates catalog commit failures (B2), rejects classical sessions colliding with concurrent PQ ratchets (B3), and covers legacy token-claims upgrade + forget during in-flight pinKey re-pin",
+    "fences stale onboarding sessions across trusted HTTPS replacement and concurrent commits (B1), coordinates catalog commit failures (B2), and covers legacy token-claims upgrade + forget during in-flight pinKey re-pin",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1242,78 +1171,6 @@ describe("DesktopPinnedTlsForward", () => {
           );
 
           // B3: classical onboarding colliding with a concurrent PQ ratchet fails closed everywhere.
-          const pqRaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-b3-pq-" });
-          const pqEnvId = EnvironmentId.make("env-desktop-b3-pq");
-          const p256 = generateSelfSignedTlsIdentity("p256");
-          const pqBox = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              startMockRemoteBox({
-                environmentId: pqEnvId,
-                identities: [p256],
-                pairingCode: code,
-                ecdhCurve: CLASSICAL_ECDH_CURVE,
-              }),
-            ),
-            (srv) => Effect.promise(() => srv.close()),
-          );
-
-          yield* Effect.gen(function* () {
-            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
-
-            // Pair & commit classical baseline.
-            const baseBoot = yield* forward.bootstrapPairing({
-              remoteHttpBaseUrl: pqBox.origin,
-              pairingCode: code,
-            });
-            yield* forward.redeemPairing({
-              forwardClaim: baseBoot.forwardClaim,
-              pairingCode: code,
-            });
-            expect(yield* forward.finishForwardClaim(baseBoot.forwardClaim, true)).toBe(true);
-
-            // Start two classical re-pair sessions: one paused before redeem, one already redeemed.
-            const classicalBeforeRedeem = yield* forward.bootstrapPairing({
-              remoteHttpBaseUrl: pqBox.origin,
-              pairingCode: code,
-              expectedEnvironmentId: pqEnvId,
-            });
-            const classicalBeforeCommit = yield* forward.bootstrapPairing({
-              remoteHttpBaseUrl: pqBox.origin,
-              pairingCode: code,
-              expectedEnvironmentId: pqEnvId,
-            });
-            yield* forward.redeemPairing({
-              forwardClaim: classicalBeforeCommit.forwardClaim,
-              pairingCode: code,
-            });
-
-            // Now the environment ratchets to PQ KEM on disk (without bumping epoch).
-            expect(yield* store.markPqKemRatcheted({ environmentId: pqEnvId })).toBe(true);
-
-            // Classical session before redeem must fail with pq_kem_required (never stamp pqKem: true).
-            const redeemErr = yield* forward
-              .redeemPairing({
-                forwardClaim: classicalBeforeRedeem.forwardClaim,
-                pairingCode: code,
-              })
-              .pipe(Effect.flip);
-            expect(redeemErr.reason).toBe("pq_kem_required");
-
-            // Classical session before commit must fail closed before writeCatalog.
-            let pqWriteCalls = 0;
-            const commitRes = yield* forward.commitForwardClaim(
-              classicalBeforeCommit.forwardClaim,
-              Effect.sync(() => {
-                pqWriteCalls += 1;
-                return "stored" as const;
-              }),
-            );
-            expect(commitRes).toEqual({ saved: false, retryable: false });
-            expect(pqWriteCalls).toBe(0);
-            expect(Option.getOrThrow(yield* store.getPin(pqEnvId)).pin.pqKem).toBe(true);
-          }).pipe(Effect.provide(makeDesktopLayers(pqRaceDir, { supportedAlgorithms: ["p256"] })));
-
           // Legacy ensureForward token-claims upgrade installs pin without pinKey and forwards HTTP.
           const legacyUpgradeDir = yield* fs.makeTempDirectoryScoped({
             prefix: "t3-desktop-token-upgrade-",
@@ -1414,7 +1271,6 @@ describe("DesktopPinnedTlsForward", () => {
                     certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
                     alg: "ml-dsa-65",
                     pin: computeCertPin(mldsa.certDer),
-                    pqKem: true,
                   },
                 },
               })
@@ -1466,13 +1322,12 @@ describe("DesktopPinnedTlsForward", () => {
             expect(loaded.pin.pin).toBe(computeCertPin(mldsa.certDer));
             expect(loaded.pinKey).toBe(box.expectedPinKey);
             expect("pendingRollback" in loaded).toBe(false);
+            expect("knownOrigins" in loaded).toBe(false);
+            expect("pqKem" in loaded.pin).toBe(false);
             expect((yield* forward.getPosture(envId))?.pin).toBe(computeCertPin(mldsa.certDer));
 
-            // Subsequent write cleanly omits `pendingRollback` from disk.
-            yield* store.recordKnownOrigin({
-              environmentId: envId,
-              origin: "http://127.0.0.1:9999",
-            });
+            // Subsequent write cleanly omits legacy fields from disk.
+            expect(yield* store.savePin({ environmentId: envId, entry: loaded })).toBe(true);
             const persistedEnvelope = JSON.parse(yield* fs.readFileString(legacyStorePath)) as {
               readonly encryptedPayload: string;
             };
@@ -1480,6 +1335,8 @@ describe("DesktopPinnedTlsForward", () => {
               "utf8",
             );
             expect(decrypted.includes("pendingRollback")).toBe(false);
+            expect(decrypted.includes("knownOrigins")).toBe(false);
+            expect(decrypted.includes("pqKem")).toBe(false);
           }).pipe(Effect.provide(makeDesktopLayers(legacyDir)));
 
           // 5. Transient keychain decrypt denials preserve stored pins; blank/corrupt stores classify as store_corrupt.
@@ -1509,7 +1366,7 @@ describe("DesktopPinnedTlsForward", () => {
   );
 
   it.live(
-    "fences forgetEnvironment against in-flight bootstrap, redeem, commit, and syncReportedPins, and fails closed on originless PQ pin with unreadable catalog",
+    "fences forgetEnvironment against in-flight bootstrap, redeem, commit, and syncReportedPins",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1703,39 +1560,6 @@ describe("DesktopPinnedTlsForward", () => {
                 }),
               }),
             ),
-          );
-
-          // 6. Originless legacy PQ pin with unreadable catalog fails closed before /api/auth/key-pin.
-          const originlessDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-originless-pq-" });
-          const unreadableCatalog: DesktopConnectionCatalogStore.DesktopConnectionCatalogStore["Service"] =
-            {
-              get: Effect.succeedNone,
-              readStatus: Effect.succeed({ _tag: "unreadable", reason: "storage_unavailable" }),
-              set: () => Effect.succeed(false),
-              compareAndSet: () => Effect.succeed("unavailable"),
-            };
-          yield* Effect.gen(function* () {
-            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
-            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
-            yield* store.savePin({
-              environmentId: envId,
-              entry: {
-                pin: {
-                  certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
-                  alg: "ml-dsa-65",
-                  pin: computeCertPin(mldsa.certDer),
-                  pqKem: true,
-                },
-              },
-            });
-            const keyPinBefore = box.getReceivedKeyPinRequests();
-            const err = yield* forward
-              .bootstrapPairing({ remoteHttpBaseUrl: box.origin, pairingCode: code })
-              .pipe(Effect.flip);
-            expect(err.reason).toBe("storage_unavailable");
-            expect(box.getReceivedKeyPinRequests()).toBe(keyPinBefore);
-          }).pipe(
-            Effect.provide(makeDesktopLayers(originlessDir, { catalogStore: unreadableCatalog })),
           );
         }).pipe(Effect.provide(NodeServices.layer)),
       ),

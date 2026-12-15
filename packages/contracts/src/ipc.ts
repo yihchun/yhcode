@@ -570,7 +570,6 @@ export function parseDesktopPinnedTlsIpcError(cause: unknown): {
 export const DesktopPinnedTlsPostureSchema = Schema.Struct({
   mode: Schema.Literal("pinned"),
   alg: TlsIdentityAlgorithm,
-  pqKem: Schema.Boolean,
   pin: TrimmedNonEmptyString,
 });
 export type DesktopPinnedTlsPosture = typeof DesktopPinnedTlsPostureSchema.Type;

@@ -411,10 +411,9 @@ describe("learned routes", () => {
       connectionRouteTransportPosture(pinnedRoute, {
         mode: "pinned",
         alg: "ml-dsa-65",
-        pqKem: true,
         pin: "sha256:test",
       }),
-    ).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
+    ).toEqual({ mode: "pinned", alg: "ml-dsa-65" });
     expect(connectionRouteTransportPosture(TAILNET)?.mode).toBe("https");
     expect(connectionRouteTransportPosture(LAN)?.mode).toBe("plaintext");
     expect(connectionRouteTransportPosture(direct("lo", "http://127.0.0.1:3773/"))?.mode).toBe(

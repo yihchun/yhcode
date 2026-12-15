@@ -555,14 +555,9 @@ export function peerLinkTransportLabel(
   if (transport === undefined) return null;
   switch (transport.mode) {
     case "pinned":
-      if (transport.pqKem) {
-        return transport.alg === "ml-dsa-65"
-          ? resolve(msg("Pinned TLS (PQC)"))
-          : resolve(msg("Pinned TLS (PQ key exchange, P-256)"));
-      }
       return transport.alg === "ml-dsa-65"
-        ? resolve(msg("Pinned TLS (ML-DSA-65)"))
-        : resolve(msg("Pinned TLS (classical)"));
+        ? resolve(msg("Pinned TLS (PQC)"))
+        : resolve(msg("Pinned TLS (PQ key exchange, P-256)"));
     case "pinned-unknown":
       return resolve(msg("Pinned TLS"));
     case "https":

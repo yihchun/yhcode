@@ -103,14 +103,14 @@ a real finding in YHcode crosses one of these:
 
 1. **Pin or downgrade escape.** Sending credentials or a 20-/28-character
    pairing code in clear over a direct route; silently downgrading an
-   `ml-dsa-65` pin back to `p256`; accepting classical-only ECDHE after the
-   per-environment hybrid PQ KEM ratchet has engaged; or answering
+   `ml-dsa-65` pin back to `p256`; accepting classical-only ECDHE instead of
+   mandatory hybrid post-quantum key exchange; or answering
    `POST /api/auth/key-pin` on a non-direct or resumed TLS socket.
 2. **Pin-key or TLS ticket isolation failure.** Returning `pinKey` outside a
    direct TLS pairing response; keeping `pinKey` across a trusted `https://`
-   pin replacement or re-pairing; resuming a TLS session ticket across pins or
-   across a classical-to-PQ ratchet; or resuming with PSK-only `psk_ke` without
-   fresh ephemeral key exchange (`psk_dhe_ke`).
+   pin replacement or re-pairing; resuming a TLS session ticket across pins; or
+   resuming with PSK-only `psk_ke` without fresh ephemeral key exchange
+   (`psk_dhe_ke`).
 3. **Incomplete offline compromise recovery.** Any pre-recovery session token,
    pairing code, or `pinKey` remaining accepted after `yhcode auth recover` (other
    than the dev-only `T3CODE_DEV_AUTH_TOKEN`).
@@ -165,7 +165,7 @@ a real finding in YHcode crosses one of these:
 - Key-pin primitives, MAC, SPKI OID parsing, and algorithm priority:
   [`packages/shared/src/keyPin.ts`](./packages/shared/src/keyPin.ts),
   [`packages/shared/src/selfSignedCert.ts`](./packages/shared/src/selfSignedCert.ts)
-- Pinned TLS 1.3 client, KEM ratchet, `psk_dhe_ke` check, and per-pin contexts:
+- Pinned TLS 1.3 client, mandatory hybrid PQ KEM, `psk_dhe_ke` check, and per-pin contexts:
   [`packages/shared/src/pinnedTlsClient.ts`](./packages/shared/src/pinnedTlsClient.ts)
 - Server TLS listener sniffer, dual-cert identity, and `/api/auth/key-pin`:
   [`apps/server/src/tlsSniffer.ts`](./apps/server/src/tlsSniffer.ts),

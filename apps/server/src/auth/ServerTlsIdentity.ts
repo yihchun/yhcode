@@ -273,15 +273,8 @@ const SERVER_TLS_HANDSHAKE_TIMEOUT_MS = 10_000;
 
 function buildServerTlsOptions(
   identities: ReadonlyArray<LoadedTlsIdentity>,
-  options?: {
-    readonly strictPqKem?: boolean;
-  },
+  ecdhCurve: string,
 ): NodeTls.TlsOptions {
-  const capabilities = detectNodeTlsCapabilities();
-  const ecdhCurve =
-    options?.strictPqKem === true && capabilities.strictPqEcdhCurve !== undefined
-      ? capabilities.strictPqEcdhCurve
-      : capabilities.ecdhCurve;
   return {
     minVersion: "TLSv1.3",
     maxVersion: "TLSv1.3",
@@ -298,6 +291,11 @@ function buildServerTlsOptions(
 /** @public */
 export const make = Effect.gen(function* () {
   const capabilities = detectNodeTlsCapabilities();
+  if (capabilities.ecdhCurve === undefined) {
+    return yield* new ServerTlsIdentityLoadError({
+      message: "This runtime does not support hybrid post-quantum TLS key exchange.",
+    });
+  }
   const p256 = yield* loadOrCreateIdentity("p256");
 
   // Always prepare/persist the seed-only ML-DSA-65 identity if keygen succeeds so BoringSSL hosts
@@ -322,7 +320,7 @@ export const make = Effect.gen(function* () {
     alg: identity.alg,
     pin: identity.pin,
   }));
-  const tlsOptions = buildServerTlsOptions(activeIdentities);
+  const tlsOptions = buildServerTlsOptions(activeIdentities, capabilities.ecdhCurve);
 
   return ServerTlsIdentity.of({
     algorithms,

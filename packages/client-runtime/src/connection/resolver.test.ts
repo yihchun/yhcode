@@ -506,7 +506,7 @@ describe("ConnectionResolver", () => {
               return Effect.succeed({
                 localHttpBaseUrl: "http://127.0.0.1:49999",
                 localWsBaseUrl: "ws://127.0.0.1:49999",
-                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:abc" },
+                posture: { mode: "pinned", alg: "ml-dsa-65", pin: "sha256:abc" },
               });
             },
           },
@@ -539,7 +539,7 @@ describe("ConnectionResolver", () => {
               Effect.succeed({
                 localHttpBaseUrl: "http://127.0.0.1:48888",
                 localWsBaseUrl: "ws://127.0.0.1:48888",
-                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:abc" },
+                posture: { mode: "pinned", alg: "ml-dsa-65", pin: "sha256:abc" },
               }),
           },
         });
@@ -752,7 +752,7 @@ describe("ConnectionResolver", () => {
               return Effect.succeed({
                 localHttpBaseUrl: "http://127.0.0.1:47777",
                 localWsBaseUrl: "ws://127.0.0.1:47777",
-                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:loop" },
+                posture: { mode: "pinned", alg: "ml-dsa-65", pin: "sha256:loop" },
               });
             },
           },
@@ -798,7 +798,7 @@ describe("ConnectionResolver", () => {
         // Unpinned SSH bootstrap when a stored pin already exists fails closed (never downgrades
         // to plaintext and never calls pinnedTls.ensureForward for SSH).
         sshBootstrapPinned = false;
-        storedSshPosture = { mode: "pinned", alg: "p256", pqKem: true, pin: "sha256:saved" };
+        storedSshPosture = { mode: "pinned", alg: "p256", pin: "sha256:saved" };
         const downgradeErr = yield* brokerLoopback
           .prepare(catalogEntry(sshTarget, Option.some(sshProfile)))
           .pipe(Effect.flip);

@@ -515,7 +515,6 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
             });
             expect(pinned.environmentId).toBe(expectedEnvId);
             expect(pinned.pin.alg).toBe("ml-dsa-65");
-            expect(pinned.pin.pqKem).toBe(true);
 
             // Also verify P-256-only client receives P-256 cert with matching MAC over ["ml-dsa-65", "p256"].
             const pinnedP256 = yield* bootstrapKeyPin({

@@ -181,12 +181,10 @@ const serveCustom = (
 
 const storedPinFrom = (
   identity: ReturnType<typeof generateSelfSignedTlsIdentity>,
-  pqKem = true,
 ): StoredTlsPin => ({
   pin: computeCertPin(identity.certDer),
   alg: identity.alg,
   certDerBase64: Base64.encode(identity.certDer),
-  pqKem,
 });
 
 const callPing = (a: Effect.Success<ReturnType<typeof makeLaptopWith>>, peer: ServedPeer) =>
@@ -229,7 +227,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(linked.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
 
           // Downgrade-safe DB check: older servers see empty urls_json and never send bearer in clear.
@@ -425,7 +422,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             sharedSecrets,
           );
           const linkedP256 = yield* linkTo(aP256.links, b, "auto");
-          expect(linkedP256.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(linkedP256.transport).toEqual({ mode: "pinned", alg: "p256" });
 
           // 2. Upgrade client to support ML-DSA-65 + P-256 on same DB: resolve silently upgrades pin to ml-dsa-65 via pinKey!
           const aDual = yield* makeLaptopWith(
@@ -437,7 +434,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(upgraded.link.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
           expect(yield* callPing(aDual, b)).toEqual({ pong: true });
 
@@ -446,7 +442,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const oldMlDsa = generateSelfSignedTlsIdentity("ml-dsa-65");
           yield* aDual.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldMlDsa, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldMlDsa))}
             WHERE environment_id = ${box.environmentId}
           `;
           // Re-build client context so in-memory cache picks up the stale pin from SQLite.
@@ -455,12 +451,11 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(rotated.link.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
           expect(yield* callPing(aAfterRotate, b)).toEqual({ pong: true });
 
           // 4. Once pinKey is retired (e.g. after trusted pin replacement), a cert mismatch MUST fail with 0 bearer bytes!
-          const replacementPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"), true);
+          const replacementPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"));
           yield* aAfterRotate.sql`
             UPDATE peer_environment_links
             SET key_pin_json = ${JSON.stringify(replacementPin)},
@@ -494,7 +489,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const staleMlDsa = generateSelfSignedTlsIdentity("ml-dsa-65");
           yield* a.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(staleMlDsa, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(staleMlDsa))}
             WHERE environment_id = ${box.environmentId}
           `;
           const aConcurrent = yield* makeLaptopWith(dbLayer, {}, sharedSecrets);
@@ -505,8 +500,8 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             ],
             { concurrency: "unbounded" },
           );
-          expect(r1.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
-          expect(r2.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
+          expect(r1.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65" });
+          expect(r2.link.transport).toEqual({ mode: "pinned", alg: "ml-dsa-65" });
 
           // 2. P-256-only peer rotates its P-256 cert while connected from an ML-DSA-capable host.
           const p256Box = descriptorOf("environment-p256-rotate", "P256Box", {
@@ -536,11 +531,11 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             secretsP256,
           );
           const linkedP256 = yield* linkTo(clientP256.links, p256OnlyPeer, "auto");
-          expect(linkedP256.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(linkedP256.transport).toEqual({ mode: "pinned", alg: "p256" });
           const oldP256 = generateSelfSignedTlsIdentity("p256");
           yield* clientP256.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldP256, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldP256))}
             WHERE environment_id = ${p256Box.environmentId}
           `;
           const freshMlDsaClient = yield* makeLaptopWith(
@@ -552,7 +547,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(recoveredP256.link.transport).toEqual({
             mode: "pinned",
             alg: "p256",
-            pqKem: true,
           });
 
           // 3. Concurrent resolve() on a legacy unpinned peer link upgrades via CAS without plaintext fallback.
@@ -585,7 +579,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             certDerBase64: "not-valid-der",
             alg: "ml-dsa-65",
             pin: "sha256:corrupt",
-            pqKem: true,
           };
           yield* aLegacyFresh.sql`
             INSERT INTO peer_environment_links (
@@ -633,7 +626,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(resolved.link.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
           const [row] = yield* a.sql<{
             urls_json: string;
@@ -650,7 +642,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(row?.pin_key_secret_name).toBeNull();
 
           // Since token-upgraded links hold no pinKey, a subsequent cert change must NOT silently re-pin.
-          const wrongPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"), true);
+          const wrongPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"));
           yield* a.sql`
             UPDATE peer_environment_links
             SET key_pin_json = ${JSON.stringify(wrongPin)}
@@ -699,7 +691,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             certDerBase64: Base64.encode(validCert.certDer),
             alg: "ml-dsa-87",
             pin: computeCertPin(validCert.certDer),
-            pqKem: true,
           };
           const corruptCases = [
             {
@@ -777,14 +768,14 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             secrets,
           );
           const linked = yield* linkTo(p256Client.links, b, "auto");
-          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256" });
 
           // Replace stored pin with a stale P-256 cert and place unreachableUrl BEFORE b.url.
           const staleP256 = generateSelfSignedTlsIdentity("p256");
           yield* p256Client.sql`
             UPDATE peer_environment_links
             SET pinned_urls_json = ${JSON.stringify([unreachableUrl, b.url])},
-                key_pin_json = ${JSON.stringify(storedPinFrom(staleP256, true))}
+                key_pin_json = ${JSON.stringify(storedPinFrom(staleP256))}
             WHERE environment_id = ${box.environmentId}
           `;
 
@@ -795,7 +786,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             secrets,
           );
           const rotated = yield* p256AfterRotate.links.resolve(box.environmentId);
-          expect(rotated.link.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(rotated.link.transport).toEqual({ mode: "pinned", alg: "p256" });
           expect(rotated.url).toBe(b.url);
 
           // Now upgrade client runtime to ML-DSA-65 + P-256: multi-origin probe MUST upgrade to ml-dsa-65 via b.url!
@@ -808,7 +799,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(upgraded.link.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
           expect(upgraded.url).toBe(b.url);
 
@@ -923,7 +913,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
               pin_key_secret_name, access, linked_at, expires_at
             ) VALUES (
               ${upgradeDenyEnv.environmentId}, 'peer-secret-deny-token', 'UpgradeDenyBox',
-              '[]', ${JSON.stringify([denyUrl])}, ${JSON.stringify(storedPinFrom(denyP256, true))},
+              '[]', ${JSON.stringify([denyUrl])}, ${JSON.stringify(storedPinFrom(denyP256))},
               'peer-secret-deny-pinkey', 'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
             )
           `;
@@ -1116,7 +1106,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             baseSecretsLayer,
           );
           const linked = yield* linkTo(p256Client.links, b, "auto");
-          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(linked.transport).toEqual({ mode: "pinned", alg: "p256" });
 
           // Wrap secrets so the first pin-key read fails transiently, then succeeds on retry.
           let failNextPinKeyRead = true;
@@ -1147,14 +1137,13 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
 
           // First resolve stays on P-256 due to transient secret-read failure (must NOT mark checked).
           const first = yield* mldsaClient.links.resolve(box.environmentId);
-          expect(first.link.transport).toEqual({ mode: "pinned", alg: "p256", pqKem: true });
+          expect(first.link.transport).toEqual({ mode: "pinned", alg: "p256" });
 
           // Second resolve retries tryRepinWithPinKey and upgrades to ML-DSA-65!
           const second = yield* mldsaClient.links.resolve(box.environmentId);
           expect(second.link.transport).toEqual({
             mode: "pinned",
             alg: "ml-dsa-65",
-            pqKem: true,
           });
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),

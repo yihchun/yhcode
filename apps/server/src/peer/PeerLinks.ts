@@ -125,7 +125,6 @@ export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 
 export interface PeerLinkTlsClientConfig {
   readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
-  readonly strictPqKem?: boolean;
   readonly ecdhCurveOverride?: string;
 }
 
@@ -344,7 +343,7 @@ function transportPostureFor(
   isOwnLoopback: (host: string) => boolean,
 ): PeerLinkTransportPosture {
   if (pin !== undefined) {
-    return { mode: "pinned", alg: pin.alg, pqKem: pin.pqKem };
+    return { mode: "pinned", alg: pin.alg };
   }
   if (urls.length > 0 && urls.every((url) => URL.parse(url)?.protocol === "https:")) {
     return { mode: "https" };
@@ -381,7 +380,6 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
   const tlsConfig = yield* PeerLinkTlsConfig;
-  const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
   /** Per-environment active TLS pin contexts; destroyed on pin change, unlink, or shutdown. */
@@ -419,42 +417,14 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const persistPqKemRatchet = (
-    environmentId: EnvironmentId,
-    expectedPinHash: string,
-    updated: StoredTlsPin,
-  ) =>
-    sql<{ key_pin_json: string | null }>`
-      SELECT key_pin_json FROM peer_environment_links WHERE environment_id = ${environmentId}
-    `.pipe(
-      Effect.flatMap((rows) => {
-        const currentJson = rows[0]?.key_pin_json ?? null;
-        if (currentJson === null) return Effect.void;
-        const currentPin = Option.getOrUndefined(decodeStoredPin(currentJson));
-        if (currentPin === undefined || currentPin.pin !== expectedPinHash || currentPin.pqKem) {
-          return Effect.void;
-        }
-        return sql`
-          UPDATE peer_environment_links
-          SET key_pin_json = ${encodeStoredPin(updated)}
-          WHERE environment_id = ${environmentId} AND key_pin_json = ${currentJson}
-        `.pipe(Effect.asVoid);
-      }),
-      Effect.ignoreCause({ log: true }),
-    );
-
-  const tryCreatePinnedContext = (
-    pin: StoredTlsPin,
-    onPqKemRatcheted?: () => void,
-  ): PinnedTlsContext | undefined => {
+  const tryCreatePinnedContext = (pin: StoredTlsPin): PinnedTlsContext | undefined => {
     try {
-      return createPinnedTlsContext(pin, {
-        ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
-        ...(tlsConfig.ecdhCurveOverride !== undefined
+      return createPinnedTlsContext(
+        pin,
+        tlsConfig.ecdhCurveOverride !== undefined
           ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
-          : {}),
-        ...(onPqKemRatcheted !== undefined ? { onPqKemRatcheted } : {}),
-      });
+          : undefined,
+      );
     } catch {
       return undefined;
     }
@@ -476,9 +446,7 @@ const make = Effect.gen(function* () {
       existing.context.destroy();
       pinnedContexts.delete(environmentId);
     }
-    const context = tryCreatePinnedContext(pin, () => {
-      runFork(persistPqKemRatchet(environmentId, pin.pin, { ...pin, pqKem: true }));
-    });
+    const context = tryCreatePinnedContext(pin);
     if (context === undefined) {
       return undefined;
     }
@@ -884,7 +852,6 @@ const make = Effect.gen(function* () {
       ...(tlsConfig.supportedAlgorithms !== undefined
         ? { supportedAlgorithms: tlsConfig.supportedAlgorithms }
         : {}),
-      ...(tlsConfig.strictPqKem === true ? { requirePqKem: true } : {}),
       ...(tlsConfig.ecdhCurveOverride !== undefined
         ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
         : {}),
@@ -897,12 +864,12 @@ const make = Effect.gen(function* () {
         : {}),
     }).pipe(Effect.mapError((error) => mapBootstrapPinError(origin, error)));
 
-    const tempContext = createPinnedTlsContext(bootstrapped.pin, {
-      ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
-      ...(tlsConfig.ecdhCurveOverride !== undefined
+    const tempContext = createPinnedTlsContext(
+      bootstrapped.pin,
+      tlsConfig.ecdhCurveOverride !== undefined
         ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
-        : {}),
-    });
+        : undefined,
+    );
     const descriptor = yield* probe(origin, tempContext.httpClient).pipe(
       Effect.ensuring(Effect.sync(() => tempContext.destroy())),
     );
@@ -1085,12 +1052,12 @@ const make = Effect.gen(function* () {
 
     const signInPinnedContext =
       chosenPin !== undefined && isDirectHttp(primary)
-        ? createPinnedTlsContext(chosenPin, {
-            ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
-            ...(tlsConfig.ecdhCurveOverride !== undefined
+        ? createPinnedTlsContext(
+            chosenPin,
+            tlsConfig.ecdhCurveOverride !== undefined
               ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
-              : {}),
-          })
+              : undefined,
+          )
         : undefined;
 
     const issued = yield* signIn(
@@ -1403,7 +1370,6 @@ const make = Effect.gen(function* () {
         credential: { kind: "pin-key", sessionId, pinKey },
         expectedEnvironmentId: input.environmentId,
         previousAlg: freshPin.alg,
-        requirePqKem: freshPin.pqKem || tlsConfig.strictPqKem === true,
         ...(input.targetSupportedAlgorithms !== undefined
           ? { supportedAlgorithms: input.targetSupportedAlgorithms }
           : tlsConfig.supportedAlgorithms !== undefined
@@ -1421,10 +1387,7 @@ const make = Effect.gen(function* () {
           : { _tag: "DefinitiveFailure" };
       }
 
-      const nextPin: StoredTlsPin = {
-        ...repinned.success.pin,
-        pqKem: freshPin.pqKem || repinned.success.pin.pqKem,
-      };
+      const nextPin: StoredTlsPin = repinned.success.pin;
       const expectedCurrentJson = freshRow.key_pin_json;
       const expectedPinKeySecret = freshRow.pin_key_secret_name;
       // CAS: apply only if neither the pin nor the pinKey secret was replaced concurrently.
@@ -1488,7 +1451,6 @@ const make = Effect.gen(function* () {
       ...(tlsConfig.supportedAlgorithms !== undefined
         ? { supportedAlgorithms: tlsConfig.supportedAlgorithms }
         : {}),
-      ...(tlsConfig.strictPqKem === true ? { requirePqKem: true } : {}),
       ...(tlsConfig.ecdhCurveOverride !== undefined
         ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
         : {}),

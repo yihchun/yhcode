@@ -14063,8 +14063,6 @@
   "986a799a4ef26ece": "Inicie o YHcode lá e reconecte para vincular sem um código de pareamento.",
   "6d74eb6c2c8956ee": "TLS fixado (PQC)",
   "27c51f7ecd5a3d33": "TLS fixado (troca de chaves PQ, P-256)",
-  "977394631a2dcf86": "TLS fixado (ML-DSA-65)",
-  "74c98abe36b28608": "TLS fixado (clássico)",
   "2e7904864cb7d053": "TLS fixado",
   "2f7e62bb403f3ba0": "HTTPS",
   "9d05421baf6e6d4b": "Local",

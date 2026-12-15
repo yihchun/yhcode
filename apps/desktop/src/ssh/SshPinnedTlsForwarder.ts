@@ -104,15 +104,10 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
     options.supportedAlgorithms ?? capabilities.supportedAlgorithms,
   );
 
-  const verifyPin = (input: {
-    readonly origin: string;
-    readonly pin: ServerTlsPinInfo;
-    readonly requirePqKem: boolean;
-  }) =>
+  const verifyPin = (input: { readonly origin: string; readonly pin: ServerTlsPinInfo }) =>
     fetchAndVerifyLearnedPin({
       baseUrl: input.origin,
       reportedPins: [input.pin],
-      requirePqKem: input.requirePqKem,
       supportedAlgorithms: [input.pin.alg],
       ...(options.ecdhCurveOverride !== undefined
         ? { ecdhCurveOverride: options.ecdhCurveOverride }
@@ -139,7 +134,6 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
       const verified = yield* verifyPin({
         origin: remote.origin,
         pin: selected.pin,
-        requirePqKem: false,
       }).pipe(
         Effect.mapError((cause) =>
           pinnedSshLaunchError(mapPinnedTlsErrorReason(cause), cause.message, cause),
@@ -154,11 +148,6 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
             ? { ecdhCurveOverride: options.ecdhCurveOverride }
             : {}),
           ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-          onPqKemRatcheted: () => {
-            if (!closed && !currentPin.pqKem) {
-              currentPin = { ...currentPin, pqKem: true };
-            }
-          },
         });
       let currentContext = buildEphemeralContext(currentPin);
 
@@ -191,7 +180,6 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
             verifyPin({
               origin: remote.origin,
               pin: { alg: snapshotPin.alg, pin: snapshotPin.pin },
-              requirePqKem: snapshotPin.pqKem,
             }),
           );
           if (Result.isFailure(result)) {
@@ -215,15 +203,6 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
               "connect_failed",
               "SSH pinned TLS forwarder was closed during verification.",
             );
-          }
-          if (result.success.pqKem && !currentPin.pqKem) {
-            const ratchetedPin: StoredTlsPin = { ...currentPin, pqKem: true };
-            const nextContext = buildEphemeralContext(ratchetedPin);
-            const prevContext = currentContext;
-            currentPin = ratchetedPin;
-            currentContext = nextContext;
-            managed.destroyConnections();
-            prevContext.destroy();
           }
           return "ok" as const;
         }),
@@ -251,7 +230,6 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
           const nextVerified = yield* verifyPin({
             origin: remote.origin,
             pin: nextSelected.pin,
-            requirePqKem: currentPin.pqKem,
           }).pipe(
             Effect.mapError((cause) =>
               pinnedSshLaunchError(mapPinnedTlsErrorReason(cause), cause.message, cause),
@@ -263,25 +241,15 @@ export const makeSshTlsForwardFactory = Effect.fn("desktop.ssh.makeTlsForwardFac
               "SSH pinned TLS forwarder was closed while refreshing.",
             );
           }
-          if (currentPin.pqKem && !nextVerified.pqKem) {
-            return yield* pinnedSshLaunchError(
-              "pq_kem_required",
-              "Remote SSH server did not negotiate post-quantum key exchange after PQ ratchet.",
-            );
-          }
           if (isAlgorithmDowngrade(currentPin.alg, nextVerified.alg)) {
             return yield* pinnedSshLaunchError(
               "algorithm_downgrade",
               `Remote SSH server reported ${nextVerified.alg}, which downgrades pinned ${currentPin.alg}.`,
             );
           }
-          const finalPin: StoredTlsPin =
-            currentPin.pqKem && !nextVerified.pqKem
-              ? { ...nextVerified, pqKem: true }
-              : nextVerified;
-          const nextContext = buildEphemeralContext(finalPin);
+          const nextContext = buildEphemeralContext(nextVerified);
           const prevContext = currentContext;
-          currentPin = finalPin;
+          currentPin = nextVerified;
           currentContext = nextContext;
           managed.destroyConnections();
           prevContext.destroy();

@@ -184,7 +184,6 @@ describe("pinnedTlsClient", () => {
           });
           expect(bootstrapped.environmentId).toBe(envId);
           expect(bootstrapped.pin.alg).toBe("ml-dsa-65");
-          expect(bootstrapped.pin.pqKem).toBe(true);
           expect(bootstrapped.pin.pin).toBe(computeCertPin(mldsa.certDer));
 
           const ctx = yield* Effect.acquireRelease(
@@ -243,7 +242,6 @@ describe("pinnedTlsClient", () => {
               certDerBase64: Buffer.from(realIdentity.certDer).toString("base64"),
               alg: "ml-dsa-65",
               pin: computeCertPin(realIdentity.certDer),
-              pqKem: true,
             }),
           ),
           (pinned) => Effect.sync(() => pinned.destroy()),
@@ -254,7 +252,6 @@ describe("pinnedTlsClient", () => {
               certDerBase64: Buffer.from(expiredIdentity.certDer).toString("base64"),
               alg: "p256",
               pin: computeCertPin(expiredIdentity.certDer),
-              pqKem: false,
             }),
           ),
           (pinned) => Effect.sync(() => pinned.destroy()),
@@ -306,7 +303,6 @@ describe("pinnedTlsClient", () => {
               certDerBase64: Buffer.from(idA.certDer).toString("base64"),
               alg: "ml-dsa-65",
               pin: computeCertPin(idA.certDer),
-              pqKem: true,
             }),
           ),
           (pinned) => Effect.sync(() => pinned.destroy()),
@@ -336,7 +332,6 @@ describe("pinnedTlsClient", () => {
               certDerBase64: Buffer.from(idB.certDer).toString("base64"),
               alg: "ml-dsa-65",
               pin: computeCertPin(idB.certDer),
-              pqKem: true,
             }),
           ),
           (pinned) => Effect.sync(() => pinned.destroy()),
@@ -432,121 +427,119 @@ describe("pinnedTlsClient", () => {
       ),
   );
 
-  it.live(
-    "ratchets KEM from classical ECDHE to PQ, discards classical tickets, and refuses later classical ECDHE",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const envId = EnvironmentId.make("env-kem-ratchet");
-          const identity = generateSelfSignedTlsIdentity("p256");
-          const sharedTicketKeys = NodeCrypto.randomBytes(48);
+  it.live("requires hybrid PQ KEM unconditionally and resumes PQ tickets via psk_dhe_ke", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const envId = EnvironmentId.make("env-pq-kem-required");
+        const identity = generateSelfSignedTlsIdentity("p256");
+        const sharedTicketKeys = NodeCrypto.randomBytes(48);
 
-          const classicalServer = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              startMockTlsHttpServer({
-                environmentId: envId,
-                identities: [identity],
-                ecdhCurve: CLASSICAL_ECDH_CURVE,
-                ticketKeys: sharedTicketKeys,
-              }),
-            ),
-            (srv) => Effect.promise(() => srv.close()),
-          );
-          const pqServer = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              startMockTlsHttpServer({
-                environmentId: envId,
-                identities: [identity],
-                ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
-                ticketKeys: sharedTicketKeys,
-              }),
-            ),
-            (srv) => Effect.promise(() => srv.close()),
-          );
+        const classicalServer = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            startMockTlsHttpServer({
+              environmentId: envId,
+              identities: [identity],
+              ecdhCurve: CLASSICAL_ECDH_CURVE,
+              ticketKeys: sharedTicketKeys,
+            }),
+          ),
+          (srv) => Effect.promise(() => srv.close()),
+        );
+        const pqServer = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            startMockTlsHttpServer({
+              environmentId: envId,
+              identities: [identity],
+              ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+              ticketKeys: sharedTicketKeys,
+            }),
+          ),
+          (srv) => Effect.promise(() => srv.close()),
+        );
 
-          let ratchetedCount = 0;
-          const handshakes: Array<{
-            readonly resumed: boolean;
-            readonly kemGroup: string;
-            readonly pqKem: boolean;
-          }> = [];
-          const ctx = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              createPinnedTlsContext(
-                {
-                  certDerBase64: Buffer.from(identity.certDer).toString("base64"),
-                  alg: "p256",
-                  pin: computeCertPin(identity.certDer),
-                  pqKem: false,
+        const handshakes: Array<{
+          readonly resumed: boolean;
+          readonly kemGroup: string;
+        }> = [];
+        const ctx = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            createPinnedTlsContext(
+              {
+                certDerBase64: Buffer.from(identity.certDer).toString("base64"),
+                alg: "p256",
+                pin: computeCertPin(identity.certDer),
+              },
+              {
+                onHandshake: (info) => {
+                  handshakes.push(info);
                 },
-                {
-                  onPqKemRatcheted: () => {
-                    ratchetedCount += 1;
-                  },
-                  onHandshake: (info) => {
-                    handshakes.push(info);
-                  },
-                },
-              ),
+              },
             ),
-            (pinned) => Effect.sync(() => pinned.destroy()),
-          );
+          ),
+          (pinned) => Effect.sync(() => pinned.destroy()),
+        );
 
-          // 1. Connect to classical-only server first and wait for its TLS 1.3 NewSessionTicket.
-          const s1 = yield* Effect.promise(() =>
-            ctx.openSocket({ host: "127.0.0.1", port: classicalServer.port }),
-          );
-          yield* Effect.promise(
-            () =>
-              new Promise<void>((resolve) => {
-                s1.once("session", () => resolve());
-                s1.resume();
-              }),
-          );
-          expect(ctx.pin.pqKem).toBe(false);
-          s1.destroy();
+        // 1. Classical-only server fails closed before sending a single application byte.
+        const classicalErr = yield* ctx.httpClient
+          .execute(
+            HttpClientRequest.get(`${classicalServer.baseUrl}/secret`).pipe(
+              HttpClientRequest.bearerToken("must-not-send"),
+            ),
+          )
+          .pipe(Effect.flip);
+        expect(classicalErr).toBeDefined();
+        expect(classicalServer.receivedApplicationBytes.count).toBe(0);
 
-          // 2. Connect to PQ server sharing the same STEK -> MUST NOT resume the classical ticket,
-          // must ratchet via a full certificate-authenticated PQ handshake, and then cache PQ tickets.
-          const s2 = yield* Effect.promise(() =>
-            ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
-          );
-          yield* Effect.promise(
-            () =>
-              new Promise<void>((resolve) => {
-                s2.once("session", () => resolve());
-                s2.resume();
-              }),
-          );
-          expect(ctx.pin.pqKem).toBe(true);
-          expect(ratchetedCount).toBe(1);
-          expect(pqServer.handshakes[0]?.resumed).toBe(false);
-          expect(handshakes.at(-1)?.resumed).toBe(false);
-          expect(handshakes.at(-1)?.pqKem).toBe(true);
-          s2.destroy();
+        // Even when client curve override permits classical negotiation, secureConnect rejects it.
+        const overrideCtx = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            createPinnedTlsContext(
+              {
+                certDerBase64: Buffer.from(identity.certDer).toString("base64"),
+                alg: "p256",
+                pin: computeCertPin(identity.certDer),
+              },
+              { ecdhCurveOverride: CLASSICAL_ECDH_CURVE },
+            ),
+          ),
+          (pinned) => Effect.sync(() => pinned.destroy()),
+        );
+        const overrideErr = yield* Effect.tryPromise({
+          try: () => overrideCtx.openSocket({ host: "127.0.0.1", port: classicalServer.port }),
+          catch: (cause) =>
+            isPinnedTlsError(cause)
+              ? cause
+              : new PinnedTlsError({
+                  reason: "tls_handshake_failed",
+                  message: String(cause),
+                }),
+        }).pipe(Effect.flip);
+        expect(overrideErr).toMatchObject({ _tag: "PinnedTlsError", reason: "pq_kem_required" });
 
-          // 3. Subsequent PQ connection DOES resume the PQ ticket via psk_dhe_ke.
-          const s3 = yield* Effect.promise(() =>
-            ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
-          );
-          expect(s3.isSessionReused()).toBe(true);
-          expect(handshakes.at(-1)?.resumed).toBe(true);
-          expect(handshakes.at(-1)?.pqKem).toBe(true);
-          s3.destroy();
+        // 2. Full PQ handshake succeeds and caches a PQ session ticket.
+        const s1 = yield* Effect.promise(() =>
+          ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
+        );
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              s1.once("session", () => resolve());
+              s1.resume();
+            }),
+        );
+        expect(pqServer.handshakes[0]?.resumed).toBe(false);
+        expect(handshakes.at(-1)?.resumed).toBe(false);
+        s1.destroy();
 
-          // 4. Later connection back to classical-only server MUST fail before sending any bytes.
-          const bytesBefore = classicalServer.receivedApplicationBytes.count;
-          const classicalErr = yield* ctx.httpClient
-            .execute(
-              HttpClientRequest.get(`${classicalServer.baseUrl}/secret`).pipe(
-                HttpClientRequest.bearerToken("must-not-send"),
-              ),
-            )
-            .pipe(Effect.flip);
-          expect(classicalErr).toBeDefined();
-          expect(classicalServer.receivedApplicationBytes.count).toBe(bytesBefore);
-        }),
-      ),
+        // 3. Subsequent PQ connection resumes the PQ ticket via psk_dhe_ke.
+        const s2 = yield* Effect.promise(() =>
+          ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
+        );
+        expect(s2.isSessionReused()).toBe(true);
+        expect(handshakes.at(-1)?.resumed).toBe(true);
+        s2.destroy();
+      }),
+    ),
   );
 
   it.live(
@@ -577,7 +570,6 @@ describe("pinnedTlsClient", () => {
           });
           expect(learned.alg).toBe("ml-dsa-65");
           expect(learned.pin).toBe(computeCertPin(mldsa.certDer));
-          expect(learned.pqKem).toBe(true);
 
           const mismatch = yield* Effect.flip(
             fetchAndVerifyLearnedPin({
@@ -711,7 +703,6 @@ describe("pinnedTlsClient", () => {
                 certDerBase64: Buffer.from(mldsa.certDer).toString("base64"),
                 alg: "ml-dsa-65",
                 pin: computeCertPin(mldsa.certDer),
-                pqKem: true,
               }),
             ),
             (pinned) => Effect.sync(() => pinned.destroy()),
