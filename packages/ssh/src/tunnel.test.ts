@@ -470,7 +470,11 @@ describe("ssh tunnel scripts", () => {
       port: 2222,
     } as const;
     const spawner = ChildProcessSpawner.make(() =>
-      Effect.succeed(makeSuccessfulProcess('loaded nvm default\n{"remotePort":3774}\n')),
+      Effect.succeed(
+        makeSuccessfulProcess(
+          'loaded nvm default\n{"remotePort":3774,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+        ),
+      ),
     );
     const layerSpawner = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner);
     const layerProcess = Layer.merge(
@@ -517,6 +521,29 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(layerProcess));
   });
 
+  it.effect("fails launch when tlsIdentity is missing from launch JSON", () => {
+    const target = {
+      alias: "devbox",
+      hostname: "devbox.example.com",
+      username: "julius",
+      port: 2222,
+    } as const;
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.succeed(makeSuccessfulProcess('{"remotePort":3774}\n')),
+    );
+    const layerProcess = Layer.merge(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+
+    return Effect.gen(function* () {
+      const error = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
+        Effect.flip,
+      );
+      assert.equal(error._tag, "SshLaunchError");
+    }).pipe(Effect.provide(layerProcess));
+  });
+
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "loads login settings without changing the POSIX bootstrap or its state key",
     () =>
@@ -539,7 +566,9 @@ describe("ssh tunnel scripts", () => {
           Effect.sync(() => {
             const args = commandArgs(command);
             remoteCommands.push(args.slice(args.indexOf(target.alias) + 1).join(" "));
-            return makeSuccessfulProcess('{"remotePort":3774,"credential":"test"}\n');
+            return makeSuccessfulProcess(
+              '{"remotePort":3774,"tlsIdentity":{"environmentId":"env-test","pins":[]},"credential":"test"}\n',
+            );
           }),
         );
         yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
@@ -647,7 +676,11 @@ describe("ssh tunnel scripts", () => {
               yield* Deferred.succeed(tunnelSpawned, undefined);
               return makeRunningProcess(() => undefined);
             })
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(
+              makeSuccessfulProcess(
+                '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+              ),
+            ),
       );
       const httpClient = HttpClient.make((request) =>
         forwardListening(LOCAL_PORT).pipe(
@@ -741,7 +774,11 @@ describe("ssh tunnel scripts", () => {
               ),
               Effect.as(makeRunningProcess(() => undefined)),
             )
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(
+              makeSuccessfulProcess(
+                '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+              ),
+            ),
       );
       const httpClient = HttpClient.make((request) =>
         Effect.gen(function* () {
@@ -828,7 +865,9 @@ describe("ssh tunnel scripts", () => {
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.sync(() => {
           if (!commandArgs(command).includes("-N"))
-            return makeSuccessfulProcess('{"remotePort":3773}\n');
+            return makeSuccessfulProcess(
+              '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+            );
           const first = ++forwards === 1;
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(123),
@@ -904,7 +943,11 @@ describe("ssh tunnel scripts", () => {
             const port = Number(args[args.indexOf("-p") + 1]);
             return Effect.succeed(makeRunningProcess(() => killedPorts.push(port)));
           }
-          return Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n'));
+          return Effect.succeed(
+            makeSuccessfulProcess(
+              '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+            ),
+          );
         });
         const layer = Layer.mergeAll(
           NodeServices.layer,
@@ -956,7 +999,11 @@ describe("ssh tunnel scripts", () => {
         if (args.includes("-N")) {
           return Effect.succeed(makeRunningProcess(() => undefined));
         }
-        return Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n'));
+        return Effect.succeed(
+          makeSuccessfulProcess(
+            '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+          ),
+        );
       });
       const layer = Layer.mergeAll(
         NodeServices.layer,
@@ -1001,7 +1048,11 @@ describe("ssh tunnel scripts", () => {
                 }),
               ),
             )
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(
+              makeSuccessfulProcess(
+                '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+              ),
+            ),
       );
       const layer = Layer.mergeAll(
         NodeServices.layer,
@@ -1155,7 +1206,9 @@ describe("ssh tunnel scripts", () => {
                 launches += 1;
                 remoteRunning = true;
               }
-              return makeSuccessfulProcess('{"remotePort":3773}\n');
+              return makeSuccessfulProcess(
+                '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+              );
             }
             const stop = makeSuccessfulProcess('{"stopped":true}\n');
             if (!isTarget) return stop;
@@ -1254,7 +1307,9 @@ describe("ssh tunnel scripts", () => {
                 ? makeSuccessfulProcess("")
                 : makeRunningProcess(() => undefined);
             }
-            return makeSuccessfulProcess('{"remotePort":3773}\n');
+            return makeSuccessfulProcess(
+              '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-test","pins":[]}}\n',
+            );
           }),
         );
         const layer = Layer.mergeAll(
@@ -1305,6 +1360,10 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("stale managed p
 const http = require("node:http");
 const path = require("node:path");
 const args = process.argv.slice(2);
+if (args[0] === "__ssh-helper" && args[1] === "tls-pins") {
+  process.stdout.write(JSON.stringify({ environmentId: "env-fake-server", pins: [] }));
+  process.exit(0);
+}
 const flag = (name) => args[args.indexOf(name) + 1];
 const server = http.createServer((request, response) => {
   // Closes the listener but stays up, like a server stuck in its teardown.
@@ -1761,6 +1820,8 @@ const canBind = (port) =>
       const order = runtime.serverVersion.localeCompare(version, "en", { numeric: true });
       if (String(runtime.pid) === b && order >= 0) return;
     } catch {}
+  } else if (helper === "tls-pins") {
+    return process.stdout.write(JSON.stringify({ environmentId: "env-fake-t3", pins: [] }));
   }
   process.exitCode = 1;
 })();
@@ -1917,7 +1978,11 @@ describe("SSH launch during desktop update", () => {
         marker: { startedAt: 0, expiresAt: 60_000 },
         readyAt: 2_000,
       });
-      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.deepEqual(result.output, {
+        remotePort: 4888,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "external",
+      });
       assert.equal(result.now, 2_000);
       assert.isFalse(result.events.some((event) => event.startsWith("start ")));
     }),
@@ -1929,7 +1994,11 @@ describe("SSH launch during desktop update", () => {
         marker: { startedAt: 0, expiresAt: 60_000 },
         recordedKind: "managed",
       });
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.deepEqual(result.output, {
+        remotePort: 5999,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "managed",
+      });
       assert.equal(result.now, 0);
       assert.isFalse(result.events.some((event) => event.startsWith("kill ")));
       assert.isFalse(result.events.some((event) => event.startsWith("start ")));
@@ -1942,7 +2011,11 @@ describe("SSH launch during desktop update", () => {
       Effect.gen(function* () {
         // No runtime record names the port, so whatever answers there may be another account's.
         const result = runLauncher(yield* captureLauncher, { recordedKind: "external" });
-        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.deepEqual(result.output, {
+          remotePort: 5999,
+          tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+          serverKind: "managed",
+        });
         assert.isTrue(result.events.some((event) => event.startsWith("start ")));
       }),
   );
@@ -1960,7 +2033,11 @@ describe("SSH launch during desktop update", () => {
           initialPort: 5999,
           recordedServer,
         });
-        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.deepEqual(result.output, {
+          remotePort: 5999,
+          tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+          serverKind: "managed",
+        });
         assert.isTrue(result.events.some((event) => event.startsWith("start ")));
       }),
   );
@@ -1978,7 +2055,11 @@ describe("SSH launch during desktop update", () => {
           recordedKind: "managed",
           recordedServer,
         });
-        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.deepEqual(result.output, {
+          remotePort: 5999,
+          tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+          serverKind: "managed",
+        });
         assert.isTrue(result.events.some((event) => event.startsWith("start ")));
       }),
   );
@@ -1992,7 +2073,11 @@ describe("SSH launch during desktop update", () => {
           initialPort: 5999,
           psWithoutPid: true,
         });
-        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "external" });
+        assert.deepEqual(result.output, {
+          remotePort: 5999,
+          tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+          serverKind: "external",
+        });
         assert.isFalse(result.events.some((event) => event.startsWith("start ")));
       }),
   );
@@ -2003,7 +2088,11 @@ describe("SSH launch during desktop update", () => {
         recordedKind: "external",
         initialPort: 5999,
       });
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "external" });
+      assert.deepEqual(result.output, {
+        remotePort: 5999,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "external",
+      });
       assert.isFalse(result.events.some((event) => event.startsWith("start ")));
     }),
   );
@@ -2015,14 +2104,22 @@ describe("SSH launch during desktop update", () => {
         allowFailure: true,
       });
       assert.equal(result.stderr, "");
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.deepEqual(result.output, {
+        remotePort: 5999,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "managed",
+      });
     }),
   );
 
   it.effect("starts immediately without a marker", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {});
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.deepEqual(result.output, {
+        remotePort: 5999,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "managed",
+      });
       assert.equal(result.now, 0);
       assert.equal(result.events.filter((event) => event.startsWith("start ")).length, 1);
       assert.equal(result.events.filter((event) => event.startsWith("marker ")).length, 1);
@@ -2055,7 +2152,11 @@ describe("SSH launch during desktop update", () => {
         launchLocks: { lock: "99999999\n", breakLock: `${process.pid}\n`, releaseAt: 2_000 },
       });
       assert.equal(result.now, 2_000);
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.deepEqual(result.output, {
+        remotePort: 5999,
+        tlsIdentity: { environmentId: "env-launcher-test", pins: [] },
+        serverKind: "managed",
+      });
     }),
   );
 });

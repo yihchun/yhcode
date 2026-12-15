@@ -107,7 +107,74 @@ it("readRemoteTlsPins returns verified pins matching server-runtime tlsAlgorithm
       pins: [{ alg: "p256", pin: computeCertPin(p256Cert.certDer) }],
     });
 
+    // Pre-TLS server (no tlsAlgorithms, no stored certs) returns authenticated empty pins.
+    await NodeFSP.rm(NodePath.join(secretsDir, "tls-identity-p256.bin"));
+    await NodeFSP.rm(NodePath.join(secretsDir, "tls-identity-mldsa65.bin"));
+    await NodeFSP.writeFile(
+      NodePath.join(userdataDir, "server-runtime.json"),
+      JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        port: 3773,
+        origin: "http://127.0.0.1:3773",
+        startedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    assert.deepStrictEqual(await readRemoteTlsPins(baseDir), {
+      environmentId: "env-ssh-helper-1",
+      pins: [],
+    });
+
+    // Explicit tlsAlgorithms: [] returns authenticated empty pins.
+    await NodeFSP.writeFile(
+      NodePath.join(userdataDir, "server-runtime.json"),
+      JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        port: 3773,
+        origin: "http://127.0.0.1:3773",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        tlsAlgorithms: [],
+      }),
+    );
+    assert.deepStrictEqual(await readRemoteTlsPins(baseDir), {
+      environmentId: "env-ssh-helper-1",
+      pins: [],
+    });
+
+    // Advertised TLS with missing cert files or unknown-only algorithms fails closed (null).
+    await NodeFSP.writeFile(
+      NodePath.join(userdataDir, "server-runtime.json"),
+      JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        port: 3773,
+        origin: "http://127.0.0.1:3773",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        tlsAlgorithms: ["p256"],
+      }),
+    );
+    assert.isNull(await readRemoteTlsPins(baseDir));
+
+    await NodeFSP.writeFile(
+      NodePath.join(userdataDir, "server-runtime.json"),
+      JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        port: 3773,
+        origin: "http://127.0.0.1:3773",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        tlsAlgorithms: ["ml-dsa-87"],
+      }),
+    );
+    assert.isNull(await readRemoteTlsPins(baseDir));
+
+    // Corrupt server-runtime.json fails closed (null).
+    await NodeFSP.writeFile(NodePath.join(userdataDir, "server-runtime.json"), "{corrupt");
+    assert.isNull(await readRemoteTlsPins(baseDir));
+
     // Returns null when environment-id is absent.
+    await NodeFSP.rm(NodePath.join(userdataDir, "server-runtime.json"));
     await NodeFSP.rm(NodePath.join(userdataDir, "environment-id"));
     assert.isNull(await readRemoteTlsPins(baseDir));
   } finally {

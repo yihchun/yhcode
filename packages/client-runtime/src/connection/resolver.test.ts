@@ -773,19 +773,16 @@ describe("ConnectionResolver", () => {
         expect(preparedSshPinned.httpBaseUrl).toBe("http://127.0.0.1:48888");
         expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
 
-        // Legacy SSH bootstrap without pinnedTls still enforces an existing stored pin.
+        // Unpinned SSH bootstrap when a stored pin already exists fails closed (never downgrades
+        // to plaintext and never calls pinnedTls.ensureForward for SSH).
         sshBootstrapPinned = false;
         storedSshPosture = { mode: "pinned", alg: "p256", pqKem: true, pin: "sha256:saved" };
-        const preparedSshStoredPin = yield* brokerLoopback.prepare(
-          catalogEntry(sshTarget, Option.some(sshProfile)),
-        );
-        expect(preparedSshStoredPin.httpBaseUrl).toBe("http://127.0.0.1:47777");
-        expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773", "http://127.0.0.1:4010"]);
-        expect(authorizedUrls).toEqual([
-          "http://127.0.0.1:47777",
-          "http://127.0.0.1:48888",
-          "http://127.0.0.1:47777",
-        ]);
+        const downgradeErr = yield* brokerLoopback
+          .prepare(catalogEntry(sshTarget, Option.some(sshProfile)))
+          .pipe(Effect.flip);
+        expect(downgradeErr._tag).toBe("ConnectionBlockedError");
+        expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
+        expect(authorizedUrls).toEqual(["http://127.0.0.1:47777", "http://127.0.0.1:48888"]);
       }),
   );
 });

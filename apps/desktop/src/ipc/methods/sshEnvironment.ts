@@ -156,56 +156,49 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
     return yield* sshEnvironment.ensureEnvironment(target, options).pipe(
       Effect.flatMap((bootstrap) =>
         Effect.gen(function* () {
-          const tlsPins = bootstrap.tlsPins;
           if (
-            tlsPins !== undefined &&
-            tlsPins.length > 0 &&
-            bootstrap.environmentId !== undefined
+            options?.expectedEnvironmentId !== undefined &&
+            bootstrap.environmentId !== options.expectedEnvironmentId
           ) {
-            if (
-              options?.expectedEnvironmentId !== undefined &&
-              options.expectedEnvironmentId !== bootstrap.environmentId
-            ) {
-              return yield* Effect.fail(
-                encodeIpcPinnedTlsError(
-                  new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-                    reason: "environment_mismatch",
-                    message: `SSH host reported environment ${bootstrap.environmentId}, expected ${options.expectedEnvironmentId}.`,
-                  }),
-                ),
-              );
-            }
-            const forward = yield* pinnedTls
-              .ensureTrustedForward({
-                environmentId: bootstrap.environmentId,
-                remoteHttpBaseUrl: bootstrap.httpBaseUrl,
-                reportedPins: tlsPins,
-              })
-              .pipe(Effect.mapError(encodeIpcPinnedTlsError));
-            return {
-              ...bootstrap,
-              httpBaseUrl: forward.localHttpBaseUrl,
-              wsBaseUrl: forward.localWsBaseUrl,
-              pinnedTls: true,
-            };
+            return yield* Effect.fail(
+              encodeIpcPinnedTlsError(
+                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                  reason: "environment_mismatch",
+                  message: `SSH host reported environment ${bootstrap.environmentId ?? "unknown"}, expected ${options.expectedEnvironmentId}.`,
+                }),
+              ),
+            );
+          }
+          if (bootstrap.pinnedTls === true) {
+            return bootstrap;
+          }
+          if (bootstrap.tlsPins !== undefined && bootstrap.tlsPins.length > 0) {
+            return yield* Effect.fail(
+              encodeIpcPinnedTlsError(
+                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                  reason: "certificate_rejected",
+                  message:
+                    "The remote SSH server reported TLS certificate pins, but no pinned TLS forward was established.",
+                }),
+              ),
+            );
           }
           if (options?.expectedEnvironmentId !== undefined) {
+            // Read-only fail-closed check: never downgrade an already-pinned environment to
+            // unencrypted SSH loopback HTTP and never write SSH state into DesktopPinnedTlsStore.
             const existingPosture = yield* pinnedTls
               .getPosture(options.expectedEnvironmentId)
               .pipe(Effect.mapError(encodeIpcPinnedTlsError));
             if (existingPosture !== null) {
-              const forward = yield* pinnedTls
-                .ensureForward({
-                  environmentId: options.expectedEnvironmentId,
-                  remoteHttpBaseUrl: bootstrap.httpBaseUrl,
-                })
-                .pipe(Effect.mapError(encodeIpcPinnedTlsError));
-              return {
-                ...bootstrap,
-                httpBaseUrl: forward.localHttpBaseUrl,
-                wsBaseUrl: forward.localWsBaseUrl,
-                pinnedTls: true,
-              };
+              return yield* Effect.fail(
+                encodeIpcPinnedTlsError(
+                  new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                    reason: "certificate_rejected",
+                    message:
+                      "This environment is pinned to TLS and cannot connect over unencrypted SSH loopback HTTP.",
+                  }),
+                ),
+              );
             }
           }
           if (
@@ -215,9 +208,9 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
             return yield* Effect.fail(
               encodeIpcPinnedTlsError(
                 new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-                  reason: "bootstrap_failed",
+                  reason: "certificate_rejected",
                   message:
-                    "The remote SSH server issued a pinned-TLS pairing code, but did not report its TLS certificate pin over SSH.",
+                    "The remote SSH server issued a pinned-TLS pairing code, but did not provide a pinned TLS connection over SSH.",
                 }),
               ),
             );

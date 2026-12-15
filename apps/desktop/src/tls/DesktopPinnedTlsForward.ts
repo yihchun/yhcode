@@ -1,6 +1,5 @@
 import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import { decodeConnectionCatalogDocumentRecoverable } from "@t3tools/client-runtime/platform";
-import * as NodeNet from "node:net";
 
 import {
   bootstrapRemoteBearerSession,
@@ -22,7 +21,6 @@ import {
   type DesktopPinnedTlsSyncReportedPinsInput,
   type EnvironmentId,
   normalizePairingCode,
-  type ServerTlsPinInfo,
   type TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
 import {
@@ -57,6 +55,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
 import { makeLocalSocketOwnerCheck } from "../net/LocalSocketOwner.ts";
 import * as DesktopPinnedTlsStore from "./DesktopPinnedTlsStore.ts";
+import {
+  type ManagedLoopbackServer,
+  type ParsedRemoteHttpOrigin,
+  parseRemoteHttpOrigin,
+  startLoopbackForward as startSharedLoopbackForward,
+} from "./PinnedLoopbackForward.ts";
 
 // The pairing is redeemed for the web UI this app runs, which shows collaborators only their shares.
 const DESKTOP_CLIENT_CAPABILITIES = clientCapabilities(true);
@@ -132,12 +136,6 @@ export interface DesktopPinnedTlsForwardOptions {
   }) => void;
 }
 
-export interface DesktopPinnedTlsEnsureTrustedForwardInput {
-  readonly environmentId: EnvironmentId;
-  readonly remoteHttpBaseUrl: string;
-  readonly reportedPins: ReadonlyArray<ServerTlsPinInfo>;
-}
-
 export class DesktopPinnedTlsForward extends Context.Service<
   DesktopPinnedTlsForward,
   {
@@ -159,9 +157,6 @@ export class DesktopPinnedTlsForward extends Context.Service<
     readonly ensureForward: (
       input: DesktopPinnedTlsEnsureForwardInput,
     ) => Effect.Effect<DesktopPinnedTlsEnsureForwardResult, DesktopPinnedTlsError>;
-    readonly ensureTrustedForward: (
-      input: DesktopPinnedTlsEnsureTrustedForwardInput,
-    ) => Effect.Effect<DesktopPinnedTlsEnsureForwardResult, DesktopPinnedTlsError>;
     readonly disconnect: (input: DesktopPinnedTlsDisconnectInput) => Effect.Effect<void>;
     readonly forgetEnvironment: (
       environmentId: EnvironmentId,
@@ -176,32 +171,6 @@ export class DesktopPinnedTlsForward extends Context.Service<
   }
 >()("@t3tools/desktop/tls/DesktopPinnedTlsForward") {}
 
-interface ParsedRemoteHttpOrigin {
-  readonly origin: string;
-  readonly host: string;
-  readonly port: number;
-}
-
-function parseRemoteHttpOrigin(rawUrl: string): ParsedRemoteHttpOrigin | null {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "http:") return null;
-    const host = parsed.hostname.replace(/^\[|\]$/g, "");
-    if (!host) return null;
-    const port = parsed.port ? Number(parsed.port) : 80;
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-    return { origin: parsed.origin, host, port };
-  } catch {
-    return null;
-  }
-}
-
-function isLoopbackRemoteAddress(address: string | undefined): boolean {
-  if (address === undefined) return false;
-  const plain = address.replace(/^::ffff:/i, "");
-  return plain === "127.0.0.1" || plain === "::1";
-}
-
 function postureOf(pin: StoredTlsPin): DesktopPinnedTlsPosture {
   return {
     mode: "pinned",
@@ -209,16 +178,6 @@ function postureOf(pin: StoredTlsPin): DesktopPinnedTlsPosture {
     pqKem: pin.pqKem,
     pin: pin.pin,
   };
-}
-
-interface ManagedLoopbackServer {
-  readonly server: NodeNet.Server;
-  readonly localPort: number;
-  readonly localHttpBaseUrl: string;
-  readonly localWsBaseUrl: string;
-  readonly activeSockets: Set<NodeNet.Socket>;
-  readonly destroyConnections: () => void;
-  readonly close: () => Promise<void>;
 }
 
 interface PendingPairingClaimState {
@@ -255,10 +214,6 @@ const isDesktopPinnedTlsError = Schema.is(DesktopPinnedTlsError);
 
 const DURABLE_RETRY_INITIAL_DELAY_MS = 25;
 const DURABLE_RETRY_MAX_DELAY_MS = 5_000;
-
-function isCertificateRejectedError(error: unknown): boolean {
-  return isPinnedTlsError(error) && error.reason === "certificate_rejected";
-}
 
 export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   options: DesktopPinnedTlsForwardOptions = {},
@@ -1353,191 +1308,19 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     readonly onCertRejected?: () => Promise<PinnedTlsContext | null>;
     readonly onHandshakeError?: (error: unknown) => void;
   }): Effect.Effect<ManagedLoopbackServer, DesktopPinnedTlsError> =>
-    Effect.callback<ManagedLoopbackServer, DesktopPinnedTlsError>((resume) => {
-      const activeSockets = new Set<NodeNet.Socket>();
-      const establishedSockets = new Set<NodeNet.Socket>();
-      let closed = false;
-      let cancelled = false;
-
-      const server = NodeNet.createServer({ allowHalfOpen: false }, (localSocket) => {
-        if (closed || !isLoopbackRemoteAddress(localSocket.remoteAddress)) {
-          localSocket.destroy();
-          return;
-        }
-        // Hold all bytes until the pinned TLS 1.3 handshake validates the peer certificate.
-        localSocket.pause();
-        activeSockets.add(localSocket);
-
-        const abortController = new AbortController();
-        localSocket.once("close", () => {
-          activeSockets.delete(localSocket);
-          establishedSockets.delete(localSocket);
-          abortController.abort();
-        });
-        localSocket.on("error", () => {
-          localSocket.destroy();
-        });
-
-        const connectUpstream = async () => {
-          const ownConnection = await Effect.runPromiseWith(runtimeServices)(
-            isOwnLocalSocket(localSocket).pipe(Effect.orElseSucceed(() => false)),
-          );
-          if (!ownConnection || closed || localSocket.destroyed) {
-            localSocket.destroy();
-            return;
-          }
-          const ctx = input.getContext();
-          if (ctx === undefined) {
-            localSocket.destroy();
-            return;
-          }
-          let tlsSocket;
-          try {
-            tlsSocket = await ctx.openSocket({
-              host: input.remote.host,
-              port: input.remote.port,
-              signal: abortController.signal,
-            });
-          } catch (error) {
-            input.onHandshakeError?.(error);
-            if (
-              !localSocket.destroyed &&
-              isCertificateRejectedError(error) &&
-              input.onCertRejected !== undefined
-            ) {
-              const refreshed = await input.onCertRejected();
-              if (refreshed !== null && !localSocket.destroyed) {
-                try {
-                  tlsSocket = await refreshed.openSocket({
-                    host: input.remote.host,
-                    port: input.remote.port,
-                    signal: abortController.signal,
-                  });
-                } catch {
-                  localSocket.destroy();
-                  return;
-                }
-              } else {
-                localSocket.destroy();
-                return;
-              }
-            } else {
-              localSocket.destroy();
-              return;
-            }
-          }
-
-          if (closed || localSocket.destroyed || tlsSocket.destroyed) {
-            localSocket.destroy();
-            tlsSocket.destroy();
-            return;
-          }
-
-          tlsSocket.on("error", () => {
-            localSocket.destroy();
-            tlsSocket.destroy();
-          });
-          tlsSocket.once("close", (hadError) => {
-            if (hadError) {
-              localSocket.destroy();
-            } else {
-              localSocket.end();
-            }
-          });
-          localSocket.once("close", (hadError) => {
-            if (hadError) {
-              tlsSocket.destroy();
-            } else {
-              tlsSocket.end();
-            }
-          });
-
-          establishedSockets.add(localSocket);
-          localSocket.pipe(tlsSocket);
-          tlsSocket.pipe(localSocket);
-        };
-
-        void connectUpstream();
-      });
-
-      server.once("error", (cause) => {
-        if (cancelled) return;
-        resume(
-          Effect.fail(
-            new DesktopPinnedTlsError({
-              reason: "forward_failed",
-              message: `Could not bind local pinned-TLS forward for ${input.remote.origin}.`,
-              cause,
-            }),
-          ),
-        );
-      });
-
-      server.listen(0, "127.0.0.1", () => {
-        if (cancelled) {
-          server.close();
-          return;
-        }
-        const address = server.address();
-        if (address === null || typeof address === "string") {
-          server.close();
-          resume(
-            Effect.fail(
-              new DesktopPinnedTlsError({
-                reason: "forward_failed",
-                message: `Could not resolve local pinned-TLS forward port for ${input.remote.origin}.`,
-              }),
-            ),
-          );
-          return;
-        }
-        const localPort = address.port;
-        const destroyConnections = () => {
-          // Destroy only sockets already piped to a previous context; paused sockets waiting
-          // on a single-flight pinKey re-pin proceed on the refreshed context.
-          for (const socket of establishedSockets) {
-            socket.destroy();
-          }
-          establishedSockets.clear();
-        };
-        const close = () =>
-          new Promise<void>((resolve) => {
-            if (closed) {
-              resolve();
-              return;
-            }
-            closed = true;
-            for (const socket of activeSockets) {
-              socket.destroy();
-            }
-            activeSockets.clear();
-            establishedSockets.clear();
-            server.close(() => resolve());
-          });
-        resume(
-          Effect.succeed({
-            server,
-            localPort,
-            localHttpBaseUrl: `http://127.0.0.1:${localPort}/`,
-            localWsBaseUrl: `ws://127.0.0.1:${localPort}/`,
-            activeSockets,
-            destroyConnections,
-            close,
+    startSharedLoopbackForward({
+      ...input,
+      isOwnLocalSocket,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DesktopPinnedTlsError({
+            reason: "forward_failed",
+            message: cause.message,
+            cause,
           }),
-        );
-      });
-
-      return Effect.sync(() => {
-        cancelled = true;
-        closed = true;
-        for (const socket of activeSockets) {
-          socket.destroy();
-        }
-        activeSockets.clear();
-        establishedSockets.clear();
-        server.close();
-      });
-    });
+      ),
+    );
 
   const closeManagedForward = (managed: ManagedLoopbackServer) =>
     Effect.promise(() => managed.close());
@@ -3525,256 +3308,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     );
   });
 
-  const ensureTrustedForward: DesktopPinnedTlsForward["Service"]["ensureTrustedForward"] =
-    Effect.fn("desktop.pinnedTls.ensureTrustedForward")(function* (input) {
-      const startCloseGen = closeGeneration;
-      const startForgetSeq = forgetSeq;
-      const remote = parseRemoteHttpOrigin(input.remoteHttpBaseUrl);
-      if (remote === null) {
-        return yield* new DesktopPinnedTlsError({
-          reason: "invalid_url",
-          message: `Pinned TLS forward requires an http:// address, got ${input.remoteHttpBaseUrl}.`,
-        });
-      }
-      const capabilities = detectNodeTlsCapabilities();
-      const supportedAlgorithms = canonicalizeTlsAlgorithms(
-        options.supportedAlgorithms ?? capabilities.supportedAlgorithms,
-      );
-      const targetAlg = highestMutualTlsAlgorithm(
-        supportedAlgorithms,
-        input.reportedPins.map((entry) => entry.alg),
-      );
-      const targetReported =
-        targetAlg !== undefined
-          ? input.reportedPins.find((entry) => entry.alg === targetAlg)
-          : undefined;
-      if (targetAlg === undefined || targetReported === undefined) {
-        return yield* new DesktopPinnedTlsError({
-          reason: "certificate_rejected",
-          message:
-            "No mutually supported TLS identity algorithm was reported by the remote server.",
-        });
-      }
-
-      yield* ensureRecovered();
-      yield* ensurePendingDeletionCleared(input.environmentId);
-
-      const initial = yield* opLock.withPermits(1)(
-        Effect.uninterruptible(
-          Effect.gen(function* () {
-            if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "connect_failed",
-                message: "Pinned TLS forward was closed before connecting.",
-              });
-            }
-            if ((envForgetSeq.get(input.environmentId) ?? 0) > startForgetSeq) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "pin_missing",
-                message: `Environment ${input.environmentId} was forgotten before connecting.`,
-              });
-            }
-            yield* clearPendingDeletionUnlocked(input.environmentId);
-            const storedOpt = yield* store
-              .getPin(input.environmentId)
-              .pipe(Effect.mapError(mapStoreError));
-            if (Option.isSome(storedOpt)) {
-              const stored = storedOpt.value;
-              if (isAlgorithmDowngrade(stored.pin.alg, targetAlg)) {
-                return yield* new DesktopPinnedTlsError({
-                  reason: "algorithm_downgrade",
-                  message: `Remote server reported ${targetAlg}, which downgrades pinned ${stored.pin.alg}.`,
-                });
-              }
-              if (stored.pin.alg === targetAlg && stored.pin.pin === targetReported.pin) {
-                const effectivePin = pinWithLivePq(input.environmentId, stored.pin);
-                const managed = yield* ensureManagedForward(
-                  input.environmentId,
-                  remote,
-                  effectivePin,
-                );
-                const ctx = envContexts.get(input.environmentId);
-                return {
-                  _tag: "Ready" as const,
-                  result: {
-                    localHttpBaseUrl: managed.localHttpBaseUrl,
-                    localWsBaseUrl: managed.localWsBaseUrl,
-                    posture: postureOf(ctx?.pin ?? effectivePin),
-                  } satisfies DesktopPinnedTlsEnsureForwardResult,
-                };
-              }
-            }
-            return {
-              _tag: "NeedsProbe" as const,
-              requirePqKem:
-                (Option.isSome(storedOpt) && storedOpt.value.pin.pqKem) ||
-                anyLivePqKemForEnv(input.environmentId),
-            };
-          }),
-        ),
-      );
-      if (initial._tag === "Ready") {
-        return initial.result;
-      }
-
-      const verified = yield* fetchAndVerifyLearnedPin({
-        baseUrl: remote.origin,
-        reportedPins: [targetReported],
-        requirePqKem: initial.requirePqKem,
-        supportedAlgorithms: [targetAlg],
-        ...(options.ecdhCurveOverride !== undefined
-          ? { ecdhCurveOverride: options.ecdhCurveOverride }
-          : {}),
-        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new DesktopPinnedTlsError({
-              reason: mapPinnedTlsErrorReason(cause),
-              message: cause.message,
-              cause,
-            }),
-        ),
-      );
-
-      if (
-        verified.pqKem &&
-        (closeGeneration === startCloseGen || isClosing()) &&
-        !pendingDeletions.has(input.environmentId) &&
-        (envForgetSeq.get(input.environmentId) ?? 0) <= startForgetSeq
-      ) {
-        recordObservedPqForEnv(input.environmentId, { persistLiveToDisk: false });
-        const startRetryLoop = closeGeneration === startCloseGen && !isClosing();
-        enqueuePqInitTask(input.environmentId, { pin: verified }, { startRetryLoop });
-      }
-
-      return yield* opLock.withPermits(1)(
-        Effect.uninterruptible(
-          Effect.gen(function* () {
-            if (closeGeneration !== startCloseGen || isClosing() || !startupRecoveryComplete) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "connect_failed",
-                message: "Pinned TLS forward was closed while verifying trusted TLS pin.",
-              });
-            }
-            if ((envForgetSeq.get(input.environmentId) ?? 0) > startForgetSeq) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "pin_missing",
-                message: `Environment ${input.environmentId} was forgotten while verifying trusted TLS pin.`,
-              });
-            }
-            yield* clearPendingDeletionUnlocked(input.environmentId);
-            if (verified.pqKem) {
-              recordObservedPqForEnv(input.environmentId, { persistLiveToDisk: false });
-              enqueuePqInitTask(input.environmentId, { pin: verified });
-            }
-            const latestOpt = yield* store
-              .getPin(input.environmentId)
-              .pipe(Effect.mapError(mapStoreError));
-            if (
-              !verified.pqKem &&
-              (anyLivePqKemForEnv(input.environmentId) ||
-                (Option.isSome(latestOpt) && latestOpt.value.pin.pqKem))
-            ) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "pq_kem_required",
-                message:
-                  "This environment previously negotiated post-quantum key exchange and will not downgrade to classical ECDHE.",
-              });
-            }
-            if (
-              Option.isSome(latestOpt) &&
-              isAlgorithmDowngrade(latestOpt.value.pin.alg, verified.alg)
-            ) {
-              return yield* new DesktopPinnedTlsError({
-                reason: "algorithm_downgrade",
-                message: `Remote server reported ${verified.alg}, which downgrades pinned ${latestOpt.value.pin.alg}.`,
-              });
-            }
-            let effectivePin: StoredTlsPin;
-            if (
-              Option.isSome(latestOpt) &&
-              latestOpt.value.pin.alg === verified.alg &&
-              latestOpt.value.pin.pin === verified.pin
-            ) {
-              const stored = latestOpt.value;
-              if (verified.pqKem && !stored.pin.pqKem) {
-                yield* persistPqRatchetBestEffort(input.environmentId, stored.pin.pin);
-              }
-              effectivePin = pinWithLivePq(
-                input.environmentId,
-                verified.pqKem ? { ...stored.pin, pqKem: true } : stored.pin,
-              );
-            } else {
-              const prevCtx = envContexts.get(input.environmentId);
-              const siblings = unpromotedSiblings(input.environmentId);
-              const quiesce = !verified.pqKem
-                ? quiesceClassicalWrite(input.environmentId, prevCtx, siblings)
-                : undefined;
-              // Omit ephemeral SSH loopback origins so they do not pollute knownOrigins.
-              const replacement = yield* Effect.result(
-                store.retirePinKeyAndReplacePin({
-                  environmentId: input.environmentId,
-                  pin: verified,
-                }),
-              );
-              if (Result.isFailure(replacement)) {
-                quiesce?.restoreOnFailure(
-                  Option.isSome(latestOpt) ? latestOpt.value.pin : prevCtx?.pin,
-                );
-                return yield* mapStoreError(replacement.failure);
-              }
-              if (!replacement.success.replaced) {
-                quiesce?.restoreSiblings(replacement.success.pin.pqKem);
-                const downgradedAlg = isAlgorithmDowngrade(
-                  replacement.success.pin.alg,
-                  verified.alg,
-                );
-                return yield* new DesktopPinnedTlsError({
-                  reason: downgradedAlg ? "algorithm_downgrade" : "pq_kem_required",
-                  message: downgradedAlg
-                    ? `Remote server reported ${verified.alg}, which downgrades pinned ${replacement.success.pin.alg}.`
-                    : "This environment previously negotiated post-quantum key exchange and will not downgrade to classical ECDHE.",
-                });
-              }
-              const nextEpoch = bumpEpoch(input.environmentId);
-              lastRetainedEpoch.set(input.environmentId, nextEpoch);
-              retainedEntryBaseline.delete(input.environmentId);
-              lastRollbackEpoch.delete(input.environmentId);
-              durableStoreTasks.delete(`pendingRollback:${input.environmentId}`);
-              const storedPin = replacement.success.pin;
-              const finalPin: StoredTlsPin =
-                !storedPin.pqKem &&
-                (quiesce?.didRatchet() === true || anyLivePqKemForEnv(input.environmentId))
-                  ? { ...storedPin, pqKem: true }
-                  : storedPin;
-              if (finalPin.pqKem && !storedPin.pqKem) {
-                yield* persistPqRatchetBestEffort(input.environmentId, finalPin.pin);
-              } else if (finalPin.pqKem) {
-                reconcilePqTasksAfterPersist(
-                  input.environmentId,
-                  Option.isSome(latestOpt) ? (latestOpt.value.knownOrigins ?? []) : [],
-                );
-              }
-              replaceContextForEnvironment(
-                input.environmentId,
-                buildContextForPin(input.environmentId, finalPin),
-              );
-              quiesce?.restoreSiblings(finalPin.pqKem);
-              effectivePin = finalPin;
-            }
-            const managed = yield* ensureManagedForward(input.environmentId, remote, effectivePin);
-            const ctx = envContexts.get(input.environmentId);
-            return {
-              localHttpBaseUrl: managed.localHttpBaseUrl,
-              localWsBaseUrl: managed.localWsBaseUrl,
-              posture: postureOf(ctx?.pin ?? effectivePin),
-            } satisfies DesktopPinnedTlsEnsureForwardResult;
-          }),
-        ),
-      );
-    });
-
   const syncReportedPins: DesktopPinnedTlsForward["Service"]["syncReportedPins"] = Effect.fn(
     "desktop.pinnedTls.syncReportedPins",
   )(function* (input) {
@@ -4389,7 +3922,6 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
     finishForwardClaim,
     finalizeForwardClaim,
     ensureForward,
-    ensureTrustedForward,
     disconnect,
     forgetEnvironment,
     syncReportedPins,

@@ -1367,6 +1367,43 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
               Effect.flip,
             );
             expect(readFailureErr._tag).toBe("RunningServerTlsPinError");
+
+            // 5. Unknown-only tlsAlgorithms in server-runtime.json (e.g. future ["ml-dsa-87"])
+            //    fails closed with RunningServerTlsPinError and sends zero tokens to a plain-HTTP squatter.
+            let unknownAlgSquatterSeen = false;
+            const unknownAlgSquatter = yield* Effect.acquireRelease(
+              Effect.promise(async () => {
+                const srv = NodeHttp.createServer((_req, res) => {
+                  unknownAlgSquatterSeen = true;
+                  res.writeHead(200, { "content-type": "application/json" });
+                  res.end("{}");
+                });
+                await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+                return srv;
+              }),
+              (srv) =>
+                Effect.promise(() => new Promise<void>((resolve) => srv.close(() => resolve()))),
+            );
+            const unknownAlgPort = (unknownAlgSquatter.address() as NodeNet.AddressInfo).port;
+            const fs = yield* FileSystem.FileSystem;
+            yield* fs.writeFileString(
+              config.serverRuntimeStatePath,
+              JSON.stringify({
+                version: 1,
+                pid: process.pid,
+                port: unknownAlgPort,
+                origin: `http://127.0.0.1:${unknownAlgPort}`,
+                startedAt: "2026-01-01T00:00:00.000Z",
+                tlsAlgorithms: ["ml-dsa-87"],
+              }),
+            );
+            const unknownAlgErr = yield* RunningServer.changeState({
+              scopes: [AuthAccessReadScope],
+              viaServer: (client) => client.auth.session({ headers: {} }),
+              locally: Effect.die("must not fall back locally on unknown tlsAlgorithms"),
+            }).pipe(Effect.provide(FetchHttpClient.layer), Effect.flip);
+            expect(unknownAlgErr._tag).toBe("RunningServerTlsPinError");
+            expect(unknownAlgSquatterSeen).toBe(false);
           }).pipe(Effect.provide(served));
         }),
       ),

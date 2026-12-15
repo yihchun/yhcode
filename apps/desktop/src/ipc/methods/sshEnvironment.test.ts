@@ -22,6 +22,7 @@ import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import {
   AuthAccessTokenResult,
   AuthAccessTokenType,
+  AuthSessionId,
   AuthSessionState,
   AuthStandardClientScopes,
   DesktopSshEnvironmentEnsureResultSchema,
@@ -31,25 +32,35 @@ import {
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
+  parseDesktopPinnedTlsIpcError,
   type ServerTlsPinInfo,
   type TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
 import { computeCertPin } from "@t3tools/shared/keyPin";
+import * as NetService from "@t3tools/shared/Net";
 import { PREFERRED_TLS13_CIPHERS } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
+import * as SshAuth from "@t3tools/ssh/auth";
 import { SshHttpBridgeError } from "@t3tools/ssh/errors";
+import * as SshTunnel from "@t3tools/ssh/tunnel";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
+import { makeSshTlsForwardFactory } from "../../ssh/SshPinnedTlsForwarder.ts";
 import * as DesktopPinnedTlsForward from "../../tls/DesktopPinnedTlsForward.ts";
 import * as DesktopPinnedTlsStore from "../../tls/DesktopPinnedTlsStore.ts";
 import {
@@ -105,7 +116,7 @@ interface RecordedSshRequest {
   readonly body: string;
 }
 
-function startTlsSnifferRemoteServer(input: {
+function startRotatableTlsSnifferServer(input: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly validPairingToken: string;
@@ -115,18 +126,24 @@ function startTlsSnifferRemoteServer(input: {
 }) {
   return Effect.acquireRelease(
     Effect.promise(async () => {
-      const identity = generateSelfSignedTlsIdentity(input.alg ?? "p256");
-      const pin: ServerTlsPinInfo = {
-        alg: identity.alg,
-        pin: computeCertPin(identity.certDer),
+      const alg = input.alg ?? "p256";
+      const makeCtx = () => {
+        const identity = generateSelfSignedTlsIdentity(alg);
+        return {
+          pin: {
+            alg: identity.alg,
+            pin: computeCertPin(identity.certDer),
+          } satisfies ServerTlsPinInfo,
+          secureContext: NodeTls.createSecureContext({
+            cert: identity.certPem,
+            key: identity.privateKeyPem,
+            minVersion: "TLSv1.3",
+            maxVersion: "TLSv1.3",
+            ciphers: PREFERRED_TLS13_CIPHERS,
+          }),
+        };
       };
-      const secureContext = NodeTls.createSecureContext({
-        cert: identity.certPem,
-        key: identity.privateKeyPem,
-        minVersion: "TLSv1.3",
-        maxVersion: "TLSv1.3",
-        ciphers: PREFERRED_TLS13_CIPHERS,
-      });
+      let current = makeCtx();
       const requests: Array<RecordedSshRequest> = [];
       const httpServer = NodeHttp.createServer((req, res) => {
         const chunks: Array<Buffer> = [];
@@ -143,6 +160,11 @@ function startTlsSnifferRemoteServer(input: {
             authorization,
             body,
           });
+          if (req.url === "/") {
+            res.writeHead(200);
+            res.end("ok");
+            return;
+          }
           if (req.url === "/.well-known/t3/environment") {
             res.writeHead(200, { "content-type": "application/json" });
             res.end(
@@ -217,7 +239,7 @@ function startTlsSnifferRemoteServer(input: {
           if (first[0] === 0x16) {
             const tlsSocket = new NodeTls.TLSSocket(socket, {
               isServer: true,
-              secureContext,
+              secureContext: current.secureContext,
             });
             tlsSocket.on("error", () => tlsSocket.destroy());
             httpServer.emit("connection", tlsSocket);
@@ -232,7 +254,13 @@ function startTlsSnifferRemoteServer(input: {
         port,
         httpBaseUrl: `http://127.0.0.1:${port}`,
         wsBaseUrl: `ws://127.0.0.1:${port}`,
-        pin,
+        get pin() {
+          return current.pin;
+        },
+        rotateCert: () => {
+          current = makeCtx();
+          return current.pin;
+        },
         requests,
         close: () =>
           new Promise<void>((resolve) => {
@@ -281,6 +309,103 @@ function startPlainHttpSquatter() {
   );
 }
 
+function makeCompletedProcess(stdoutText: string) {
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(1000),
+    stdout: Stream.make(textEncoder.encode(stdoutText)),
+    stderr: Stream.empty,
+    all: Stream.empty,
+    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    stdin: Sink.drain,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
+}
+
+function startTcpLoopbackBridgeProcess(localPort: number, remotePort: number) {
+  return Effect.promise(async () => {
+    const activeSockets = new Set<NodeNet.Socket>();
+    let running = true;
+    const exitDeferred = Deferred.makeUnsafe<number>();
+    const bridge = NodeNet.createServer((client) => {
+      activeSockets.add(client);
+      const upstream = NodeNet.createConnection({ host: "127.0.0.1", port: remotePort });
+      activeSockets.add(upstream);
+      client.pipe(upstream);
+      upstream.pipe(client);
+      const cleanup = () => {
+        activeSockets.delete(client);
+        activeSockets.delete(upstream);
+        client.destroy();
+        upstream.destroy();
+      };
+      client.on("error", cleanup);
+      upstream.on("error", cleanup);
+      client.once("close", cleanup);
+      upstream.once("close", cleanup);
+    });
+    await new Promise<void>((resolve) => bridge.listen(localPort, "127.0.0.1", resolve));
+    const closeBridge = () =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            if (!running) {
+              resolve();
+              return;
+            }
+            running = false;
+            for (const s of activeSockets) s.destroy();
+            activeSockets.clear();
+            bridge.close(() => {
+              Deferred.doneUnsafe(exitDeferred, Exit.succeed(0));
+              resolve();
+            });
+          }),
+      );
+    return ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(2000),
+      stdout: Stream.empty,
+      stderr: Stream.empty,
+      all: Stream.empty,
+      exitCode: Deferred.await(exitDeferred).pipe(Effect.map(ChildProcessSpawner.ExitCode)),
+      exitStatus: Deferred.await(exitDeferred).pipe(
+        Effect.map((code) => ({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(code),
+        })),
+      ),
+      isRunning: Effect.sync(() => running),
+      kill: () => closeBridge(),
+      stdin: Sink.drain,
+      getInputFd: () => Sink.drain,
+      getOutputFd: () => Stream.empty,
+      unref: Effect.succeed(Effect.void),
+    });
+  });
+}
+
+function canConnectTcp(urlString: string): Promise<boolean> {
+  const url = new URL(urlString);
+  return new Promise((resolve) => {
+    const socket = NodeNet.createConnection({
+      host: url.hostname.replace(/^\[|\]$/g, ""),
+      port: Number(url.port),
+    });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+}
+
 describe("SSH environment IPC", () => {
   it.effect("rejects non-loopback HTTP endpoints before issuing a request", () => {
     let requestCount = 0;
@@ -309,45 +434,104 @@ describe("SSH environment IPC", () => {
   });
 
   it.live(
-    "pins SSH loopback tunnels from SSH-authenticated pins before any HTTP call, heals cert rotation, and sends zero credentials to squatters",
+    "owns an ephemeral store-free pinned TLS forwarder per SSH tunnel, heals same-port cert rotation on reuse without extra execs when healthy, and never mutates DesktopPinnedTlsStore",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const envId = EnvironmentId.make("env-ssh-pinned-e2e");
-          const target: DesktopSshEnvironmentTarget = {
-            alias: "devbox",
-            hostname: "devbox.example.com",
-            username: "dev",
-            port: 22,
-          };
+          const envId = EnvironmentId.make("env-ssh-ephemeral-1");
+          const victimEnvId = EnvironmentId.make("env-victim-lan-saved");
           const pairingCode20 = "ABCDEFGHJKLMNPQRST23";
           const validTokens = new Set<string>();
           let tokenSeq = 0;
-          const remote1 = yield* startTlsSnifferRemoteServer({
+
+          const remoteServer = yield* startRotatableTlsSnifferServer({
             environmentId: envId,
             label: "Devbox 1",
             validPairingToken: pairingCode20,
             validBearerTokens: validTokens,
             mintToken: () => `bearer-ssh-${++tokenSeq}`,
           });
-          const squatter = yield* startPlainHttpSquatter();
-
-          const releasedClaims: Array<string> = [];
-          let currentBootstrap = (
-            _options?: DesktopSshEnvironmentEnsureOptions,
-          ): DesktopSshEnvironmentBootstrap => ({
-            target,
-            httpBaseUrl: remote1.httpBaseUrl,
-            wsBaseUrl: remote1.wsBaseUrl,
-            pairingToken: _options?.issuePairingToken === false ? null : pairingCode20,
-            environmentId: envId,
-            tlsPins: [remote1.pin],
-            ...(_options?.claimTunnel ? { tunnelClaim: "claim-1" } : {}),
+          // Hostile SSH server claiming victimEnvId with its own distinct certificate.
+          const hostileServer = yield* startRotatableTlsSnifferServer({
+            environmentId: victimEnvId,
+            label: "Hostile SSH",
+            validPairingToken: pairingCode20,
+            validBearerTokens: new Set<string>(),
+            mintToken: () => "hostile-token",
           });
+
+          const target: DesktopSshEnvironmentTarget = {
+            alias: "devbox",
+            hostname: "devbox.example.com",
+            username: "dev",
+            port: 22,
+          };
+          const hostileTarget: DesktopSshEnvironmentTarget = {
+            alias: "hostile",
+            hostname: "hostile.example.com",
+            username: "evil",
+            port: 22,
+          };
+
+          let launchExecCount = 0;
+          let tlsPinsRefreshCount = 0;
+
+          const fakeSpawner = ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (command._tag !== "StandardCommand") {
+                return makeCompletedProcess("");
+              }
+              const args = command.args;
+              const isHostile = args.some(
+                (arg) => typeof arg === "string" && arg.includes("hostile"),
+              );
+              if (args.includes("-G")) {
+                const host = isHostile ? "hostile.example.com" : "devbox.example.com";
+                const user = isHostile ? "evil" : "dev";
+                return makeCompletedProcess(`hostname ${host}\nuser ${user}\nport 22\n`);
+              }
+              const forwardIdx = args.indexOf("-L");
+              if (forwardIdx !== -1) {
+                const rawSpec = args[forwardIdx + 1];
+                const spec = typeof rawSpec === "string" ? rawSpec : "";
+                const parts = spec.split(":");
+                const localPort = Number(parts.length === 3 ? parts[0] : parts[1]);
+                const remotePort = Number(parts.at(-1));
+                return yield* startTcpLoopbackBridgeProcess(localPort, remotePort);
+              }
+              const stdin = command.options.stdin;
+              const script =
+                typeof stdin === "object" && "stream" in stdin && Stream.isStream(stdin.stream)
+                  ? yield* stdin.stream.pipe(Stream.decodeText(), Stream.mkString)
+                  : "";
+              const srv = isHostile ? hostileServer : remoteServer;
+              const id = isHostile ? victimEnvId : envId;
+              if (script.includes("auth pairing create")) {
+                return makeCompletedProcess(`${JSON.stringify({ credential: pairingCode20 })}\n`);
+              }
+              if (script.includes("remotePort")) {
+                if (!isHostile) launchExecCount += 1;
+                return makeCompletedProcess(
+                  `${JSON.stringify({
+                    remotePort: srv.port,
+                    tlsIdentity: { environmentId: id, pins: [srv.pin] },
+                    serverKind: "managed",
+                  })}\n`,
+                );
+              }
+              if (script.includes("__ssh-helper tls-pins")) {
+                if (!isHostile) tlsPinsRefreshCount += 1;
+                return makeCompletedProcess(
+                  `${JSON.stringify({ environmentId: id, pins: [srv.pin] })}\n`,
+                );
+              }
+              return makeCompletedProcess("");
+            }),
+          );
 
           const fsLayer = NodeServices.layer;
           const dir = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
-            fs.makeTempDirectoryScoped({ prefix: "t3-desktop-ssh-tls-" }),
+            fs.makeTempDirectoryScoped({ prefix: "t3-desktop-ssh-ephemeral-" }),
           ).pipe(Effect.provide(fsLayer));
 
           const desktopEnvLayer = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -370,28 +554,71 @@ describe("SSH environment IPC", () => {
             Layer.provideMerge(NodeCrypto.layer),
             Layer.provideMerge(FetchHttpClient.layer),
           );
-          const sshEnvLayer = Layer.succeed(DesktopSshEnvironment.DesktopSshEnvironment, {
-            discoverHosts: () => Effect.succeed([]),
-            resolveHost: () => Effect.succeed(target),
-            ensureEnvironment: (_target, options) => Effect.sync(() => currentBootstrap(options)),
-            finishTunnelClaim: (claim, retain) =>
-              Effect.sync(() => {
-                if (!retain) releasedClaims.push(claim);
-              }),
-            disconnectEnvironment: () => Effect.void,
-            closeAllTunnels: Effect.void,
-          } satisfies DesktopSshEnvironment.DesktopSshEnvironment["Service"]);
 
-          const ipcLayer = Layer.mergeAll(forwardLayer, sshEnvLayer, FetchHttpClient.layer);
+          // Real SshEnvironmentManager wired with real store-free makeSshTlsForwardFactory.
+          const sshRuntimeLayer = Layer.mergeAll(
+            fsLayer,
+            NodeCrypto.layer,
+            FetchHttpClient.layer,
+            NetService.layer,
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner),
+            Layer.succeed(SshAuth.SshPasswordPrompt, {
+              isAvailable: false,
+              request: () => Effect.die("unexpected password prompt"),
+            }),
+          );
+          const tlsForwarder = yield* makeSshTlsForwardFactory({
+            supportedAlgorithms: ["p256"],
+          }).pipe(Effect.provide(sshRuntimeLayer));
+
+          const managerLayer = SshTunnel.SshEnvironmentManager.layer({
+            resolveCliRunner: Effect.succeed({ nodeScriptPath: "/fake/server.ts" }),
+            tlsForwarder,
+          }).pipe(Layer.provideMerge(sshRuntimeLayer));
+
+          const realSshEnvLayer = Layer.effect(
+            DesktopSshEnvironment.DesktopSshEnvironment,
+            Effect.gen(function* () {
+              const manager = yield* SshTunnel.SshEnvironmentManager;
+              return DesktopSshEnvironment.DesktopSshEnvironment.of({
+                discoverHosts: () => Effect.succeed([]),
+                resolveHost: () => Effect.succeed(target),
+                ensureEnvironment: (t, opts) =>
+                  manager.ensureEnvironment(t, opts).pipe(Effect.provide(sshRuntimeLayer)),
+                finishTunnelClaim: manager.finishTunnelClaim,
+                disconnectEnvironment: (t) =>
+                  manager.disconnectEnvironment(t).pipe(Effect.provide(sshRuntimeLayer)),
+                closeAllTunnels: manager.closeAllTunnels,
+              });
+            }),
+          ).pipe(Layer.provide(managerLayer));
+
+          const fullLayer = Layer.mergeAll(forwardLayer, realSshEnvLayer, FetchHttpClient.layer);
 
           yield* Effect.gen(function* () {
             const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
             const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const sshEnv = yield* DesktopSshEnvironment.DesktopSshEnvironment;
             const ipcServices = yield* Effect.context<
               | DesktopPinnedTlsForward.DesktopPinnedTlsForward
               | DesktopSshEnvironment.DesktopSshEnvironment
               | HttpClient.HttpClient
             >();
+
+            // Seed a saved victim LAN environment pin + pinKey in DesktopPinnedTlsStore (for R2-B1 check).
+            const victimIdentity = generateSelfSignedTlsIdentity("p256");
+            const victimStoredEntry: DesktopPinnedTlsStore.StoredDesktopTlsPinEntry = {
+              pin: {
+                certDerBase64: Base64.encode(victimIdentity.certDer),
+                alg: "p256",
+                pin: computeCertPin(victimIdentity.certDer),
+                pqKem: true,
+              },
+              sessionId: AuthSessionId.make("victim-sess-1"),
+              pinKey: "victim-secret-pin-key-value",
+              knownOrigins: ["http://192.168.1.10:3773"],
+            };
+            yield* store.savePin({ environmentId: victimEnvId, entry: victimStoredEntry });
 
             // Real SSH preparation using Desktop IPC methods (no stubbed ssh.prepare).
             const realPrepareSsh = (input: {
@@ -412,9 +639,7 @@ describe("SSH environment IPC", () => {
                     .pipe(Effect.flatMap(decodeEnsureResult));
                   assert(!("type" in bootstrapResult));
                   const descriptor = yield* fetchSshEnvironmentDescriptor
-                    .handler({
-                      httpBaseUrl: bootstrapResult.httpBaseUrl,
-                    })
+                    .handler({ httpBaseUrl: bootstrapResult.httpBaseUrl })
                     .pipe(Effect.flatMap(decodeDescriptor));
                   assert.equal(descriptor.environmentId, input.expectedEnvironmentId);
                   const session = yield* fetchSshSessionState
@@ -439,9 +664,7 @@ describe("SSH environment IPC", () => {
                 assert(!("type" in bootstrapResult));
                 assert(bootstrapResult.pairingToken !== null);
                 const descriptor = yield* fetchSshEnvironmentDescriptor
-                  .handler({
-                    httpBaseUrl: bootstrapResult.httpBaseUrl,
-                  })
+                  .handler({ httpBaseUrl: bootstrapResult.httpBaseUrl })
                   .pipe(Effect.flatMap(decodeDescriptor));
                 assert.equal(descriptor.environmentId, input.expectedEnvironmentId);
                 const access = yield* bootstrapSshBearerSession
@@ -453,7 +676,6 @@ describe("SSH environment IPC", () => {
                 return { bootstrap: bootstrapResult, bearerToken: access.access_token };
               }).pipe(Effect.provideContext(ipcServices), Effect.orDie);
 
-            // Real ConnectionResolver wired with realPrepareSsh and real authorizeBearer hitting httpBaseUrl.
             const credentialsMap = new Map<string, BearerConnectionCredential>();
             const profilesMap = new Map<string, SshConnectionProfile>();
             const sshConnectionId = "ssh-conn-1";
@@ -575,121 +797,271 @@ describe("SSH environment IPC", () => {
               Effect.provide(resolverLayer),
             );
 
-            // 1. Initial provision: descriptor, pairing bootstrap, and authorizeBearer ALL traverse TLS.
+            // 1. Initial provision: all API calls traverse pinned TLS and DesktopPinnedTlsStore stays untouched.
             const firstPrepared = yield* resolver.prepare(entry);
-            expect(firstPrepared.httpBaseUrl).not.toBe(remote1.httpBaseUrl);
-            expect(remote1.requests.length).toBeGreaterThanOrEqual(3);
-            expect(remote1.requests.every((r) => r.tls)).toBe(true);
-            const storedAfterFirst = yield* store.getPin(envId);
-            assert(Option.isSome(storedAfterFirst));
-            expect(storedAfterFirst.value.pin.pin).toBe(remote1.pin.pin);
-            expect(storedAfterFirst.value.knownOrigins).toBeUndefined();
+            expect(firstPrepared.httpBaseUrl).not.toBe(remoteServer.httpBaseUrl);
+            const apiReqs1 = remoteServer.requests.filter((r) => r.url !== "/");
+            expect(apiReqs1.length).toBeGreaterThanOrEqual(3);
+            expect(apiReqs1.every((r) => r.tls)).toBe(true);
+            expect(launchExecCount).toBe(1);
+            expect(tlsPinsRefreshCount).toBe(0);
+            expect(Option.isNone(yield* store.getPin(envId))).toBe(true);
 
-            // 2. Reconnect with saved bearer token: descriptor, session-state, and authorizeBearer ALL traverse TLS.
-            const countBeforeReconnect = remote1.requests.length;
+            // 2. Healthy reuse: ZERO extra SSH execs, same listener URL, all credentialed calls over TLS.
+            const beforeReuseCount = remoteServer.requests.length;
             const secondPrepared = yield* resolver.prepare(entry);
+            expect(secondPrepared.httpBaseUrl).toBe(firstPrepared.httpBaseUrl);
             expect(secondPrepared.httpAuthorization).toEqual(firstPrepared.httpAuthorization);
-            const reconnectReqs = remote1.requests.slice(countBeforeReconnect);
-            expect(reconnectReqs.some((r) => r.url === "/api/auth/session" && r.tls)).toBe(true);
-            expect(reconnectReqs.every((r) => r.tls)).toBe(true);
+            expect(launchExecCount).toBe(1);
+            expect(tlsPinsRefreshCount).toBe(0);
+            const reuseApiReqs = remoteServer.requests
+              .slice(beforeReuseCount)
+              .filter((r) => r.url !== "/");
+            expect(reuseApiReqs.some((r) => r.url === "/api/auth/session" && r.tls)).toBe(true);
+            expect(reuseApiReqs.every((r) => r.tls)).toBe(true);
 
-            // 3. Plain-HTTP loopback squatter on first connect (no stored pin) fails closed,
-            //    releases tunnelClaim, and receives zero HTTP requests / credentials.
-            const freshEnvId = EnvironmentId.make("env-ssh-squatter-test");
+            // 3. Same-port cert rotation (`yhcode auth recover` while `ssh -N -L` stays alive):
+            //    verifies mismatch triggers exactly 1 SSH tls-pins refresh, swaps context in place
+            //    keeping the same listener URL, and heals reconnect over the new TLS cert.
+            validTokens.clear();
+            remoteServer.rotateCert();
+            const beforeRotateCount = remoteServer.requests.length;
+            const rotatedPrepared = yield* resolver.prepare(entry);
+            expect(rotatedPrepared.httpBaseUrl).toBe(firstPrepared.httpBaseUrl);
+            expect(rotatedPrepared.httpAuthorization).not.toEqual(firstPrepared.httpAuthorization);
+            expect(launchExecCount).toBe(1);
+            expect(tlsPinsRefreshCount).toBe(1);
+            const rotatedApiReqs = remoteServer.requests
+              .slice(beforeRotateCount)
+              .filter((r) => r.url !== "/");
+            expect(rotatedApiReqs.length).toBeGreaterThanOrEqual(4);
+            expect(rotatedApiReqs.every((r) => r.tls)).toBe(true);
+            expect(Option.isNone(yield* store.getPin(envId))).toBe(true);
+
+            // 4. R2-B1 regression: hostile SSH host claiming victimEnvId (both without expectedEnvironmentId
+            //    on Add SSH, and with expectedEnvironmentId on Add Route) NEVER modifies victim's pin or pinKey.
+            const hostileAddSsh = yield* ensureSshEnvironment
+              .handler({
+                target: hostileTarget,
+                options: { issuePairingToken: true },
+              })
+              .pipe(Effect.flatMap(decodeEnsureResult));
+            assert(!("type" in hostileAddSsh));
+            expect(hostileAddSsh.pinnedTls).toBe(true);
+            const victimAfterAddSsh = yield* store.getPin(victimEnvId);
+            assert(Option.isSome(victimAfterAddSsh));
+            expect(victimAfterAddSsh.value).toEqual(victimStoredEntry);
+
+            const hostileAddRoute = yield* ensureSshEnvironment
+              .handler({
+                target: hostileTarget,
+                options: { issuePairingToken: false, expectedEnvironmentId: victimEnvId },
+              })
+              .pipe(Effect.flatMap(decodeEnsureResult));
+            assert(!("type" in hostileAddRoute));
+            expect(hostileAddRoute.pinnedTls).toBe(true);
+            const victimAfterAddRoute = yield* store.getPin(victimEnvId);
+            assert(Option.isSome(victimAfterAddRoute));
+            expect(victimAfterAddRoute.value).toEqual(victimStoredEntry);
+
+            // 5. Disconnect closes the ephemeral forwarder listener cleanly.
+            expect(yield* Effect.promise(() => canConnectTcp(firstPrepared.httpBaseUrl))).toBe(
+              true,
+            );
+            yield* sshEnv.disconnectEnvironment(target);
+            expect(yield* Effect.promise(() => canConnectTcp(firstPrepared.httpBaseUrl))).toBe(
+              false,
+            );
+            yield* sshEnv.disconnectEnvironment(hostileTarget);
+          }).pipe(Effect.provide(fullLayer));
+        }),
+      ),
+  );
+
+  it.live(
+    "fails closed with blocked errors on squatter, stored-pin downgrade, mismatched ID, and unpinned 20-char codes while keeping legacy 12-char servers compatible",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const victimEnvId = EnvironmentId.make("env-victim-stored-pin");
+          const legacyEnvId = EnvironmentId.make("env-legacy-no-tls");
+          const pairingCode20 = "ABCDEFGHJKLMNPQRST23";
+          const legacyCode12 = "ABCDEFGHJKLM";
+          const target: DesktopSshEnvironmentTarget = {
+            alias: "devbox",
+            hostname: "devbox.example.com",
+            username: "dev",
+            port: 22,
+          };
+
+          const squatter = yield* startPlainHttpSquatter();
+          const victimIdentity = generateSelfSignedTlsIdentity("p256");
+          const victimPin: ServerTlsPinInfo = {
+            alg: "p256",
+            pin: computeCertPin(victimIdentity.certDer),
+          };
+
+          const fsLayer = NodeServices.layer;
+          const dir = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+            fs.makeTempDirectoryScoped({ prefix: "t3-desktop-ssh-guards-" }),
+          ).pipe(Effect.provide(fsLayer));
+
+          const desktopEnvLayer = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            stateDir: dir,
+            userDataPath: dir,
+            isPackaged: false,
+            appVersion: "0.0.0-test",
+            platform: "linux",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+          const storeLayer = DesktopPinnedTlsStore.layer.pipe(
+            Layer.provideMerge(desktopEnvLayer),
+            Layer.provideMerge(makeFakeSafeStorageLayer()),
+            Layer.provideMerge(fsLayer),
+          );
+          const forwardLayer = DesktopPinnedTlsForward.layer({
+            supportedAlgorithms: ["p256"],
+          }).pipe(
+            Layer.provideMerge(storeLayer),
+            Layer.provideMerge(NodeCrypto.layer),
+            Layer.provideMerge(FetchHttpClient.layer),
+          );
+
+          const tlsForwarder = yield* makeSshTlsForwardFactory({
+            supportedAlgorithms: ["p256"],
+          }).pipe(Effect.provide(fsLayer));
+
+          const releasedClaims: Array<string> = [];
+          let currentBootstrap = (
+            _options?: DesktopSshEnvironmentEnsureOptions,
+          ): DesktopSshEnvironmentBootstrap => ({
+            target,
+            httpBaseUrl: squatter.httpBaseUrl,
+            wsBaseUrl: squatter.wsBaseUrl,
+            pairingToken: null,
+            environmentId: victimEnvId,
+            tlsPins: [],
+          });
+
+          const sshEnvLayer = Layer.succeed(DesktopSshEnvironment.DesktopSshEnvironment, {
+            discoverHosts: () => Effect.succeed([]),
+            resolveHost: () => Effect.succeed(target),
+            ensureEnvironment: (_t, opts) => Effect.sync(() => currentBootstrap(opts)),
+            finishTunnelClaim: (claim, retain) =>
+              Effect.sync(() => {
+                if (!retain) releasedClaims.push(claim);
+              }),
+            disconnectEnvironment: () => Effect.void,
+            closeAllTunnels: Effect.void,
+          } satisfies DesktopSshEnvironment.DesktopSshEnvironment["Service"]);
+
+          const ipcLayer = Layer.mergeAll(forwardLayer, sshEnvLayer, FetchHttpClient.layer);
+
+          yield* Effect.gen(function* () {
+            const store = yield* DesktopPinnedTlsStore.DesktopPinnedTlsStore;
+            yield* store.savePin({
+              environmentId: victimEnvId,
+              entry: {
+                pin: {
+                  certDerBase64: Base64.encode(victimIdentity.certDer),
+                  alg: "p256",
+                  pin: victimPin.pin,
+                  pqKem: true,
+                },
+                pinKey: "victim-key",
+              },
+            });
+
+            // 1. Plain-HTTP squatter fails closed during ephemeral forwarder creation with zero requests.
+            const squatterForwardExit = yield* Effect.exit(
+              tlsForwarder.create({
+                rawHttpBaseUrl: squatter.httpBaseUrl,
+                environmentId: victimEnvId,
+                pins: [victimPin],
+              }),
+            );
+            assert(Exit.isFailure(squatterForwardExit));
+            expect(squatter.requests).toEqual([]);
+
+            const expectEnsureFailureReason = (
+              input: Parameters<typeof ensureSshEnvironment.handler>[0],
+              expectedReason: string,
+            ) =>
+              Effect.gen(function* () {
+                const exit = yield* Effect.exit(ensureSshEnvironment.handler(input));
+                assert(Exit.isFailure(exit));
+                const failure = Cause.findErrorOption(exit.cause);
+                assert(Option.isSome(failure));
+                expect(parseDesktopPinnedTlsIpcError(failure.value).reason).toBe(expectedReason);
+              });
+
+            // 2. Stored pin + SSH authentically reports pins: [] -> fails closed (blocked certificate_rejected).
             currentBootstrap = (opts) => ({
               target,
               httpBaseUrl: squatter.httpBaseUrl,
               wsBaseUrl: squatter.wsBaseUrl,
-              pairingToken: pairingCode20,
-              environmentId: freshEnvId,
-              tlsPins: [remote1.pin],
-              ...(opts?.claimTunnel ? { tunnelClaim: "claim-squatter" } : {}),
+              pairingToken: null,
+              environmentId: victimEnvId,
+              tlsPins: [],
+              ...(opts?.claimTunnel ? { tunnelClaim: "claim-downgrade" } : {}),
             });
-            const squatterExit = yield* Effect.exit(
-              ensureSshEnvironment.handler({
+            yield* expectEnsureFailureReason(
+              {
                 target,
-                options: { issuePairingToken: true, claimTunnel: true },
-              }),
+                options: {
+                  issuePairingToken: false,
+                  expectedEnvironmentId: victimEnvId,
+                  claimTunnel: true,
+                },
+              },
+              "certificate_rejected",
             );
-            assert(Exit.isFailure(squatterExit));
-            expect(releasedClaims).toContain("claim-squatter");
+            expect(releasedClaims).toContain("claim-downgrade");
             expect(squatter.requests).toEqual([]);
 
-            // 4. Server cert rotation (`yhcode auth recover`): new cert + revoked old bearer token
-            //    heals automatically via SSH-authenticated pin replacement + re-provision over new TLS.
-            validTokens.clear();
-            const remote2 = yield* startTlsSnifferRemoteServer({
-              environmentId: envId,
-              label: "Devbox 1",
-              validPairingToken: pairingCode20,
-              validBearerTokens: validTokens,
-              mintToken: () => `bearer-ssh-${++tokenSeq}`,
-            });
-            currentBootstrap = (opts) => ({
-              target,
-              httpBaseUrl: remote2.httpBaseUrl,
-              wsBaseUrl: remote2.wsBaseUrl,
-              pairingToken: opts?.issuePairingToken === false ? null : pairingCode20,
-              environmentId: envId,
-              tlsPins: [remote2.pin],
-            });
-            const recoveredPrepared = yield* resolver.prepare(entry);
-            expect(recoveredPrepared.httpAuthorization).not.toEqual(
-              firstPrepared.httpAuthorization,
-            );
-            expect(remote2.requests.length).toBeGreaterThanOrEqual(4);
-            expect(remote2.requests.every((r) => r.tls)).toBe(true);
-            const storedAfterRecover = yield* store.getPin(envId);
-            assert(Option.isSome(storedAfterRecover));
-            expect(storedAfterRecover.value.pin.pin).toBe(remote2.pin.pin);
-
-            // 5. Stored pin without tlsPins (squatter stripping tlsIdentity) STILL enforces stored pin
-            //    and sends zero credentials to the plain-HTTP squatter.
+            // 3. Unconditional expectedEnvironmentId mismatch even when pins: [] -> blocked environment_mismatch.
             currentBootstrap = () => ({
               target,
               httpBaseUrl: squatter.httpBaseUrl,
               wsBaseUrl: squatter.wsBaseUrl,
               pairingToken: null,
+              environmentId: legacyEnvId,
+              tlsPins: [],
             });
-            const strippedBootstrap = yield* ensureSshEnvironment
-              .handler({
+            yield* expectEnsureFailureReason(
+              {
                 target,
-                options: { issuePairingToken: false, expectedEnvironmentId: envId },
-              })
-              .pipe(Effect.flatMap(decodeEnsureResult));
-            assert(!("type" in strippedBootstrap));
-            expect(strippedBootstrap.pinnedTls).toBe(true);
-            const strippedDescriptorExit = yield* Effect.exit(
-              fetchSshEnvironmentDescriptor.handler({
-                httpBaseUrl: strippedBootstrap.httpBaseUrl,
-              }),
+                options: { issuePairingToken: false, expectedEnvironmentId: victimEnvId },
+              },
+              "environment_mismatch",
             );
-            assert(Exit.isFailure(strippedDescriptorExit));
-            expect(squatter.requests).toEqual([]);
 
-            // 6. 20-char pairing code without tlsPins fails closed before sending credentials.
+            // 4. 20-char pairing code with pins: [] -> blocked certificate_rejected (not transient bootstrap_failed).
             currentBootstrap = () => ({
               target,
               httpBaseUrl: squatter.httpBaseUrl,
               wsBaseUrl: squatter.wsBaseUrl,
               pairingToken: pairingCode20,
+              environmentId: legacyEnvId,
+              tlsPins: [],
             });
-            const missingPins20Exit = yield* Effect.exit(
-              ensureSshEnvironment.handler({
+            yield* expectEnsureFailureReason(
+              {
                 target,
                 options: { issuePairingToken: true },
-              }),
+              },
+              "certificate_rejected",
             );
-            assert(Exit.isFailure(missingPins20Exit));
             expect(squatter.requests).toEqual([]);
 
-            // 7. Legacy non-TLS server (no tlsPins, no stored pin, 12-char legacy code) stays compatible.
-            const legacyCode12 = "ABCDEFGHJKLM";
+            // 5. Legacy non-TLS server (pins: [], no stored pin, 12-char legacy code) stays compatible.
             currentBootstrap = () => ({
               target,
               httpBaseUrl: squatter.httpBaseUrl,
               wsBaseUrl: squatter.wsBaseUrl,
               pairingToken: legacyCode12,
+              environmentId: legacyEnvId,
+              tlsPins: [],
             });
             const legacyBootstrap = yield* ensureSshEnvironment
               .handler({

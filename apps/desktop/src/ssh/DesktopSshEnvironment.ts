@@ -36,6 +36,10 @@ import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
+import {
+  makeSshTlsForwardFactory,
+  type SshPinnedTlsForwarderOptions,
+} from "./SshPinnedTlsForwarder.ts";
 
 export type DesktopSshEnvironmentRuntimeServices =
   | ChildProcessSpawner.ChildProcessSpawner
@@ -81,6 +85,8 @@ export class DesktopSshEnvironment extends Context.Service<
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
   readonly resolveLauncherId?: Effect.Effect<string | null>;
+  readonly tlsForwarder?: SshTunnel.SshTlsForwardFactory;
+  readonly tlsForwarderOptions?: SshPinnedTlsForwarderOptions;
 }
 
 export const resolveDesktopSshCliRunner = (
@@ -219,15 +225,22 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
-  Layer.effect(DesktopSshEnvironment, make).pipe(
-    Layer.provide(
-      SshTunnel.SshEnvironmentManager.layer({
-        ...(options.resolveCliRunner === undefined
-          ? {}
-          : { resolveCliRunner: options.resolveCliRunner }),
-        ...(options.resolveLauncherId === undefined
-          ? {}
-          : { resolveLauncherId: options.resolveLauncherId }),
-      }),
-    ),
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const tlsForwarder =
+        options.tlsForwarder ?? (yield* makeSshTlsForwardFactory(options.tlsForwarderOptions));
+      return Layer.effect(DesktopSshEnvironment, make).pipe(
+        Layer.provide(
+          SshTunnel.SshEnvironmentManager.layer({
+            ...(options.resolveCliRunner === undefined
+              ? {}
+              : { resolveCliRunner: options.resolveCliRunner }),
+            ...(options.resolveLauncherId === undefined
+              ? {}
+              : { resolveLauncherId: options.resolveLauncherId }),
+            tlsForwarder,
+          }),
+        ),
+      );
+    }),
   );

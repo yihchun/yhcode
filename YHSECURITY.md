@@ -18,11 +18,12 @@ numbered docs (`00_`–`17_`+).
   self-signed server identity certificates (`ML-DSA-65` + `P-256` on OpenSSL
   3.5+, `P-256` on Electron/BoringSSL), and `POST /api/auth/key-pin` MAC
   authentication. Desktop SSH learns the server's TLS pins over the
-  host-key-authenticated SSH exec channel and binds the pinned TLS forward
-  before any HTTP request crosses the loopback tunnel. Local CLI pinning fails
-  closed whenever `server-runtime.json` advertises `tlsAlgorithms`. Desktop's
-  loopback forwarders enforce local OS-user socket ownership on Linux and macOS
-  (Windows fails open). See
+  host-key-authenticated SSH exec channel and owns an ephemeral, store-free
+  pinned TLS forwarder per SSH tunnel before any credentialed HTTP request
+  crosses the loopback tunnel (never writing into `DesktopPinnedTlsStore`).
+  Local CLI pinning fails closed whenever `server-runtime.json` advertises
+  `tlsAlgorithms`. Desktop's loopback forwarders enforce local OS-user socket
+  ownership on Linux and macOS (Windows fails open). See
   [Pinned TLS for direct connections](./docs/internals/_-01_pinned-tls.md) and
   its Tamarin proofs in
   [`docs/internals/_-01_pinned-tls/`](./docs/internals/_-01_pinned-tls/).
@@ -174,9 +175,11 @@ a real finding in YHcode crosses one of these:
 - Peer-link pinning and downgrade-safe storage:
   [`apps/server/src/peer/PeerLinks.ts`](./apps/server/src/peer/PeerLinks.ts),
   [`apps/server/src/persistence/ForkMigrations.ts`](./apps/server/src/persistence/ForkMigrations.ts)
-- Desktop pinned TLS forwarder, SSH exec-channel pinning, local socket-owner
-  check, and encrypted pin store:
+- Desktop pinned TLS forwarder, ephemeral SSH pinned TLS forwarder, local
+  socket-owner check, and encrypted pin store:
   [`apps/desktop/src/tls/DesktopPinnedTlsForward.ts`](./apps/desktop/src/tls/DesktopPinnedTlsForward.ts),
+  [`apps/desktop/src/tls/PinnedLoopbackForward.ts`](./apps/desktop/src/tls/PinnedLoopbackForward.ts),
+  [`apps/desktop/src/ssh/SshPinnedTlsForwarder.ts`](./apps/desktop/src/ssh/SshPinnedTlsForwarder.ts),
   [`apps/desktop/src/ipc/methods/sshEnvironment.ts`](./apps/desktop/src/ipc/methods/sshEnvironment.ts),
   [`packages/ssh/src/tunnel.ts`](./packages/ssh/src/tunnel.ts),
   [`apps/server/src/cli/sshHelper.ts`](./apps/server/src/cli/sshHelper.ts),

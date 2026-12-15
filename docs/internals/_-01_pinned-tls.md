@@ -90,22 +90,25 @@ environment.
   co-tenant OS user). Desktop SSH reads the remote server's `environmentId` and
   TLS pins over the host-key-authenticated SSH exec channel
   ([`sshHelper.ts`](../../apps/server/src/cli/sshHelper.ts),
-  [`tunnel.ts`](../../packages/ssh/src/tunnel.ts)) and binds
-  `DesktopPinnedTlsForward.ensureTrustedForward` inside
-  [`sshEnvironment.ts`](../../apps/desktop/src/ipc/methods/sshEnvironment.ts)
-  _before_ sending any HTTP request (descriptor, session-state, or bearer
-  bootstrap) over the loopback tunnel; it fails closed when SSH reports TLS
-  (never falling back on `old_server`) and automatically heals rotated certs on
-  reconnect. Local CLI clients
+  [`tunnel.ts`](../../packages/ssh/src/tunnel.ts)) and owns an ephemeral,
+  store-free per-tunnel pinned TLS forwarder
+  ([`SshPinnedTlsForwarder.ts`](../../apps/desktop/src/ssh/SshPinnedTlsForwarder.ts),
+  [`PinnedLoopbackForward.ts`](../../apps/desktop/src/tls/PinnedLoopbackForward.ts))
+  inside `SshTunnelEntry.scope` _before_ sending any credentialed HTTP request
+  (descriptor, session-state, or bearer bootstrap) over the loopback tunnel; it
+  never writes to `DesktopPinnedTlsStore`, fails closed when SSH reports TLS or
+  when a stored pin already exists for that environment, and heals same-port
+  certificate rotation on reuse via a single SSH `tls-pins` refresh on mismatch.
+  Local CLI clients
   ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts), including
   `yhcode thread`, `feedback`, and `workflow` MCP sessions via
   [`thread.ts`](../../apps/server/src/cli/thread.ts)) pin the running server's
   certificate directly from `ServerSecretStore` using `tlsAlgorithms` from
-  `server-runtime.json`, failing closed whenever `tlsAlgorithms` is present and
-  non-empty. Desktop's loopback forwarders
-  ([`DesktopPinnedTlsForward.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsForward.ts),
-  [`LoopbackTunnel.ts`](../../apps/desktop/src/ssh/LoopbackTunnel.ts)) enforce
-  local OS-user socket ownership on Linux and macOS
+  `server-runtime.json`, failing closed whenever `tlsAlgorithms` is present.
+  Desktop's loopback forwarders
+  ([`PinnedLoopbackForward.ts`](../../apps/desktop/src/tls/PinnedLoopbackForward.ts),
+  [`LoopbackTunnel.ts`](../../apps/desktop/src/preview/LoopbackTunnel.ts))
+  enforce local OS-user socket ownership on Linux and macOS
   ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts))
   before forwarding traffic. Out of scope on loopback today: Desktop's primary
   bundled local backend connection, local provider-CLI `/mcp` sessions spawned
@@ -192,8 +195,10 @@ and reconnections never add offline guessing surface.
   session tokens and derived `pinKey`s), and rotates both `ML-DSA-65` and
   `P-256` TLS identities while leaving unrelated secret-store entries intact.
   For a desktop-managed server, quit the desktop app too so its in-memory
-  bootstrap secret is discarded. Desktop SSH connections heal automatically on
-  reconnect via SSH-authenticated pin replacement; other clients pinned to a
+  bootstrap secret is discarded. Because Desktop SSH uses an ephemeral
+  per-tunnel pin (never modifying `DesktopPinnedTlsStore`), the SSH route heals
+  automatically on reconnect via SSH-authenticated refresh while any direct LAN
+  route on the same environment still needs re-pair; other clients pinned to a
   stolen key that the attacker isolates from trusted `https://` routes must be
   notified out of band to re-pair.
 

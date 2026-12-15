@@ -471,6 +471,17 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       ),
     });
   }
+  if (
+    bootstrap.environmentId !== undefined &&
+    descriptor.environmentId !== bootstrap.environmentId
+  ) {
+    return yield* new ConnectionBlockedError({
+      reason: "authentication",
+      detail: m(
+        msg`The SSH host reported a different environment identity than ${{ label: descriptor.label }}. Refusing connection.`,
+      ),
+    });
+  }
   const access = yield* Effect.tryPromise({
     try: () => bridge.bootstrapSshBearerSession(bootstrap.httpBaseUrl, pairingToken),
     catch: (cause) => {
@@ -654,8 +665,12 @@ const layerCapabilities = Layer.effectContext(
         if (bridge === undefined) {
           return;
         }
-        pendingSshSetups.delete(sshSetupKey(target, false));
-        pendingSshSetups.delete(sshSetupKey(target, true));
+        const targetSuffix = `:${sshTargetKey(target)}`;
+        for (const key of pendingSshSetups.keys()) {
+          if (key.endsWith(targetSuffix)) {
+            pendingSshSetups.delete(key);
+          }
+        }
         yield* Effect.tryPromise({
           try: () => bridge.disconnectSshEnvironment(target),
           catch: (cause) =>

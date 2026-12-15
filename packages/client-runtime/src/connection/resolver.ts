@@ -450,26 +450,23 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
     }
     yield* profiles.put(preparedProfile);
     yield* assertNotRemoving(target.environmentId);
-    let httpBaseUrl = prepared.bootstrap.httpBaseUrl;
-    let wsBaseUrl = prepared.bootstrap.wsBaseUrl;
-    // ensureSshEnvironment wraps TLS-capable SSH tunnels with an SSH-authenticated pinned TLS
-    // forward before any HTTP call. For legacy bootstraps without pinnedTls, still enforce any
-    // previously stored pin fail-closed so a saved environment can never downgrade to plaintext.
-    if (
-      prepared.bootstrap.pinnedTls !== true &&
-      pinnedTls.isAvailable &&
-      isDirectHttpUrl(httpBaseUrl)
-    ) {
+    const httpBaseUrl = prepared.bootstrap.httpBaseUrl;
+    const wsBaseUrl = prepared.bootstrap.wsBaseUrl;
+    // SSH tunnels own their own ephemeral pinned TLS forwarder (never writing to
+    // DesktopPinnedTlsStore). If an SSH bootstrap arrived without pinnedTls yet this
+    // environment already has a stored pin, fail closed rather than downgrading to plaintext.
+    if (prepared.bootstrap.pinnedTls !== true && pinnedTls.isAvailable) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       if (existingPosture !== null) {
-        const forward = yield* pinnedTls.ensureForward({
-          environmentId: target.environmentId,
-          remoteHttpBaseUrl: httpBaseUrl,
+        return yield* new ConnectionBlockedError({
+          reason: "authentication",
+          ...translatableDetail(
+            msg(
+              "This environment is pinned to TLS and cannot connect over an unencrypted SSH tunnel.",
+            ),
+          ),
         });
-        httpBaseUrl = forward.localHttpBaseUrl;
-        wsBaseUrl = forward.localWsBaseUrl;
-        yield* assertNotRemoving(target.environmentId);
       }
     }
     const authorized = yield* remote.authorizeBearer({

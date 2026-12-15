@@ -220,8 +220,8 @@ const isSupportedTlsAlg = (value: unknown): value is TlsIdentityAlgorithm =>
   value === "ml-dsa-65" || value === "p256";
 
 /**
- * Reads the remote server's environment ID and active TLS certificate pins directly from disk so
- * SSH launchers can pin TLS over the host-key-authenticated SSH exec channel before any HTTP call.
+ * Reads the remote server's environment ID and active TLS pins for SSH exec-channel pinning.
+ * Returns `{ environmentId, pins: [] }` for legitimate pre-TLS/no-TLS servers, or `null` on failure.
  */
 export const readRemoteTlsPins = (
   baseDir: string,
@@ -233,24 +233,24 @@ export const readRemoteTlsPins = (
     const environmentId = NodeFS.readFileSync(envIdPath, "utf8").trim();
     if (environmentId.length === 0) return null;
 
-    let activeAlgorithms: ReadonlyArray<TlsIdentityAlgorithm> | undefined;
+    let advertisedAlgorithms: ReadonlyArray<TlsIdentityAlgorithm> | undefined;
     const runtimePath = NodePath.join(stateDir, "server-runtime.json");
     if (NodeFS.existsSync(runtimePath)) {
-      try {
-        const runtime = JSON.parse(NodeFS.readFileSync(runtimePath, "utf8")) as {
-          readonly tlsAlgorithms?: unknown;
-        };
-        if (Array.isArray(runtime.tlsAlgorithms)) {
-          const valid = runtime.tlsAlgorithms.filter(isSupportedTlsAlg);
-          if (valid.length === 0) return null;
-          activeAlgorithms = TLS_IDENTITY_ALGORITHM_PRIORITY.filter((alg) => valid.includes(alg));
+      const runtime = JSON.parse(NodeFS.readFileSync(runtimePath, "utf8")) as {
+        readonly tlsAlgorithms?: unknown;
+      };
+      if (runtime.tlsAlgorithms !== undefined) {
+        if (!Array.isArray(runtime.tlsAlgorithms)) return null;
+        if (runtime.tlsAlgorithms.length === 0) {
+          return { environmentId, pins: [] };
         }
-      } catch {
-        // Ignore unreadable/partial runtime metadata and fall back to stored identities.
+        const valid = runtime.tlsAlgorithms.filter(isSupportedTlsAlg);
+        if (valid.length === 0) return null;
+        advertisedAlgorithms = TLS_IDENTITY_ALGORITHM_PRIORITY.filter((alg) => valid.includes(alg));
       }
     }
 
-    const candidates = activeAlgorithms ?? TLS_IDENTITY_ALGORITHM_PRIORITY;
+    const candidates = advertisedAlgorithms ?? TLS_IDENTITY_ALGORITHM_PRIORITY;
     const secretsDir = NodePath.join(stateDir, "secrets");
     const pins: ServerTlsPinInfo[] = [];
     for (const alg of candidates) {
@@ -273,7 +273,9 @@ export const readRemoteTlsPins = (
         continue;
       }
     }
-    if (pins.length === 0) return null;
+    if (advertisedAlgorithms !== undefined && pins.length === 0) {
+      return null;
+    }
     return { environmentId, pins };
   } catch {
     return null;

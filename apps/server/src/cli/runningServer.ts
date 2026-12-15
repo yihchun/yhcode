@@ -75,10 +75,7 @@ const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedCon
     return Option.none<PinnedTlsContext>();
   }
   const advertised = options?.tlsAlgorithms;
-  const requiresTls = advertised !== undefined && advertised.length > 0;
-  if (advertised !== undefined && advertised.length === 0) {
-    return Option.none<PinnedTlsContext>();
-  }
+  const requiresTls = advertised !== undefined;
   const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
   if (Option.isNone(secretStore)) {
     if (requiresTls) {
@@ -107,7 +104,10 @@ const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedCon
   if (preferred === undefined) {
     return yield* new RunningServerTlsPinError({
       origin,
-      detail: `Server advertises TLS algorithms [${advertised?.join(", ") ?? ""}], none of which are supported by this runtime.`,
+      detail:
+        advertised !== undefined && advertised.length > 0
+          ? `Server advertises TLS algorithms [${advertised.join(", ")}], none of which are supported by this runtime.`
+          : "Server advertises TLS algorithms that are not supported by this runtime.",
     });
   }
   const stored = yield* readIdentity(preferred);
