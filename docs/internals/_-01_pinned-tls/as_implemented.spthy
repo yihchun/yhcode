@@ -3,7 +3,7 @@ begin
 
 /*
  * As-implemented Tamarin extraction for YHcode (branch
- * fix/pinned-tls-loopback-and-resumption, verified against 0b5873bc87).
+ * fix/pinned-tls-loopback-and-resumption, verified against 13af18647e).
  *
  * Extracted bottom-up from the shipped code rather than the design doc:
  *
@@ -33,12 +33,22 @@ begin
  *    - Cert rotation heals via SSH `tls-pins` refresh without downgrading
  *      identity algorithm (`mldsa` -> `p256`) or tunnel-local PQ ratchet.
  *
- * 4. TLS-to-plaintext downgrade surfaces modeled explicitly:
+ * 4. Desktop-managed primary local & WSL2 backend ephemeral TLS forwarder
+ *    (apps/desktop/src/backend/DesktopLocalBackendTlsForwarder.ts,
+ *     DesktopBackendManager.ts, DesktopLocalEnvironmentAuth.ts,
+ *     packages/shared/src/desktopReadinessProof.ts, apps/server/src/http.ts):
+ *    - Native backends deliver `tlsPins` over private `fd5` control pipe.
+ *    - WSL2 backends deliver `tlsPins` authenticated by HMAC-SHA256 under
+ *      `desktopReadinessSecret` over `/.well-known/t3/desktop-readiness?tls=1`.
+ *    - Forwarder verifies pin credential-free before arming, disarms on exit,
+ *      routes both `desktopBootstrapSecret` and renderer bearer/WS traffic
+ *      through pinned TLS, and NEVER writes to `DesktopPinnedTlsStore`.
+ *
+ * 5. Explicit negative controls:
  *    - Pre-upgrade unpinned direct route (`resolver.ts:235-263`,
  *      `PeerLinks.ts:1471-1510`) falling back on `old_server`.
- *    - Desktop primary local backend (`DesktopLocalEnvironmentAuth.ts:111`,
- *      `http.ts` `layerDesktopReadinessProofRoute`): startup HMAC proof
- *      followed by plain HTTP/WS (check-then-send TOCTOU).
+ *    - Legacy v1 Desktop local readiness proof without TLS pinning (disjoint
+ *      unsafe alternative confirming why v1 check-then-send fails).
  */
 
 builtins: hashing, symmetric-encryption
@@ -232,11 +242,68 @@ rule Ssh_Tunnel_Hostile_Claims_Victim_Env:
   [ HostileSshTunnel(~tid, victimEnv, pkAtt) ]
 
 /* =========================================================================
- * 4. Explicit Plain-HTTP / Downgrade Surfaces Still Present in Code
- *    (modeled honestly so Tamarin verifies both what is safe and what fails)
+ * 4. Desktop-Managed Primary Local & WSL2 Backend Ephemeral TLS Forwarder
+ *    (DesktopLocalBackendTlsForwarder.ts, DesktopBackendManager.ts,
+ *     DesktopLocalEnvironmentAuth.ts, desktopReadinessProof.ts, http.ts)
+ *
+ *    - Native local backend: learns authentic tlsPins over private `fd5` pipe.
+ *    - WSL2 backend: learns tlsPins over HTTP authenticated by HMAC-SHA256
+ *      under `desktopReadinessSecret` (`t3-desktop-readiness-v2:challenge:pins`).
+ *    - Both arm a store-free ephemeral `PinnedLoopbackForward` (never writing
+ *      to `!DirectPinStore`), verify credential-free before arming, and disarm
+ *      on process exit/stop.
  * ========================================================================= */
 
-/* 4a. Pre-upgrade UNPINNED legacy direct route (`resolver.ts:235-263`,
+/* 4a. Native local backend: private fd5 serverReady delivers authentic pin. */
+rule Desktop_Local_Fd5_Arm:
+  [ !EnvKey(env, $alg, ltk), Fr(~lid) ]
+  --[ DesktopLocalArmed(~lid, env, $alg, pk(ltk), 'fd5') ]->
+  [ !DesktopLocalTls(~lid, env, $alg, pk(ltk), 'fd5') ]
+
+/* 4b. WSL2 backend: HMAC-v2 readiness proof authenticates pin over public net. */
+rule Desktop_Wsl_Launch:
+  [ !Env(env), Fr(~lid), Fr(~rsec), Fr(~chal) ]
+  --[ WslLaunched(~lid, env, ~rsec, ~chal) ]->
+  [ !WslReadinessSecret(env, ~rsec),
+    WslPending(~lid, env, ~rsec, ~chal),
+    Out(~chal) ]
+
+rule Leak_Wsl_Readiness_Secret:
+  [ !WslReadinessSecret(env, rsec) ]
+  --[ LeakReadiness(env, rsec) ]->
+  [ Out(rsec) ]
+
+rule Server_Wsl_Readiness_V2:
+  [ !WslReadinessSecret(env, rsec), !EnvKey(env, $alg, ltk), In(chal) ]
+  --[ WslEndorsePin(env, rsec, chal, $alg, pk(ltk)) ]->
+  [ Out(<$alg, pk(ltk), hmac(rsec, <'readiness_v2', chal, $alg, pk(ltk)>)>) ]
+
+rule Desktop_Wsl_Verify_And_Arm:
+  [ WslPending(lid, env, rsec, chal),
+    In(<$alg, pkS, hmac(rsec, <'readiness_v2', chal, $alg, pkS>)>) ]
+  --[ DesktopWslVerified(lid, env, rsec, chal, $alg, pkS),
+      DesktopLocalArmed(lid, env, $alg, pkS, 'wsl_v2') ]->
+  [ !DesktopLocalTls(lid, env, $alg, pkS, 'wsl_v2') ]
+
+/* Honest pinned send (desktopBootstrapSecret / bearerToken / WS ticket) through
+ * the armed DesktopLocalBackendTlsForwarder. */
+rule Desktop_Local_Send_PQ:
+  [ !DesktopLocalTls(lid, env, $alg, pkS, $chan), Fr(~eph), Fr(~cred) ]
+  --[ DesktopLocalPinnedSent(lid, env, $alg, pkS, $chan, ~cred) ]->
+  [ Out(senc(~cred, kdf('desktop_local_tls', ~eph))) ]
+
+/* Active MITM on DesktopLocalBackendTlsForwarder: requires knowing the private
+ * key `sk` corresponding to the armed pin `pk(sk)` BEFORE the send. */
+rule Desktop_Local_Send_MITM:
+  [ !DesktopLocalTls(lid, env, $alg, pk(sk), $chan), In(sk), Fr(~cred) ]
+  --[ DesktopLocalPinnedSent(lid, env, $alg, pk(sk), $chan, ~cred) ]->
+  [ Out(~cred) ]
+
+/* =========================================================================
+ * 5. Explicit Negative Controls (Expected to FAIL)
+ * ========================================================================= */
+
+/* 5a. Pre-upgrade UNPINNED legacy direct route (`resolver.ts:235-263`,
  *     `PeerLinks.ts:1471-1510`): falls back to plain HTTP on `old_server`.
  *     An active attacker on loopback/LAN can reply with `old_server` and capture ~tok. */
 rule Legacy_Unpinned_OldServer_Fallback:
@@ -244,19 +311,18 @@ rule Legacy_Unpinned_OldServer_Fallback:
   --[ LegacyUnpinnedSent(~cid, env, ~tok) ]->
   [ Out(~tok) ]
 
-/* 4b. Desktop primary local backend (`DesktopLocalEnvironmentAuth.ts:111`,
- *     `http.ts` `layerDesktopReadinessProofRoute`): startup HMAC proof succeeds
- *     against real server, then subsequent plain-HTTP request sends ~tok in clear
- *     (post-crash / TOCTOU port-squat window). */
-rule Desktop_Local_Readiness_Init:
+/* 5b. Disjoint legacy v1 Desktop local readiness proof WITHOUT TLS pinning:
+ *     startup HMAC proof succeeds against real server, then subsequent
+ *     plain-HTTP request sends ~tok in clear (post-crash / TOCTOU port-squat). */
+rule Desktop_Local_V1_Readiness_Init:
   [ !Env(env), Fr(~rsec), Fr(~chal) ]
-  --[ ReadinessProven(env, ~chal) ]->
-  [ DesktopLocalReady(env, ~rsec), Out(hmac(~rsec, ~chal)) ]
+  --[ ReadinessV1Proven(env, ~chal) ]->
+  [ DesktopLocalV1Ready(env, ~rsec), Out(hmac(~rsec, ~chal)) ]
 
-rule Desktop_Local_PlainHttp_Send:
-  [ DesktopLocalReady(env, rsec), Fr(~tok) ]
-  --[ DesktopLocalSent(env, ~tok) ]->
-  [ DesktopLocalReady(env, rsec), Out(~tok) ]
+rule Desktop_Local_V1_PlainHttp_Send:
+  [ DesktopLocalV1Ready(env, rsec), Fr(~tok) ]
+  --[ DesktopLocalV1Sent(env, ~tok) ]->
+  [ DesktopLocalV1Ready(env, rsec), Out(~tok) ]
 
 /* =========================================================================
  * Lemmas
@@ -335,7 +401,25 @@ lemma hostile_ssh_cannot_corrupt_direct_pin_store:
      DirectPinned(cid, env, alg, pkS) @i ==>
      Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i"
 
-/* Sanity: honest PQ full + resumed send, CLI send, and SSH send + refresh exist. */
+/* 7. Desktop WSL2 HMAC-v2 readiness pin authentication: Desktop only arms a pin
+ *    that the real WSL2 server endorsed for this launch's challenge, unless rsec leaked. */
+lemma desktop_wsl_pin_auth [reuse]:
+  "All lid env rsec chal alg pkS #i.
+     DesktopWslVerified(lid, env, rsec, chal, alg, pkS) @i ==>
+     (Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i)
+   | (Ex #l. LeakReadiness(env, rsec) @l & #l < #i)"
+
+/* 8. Desktop primary local & WSL2 backend credential secrecy: both fd5-armed and
+ *    WSL2 HMAC-v2-armed sends stay secret against DY / port-squatter unless the
+ *    server's TLS key leaked first (or rsec leaked first on WSL2). */
+lemma desktop_local_pinned_secrecy:
+  "All lid env alg pkS chan cred #i.
+     DesktopLocalPinnedSent(lid, env, alg, pkS, chan, cred) @i ==>
+     not (Ex #k. K(cred) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
+   | (Ex rsec #l. LeakReadiness(env, rsec) @l & #l < #i & chan = 'wsl_v2')"
+
+/* Sanity: honest PQ full + resumed, CLI, and SSH send + refresh execute cleanly. */
 lemma exec_all_honest_paths [heuristic={solve_secrecy}]: exists-trace
   "Ex cid1 cid2 tid env pk1 pk2 m1 tok cred #i #j #k #l.
      ClientSent(cid1, env, 'mldsa', pk1, 'pq', m1) @i
@@ -348,18 +432,26 @@ lemma exec_all_honest_paths [heuristic={solve_secrecy}]: exists-trace
    & not (Ex c e a k0 t #x. LeakTicket(c, e, a, k0, t) @x)
    & not (Ex eph #x. BreakClassical(eph) @x)"
 
-/* 7. Expected to FAIL: pre-upgrade unpinned legacy route can be downgraded to
+/* Sanity: honest Desktop local (fd5) and WSL2 (HMAC-v2) pinned sends execute cleanly. */
+lemma exec_desktop_local_and_wsl: exists-trace
+  "Ex lid1 lid2 env pk2 d1 d2 #d #w.
+     DesktopLocalPinnedSent(lid1, env, 'p256', pk2, 'fd5', d1) @d
+   & DesktopLocalPinnedSent(lid2, env, 'p256', pk2, 'wsl_v2', d2) @w
+   & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
+   & not (Ex e r #x. LeakReadiness(e, r) @x)"
+
+/* 9. Expected to FAIL: pre-upgrade unpinned legacy route can be downgraded to
  *    plain HTTP via `old_server`, leaking the token with zero key compromise. */
 lemma legacy_unpinned_secrecy_fails:
   "All cid env tok #i.
      LegacyUnpinnedSent(cid, env, tok) @i ==>
      not (Ex #k. K(tok) @k)"
 
-/* 8. Expected to FAIL: Desktop primary local backend's startup HMAC readiness
- *    proof does NOT protect subsequent plain-HTTP sends against a DY / port-squatter. */
-lemma desktop_local_plain_http_secrecy_fails:
+/* 10. Expected to FAIL: legacy v1 Desktop startup HMAC readiness proof without
+ *     TLS pinning does NOT protect subsequent plain-HTTP sends against a port-squatter. */
+lemma desktop_local_unpinned_v1_fails:
   "All env tok #i.
-     DesktopLocalSent(env, tok) @i ==>
+     DesktopLocalV1Sent(env, tok) @i ==>
      not (Ex #k. K(tok) @k)"
 
 end
