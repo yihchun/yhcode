@@ -1,0 +1,365 @@
+theory T3AsImplemented
+begin
+
+/*
+ * As-implemented Tamarin extraction for YHcode (branch
+ * fix/pinned-tls-loopback-and-resumption, verified against 0b5873bc87).
+ *
+ * Extracted bottom-up from the shipped code rather than the design doc:
+ *
+ * 1. Explicit client state machine for PinnedTlsClient
+ *    (packages/shared/src/pinnedTlsClient.ts:1296-1603):
+ *    - NO axiomatic `restriction KemRatchet`: the classical -> PQ ratchet is
+ *      derived directly from linear state `CanUseClassical(cid)` being
+ *      permanently consumed on the first PQ handshake (transitioning to
+ *      absorbing `!ClientPq(cid)`).
+ *    - Classical full handshakes do NOT cache session tickets (line 1428).
+ *    - Non-PQ session resumption into PQ is rejected (line 1504).
+ *    - Resumption requires psk_dhe_ke (fresh ephemeral ~eph2, line 1484).
+ *
+ * 2. Local CLI direct-pinning from 0700 ServerSecretStore
+ *    (apps/server/src/cli/runningServer.ts:68-180, thread.ts:269-315):
+ *    - Reads server's stored cert directly; fails closed whenever
+ *      `tlsAlgorithms` is present in server-runtime.json (including `[]`).
+ *
+ * 3. Desktop SSH ephemeral per-tunnel pinned TLS forwarder
+ *    (packages/ssh/src/tunnel.ts:2365-2379, SshPinnedTlsForwarder.ts,
+ *     sshEnvironment.ts:172-218, platform.ts:447-568, resolver.ts:453-478):
+ *    - Learns cert pin over host-key-authenticated SSH exec channel, verifies
+ *      credential-free before any HTTP request (bootstrapSshBearerSession /
+ *      fetchSshSessionState / authorizeBearer), and NEVER writes to the
+ *      persistent DesktopPinnedTlsStore (blocking hostile-SSH cross-env
+ *      pin overwrite even though `env` is public).
+ *    - Cert rotation heals via SSH `tls-pins` refresh without downgrading
+ *      identity algorithm (`mldsa` -> `p256`) or tunnel-local PQ ratchet.
+ *
+ * 4. TLS-to-plaintext downgrade surfaces modeled explicitly:
+ *    - Pre-upgrade unpinned direct route (`resolver.ts:235-263`,
+ *      `PeerLinks.ts:1471-1510`) falling back on `old_server`.
+ *    - Desktop primary local backend (`DesktopLocalEnvironmentAuth.ts:111`,
+ *      `http.ts` `layerDesktopReadinessProofRoute`): startup HMAC proof
+ *      followed by plain HTTP/WS (check-then-send TOCTOU).
+ */
+
+builtins: hashing, symmetric-encryption
+functions: pk/1, kdf/2, hmac/2
+
+/* =========================================================================
+ * Environments, Server TLS Identities, and Attacker Capabilities
+ * ========================================================================= */
+
+rule Env_Create:
+  [ Fr(~env) ]
+  --[ EnvCreated(~env) ]->
+  [ !Env(~env), Out(~env) ]   /* environmentId is public via /.well-known/t3/environment */
+
+rule Env_Key_MLDSA:
+  [ !Env(env), Fr(~ltk) ]
+  --[ KeyCreated(env, 'mldsa', pk(~ltk)) ]->
+  [ !EnvKey(env, 'mldsa', ~ltk), Out(pk(~ltk)) ]
+
+rule Env_Key_P256:
+  [ !Env(env), Fr(~ltk) ]
+  --[ KeyCreated(env, 'p256', pk(~ltk)) ]->
+  [ !EnvKey(env, 'p256', ~ltk), Out(pk(~ltk)) ]
+
+/* Host key compromise or CRQC breaking P-256 (while ML-DSA remains intact). */
+rule Leak_TLS_Key:
+  [ !EnvKey(env, $alg, ltk) ]
+  --[ LeakKey(env, $alg, pk(ltk)) ]->
+  [ Out(ltk) ]
+
+/* HNDL: quantum attacker recovers classical ECDHE ephemeral secret. */
+rule Break_Classical_KEX:
+  [ ClassicalKEX(eph) ]
+  --[ BreakClassical(eph) ]->
+  [ Out(eph) ]
+
+/* STEK compromise: exposes a PQ session ticket's PSK. */
+rule Leak_Ticket_Key:
+  [ !PqTicket(cid, env, alg, pkS, t) ]
+  --[ LeakTicket(cid, env, alg, pkS, t) ]->
+  [ Out(t) ]
+
+/* =========================================================================
+ * 1. PinnedTlsClient State Machine (pinnedTlsClient.ts:1296-1603)
+ *    Linear `CanUseClassical(cid)` is permanently consumed on the first PQ
+ *    handshake (ratcheting to absorbing `!ClientPq(cid)`). Zero axiomatic
+ *    `restriction KemRatchet` is needed.
+ * ========================================================================= */
+
+rule DirectPin_Install:
+  [ !EnvKey(env, $alg, ltk), Fr(~cid) ]
+  --[ DirectPinned(~cid, env, $alg, pk(ltk)) ]->
+  [ !DirectPinStore(~cid, env, $alg, ltk),
+    CanUseClassical(~cid) ]
+
+/* Full classical handshake: ONLY possible while linear `CanUseClassical(cid)` exists.
+ * Line 1428: does NOT cache any session ticket (`if (!socketNegotiatedPq) return`). */
+rule Client_Send_Full_Classical:
+  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'classical', ~m),
+      UsedClassical(cid, env) ]->
+  [ CanUseClassical(cid),
+    ClassicalKEX(~eph),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
+/* First full PQ handshake: consumes `CanUseClassical(cid)` (line 1518-1522),
+ * enters absorbing `!ClientPq(cid)`, and caches a PQ ticket (line 1428). */
+rule Client_Send_Full_PQ_Ratchet:
+  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      RatchetedPQ(cid, env),
+      UsedPQ(cid, env) ]->
+  [ !ClientPq(cid),
+    !PqTicket(cid, env, $alg, pk(ltk), kdf('ticket', ~eph)),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
+/* Active full-handshake MITM on first PQ handshake: requires ltk BEFORE handshake. */
+rule Client_Send_Full_MITM_Ratchet:
+  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), In(ltk), Fr(~t_att), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      RatchetedPQ(cid, env),
+      UsedPQ(cid, env),
+      ActiveFullMITM(cid, env, $alg, pk(ltk)) ]->
+  [ !ClientPq(cid),
+    !PqTicket(cid, env, $alg, pk(ltk), ~t_att),
+    Out(~t_att), Out(~m) ]
+
+/* Subsequent full PQ handshake in absorbing `!ClientPq(cid)` state. */
+rule Client_Send_Full_PQ:
+  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid), Fr(~eph), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      UsedPQ(cid, env) ]->
+  [ !PqTicket(cid, env, $alg, pk(ltk), kdf('ticket', ~eph)),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
+/* Active full-handshake MITM in `!ClientPq(cid)`: requires ltk BEFORE handshake. */
+rule Client_Send_Full_MITM:
+  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid), In(ltk), Fr(~t_att), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      UsedPQ(cid, env),
+      ActiveFullMITM(cid, env, $alg, pk(ltk)) ]->
+  [ !PqTicket(cid, env, $alg, pk(ltk), ~t_att),
+    Out(~t_att), Out(~m) ]
+
+/* Resumed PQ handshake (psk_dhe_ke): ONLY consumes `!PqTicket` (never classical),
+ * only in `!ClientPq(cid)` (line 1504 blocks non-PQ resumption into PQ), mixes fresh ~eph2. */
+rule Client_Send_Resumed_PQ:
+  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid),
+    !PqTicket(cid, env, $alg, pk(ltk), t),
+    Fr(~eph2), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      Resumed(cid, ~m),
+      UsedPQ(cid, env) ]->
+  [ Out(senc(~m, kdf('resume', <t, ~eph2>))) ]
+
+/* Active resumed-handshake MITM: requires ticket PSK t BEFORE resumption. */
+rule Client_Send_Resumed_MITM:
+  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid),
+    !PqTicket(cid, env, $alg, pk(ltk), t),
+    In(t), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+      Resumed(cid, ~m),
+      UsedPQ(cid, env),
+      ActiveResumedMITM(cid, env, $alg, pk(ltk)) ]->
+  [ Out(~m) ]
+
+/* =========================================================================
+ * 2. Local CLI Direct Pinning (runningServer.ts:68-180, thread.ts:269-315)
+ *    Reads server's cert directly from 0700 ServerSecretStore; fails closed
+ *    whenever `tlsAlgorithms` is present in server-runtime.json (incl. `[]`).
+ * ========================================================================= */
+
+rule Cli_Send_Pinned_PQ:
+  [ !EnvKey(env, $alg, ltk), Fr(~cid), Fr(~eph), Fr(~tok) ]
+  --[ CliSent(~cid, env, $alg, pk(ltk), 'pq', ~tok) ]->
+  [ Out(senc(~tok, kdf('cli', ~eph))) ]
+
+rule Cli_Send_Pinned_MITM:
+  [ !EnvKey(env, $alg, ltk), In(ltk), Fr(~cid), Fr(~tok) ]
+  --[ CliSent(~cid, env, $alg, pk(ltk), 'pq', ~tok) ]->
+  [ Out(~tok) ]
+
+/* =========================================================================
+ * 3. Desktop SSH Ephemeral Per-Tunnel Pinned TLS Forwarder
+ *    (tunnel.ts:2365-2379, SshPinnedTlsForwarder.ts, sshEnvironment.ts:172-218,
+ *     platform.ts:447-568, resolver.ts:453-478)
+ *
+ *    - Pin is learned from host-key-authenticated SSH exec channel (`!EnvKey`).
+ *    - Kept strictly in ephemeral tunnel state; NEVER touches `!DirectPinStore`.
+ *    - Linear `SshAlg` enforces monotonic algorithm ratchet across cert rotation.
+ *    - Hostile SSH server can claim ANY public `env` with its own key, NEVER
+ *      writing to `!DirectPinStore`.
+ * ========================================================================= */
+
+rule Ssh_Tunnel_Create_Honest:
+  [ !EnvKey(env, $alg, ltk), Fr(~tid) ]
+  --[ SshTunnelCreated(~tid, env, $alg, pk(ltk)) ]->
+  [ SshAlg(~tid, env, $alg),
+    !SshKey(~tid, env, $alg, ltk) ]
+
+/* Honest SSH sends pairingToken / bearerToken through ephemeral pinned TLS forwarder. */
+rule Ssh_Send_Credential_PQ:
+  [ !SshKey(tid, env, $alg, ltk), Fr(~eph), Fr(~cred) ]
+  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred) ]->
+  [ Out(senc(~cred, kdf('ssh_tls', ~eph))) ]
+
+rule Ssh_Send_Credential_MITM:
+  [ !SshKey(tid, env, $alg, ltk), In(ltk), Fr(~cred) ]
+  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred) ]->
+  [ Out(~cred) ]
+
+/* SSH cert rotation (auth recover): re-reads tls-pins over SSH exec channel;
+ * SshPinnedTlsForwarder.ts:244 forbids mldsa -> p256 downgrade. */
+rule Ssh_Tunnel_Refresh_From_P256:
+  [ SshAlg(tid, env, 'p256'), !EnvKey(env, $algNew, ltkNew) ]
+  --[ SshRefreshed(tid, env, 'p256', $algNew, pk(ltkNew)) ]->
+  [ SshAlg(tid, env, $algNew),
+    !SshKey(tid, env, $algNew, ltkNew) ]
+
+rule Ssh_Tunnel_Refresh_From_MLDSA:
+  [ SshAlg(tid, env, 'mldsa'), !EnvKey(env, 'mldsa', ltkNew) ]
+  --[ SshRefreshed(tid, env, 'mldsa', 'mldsa', pk(ltkNew)) ]->
+  [ SshAlg(tid, env, 'mldsa'),
+    !SshKey(tid, env, 'mldsa', ltkNew) ]
+
+/* Hostile SSH host claims victim's public env with attacker-chosen key.
+ * Because SSH is store-free, it NEVER creates or modifies !DirectPinStore. */
+rule Ssh_Tunnel_Hostile_Claims_Victim_Env:
+  [ !Env(victimEnv), In(pkAtt), Fr(~tid) ]
+  --[ HostileSshClaimed(~tid, victimEnv, pkAtt) ]->
+  [ HostileSshTunnel(~tid, victimEnv, pkAtt) ]
+
+/* =========================================================================
+ * 4. Explicit Plain-HTTP / Downgrade Surfaces Still Present in Code
+ *    (modeled honestly so Tamarin verifies both what is safe and what fails)
+ * ========================================================================= */
+
+/* 4a. Pre-upgrade UNPINNED legacy direct route (`resolver.ts:235-263`,
+ *     `PeerLinks.ts:1471-1510`): falls back to plain HTTP on `old_server`.
+ *     An active attacker on loopback/LAN can reply with `old_server` and capture ~tok. */
+rule Legacy_Unpinned_OldServer_Fallback:
+  [ !Env(env), In('old_server'), Fr(~cid), Fr(~tok) ]
+  --[ LegacyUnpinnedSent(~cid, env, ~tok) ]->
+  [ Out(~tok) ]
+
+/* 4b. Desktop primary local backend (`DesktopLocalEnvironmentAuth.ts:111`,
+ *     `http.ts` `layerDesktopReadinessProofRoute`): startup HMAC proof succeeds
+ *     against real server, then subsequent plain-HTTP request sends ~tok in clear
+ *     (post-crash / TOCTOU port-squat window). */
+rule Desktop_Local_Readiness_Init:
+  [ !Env(env), Fr(~rsec), Fr(~chal) ]
+  --[ ReadinessProven(env, ~chal) ]->
+  [ DesktopLocalReady(env, ~rsec), Out(hmac(~rsec, ~chal)) ]
+
+rule Desktop_Local_PlainHttp_Send:
+  [ DesktopLocalReady(env, rsec), Fr(~tok) ]
+  --[ DesktopLocalSent(env, ~tok) ]->
+  [ DesktopLocalReady(env, rsec), Out(~tok) ]
+
+/* =========================================================================
+ * Lemmas
+ * ========================================================================= */
+
+/* Tactic for secrecy lemmas: resolve intruder knowledge and persistent pin/ticket
+ * facts before unfolding the linear classical-state chain. Soundness-neutral. */
+tactic: solve_secrecy
+presort: s
+prio:
+  regex ".*ClientSent\(.*"
+  regex ".*!DirectPinStore\(.*"
+  regex ".*!PqTicket\(.*"
+  regex ".*!KU\(.*"
+deprio:
+  regex ".*!ClientPq\(.*"
+  regex ".*CanUseClassical\(.*"
+
+/* Helper: once RatchetedPQ consumes CanUseClassical(cid), no later classical send can fire. */
+lemma no_classical_after_ratchet [reuse, use_induction]:
+  "All cid env #r #c.
+     RatchetedPQ(cid, env) @r & UsedClassical(cid, env) @c ==> #c < #r"
+
+/* Helper: every UsedPQ implies RatchetedPQ happened at or before it. */
+lemma used_pq_implies_ratchet [reuse]:
+  "All cid env #p.
+     UsedPQ(cid, env) @p ==> Ex #r. RatchetedPQ(cid, env) @r & (#r < #p | #r = #p)"
+
+/* 1. DERIVED KEM ratchet (NO restriction needed!): once UsedPQ fires on a
+ *    PinnedTlsClient instance, no later classical send can occur on that client. */
+lemma derived_kem_ratchet [reuse]:
+  "All cid env #p #c.
+     UsedPQ(cid, env) @p & UsedClassical(cid, env) @c ==> #c < #p"
+
+/* 2. Direct PinnedTlsClient PQ forward secrecy + HNDL resistance (no classical
+ *    ticket resumption across PQ ratchet; later key or STEK leak doesn't break past sends). */
+lemma direct_pq_secrecy [reuse, heuristic={solve_secrecy}]:
+  "All cid env alg pkS m #i.
+     ClientSent(cid, env, alg, pkS, 'pq', m) @i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
+   | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
+
+/* 3. After UsedPQ on a direct client, EVERY later send (any kem) has PQ forward secrecy. */
+lemma direct_post_ratchet_secrecy [heuristic={solve_secrecy}]:
+  "All cid env alg pkS kem m #p #i.
+     UsedPQ(cid, env) @p & ClientSent(cid, env, alg, pkS, kem, m) @i & #p < #i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
+   | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
+
+/* 4. Local CLI (runningServer.ts + thread.ts) credential secrecy against DY / port-squatter. */
+lemma cli_pinned_secrecy:
+  "All cid env alg pkS tok #i.
+     CliSent(cid, env, alg, pkS, 'pq', tok) @i ==>
+     not (Ex #k. K(tok) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
+
+/* 5. Desktop SSH ephemeral forwarder credential secrecy (against loopback port-squatting
+ *    on either end) and algorithm non-downgrade across cert rotation. */
+lemma ssh_ephemeral_secrecy:
+  "All tid env alg pkS cred #i.
+     SshSent(tid, env, alg, pkS, 'pq', cred) @i ==>
+     not (Ex #k. K(cred) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
+
+lemma ssh_refresh_no_mldsa_downgrade:
+  "All tid env pkNew #i.
+     SshRefreshed(tid, env, 'mldsa', 'p256', pkNew) @i ==> F"
+
+/* 6. Cross-environment isolation (R2-B1): a hostile SSH server claiming victim's
+ *    public env NEVER installs or overwrites a pin in DesktopPinnedTlsStore;
+ *    every DirectPinned key genuinely belongs to env. */
+lemma hostile_ssh_cannot_corrupt_direct_pin_store:
+  "All cid env alg pkS #i.
+     DirectPinned(cid, env, alg, pkS) @i ==>
+     Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i"
+
+/* Sanity: honest PQ full + resumed send, CLI send, and SSH send + refresh exist. */
+lemma exec_all_honest_paths [heuristic={solve_secrecy}]: exists-trace
+  "Ex cid1 cid2 tid env pk1 pk2 m1 tok cred #i #j #k #l.
+     ClientSent(cid1, env, 'mldsa', pk1, 'pq', m1) @i
+   & Resumed(cid1, m1) @i
+   & CliSent(cid2, env, 'mldsa', pk1, 'pq', tok) @j
+   & SshSent(tid, env, 'p256', pk2, 'pq', cred) @k
+   & SshRefreshed(tid, env, 'p256', 'mldsa', pk1) @l
+   & not (Ex c e #u. UsedClassical(c, e) @u)
+   & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
+   & not (Ex c e a k0 t #x. LeakTicket(c, e, a, k0, t) @x)
+   & not (Ex eph #x. BreakClassical(eph) @x)"
+
+/* 7. Expected to FAIL: pre-upgrade unpinned legacy route can be downgraded to
+ *    plain HTTP via `old_server`, leaking the token with zero key compromise. */
+lemma legacy_unpinned_secrecy_fails:
+  "All cid env tok #i.
+     LegacyUnpinnedSent(cid, env, tok) @i ==>
+     not (Ex #k. K(tok) @k)"
+
+/* 8. Expected to FAIL: Desktop primary local backend's startup HMAC readiness
+ *    proof does NOT protect subsequent plain-HTTP sends against a DY / port-squatter. */
+lemma desktop_local_plain_http_secrecy_fails:
+  "All env tok #i.
+     DesktopLocalSent(env, tok) @i ==>
+     not (Ex #k. K(tok) @k)"
+
+end

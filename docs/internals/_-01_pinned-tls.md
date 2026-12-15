@@ -204,8 +204,8 @@ and reconnections never add offline guessing surface.
 
 ## Formal verification (Tamarin proofs)
 
-Three symbolic Tamarin theories verify the protocol and live in
-[`docs/internals/_-01_pinned-tls/`](./_-01_pinned-tls/):
+Four symbolic Tamarin theories verify the protocol and its shipped transport
+surfaces in [`docs/internals/_-01_pinned-tls/`](./_-01_pinned-tls/):
 
 - [`pairing.spthy`](./_-01_pinned-tls/pairing.spthy) (`T3PairingPQC`): dual-cert
   and P-256-only servers, ML-DSA-capable and P-256-only clients, `algorithms`
@@ -219,17 +219,25 @@ Three symbolic Tamarin theories verify the protocol and live in
   1.3 handshakes and `psk_dhe_ke` resumption across pin changes, per-pin and
   per-KEM ticket isolation, forward secrecy against later TLS key or STEK
   leaks, classical-KEX HNDL, and the per-environment KEM ratchet.
+- [`as_implemented.spthy`](./_-01_pinned-tls/as_implemented.spthy)
+  (`T3AsImplemented`): code-extracted model across credential-emitting call
+  sites—deriving the KEM ratchet from linear client state (no axiomatic
+  `KemRatchet` restriction), PQ-only ticket caching, local CLI pinning
+  (`runningServer.ts`, `thread.ts`), ephemeral per-tunnel Desktop SSH
+  forwarding and hostile-SSH pin-store isolation, and explicit negative
+  controls for remaining plain-HTTP paths.
 
 ### Running the proofs
 
 Each theory proved in full with Tamarin 1.12.0 and Maude 3.5.1 with zero
-well-formedness warnings (`+RTS -N2 -RTS`: pairing ~62 s, re-pinning ~134 s,
-tickets ~18 s):
+well-formedness warnings (`pairing` ~10 s, `repin` ~84 s, `tickets` ~10 s,
+`as_implemented` ~85 s):
 
 ```bash
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/pairing.spthy
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/repin.spthy
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/tickets.spthy
+tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/as_implemented.spthy
 ```
 
 If using Maude from a release zip rather than a system package, set `MAUDE_LIB`
@@ -237,7 +245,7 @@ to the directory containing `prelude.maude`.
 
 ### Verified properties & negative controls
 
-Ten lemmas are **intentionally falsified** to confirm the model catches attacks
+Twelve lemmas are **intentionally falsified** to confirm the model catches attacks
 the design blocks (or explicitly documents as a boundary):
 
 - `pairing.spthy`: `pair_pin_auth_ignoring_guesses`,
@@ -248,28 +256,32 @@ the design blocks (or explicitly documents as a boundary):
 - `tickets.spthy`: `requests_secret_with_stale_tickets`,
   `requests_secret_with_classical_fallback`,
   `requests_secret_with_psk_only_resume`
+- `as_implemented.spthy`: `legacy_unpinned_secrecy_fails`,
+  `desktop_local_plain_http_secrecy_fails`
 
-| Property                                                                                                                                                                                                  | Theory    | Result                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------- |
-| Client pins server’s own cert and active `algorithms` endorsed for its nonce, unless the code leaked first (guess, ML-DSA leak, classical-KEX HNDL, or broken P-256 redemption)                           | `pairing` | Verified                  |
-| Same without the code-leak condition (`pair_pin_auth_ignoring_guesses`)                                                                                                                                   | `pairing` | Falsified (expected)      |
-| ML-DSA-capable client on a dual-cert server never pins `p256`, even under CRQC breaking P-256, unless the code leaked first                                                                               | `pairing` | Verified                  |
-| Same omitting `algorithms` from the MAC (`no_pqc_downgrade_without_algs`)                                                                                                                                 | `pairing` | Falsified (expected)      |
-| Same when a second P-256-only device reuses the code under CRQC breaking P-256 (`no_pqc_downgrade_if_p256_device_reuses_code`)                                                                            | `pairing` | Falsified (expected)      |
-| `pinKey` received over `ML-DSA-65` + PQ-KEM pairing is the server’s and stays secret under CRQC breaking P-256 unless the code leaked first or the pinned ML-DSA key leaks                                | `pairing` | Verified                  |
-| Same over classical ECDHE under HNDL (`pin_key_secrecy_classical_hndl`), zero leaks/guesses                                                                                                               | `pairing` | Falsified (expected)      |
-| Every re-pin or `p256 → ml-dsa-65` upgrade installs a cert and `algorithms` endorsed for that session and nonce unless `pinKey` leaked first (stolen tokens, TLS keys, and CRQC-broken P-256 do not help) | `repin`   | Verified                  |
-| Same without the `pinKey`-leak condition (`repin_auth_ignoring_leaks`)                                                                                                                                    | `repin`   | Falsified (expected)      |
-| Once pinned to `ml-dsa-65`, client never silently re-pins to `p256` via `pinKey` (even if `pinKey` leaked or P-256 broke)                                                                                 | `repin`   | Verified                  |
-| On a dual-cert server (or after upgrade to dual-cert), client never re-pins to `p256` under CRQC breaking P-256 unless `pinKey` leaked first or server endorsed `p256` before upgrading                   | `repin`   | Verified                  |
-| Same without `algorithms` in the MAC and the `ml-dsa-65 → p256` ratchet (`no_downgrade_without_algs_and_ratchet`)                                                                                         | `repin`   | Falsified (expected)      |
-| After a pin learned over trusted `https://`, client never re-pins with its old `pinKey` (even mid-re-pin or mid-upgrade)                                                                                  | `repin`   | Verified                  |
-| Keeping `pinKey` after recovery (`kept_pin_key_after_recovery`): leaked `pinKey` moves client to attacker key                                                                                             | `repin`   | Falsified (expected)      |
-| Every PQ request (full or `psk_dhe_ke` resumed)—and every request after the KEM ratchet engages—keeps PQ forward secrecy against later TLS/STEK leaks, CRQC P-256 breaks, and HNDL                        | `tickets` | Verified                  |
-| Resuming under an `ml-dsa-65` pin with an earlier pin’s ticket (`requests_secret_with_stale_tickets`)                                                                                                     | `tickets` | Falsified (expected)      |
-| Falling back to classical ECDHE after the KEM ratchet engages under HNDL (`requests_secret_with_classical_fallback`)                                                                                      | `tickets` | Falsified (expected)      |
-| Resuming with PSK-only `psk_ke` against a later STEK leak (`requests_secret_with_psk_only_resume`)                                                                                                        | `tickets` | Falsified (expected)      |
-| Honest reachability: pairing across capability pairs, silent `p256 → ml-dsa-65` upgrade, two successive re-pins, and PQ full + `psk_dhe_ke` resumed sends                                                 | all       | Verified (`exists-trace`) |
+| Property                                                                                                                                                                                                  | Theory           | Result                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------- |
+| Client pins server’s own cert and active `algorithms` endorsed for its nonce, unless the code leaked first (guess, ML-DSA leak, classical-KEX HNDL, or broken P-256 redemption)                           | `pairing`        | Verified                  |
+| Same without the code-leak condition (`pair_pin_auth_ignoring_guesses`)                                                                                                                                   | `pairing`        | Falsified (expected)      |
+| ML-DSA-capable client on a dual-cert server never pins `p256`, even under CRQC breaking P-256, unless the code leaked first                                                                               | `pairing`        | Verified                  |
+| Same omitting `algorithms` from the MAC (`no_pqc_downgrade_without_algs`)                                                                                                                                 | `pairing`        | Falsified (expected)      |
+| Same when a second P-256-only device reuses the code under CRQC breaking P-256 (`no_pqc_downgrade_if_p256_device_reuses_code`)                                                                            | `pairing`        | Falsified (expected)      |
+| `pinKey` received over `ML-DSA-65` + PQ-KEM pairing is the server’s and stays secret under CRQC breaking P-256 unless the code leaked first or the pinned ML-DSA key leaks                                | `pairing`        | Verified                  |
+| Same over classical ECDHE under HNDL (`pin_key_secrecy_classical_hndl`), zero leaks/guesses                                                                                                               | `pairing`        | Falsified (expected)      |
+| Every re-pin or `p256 → ml-dsa-65` upgrade installs a cert and `algorithms` endorsed for that session and nonce unless `pinKey` leaked first (stolen tokens, TLS keys, and CRQC-broken P-256 do not help) | `repin`          | Verified                  |
+| Same without the `pinKey`-leak condition (`repin_auth_ignoring_leaks`)                                                                                                                                    | `repin`          | Falsified (expected)      |
+| Once pinned to `ml-dsa-65`, client never silently re-pins to `p256` via `pinKey` (even if `pinKey` leaked or P-256 broke)                                                                                 | `repin`          | Verified                  |
+| On a dual-cert server (or after upgrade to dual-cert), client never re-pins to `p256` under CRQC breaking P-256 unless `pinKey` leaked first or server endorsed `p256` before upgrading                   | `repin`          | Verified                  |
+| Same without `algorithms` in the MAC and the `ml-dsa-65 → p256` ratchet (`no_downgrade_without_algs_and_ratchet`)                                                                                         | `repin`          | Falsified (expected)      |
+| After a pin learned over trusted `https://`, client never re-pins with its old `pinKey` (even mid-re-pin or mid-upgrade)                                                                                  | `repin`          | Verified                  |
+| Keeping `pinKey` after recovery (`kept_pin_key_after_recovery`): leaked `pinKey` moves client to attacker key                                                                                             | `repin`          | Falsified (expected)      |
+| Every PQ request (full or `psk_dhe_ke` resumed)—and every request after the KEM ratchet engages—keeps PQ forward secrecy against later TLS/STEK leaks, CRQC P-256 breaks, and HNDL                        | `tickets`        | Verified                  |
+| Resuming under an `ml-dsa-65` pin with an earlier pin’s ticket (`requests_secret_with_stale_tickets`)                                                                                                     | `tickets`        | Falsified (expected)      |
+| Falling back to classical ECDHE after the KEM ratchet engages under HNDL (`requests_secret_with_classical_fallback`)                                                                                      | `tickets`        | Falsified (expected)      |
+| Resuming with PSK-only `psk_ke` against a later STEK leak (`requests_secret_with_psk_only_resume`)                                                                                                        | `tickets`        | Falsified (expected)      |
+| Code-derived KEM ratchet (no axiomatic restriction), PQ-only ticket caching, local CLI pinning, ephemeral Desktop SSH secrecy & cert-rotation non-downgrade, and hostile-SSH pin-store isolation          | `as_implemented` | Verified                  |
+| Pre-upgrade unpinned `old_server` fallback (`legacy_unpinned_secrecy_fails`) and Desktop primary local backend plain-HTTP sends (`desktop_local_plain_http_secrecy_fails`)                                | `as_implemented` | Falsified (expected)      |
+| Honest reachability: pairing across capability pairs, silent `p256 → ml-dsa-65` upgrade, two successive re-pins, PQ full + `psk_dhe_ke` resumed sends, CLI, and SSH refresh                               | all              | Verified (`exists-trace`) |
 
 ### Model abstractions & design consequences
 
