@@ -89,6 +89,7 @@
   "35325225704f953e": "Tente novamente ou remova o anexo com falha",
   "3b7e9f240a52a34f": "Este servidor não aceita envio de imagens.",
   "e2255e49d1938b75": "Este servidor não aceita anexos de arquivo.",
+  "f18e7c514079a1a3": "Toque para tirar uma foto ou mantenha pressionado para gravar um vídeo com som",
   "a8f24103897e078c": ["Você pode anexar até ", ["max"], " arquivos por mensagem."],
   "646d46d0975c2a7b": "Não foi possível colar as imagens",
   "988da29897defaed": "Tente novamente.",
@@ -192,6 +193,7 @@
   "f5d52ecc6e4e824d": ["Entre no ", ["product"], " para ver os agentes"],
   "48e19f09d546191b": ["Não foi possível acessar o ", ["product"]],
   "46031a631d8ffd36": "Carregando agentes…",
+  "36a546b8a6a11fd7": "Peça a um agente no YHcode para criar um widget",
   "715f10c75e69c6df": "Conta",
   "018f9e5edf0f7b0a": ["Abra o ", ["app"], " para atualizar"],
   "b41df0905d0e909e": "Nenhum limite de sessão informado",
@@ -769,6 +771,7 @@
   "a8fc51f0b2663813": "Thread adiada",
   "01d4c303ea0528cd": "Thread desafixada",
   "c9d86f68f5e2e61f": "Desfazer",
+  "116aaec563129dd4": "Demorou demais, então o YHcode não fez isso. Tente de novo.",
   "dd633616606eb095": "Pesquisar rótulos",
   "fc859072a76ba3d6": "Pesquisar pessoas",
   "07c70cd83e3aa30c": "Não foi possível carregar os rótulos",
@@ -2175,6 +2178,7 @@
   "3ec5fb24a1d31358": "Limpar",
   "2175b734b4bd7172": "Relatório",
   "8250168b4848d840": "É necessário acesso à câmera",
+  "48a6fa34da982072": "Permita o acesso ao microfone nos ajustes para gravar vídeos com som.",
   "9d66c6d090b00f0d": "O acesso à câmera foi negado para este app. Abra os Ajustes para permitir.",
   "82d9625338708d43": "Abrir Ajustes",
   "01b45ad6a6f25940": "QR code inválido",
@@ -2379,6 +2383,7 @@
   "8a8ff278f0e01f14": "Atualizar ambientes na nuvem",
   "27c4ea0622dd8d08": "Nenhum ambiente conectado ainda.",
   "20fb17df3ae85930": "Toque em + para adicionar um.",
+  "941bc957068732de": "Peça um widget a um agente, como “um widget com meus PRs abertos”. Depois, adicione o widget do YHcode à sua Tela de Início e selecione-o.",
   "30744965b7824336": "Desativado",
   "a0027242afc82925": "Os agentes não enviam feedback para a equipe do T3.",
   "67b629d0f2dcabdb": "Quando eu pedir",
@@ -2793,6 +2798,9 @@
   "330452831840724c": "Entre ambientes",
   "3a974b8cdd5bd597": "Os padrões de conclusão automática diferem",
   "5c596848e31e0797": "Aplicar padrões de conclusão automática",
+  "c3634a39f8c033a6": "Revogar",
+  "fffe0c4762768026": "Redefinir tudo",
+  "87fb3f6be3f8e816": ["Revogar a aprovação de ", ["tool"]],
   "e2c145d54ad3df58": "Remover créditos de agentes ao mesclar",
   "a3fb8ed4e97fd182": "Remove os créditos de agentes reconhecidos das mensagens de merge e squash nos hosts que oferecem suporte, mantendo os coautores humanos. Inclui o auto-merge. Exclui merge queues, merges de stack e commits existentes.",
   "35aeafc51ae40ad1": "Branch padrão",
@@ -3460,6 +3468,7 @@
   "9291d0f6e8eeb956": "Biblioteca de Fotos",
   "bff221736dc3a885": "Escolher arquivos",
   "cfa7bb72203c70a8": "Adicionar anexo",
+  "d6515e16e908a762": "Tirar foto ou gravar vídeo",
   "a1aa5adb2216d8b8": ["Aprovação de ", ["title"]],
   "fe3bfcfb45f5b2b3": "Escolha como enviar esta mensagem",
   "58340a699c9ec941": "Chat paralelo",
@@ -3470,7 +3479,6 @@
   "63fb55da2b0d1aa9": "Editando mensagem da fila",
   "13f7bdd4cffdd47c": "Modelo indisponível. Abra as configurações de modelo.",
   "d718fdf33b5ef28a": "Sua próxima mensagem inicia uma sessão nova. O agente não verá as mensagens anteriores desta thread.",
-  "4fd2650e76e97386": "Transcrevendo",
   "771962ef67527f6f": "Espaço para usar",
   "59d08d0655f9c685": "Esta conexão não pode controlar esta tarefa. Você ainda pode editar seu rascunho.",
   "0fd616f271df36e3": "aberto",
@@ -4475,13 +4483,6 @@
     "A política de ",
     ["organization"],
     " não permite comandos de layout de worktree de projetos."
-  ],
-  "d89aa9234436994f": [
-    "Prepara o contexto enquanto o agente trabalha com ",
-    ["providers"],
-    ". No ",
-    ["openCode"],
-    ", as alterações entram em vigor na próxima vez que o YHcode iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
   ],
   "5d32a2f2dc3fa825": "Usar padrão",
   "9166fb07e13f1ba7": "Quando você voltar",
@@ -5763,46 +5764,6 @@
       {
         "one": ["Tentou enviar ", ["count"], " mensagem"],
         "other": ["Tentou enviar ", ["count"], " mensagens"]
-      }
-    ]
-  ],
-  "59e2a3f2c4231b8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Escreveu ", ["count"], " relatório de feedback do T3"],
-        "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"]
-      }
-    ]
-  ],
-  "a18ab398508f7878": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"],
-        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"]
-      }
-    ]
-  ],
-  "c4f3a207a630c4be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"],
-        "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "b0f9fd33778ff8d2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"],
-        "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"]
       }
     ]
   ],
@@ -7285,7 +7246,6 @@
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
   "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
-  "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Link remoto",
   "8e52844c1ee827e5": ["A conexão com ", ["host"], " falhou inesperadamente."],
@@ -7854,6 +7814,8 @@
     "."
   ],
   "bea831d808c58a30": "Falha ao atualizar o servidor:",
+  "2899fb7cd3cf34f6": "Ferramentas do YHcode",
+  "4794fd5ae2302a97": ["Sempre permitidas: ", ["count"]],
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "1f18ce565b54190e": [
     [
@@ -8028,6 +7990,7 @@
     ]
   ],
   "a413c99814db28ad": "Aprovação de hooks de push",
+  "c28f422543af48ca": "Sempre permitir neste projeto",
   "a27e1df3756e7612": "Executar os hooks de push deste repositório?",
   "cd0fd292769f4198": "Arquivo de hook",
   "86fd5e56fce46f08": "Hook configurado",
@@ -9846,34 +9809,6 @@
         "inProgress": "Enviando uma mensagem",
         "other": "Enviando uma mensagem",
         "stopped": "Parou de enviar uma mensagem"
-      }
-    ]
-  ],
-  "7d26e66088cdc19c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Escreveu feedback do T3",
-        "declined": "Recusou-se a escrever feedback do T3",
-        "failed": "Falha ao escrever feedback do T3",
-        "inProgress": "Escrevendo feedback do T3",
-        "other": "Escrevendo feedback do T3",
-        "stopped": "Parou de escrever feedback do T3"
-      }
-    ]
-  ],
-  "fd84ed543560d802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Pesquisou ferramentas do T3",
-        "declined": "Recusou-se a pesquisar ferramentas do T3",
-        "failed": "Falha ao pesquisar ferramentas do T3",
-        "inProgress": "Pesquisando ferramentas do T3",
-        "other": "Pesquisando ferramentas do T3",
-        "stopped": "Parou de pesquisar ferramentas do T3"
       }
     ]
   ],
@@ -13778,6 +13713,9 @@
   "aee6ee218f9a6d73": "Desmarca esta thread.",
   "7e2ae05570ad9a39": "Seleciona esta thread.",
   "56ef974c72b05473": "Tirar foto",
+  "140118abcfb24271": "Gravando vídeo",
+  "551ac50634a4b00e": "Gravar vídeo",
+  "3191668c53a48a74": "Parar de gravar vídeo",
   "b3e9819921187846": "Não foi possível abrir a câmera.",
   "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
@@ -13973,6 +13911,224 @@
   "025dcc42eb22e58a": "Abrir conversas na sua última mensagem",
   "3b2d9ef9d4799c03": "Abrir conversas",
   "a4b4399b75cd2179": "Mostra sua última mensagem no topo com a resposta abaixo, em vez de pular para o fim.",
+  "16c8e9fab922a117": "Este widget foi excluído",
+  "78ec8705c8d14b46": "Atualizado {time}",
+  "90edb9eecfedfd91": "Widgets da Tela de Início",
+  "c543325e531ea56f": "A conexão caiu antes de os widgets carregarem.",
+  "4d7489f5c0d58939": "O servidor deste ambiente ainda não oferece suporte a widgets da Tela de Início.",
+  "1a6d5148c6afc7b2": "Carregando widgets…",
+  "ddec2a75ea2105f3": "Nenhum widget ainda.",
+  "872dfeaefa15511e": "Excluir widget?",
+  "d0851f9b44862d3e": "Não foi possível excluir o widget",
+  "e4d992a3791defa9": "widget",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Definiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Definiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou definir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou definir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listou os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Listou os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou listar os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou listar os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Excluiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou excluir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou excluir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "Escolha um widget",
+  "25bccb6a4e3571f5": "Essa conversa não carregou. Verifique se o ambiente dela está conectado.",
+  "159da61a487ae4d0": ["Enviado para ", ["title"], "."],
+  "200b4b8a0e780bff": "Esse projeto não carregou. Verifique se o ambiente dele está conectado.",
+  "8a2be1f0a7a5abdc": "O YHcode não conseguiu ler as branches do projeto. Tente de novo.",
+  "bde35a67a94a3e42": [
+    "Chat salvo em ",
+    ["project"],
+    ". Ele começa quando o ambiente se conectar."
+  ],
+  "6310de4b0aa9e385": ["Chat iniciado em ", ["project"], "."],
+  "af14d98ea14638ce": [["title"], " iniciado."],
+  "5c6e5eb47bc46e22": "O YHcode não conseguiu fazer isso.",
+  "f4b11cba3f95acdb": "Widget da Tela de Início",
+  "3de27c47288a73e8": "Carregando widget…",
+  "79660b93d914e497": "Este widget foi excluído.",
+  "c9dfe145a351c5d0": "Widget da Tela de Início",
+  "2c8c9a369371dbc7": "Widgets da Tela de Início não são compatíveis com este app.",
+  "6759f4c70136add9": "Adicionar à Tela de Início",
+  "fc794d1676e30127": [
+    "Toque e segure um espaço vazio da tela inicial, toque em Widgets e adicione o Custom Widget do YHcode. Depois, escolha “",
+    ["title"],
+    "”."
+  ],
+  "a0725183e4489468": [
+    "Toque e segure um espaço vazio da Tela de Início, toque em Editar e depois em Adicionar Widget. Busque YHcode e adicione Custom Widget. Depois, toque e segure o widget, toque em Editar Widget e escolha “",
+    ["title"],
+    "”."
+  ],
+  "4db0f99622091c2c": "Não foi possível carregar este widget. Verifique se o ambiente dele está conectado.",
+  "d89aa9234436994f": [
+    "Prepara o contexto enquanto o agente trabalha com ",
+    ["providers"],
+    ". No ",
+    ["openCode"],
+    ", as alterações entram em vigor na próxima vez que o YHcode iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
+  ],
+  "59e2a3f2c4231b8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Escreveu ", ["count"], " relatório de feedback do T3"],
+        "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "a18ab398508f7878": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"],
+        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "c4f3a207a630c4be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b0f9fd33778ff8d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
+  "7d26e66088cdc19c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Escreveu feedback do T3",
+        "declined": "Recusou-se a escrever feedback do T3",
+        "failed": "Falha ao escrever feedback do T3",
+        "inProgress": "Escrevendo feedback do T3",
+        "other": "Escrevendo feedback do T3",
+        "stopped": "Parou de escrever feedback do T3"
+      }
+    ]
+  ],
+  "fd84ed543560d802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do T3",
+        "declined": "Recusou-se a pesquisar ferramentas do T3",
+        "failed": "Falha ao pesquisar ferramentas do T3",
+        "inProgress": "Pesquisando ferramentas do T3",
+        "other": "Pesquisando ferramentas do T3",
+        "stopped": "Parou de pesquisar ferramentas do T3"
+      }
+    ]
+  ],
+  "34200d88f3904691": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Definiu um widget da Tela de Início",
+        "declined": "Recusou-se a definir um widget da Tela de Início",
+        "failed": "Falha ao definir um widget da Tela de Início",
+        "inProgress": "Definindo um widget da Tela de Início",
+        "other": "Definindo um widget da Tela de Início",
+        "stopped": "Parou de definir um widget da Tela de Início"
+      }
+    ]
+  ],
+  "d9942401035785f8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listou os widgets da Tela de Início",
+        "declined": "Recusou-se a listar os widgets da Tela de Início",
+        "failed": "Falha ao listar os widgets da Tela de Início",
+        "inProgress": "Listando os widgets da Tela de Início",
+        "other": "Listando os widgets da Tela de Início",
+        "stopped": "Parou de listar os widgets da Tela de Início"
+      }
+    ]
+  ],
+  "7d81e12c573ee3cc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Excluiu um widget da Tela de Início",
+        "declined": "Recusou-se a excluir um widget da Tela de Início",
+        "failed": "Falha ao excluir um widget da Tela de Início",
+        "inProgress": "Excluindo um widget da Tela de Início",
+        "other": "Excluindo um widget da Tela de Início",
+        "stopped": "Parou de excluir um widget da Tela de Início"
+      }
+    ]
+  ],
   "17827157faa8b47a": "Permita que o YHcode adicione fotos nos Ajustes.",
   "6b39774da643aa8b": ["Atualize o YHcode em ", ["environment"]],
   "6072be55c79f7c3e": [
@@ -14316,7 +14472,6 @@
   "54d0c099d80ac898": "Não foi possível criar um link de pareamento",
   "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
   "20250d0e7af62c46": "A pessoa é desconectada na hora, perde todas as threads que você compartilhou com ela e os links não usados deixam de funcionar.",
-  "c3634a39f8c033a6": "Revogar",
   "9f40e8d6fcc52617": "Não foi possível revogar o colaborador",
   "f0f7bb876bb9797b": "Seu nome em threads compartilhadas",
   "2f9e75f0dec313ef": "Os colaboradores o veem ao lado das suas mensagens. Em branco, usa o nome desta máquina.",

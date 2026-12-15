@@ -52,13 +52,6 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "d89aa9234436994f": [
-    "Förbered kontexten medan agenten arbetar med ",
-    ["providers"],
-    ". För ",
-    ["openCode"],
-    " börjar ändringarna gälla nästa gång YHcode startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
-  ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
   "6df173423afc9e8e": "Innan cachen går ut (beta)",
@@ -1348,46 +1341,6 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
-      }
-    ]
-  ],
-  "59e2a3f2c4231b8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Skrev ", ["count"], " YHcode-feedbackrapport"],
-        "other": ["Skrev ", ["count"], " YHcode-feedbackrapporter"]
-      }
-    ]
-  ],
-  "a18ab398508f7878": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte skriva ", ["count"], " YHcode-feedbackrapport"],
-        "other": ["Försökte skriva ", ["count"], " YHcode-feedbackrapporter"]
-      }
-    ]
-  ],
-  "c4f3a207a630c4be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sökte bland YHcode-verktyg ", ["count"], " gång"],
-        "other": ["Sökte bland YHcode-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "b0f9fd33778ff8d2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte söka bland YHcode-verktyg ", ["count"], " gång"],
-        "other": ["Försökte söka bland YHcode-verktyg ", ["count"], " gånger"]
       }
     ]
   ],
@@ -2894,7 +2847,6 @@
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
-  "a0ae05d0f6502fa6": "Den här miljön är fäst vid TLS och kan inte ansluta över en okrypterad SSH-tunnel.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",
   "8e52844c1ee827e5": ["Anslutningen till ", ["host"], " misslyckades oväntat."],
@@ -3425,6 +3377,8 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
+  "2899fb7cd3cf34f6": "YHcode-verktyg",
+  "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "1f18ce565b54190e": [
     [
@@ -3613,6 +3567,7 @@
     ]
   ],
   "a413c99814db28ad": "Godkännande av push-hooks",
+  "c28f422543af48ca": "Tillåt alltid i det här projektet",
   "a27e1df3756e7612": "Köra det här repositoryts push-hooks?",
   "cd0fd292769f4198": "Hook-fil",
   "86fd5e56fce46f08": "Konfigurerad hook",
@@ -5435,34 +5390,6 @@
         "inProgress": "Skickar ett meddelande",
         "other": "Skickar ett meddelande",
         "stopped": "Slutade skicka ett meddelande"
-      }
-    ]
-  ],
-  "7d26e66088cdc19c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skrev YHcode-feedback",
-        "declined": "Avböjde att skriva YHcode-feedback",
-        "failed": "Kunde inte skriva YHcode-feedback",
-        "inProgress": "Skriver YHcode-feedback",
-        "other": "Skriver YHcode-feedback",
-        "stopped": "Slutade skriva YHcode-feedback"
-      }
-    ]
-  ],
-  "fd84ed543560d802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Sökte bland YHcode-verktyg",
-        "declined": "Avböjde att söka bland YHcode-verktyg",
-        "failed": "Kunde inte söka bland YHcode-verktyg",
-        "inProgress": "Söker bland YHcode-verktyg",
-        "other": "Söker bland YHcode-verktyg",
-        "stopped": "Slutade söka bland YHcode-verktyg"
       }
     ]
   ],
@@ -8431,11 +8358,6 @@
     ["label"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
-  "0d33ebaa4a39609c": [
-    "SSH-värden rapporterade en annan miljöidentitet än ",
-    ["label"],
-    ". Anslutningen nekas."
-  ],
   "c491de1edb2de01a": "Logga in på T3 Connect för att ansluta den här miljön.",
   "1ffd2114f5398807": "T3 Connect-sessionen är inte tillgänglig.",
   "584160a2f4e6cbc8": [
@@ -9868,6 +9790,9 @@
     " token"
   ],
   "5e304d3afa0b58f1": "Avbröts av en omstyrning",
+  "4e3942af3dfcf2dc": "Synkronisera minikartan med systemljudet",
+  "73b77a70fe8f8de2": "När minikartan visas följer den automatiskt allt ljud på enheten, inklusive samtal och aviseringar. Skärmåtkomst krävs för att starta. Videon stoppas omedelbart. Ljudet stannar på enheten och sparas aldrig.",
+  "823d3d690f50920d": "Det gick inte att starta synkroniseringen med systemljudet. Kontrollera behörigheterna för skärmen och systemljudet.",
   "a060187e70ab99ff": "Ny modell",
   "9c02cb24883723b8": "Ny",
   "6be60e9733a1cef6": "Ta bort från favoriter",
@@ -15009,6 +14934,7 @@
   "7b11edc242a29002": "Granskar",
   "5fdab46eb9ca236f": "Skapade av mig",
   "bfe64d19a9ab2aa8": "Redo för merge",
+  "414c9ade40857df8": "Nummer",
   "b6edb2d330721604": "Väntar på mig",
   "331f9006b4859f9c": "Nyaste visas",
   "982b7558f3bba684": "Äldsta visas",
@@ -16953,6 +16879,7 @@
   "7e162f5e585f704e": "Tråd: stoppa",
   "fc6b079f314157b8": "Tråd: föregående",
   "1c49865d3474a6fc": "Tråd: nästa",
+  "30d79ff11cedf981": "Tråd: Växla mellan läst och oläst",
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
   "8298dd9ebe225f36": "Tråd: generera om titel",
@@ -20105,6 +20032,7 @@
   "4a1a459e284d0d3e": "Håll titlarna till några ord. Börja med huvudämnet.",
   "66029954dc3532cb": "MCP-servrar",
   "c5f83d20a9dc96d6": "MCP-servrar gäller hela miljön. Välj Alla projekt för att ändra dem.",
+  "87fb3f6be3f8e816": ["Återkalla godkännandet för ", ["tool"]],
   "f0636125267e255b": ["Kunde inte logga ut från ", ["server"]],
   "7f29049c25857579": ["Utloggad från ", ["server"]],
   "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
@@ -22824,6 +22752,210 @@
   "f98a3eced4876b0c": "Fritid och liv",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monogram",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ställde in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Ställde in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ställa in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ställa in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listade hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Listade hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte lista hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Försökte lista hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Tog bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ta bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ta bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Hemskärmswidget",
+  "d6e2f4ae85d26474": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av YHcode-appen för telefonen kan lägga till den här widgeten.",
+  "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
+  "6bfbb7478e35f0f6": "ordlistan",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "d89aa9234436994f": [
+    "Förbered kontexten medan agenten arbetar med ",
+    ["providers"],
+    ". För ",
+    ["openCode"],
+    " börjar ändringarna gälla nästa gång YHcode startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+  ],
+  "59e2a3f2c4231b8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " YHcode-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " YHcode-feedbackrapporter"]
+      }
+    ]
+  ],
+  "a18ab398508f7878": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " YHcode-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " YHcode-feedbackrapporter"]
+      }
+    ]
+  ],
+  "c4f3a207a630c4be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland YHcode-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland YHcode-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "b0f9fd33778ff8d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland YHcode-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland YHcode-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "a0ae05d0f6502fa6": "Den här miljön är fäst vid TLS och kan inte ansluta över en okrypterad SSH-tunnel.",
+  "7d26e66088cdc19c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev YHcode-feedback",
+        "declined": "Avböjde att skriva YHcode-feedback",
+        "failed": "Kunde inte skriva YHcode-feedback",
+        "inProgress": "Skriver YHcode-feedback",
+        "other": "Skriver YHcode-feedback",
+        "stopped": "Slutade skriva YHcode-feedback"
+      }
+    ]
+  ],
+  "fd84ed543560d802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland YHcode-verktyg",
+        "declined": "Avböjde att söka bland YHcode-verktyg",
+        "failed": "Kunde inte söka bland YHcode-verktyg",
+        "inProgress": "Söker bland YHcode-verktyg",
+        "other": "Söker bland YHcode-verktyg",
+        "stopped": "Slutade söka bland YHcode-verktyg"
+      }
+    ]
+  ],
+  "34200d88f3904691": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ställde in en hemskärmswidget",
+        "declined": "Avböjde att ställa in en hemskärmswidget",
+        "failed": "Kunde inte ställa in en hemskärmswidget",
+        "inProgress": "Ställer in en hemskärmswidget",
+        "other": "Ställer in en hemskärmswidget",
+        "stopped": "Slutade ställa in en hemskärmswidget"
+      }
+    ]
+  ],
+  "d9942401035785f8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listade hemskärmswidgetar",
+        "declined": "Avböjde att lista hemskärmswidgetar",
+        "failed": "Kunde inte lista hemskärmswidgetar",
+        "inProgress": "Listar hemskärmswidgetar",
+        "other": "Listar hemskärmswidgetar",
+        "stopped": "Slutade lista hemskärmswidgetar"
+      }
+    ]
+  ],
+  "7d81e12c573ee3cc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Tog bort en hemskärmswidget",
+        "declined": "Avböjde att ta bort en hemskärmswidget",
+        "failed": "Kunde inte ta bort en hemskärmswidget",
+        "inProgress": "Tar bort en hemskärmswidget",
+        "other": "Tar bort en hemskärmswidget",
+        "stopped": "Slutade ta bort en hemskärmswidget"
+      }
+    ]
+  ],
+  "0d33ebaa4a39609c": [
+    "SSH-värden rapporterade en annan miljöidentitet än ",
+    ["label"],
+    ". Anslutningen nekas."
+  ],
   "13fc2481fcd9fffb": "Endast läsa",
   "7807c8441559cd8f": "Läsa och forka",
   "c2d98528612be675": "Skicka meddelanden",

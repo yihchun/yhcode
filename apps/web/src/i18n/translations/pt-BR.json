@@ -53,13 +53,6 @@
     ["organization"],
     " não permite comandos de layout de worktree de projetos."
   ],
-  "d89aa9234436994f": [
-    "Prepara o contexto enquanto o agente trabalha com ",
-    ["providers"],
-    ". No ",
-    ["openCode"],
-    ", as alterações entram em vigor na próxima vez que o YHcode iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
-  ],
   "5d32a2f2dc3fa825": "Usar padrão",
   "9166fb07e13f1ba7": "Quando você voltar",
   "6df173423afc9e8e": "Antes de o cache expirar (beta)",
@@ -1353,46 +1346,6 @@
       {
         "one": ["Tentou enviar ", ["count"], " mensagem"],
         "other": ["Tentou enviar ", ["count"], " mensagens"]
-      }
-    ]
-  ],
-  "59e2a3f2c4231b8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Escreveu ", ["count"], " relatório de feedback do T3"],
-        "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"]
-      }
-    ]
-  ],
-  "a18ab398508f7878": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"],
-        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"]
-      }
-    ]
-  ],
-  "c4f3a207a630c4be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"],
-        "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "b0f9fd33778ff8d2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"],
-        "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"]
       }
     ]
   ],
@@ -2883,7 +2836,6 @@
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
   "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
-  "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Link remoto",
   "8e52844c1ee827e5": ["A conexão com ", ["host"], " falhou inesperadamente."],
@@ -3456,6 +3408,8 @@
     "."
   ],
   "bea831d808c58a30": "Falha ao atualizar o servidor:",
+  "2899fb7cd3cf34f6": "Ferramentas do YHcode",
+  "4794fd5ae2302a97": ["Sempre permitidas: ", ["count"]],
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "1f18ce565b54190e": [
     [
@@ -3644,6 +3598,7 @@
     ]
   ],
   "a413c99814db28ad": "Aprovação de hooks de push",
+  "c28f422543af48ca": "Sempre permitir neste projeto",
   "a27e1df3756e7612": "Executar os hooks de push deste repositório?",
   "cd0fd292769f4198": "Arquivo de hook",
   "86fd5e56fce46f08": "Hook configurado",
@@ -5470,34 +5425,6 @@
         "inProgress": "Enviando uma mensagem",
         "other": "Enviando uma mensagem",
         "stopped": "Parou de enviar uma mensagem"
-      }
-    ]
-  ],
-  "7d26e66088cdc19c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Escreveu feedback do T3",
-        "declined": "Recusou-se a escrever feedback do T3",
-        "failed": "Falha ao escrever feedback do T3",
-        "inProgress": "Escrevendo feedback do T3",
-        "other": "Escrevendo feedback do T3",
-        "stopped": "Parou de escrever feedback do T3"
-      }
-    ]
-  ],
-  "fd84ed543560d802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Pesquisou ferramentas do T3",
-        "declined": "Recusou-se a pesquisar ferramentas do T3",
-        "failed": "Falha ao pesquisar ferramentas do T3",
-        "inProgress": "Pesquisando ferramentas do T3",
-        "other": "Pesquisando ferramentas do T3",
-        "stopped": "Parou de pesquisar ferramentas do T3"
       }
     ]
   ],
@@ -8513,11 +8440,6 @@
     ["label"],
     ", outra máquina. Adicione-a como um ambiente próprio."
   ],
-  "0d33ebaa4a39609c": [
-    "O host SSH informou uma identidade de ambiente diferente de ",
-    ["label"],
-    ". Conexão recusada."
-  ],
   "c491de1edb2de01a": "Entre no T3 Connect para conectar este ambiente.",
   "1ffd2114f5398807": "A sessão do T3 Connect não está disponível.",
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
@@ -9948,6 +9870,9 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Interrompido por um redirecionamento",
+  "4e3942af3dfcf2dc": "Sincronizar o minimapa com o áudio do sistema",
+  "73b77a70fe8f8de2": "Quando visível, o minimapa acompanha automaticamente todo o áudio deste dispositivo, incluindo chamadas e alertas. É preciso acessar a tela para iniciar. O vídeo para imediatamente. O áudio fica neste dispositivo e nunca é salvo.",
+  "823d3d690f50920d": "Não foi possível iniciar a sincronização com o áudio do sistema. Verifique as permissões de acesso à tela e ao áudio do sistema.",
   "a060187e70ab99ff": "Novo modelo",
   "9c02cb24883723b8": "Novo",
   "6be60e9733a1cef6": "Remover dos favoritos",
@@ -15110,6 +15035,7 @@
   "7b11edc242a29002": "Revisando",
   "5fdab46eb9ca236f": "De sua autoria",
   "bfe64d19a9ab2aa8": "Pronto para merge",
+  "414c9ade40857df8": "Número",
   "b6edb2d330721604": "Aguardando você",
   "331f9006b4859f9c": "Mais recentes",
   "982b7558f3bba684": "Mais antigos",
@@ -17069,6 +16995,7 @@
   "7e162f5e585f704e": "Thread: parar",
   "fc6b079f314157b8": "Thread: anterior",
   "1c49865d3474a6fc": "Thread: próxima",
+  "30d79ff11cedf981": "Thread: alternar entre lida e não lida",
   "f3d8f81de0f3f663": "Thread: concluir",
   "81af34b9e2bb4ed7": "Thread: fixar",
   "8298dd9ebe225f36": "Thread: gerar título novamente",
@@ -20217,6 +20144,7 @@
   "4a1a459e284d0d3e": "Mantenha os títulos com poucas palavras. Comece pelo assunto principal.",
   "66029954dc3532cb": "Servidores MCP",
   "c5f83d20a9dc96d6": "Servidores MCP se aplicam a todo o ambiente. Selecione Todos os projetos para alterá-los.",
+  "87fb3f6be3f8e816": ["Revogar a aprovação de ", ["tool"]],
   "f0636125267e255b": ["Não foi possível sair de ", ["server"]],
   "7f29049c25857579": ["Você saiu de ", ["server"]],
   "50c4ca8304c74866": ["Não foi possível remover ", ["server"]],
@@ -22978,6 +22906,210 @@
   "f98a3eced4876b0c": "Lazer e vida",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monograma",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Definiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Definiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou definir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou definir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listou os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Listou os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou listar os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou listar os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Excluiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou excluir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou excluir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Widget da Tela de Início",
+  "d6e2f4ae85d26474": "Widgets da Tela de Início não são compatíveis com esta plataforma. A próxima versão do app YHcode para celular poderá adicionar este widget.",
+  "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
+  "6bfbb7478e35f0f6": "dicionário",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "d89aa9234436994f": [
+    "Prepara o contexto enquanto o agente trabalha com ",
+    ["providers"],
+    ". No ",
+    ["openCode"],
+    ", as alterações entram em vigor na próxima vez que o YHcode iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
+  ],
+  "59e2a3f2c4231b8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Escreveu ", ["count"], " relatório de feedback do T3"],
+        "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "a18ab398508f7878": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"],
+        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "c4f3a207a630c4be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b0f9fd33778ff8d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
+  "7d26e66088cdc19c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Escreveu feedback do T3",
+        "declined": "Recusou-se a escrever feedback do T3",
+        "failed": "Falha ao escrever feedback do T3",
+        "inProgress": "Escrevendo feedback do T3",
+        "other": "Escrevendo feedback do T3",
+        "stopped": "Parou de escrever feedback do T3"
+      }
+    ]
+  ],
+  "fd84ed543560d802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do T3",
+        "declined": "Recusou-se a pesquisar ferramentas do T3",
+        "failed": "Falha ao pesquisar ferramentas do T3",
+        "inProgress": "Pesquisando ferramentas do T3",
+        "other": "Pesquisando ferramentas do T3",
+        "stopped": "Parou de pesquisar ferramentas do T3"
+      }
+    ]
+  ],
+  "34200d88f3904691": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Definiu um widget da Tela de Início",
+        "declined": "Recusou-se a definir um widget da Tela de Início",
+        "failed": "Falha ao definir um widget da Tela de Início",
+        "inProgress": "Definindo um widget da Tela de Início",
+        "other": "Definindo um widget da Tela de Início",
+        "stopped": "Parou de definir um widget da Tela de Início"
+      }
+    ]
+  ],
+  "d9942401035785f8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listou os widgets da Tela de Início",
+        "declined": "Recusou-se a listar os widgets da Tela de Início",
+        "failed": "Falha ao listar os widgets da Tela de Início",
+        "inProgress": "Listando os widgets da Tela de Início",
+        "other": "Listando os widgets da Tela de Início",
+        "stopped": "Parou de listar os widgets da Tela de Início"
+      }
+    ]
+  ],
+  "7d81e12c573ee3cc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Excluiu um widget da Tela de Início",
+        "declined": "Recusou-se a excluir um widget da Tela de Início",
+        "failed": "Falha ao excluir um widget da Tela de Início",
+        "inProgress": "Excluindo um widget da Tela de Início",
+        "other": "Excluindo um widget da Tela de Início",
+        "stopped": "Parou de excluir um widget da Tela de Início"
+      }
+    ]
+  ],
+  "0d33ebaa4a39609c": [
+    "O host SSH informou uma identidade de ambiente diferente de ",
+    ["label"],
+    ". Conexão recusada."
+  ],
   "13fc2481fcd9fffb": "Somente leitura",
   "7807c8441559cd8f": "Ler e fazer fork",
   "c2d98528612be675": "Enviar mensagens",

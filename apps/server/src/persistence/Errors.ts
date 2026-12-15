@@ -119,5 +119,6 @@ export type IssueTrackerBindingsRepositoryError = PersistenceSqlError | Persiste
 export type PullRequestReviewGuideRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type CollaboratorRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type AttachmentUploadRepositoryError = PersistenceSqlError | PersistenceDecodeError;
+export type HomeWidgetRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 
 export type ProjectionRepositoryError = PersistenceSqlError | PersistenceDecodeError;

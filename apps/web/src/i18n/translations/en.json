@@ -43,13 +43,6 @@
     ["organization"],
     "'s policy does not allow project worktree layout commands."
   ],
-  "d89aa9234436994f": [
-    "Prepare context while the agent works with ",
-    ["providers"],
-    ". For ",
-    ["openCode"],
-    ", changes apply the next time YHcode starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
-  ],
   "5d32a2f2dc3fa825": "Use default",
   "9166fb07e13f1ba7": "When you return",
   "6df173423afc9e8e": "Before the cache expires (beta)",
@@ -1323,46 +1316,6 @@
       {
         "one": ["Tried to send ", ["count"], " message"],
         "other": ["Tried to send ", ["count"], " messages"]
-      }
-    ]
-  ],
-  "59e2a3f2c4231b8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Wrote ", ["count"], " YHcode feedback report"],
-        "other": ["Wrote ", ["count"], " YHcode feedback reports"]
-      }
-    ]
-  ],
-  "a18ab398508f7878": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to write ", ["count"], " YHcode feedback report"],
-        "other": ["Tried to write ", ["count"], " YHcode feedback reports"]
-      }
-    ]
-  ],
-  "c4f3a207a630c4be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Searched YHcode tools ", ["count"], " time"],
-        "other": ["Searched YHcode tools ", ["count"], " times"]
-      }
-    ]
-  ],
-  "b0f9fd33778ff8d2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to search YHcode tools ", ["count"], " time"],
-        "other": ["Tried to search YHcode tools ", ["count"], " times"]
       }
     ]
   ],
@@ -2853,7 +2806,6 @@
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
-  "a0ae05d0f6502fa6": "This environment is pinned to TLS and cannot connect over an unencrypted SSH tunnel.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote link",
   "8e52844c1ee827e5": [["host"], " connection failed unexpectedly."],
@@ -3379,6 +3331,8 @@
     "."
   ],
   "bea831d808c58a30": "Server update failed:",
+  "2899fb7cd3cf34f6": "YHcode tools",
+  "4794fd5ae2302a97": [["count"], " always allowed"],
   "7d58eea9b7b3617b": "Could not synchronize environment data.",
   "1f18ce565b54190e": [
     [
@@ -3567,6 +3521,7 @@
     ]
   ],
   "a413c99814db28ad": "Push hooks approval",
+  "c28f422543af48ca": "Always allow in this project",
   "a27e1df3756e7612": "Run this repository's push hooks?",
   "cd0fd292769f4198": "Hook file",
   "86fd5e56fce46f08": "Configured hook",
@@ -5375,34 +5330,6 @@
         "inProgress": "Sending a message",
         "other": "Sending a message",
         "stopped": "Stopped sending a message"
-      }
-    ]
-  ],
-  "7d26e66088cdc19c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Wrote YHcode feedback",
-        "declined": "Declined to write YHcode feedback",
-        "failed": "Failed to write YHcode feedback",
-        "inProgress": "Writing YHcode feedback",
-        "other": "Writing YHcode feedback",
-        "stopped": "Stopped writing YHcode feedback"
-      }
-    ]
-  ],
-  "fd84ed543560d802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Searched YHcode tools",
-        "declined": "Declined to search YHcode tools",
-        "failed": "Failed to search YHcode tools",
-        "inProgress": "Searching YHcode tools",
-        "other": "Searching YHcode tools",
-        "stopped": "Stopped searching YHcode tools"
       }
     ]
   ],
@@ -8345,11 +8272,6 @@
     ["label"],
     ", a different machine. Add it as its own environment instead."
   ],
-  "0d33ebaa4a39609c": [
-    "The SSH host reported a different environment identity than ",
-    ["label"],
-    ". Refusing connection."
-  ],
   "c491de1edb2de01a": "Sign in to T3 Connect to connect this environment.",
   "1ffd2114f5398807": "The T3 Connect session is unavailable.",
   "584160a2f4e6cbc8": ["Could not load the desktop primary credential: ", ["cause"]],
@@ -9764,6 +9686,9 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Cut off by a steer",
+  "4e3942af3dfcf2dc": "Sync minimap to system audio",
+  "73b77a70fe8f8de2": "When the minimap is in view, automatically follow all audio on this device, including calls and alerts. Screen access is required to start. Video stops immediately. Audio stays on this device and is never saved.",
+  "823d3d690f50920d": "Could not start system audio sync. Check screen and system audio permissions.",
   "a060187e70ab99ff": "New model",
   "9c02cb24883723b8": "New",
   "6be60e9733a1cef6": "Remove from favorites",
@@ -14890,6 +14815,7 @@
   "7b11edc242a29002": "Reviewing",
   "5fdab46eb9ca236f": "Authored",
   "bfe64d19a9ab2aa8": "Merge readiness",
+  "414c9ade40857df8": "Number",
   "b6edb2d330721604": "Blocked on me",
   "331f9006b4859f9c": "Newest shown",
   "982b7558f3bba684": "Oldest shown",
@@ -16843,6 +16769,7 @@
   "7e162f5e585f704e": "Thread: Stop",
   "fc6b079f314157b8": "Thread: Previous",
   "1c49865d3474a6fc": "Thread: Next",
+  "30d79ff11cedf981": "Thread: Toggle Read/Unread",
   "f3d8f81de0f3f663": "Thread: Settle",
   "81af34b9e2bb4ed7": "Thread: Pin",
   "8298dd9ebe225f36": "Thread: Regenerate Title",
@@ -19968,6 +19895,7 @@
   "4a1a459e284d0d3e": "Keep titles to a few words. Lead with the main subject.",
   "66029954dc3532cb": "MCP servers",
   "c5f83d20a9dc96d6": "MCP servers apply to the whole environment. Select All projects to change them.",
+  "87fb3f6be3f8e816": ["Revoke approval for ", ["tool"]],
   "f0636125267e255b": ["Couldn't sign out of ", ["server"]],
   "7f29049c25857579": ["Signed out of ", ["server"]],
   "50c4ca8304c74866": ["Couldn't remove ", ["server"]],
@@ -22683,6 +22611,212 @@
   "f98a3eced4876b0c": "Fun and life",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monogram",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set a Home Screen widget ", ["count"], " time"],
+        "other": ["Set Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set a Home Screen widget ", ["count"], " time"],
+        "other": ["Tried to set Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed Home Screen widgets ", ["count"], " time"],
+        "other": ["Listed Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list Home Screen widgets ", ["count"], " time"],
+        "other": ["Tried to list Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Deleted a Home Screen widget ", ["count"], " time"],
+        "other": ["Deleted Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to delete a Home Screen widget ", ["count"], " time"],
+        "other": ["Tried to delete Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Home Screen widget",
+  "d6e2f4ae85d26474": "Home Screen widgets aren't supported on this platform. The next version of the YHcode phone app can add this widget.",
+  "a0a40e4f3b7652dd": [["label"], " entries"],
+  "6bfbb7478e35f0f6": "dictionary",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "d89aa9234436994f": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". For ",
+    ["openCode"],
+    ", changes apply the next time YHcode starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
+  "59e2a3f2c4231b8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wrote ", ["count"], " YHcode feedback report"],
+        "other": ["Wrote ", ["count"], " YHcode feedback reports"]
+      }
+    ]
+  ],
+  "a18ab398508f7878": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to write ", ["count"], " YHcode feedback report"],
+        "other": ["Tried to write ", ["count"], " YHcode feedback reports"]
+      }
+    ]
+  ],
+  "c4f3a207a630c4be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Searched YHcode tools ", ["count"], " time"],
+        "other": ["Searched YHcode tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "b0f9fd33778ff8d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to search YHcode tools ", ["count"], " time"],
+        "other": ["Tried to search YHcode tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a0ae05d0f6502fa6": "This environment is pinned to TLS and cannot connect over an unencrypted SSH tunnel.",
+  "7d26e66088cdc19c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wrote YHcode feedback",
+        "declined": "Declined to write YHcode feedback",
+        "failed": "Failed to write YHcode feedback",
+        "inProgress": "Writing YHcode feedback",
+        "other": "Writing YHcode feedback",
+        "stopped": "Stopped writing YHcode feedback"
+      }
+    ]
+  ],
+  "fd84ed543560d802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Searched YHcode tools",
+        "declined": "Declined to search YHcode tools",
+        "failed": "Failed to search YHcode tools",
+        "inProgress": "Searching YHcode tools",
+        "other": "Searching YHcode tools",
+        "stopped": "Stopped searching YHcode tools"
+      }
+    ]
+  ],
+  "34200d88f3904691": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set a Home Screen widget",
+        "declined": "Declined to set a Home Screen widget",
+        "failed": "Failed to set a Home Screen widget",
+        "inProgress": "Setting a Home Screen widget",
+        "other": "Setting a Home Screen widget",
+        "stopped": "Stopped setting a Home Screen widget"
+      }
+    ]
+  ],
+  "d9942401035785f8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listed Home Screen widgets",
+        "declined": "Declined to list Home Screen widgets",
+        "failed": "Failed to list Home Screen widgets",
+        "inProgress": "Listing Home Screen widgets",
+        "other": "Listing Home Screen widgets",
+        "stopped": "Stopped listing Home Screen widgets"
+      }
+    ]
+  ],
+  "7d81e12c573ee3cc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Deleted a Home Screen widget",
+        "declined": "Declined to delete a Home Screen widget",
+        "failed": "Failed to delete a Home Screen widget",
+        "inProgress": "Deleting a Home Screen widget",
+        "other": "Deleting a Home Screen widget",
+        "stopped": "Stopped deleting a Home Screen widget"
+      }
+    ]
+  ],
+  "0d33ebaa4a39609c": [
+    "The SSH host reported a different environment identity than ",
+    ["label"],
+    ". Refusing connection."
+  ],
   "13fc2481fcd9fffb": "Read only",
   "7807c8441559cd8f": "Read and fork",
   "c2d98528612be675": "Send messages",

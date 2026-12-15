@@ -92,6 +92,7 @@
   "35325225704f953e": "Fehlgeschlagenen Anhang erneut versuchen oder entfernen",
   "3b7e9f240a52a34f": "Dieser Server unterstützt keine Bild-Uploads.",
   "e2255e49d1938b75": "Dieser Server unterstützt keine Dateianhänge.",
+  "f18e7c514079a1a3": "Für ein Foto tippen oder für ein Video mit Ton gedrückt halten",
   "a8f24103897e078c": ["Du kannst bis zu ", ["max"], " Anhänge pro Nachricht anhängen."],
   "646d46d0975c2a7b": "Bilder konnten nicht eingefügt werden",
   "988da29897defaed": "Versuche es erneut.",
@@ -199,6 +200,7 @@
   "f5d52ecc6e4e824d": ["Melde dich bei ", ["product"], " an, um Agenten zu sehen"],
   "48e19f09d546191b": [["product"], " nicht erreichbar"],
   "46031a631d8ffd36": "Agenten werden geladen…",
+  "36a546b8a6a11fd7": "Bitte einen Agenten in YHcode, ein Widget zu erstellen",
   "715f10c75e69c6df": "Konto",
   "018f9e5edf0f7b0a": ["Öffne ", ["app"], " zum Aktualisieren"],
   "b41df0905d0e909e": "Kein Sitzungslimit gemeldet",
@@ -783,6 +785,7 @@
   "a8fc51f0b2663813": "Zurückgestellter Thread",
   "01d4c303ea0528cd": "Losgelöster Thread",
   "c9d86f68f5e2e61f": "Rückgängig",
+  "116aaec563129dd4": "Das hat zu lange gedauert, daher hat YHcode es nicht ausgeführt. Versuch es noch einmal.",
   "dd633616606eb095": "Labels durchsuchen",
   "fc859072a76ba3d6": "Personen suchen",
   "07c70cd83e3aa30c": "Labels konnten nicht geladen werden",
@@ -2138,6 +2141,7 @@
   "3ec5fb24a1d31358": "Löschen",
   "2175b734b4bd7172": "Bericht",
   "8250168b4848d840": "Kamerazugriff erforderlich",
+  "48a6fa34da982072": "Erlaube in den Einstellungen den Mikrofonzugriff, um Videos mit Ton aufzunehmen.",
   "9d66c6d090b00f0d": "Der Kamerazugriff wurde für diese App verweigert. Öffne die Einstellungen, um ihn zu aktivieren.",
   "82d9625338708d43": "Einstellungen öffnen",
   "01b45ad6a6f25940": "Ungültiger QR-Code",
@@ -2340,6 +2344,7 @@
   "8a8ff278f0e01f14": "Cloud-Umgebungen aktualisieren",
   "27c4ea0622dd8d08": "Noch keine Umgebungen verbunden.",
   "20fb17df3ae85930": "Tippe auf +, um eine hinzuzufügen.",
+  "941bc957068732de": "Bitte einen Agenten um ein Widget, etwa „ein Widget mit meinen offenen PRs“. Füge dann das YHcode-Widget zu deinem Home-Bildschirm hinzu und wähle es aus.",
   "30744965b7824336": "Aus",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
@@ -2765,6 +2770,9 @@
   "330452831840724c": "Umgebungsübergreifend",
   "3a974b8cdd5bd597": "Standards für automatisches Erledigen unterscheiden sich",
   "5c596848e31e0797": "Standards für automatisches Erledigen anwenden",
+  "c3634a39f8c033a6": "Widerrufen",
+  "fffe0c4762768026": "Alle zurücksetzen",
+  "87fb3f6be3f8e816": ["Genehmigung für ", ["tool"], " widerrufen"],
   "e2c145d54ad3df58": "Agenten-Credits beim Mergen entfernen",
   "a3fb8ed4e97fd182": "Erkannte Agenten-Credits aus Merge- und Squash-Nachrichten entfernen, sofern der Host das unterstützt; menschliche Co-Autoren bleiben erhalten. Gilt auch für Auto-Merge. Ausgenommen sind Merge-Queues, Stack-Merges und bestehende Commits.",
   "35aeafc51ae40ad1": "Standard-Branch",
@@ -3436,6 +3444,7 @@
   "9291d0f6e8eeb956": "Fotomediathek",
   "bff221736dc3a885": "Dateien auswählen",
   "cfa7bb72203c70a8": "Anhang hinzufügen",
+  "d6515e16e908a762": "Foto oder Video aufnehmen",
   "a1aa5adb2216d8b8": ["Genehmigung von ", ["title"]],
   "fe3bfcfb45f5b2b3": "Wähle, wie diese Nachricht gesendet wird",
   "58340a699c9ec941": "Nebenchat",
@@ -3446,7 +3455,6 @@
   "63fb55da2b0d1aa9": "Eingereihte Nachricht wird bearbeitet",
   "13f7bdd4cffdd47c": "Modell nicht verfügbar. Modelleinstellungen öffnen.",
   "d718fdf33b5ef28a": "Deine nächste Nachricht startet eine neue Sitzung. Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
-  "4fd2650e76e97386": "Wird transkribiert",
   "771962ef67527f6f": "Leertaste zum Übernehmen",
   "59d08d0655f9c685": "Diese Verbindung kann diese Aufgabe nicht steuern. Du kannst deinen Entwurf weiterhin bearbeiten.",
   "0fd616f271df36e3": "offen",
@@ -4460,13 +4468,6 @@
     "Die Richtlinie von ",
     ["organization"],
     " erlaubt keine Worktree-Layout-Befehle von Projekten."
-  ],
-  "d89aa9234436994f": [
-    "Kontext vorbereiten, während der Agent mit ",
-    ["providers"],
-    " arbeitet. Für ",
-    ["openCode"],
-    " werden Änderungen beim nächsten Start des Servers durch YHcode wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
   ],
   "5d32a2f2dc3fa825": "Standard verwenden",
   "9166fb07e13f1ba7": "Wenn du zurückkommst",
@@ -5750,46 +5751,6 @@
       {
         "one": ["Versucht, ", ["count"], " Nachricht zu senden"],
         "other": ["Versucht, ", ["count"], " Nachrichten zu senden"]
-      }
-    ]
-  ],
-  "59e2a3f2c4231b8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " YHcode-Feedbackbericht verfasst"],
-        "other": [["count"], " YHcode-Feedbackberichte verfasst"]
-      }
-    ]
-  ],
-  "a18ab398508f7878": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " YHcode-Feedbackbericht zu verfassen"],
-        "other": ["Versucht, ", ["count"], " YHcode-Feedbackberichte zu verfassen"]
-      }
-    ]
-  ],
-  "c4f3a207a630c4be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["YHcode-Tools ", ["count"], "-mal durchsucht"],
-        "other": ["YHcode-Tools ", ["count"], "-mal durchsucht"]
-      }
-    ]
-  ],
-  "b0f9fd33778ff8d2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, YHcode-Tools ", ["count"], "-mal zu durchsuchen"],
-        "other": ["Versucht, YHcode-Tools ", ["count"], "-mal zu durchsuchen"]
       }
     ]
   ],
@@ -7288,7 +7249,6 @@
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
   "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
-  "a0ae05d0f6502fa6": "Diese Umgebung ist an TLS gepinnt und kann keine Verbindung über einen unverschlüsselten SSH-Tunnel herstellen.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
   "8e52844c1ee827e5": ["Die Verbindung zu ", ["host"], " ist unerwartet fehlgeschlagen."],
@@ -7864,6 +7824,8 @@
     " erneut zu versuchen."
   ],
   "bea831d808c58a30": "Server-Update fehlgeschlagen:",
+  "2899fb7cd3cf34f6": "YHcode-Tools",
+  "4794fd5ae2302a97": [["count"], " immer erlaubt"],
   "7d58eea9b7b3617b": "Die Umgebungsdaten konnten nicht synchronisiert werden.",
   "1f18ce565b54190e": [
     [
@@ -8038,6 +8000,7 @@
     ]
   ],
   "a413c99814db28ad": "Genehmigung für Push-Hooks",
+  "c28f422543af48ca": "In diesem Projekt immer erlauben",
   "a27e1df3756e7612": "Push-Hooks dieses Repositorys ausführen?",
   "cd0fd292769f4198": "Hook-Datei",
   "86fd5e56fce46f08": "Konfigurierter Hook",
@@ -9876,34 +9839,6 @@
         "inProgress": "Nachricht wird gesendet",
         "other": "Nachricht wird gesendet",
         "stopped": "Senden einer Nachricht abgebrochen"
-      }
-    ]
-  ],
-  "7d26e66088cdc19c": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "YHcode-Feedback verfasst",
-        "declined": "Verfassen von YHcode-Feedback abgelehnt",
-        "failed": "YHcode-Feedback konnte nicht verfasst werden",
-        "inProgress": "YHcode-Feedback wird verfasst",
-        "other": "YHcode-Feedback wird verfasst",
-        "stopped": "Verfassen von YHcode-Feedback abgebrochen"
-      }
-    ]
-  ],
-  "fd84ed543560d802": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "YHcode-Tools durchsucht",
-        "declined": "Durchsuchen von YHcode-Tools abgelehnt",
-        "failed": "YHcode-Tools konnten nicht durchsucht werden",
-        "inProgress": "YHcode-Tools werden durchsucht",
-        "other": "YHcode-Tools werden durchsucht",
-        "stopped": "Durchsuchen von YHcode-Tools abgebrochen"
       }
     ]
   ],
@@ -13819,6 +13754,9 @@
   "aee6ee218f9a6d73": "Hebt die Auswahl dieses Threads auf.",
   "7e2ae05570ad9a39": "Wählt diesen Thread aus.",
   "56ef974c72b05473": "Foto aufnehmen",
+  "140118abcfb24271": "Videoaufnahme läuft",
+  "551ac50634a4b00e": "Video aufnehmen",
+  "3191668c53a48a74": "Videoaufnahme beenden",
   "b3e9819921187846": "Die Kamera konnte nicht geöffnet werden.",
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
@@ -14014,6 +13952,224 @@
   "025dcc42eb22e58a": "Threads bei deiner letzten Nachricht öffnen",
   "3b2d9ef9d4799c03": "Threads öffnen",
   "a4b4399b75cd2179": "Zeigt deine letzte Nachricht oben und die Antwort darunter, statt ans Ende zu springen.",
+  "16c8e9fab922a117": "Dieses Widget wurde gelöscht",
+  "78ec8705c8d14b46": "Aktualisiert {time}",
+  "90edb9eecfedfd91": "Home-Bildschirm-Widgets",
+  "c543325e531ea56f": "Die Verbindung wurde getrennt, bevor die Widgets geladen wurden.",
+  "4d7489f5c0d58939": "Der Server dieser Umgebung unterstützt noch keine Home-Bildschirm-Widgets.",
+  "1a6d5148c6afc7b2": "Widgets werden geladen…",
+  "ddec2a75ea2105f3": "Noch keine Widgets.",
+  "872dfeaefa15511e": "Widget löschen?",
+  "d0851f9b44862d3e": "Widget konnte nicht gelöscht werden",
+  "e4d992a3791defa9": "widget",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal festgelegt"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal festgelegt"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal festzulegen"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal festzulegen"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal gelöscht"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal gelöscht"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal zu löschen"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal zu löschen"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "Widget auswählen",
+  "25bccb6a4e3571f5": "Dieser Thread wurde nicht geladen. Prüfe, ob seine Umgebung verbunden ist.",
+  "159da61a487ae4d0": ["An ", ["title"], " gesendet."],
+  "200b4b8a0e780bff": "Dieses Projekt wurde nicht geladen. Prüfe, ob seine Umgebung verbunden ist.",
+  "8a2be1f0a7a5abdc": "YHcode konnte die Branches des Projekts nicht lesen. Versuch es noch einmal.",
+  "bde35a67a94a3e42": [
+    "Chat in ",
+    ["project"],
+    " gespeichert. Er startet, sobald die Umgebung verbunden ist."
+  ],
+  "6310de4b0aa9e385": ["Chat in ", ["project"], " gestartet."],
+  "af14d98ea14638ce": [["title"], " gestartet."],
+  "5c6e5eb47bc46e22": "YHcode konnte das nicht ausführen.",
+  "f4b11cba3f95acdb": "Home-Bildschirm-Widget",
+  "3de27c47288a73e8": "Widget wird geladen…",
+  "79660b93d914e497": "Dieses Widget wurde gelöscht.",
+  "c9dfe145a351c5d0": "Home-Bildschirm-Widget",
+  "2c8c9a369371dbc7": "Home-Bildschirm-Widgets werden in dieser App nicht unterstützt.",
+  "6759f4c70136add9": "Zum Home-Bildschirm",
+  "fc794d1676e30127": [
+    "Halte eine freie Stelle auf deinem Startbildschirm gedrückt, tippe auf „Widgets“ und füge „Custom Widget“ von YHcode hinzu. Wähle dann „",
+    ["title"],
+    "“."
+  ],
+  "a0725183e4489468": [
+    "Halte eine freie Stelle auf deinem Home-Bildschirm gedrückt, tippe auf „Bearbeiten“ und dann auf „Widget hinzufügen“. Suche nach YHcode und füge „Custom Widget“ hinzu. Halte es dann gedrückt, tippe auf „Widget bearbeiten“ und wähle „",
+    ["title"],
+    "“."
+  ],
+  "4db0f99622091c2c": "Dieses Widget konnte nicht geladen werden. Prüfe, ob seine Umgebung verbunden ist.",
+  "d89aa9234436994f": [
+    "Kontext vorbereiten, während der Agent mit ",
+    ["providers"],
+    " arbeitet. Für ",
+    ["openCode"],
+    " werden Änderungen beim nächsten Start des Servers durch YHcode wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
+  ],
+  "59e2a3f2c4231b8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " YHcode-Feedbackbericht verfasst"],
+        "other": [["count"], " YHcode-Feedbackberichte verfasst"]
+      }
+    ]
+  ],
+  "a18ab398508f7878": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " YHcode-Feedbackbericht zu verfassen"],
+        "other": ["Versucht, ", ["count"], " YHcode-Feedbackberichte zu verfassen"]
+      }
+    ]
+  ],
+  "c4f3a207a630c4be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["YHcode-Tools ", ["count"], "-mal durchsucht"],
+        "other": ["YHcode-Tools ", ["count"], "-mal durchsucht"]
+      }
+    ]
+  ],
+  "b0f9fd33778ff8d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, YHcode-Tools ", ["count"], "-mal zu durchsuchen"],
+        "other": ["Versucht, YHcode-Tools ", ["count"], "-mal zu durchsuchen"]
+      }
+    ]
+  ],
+  "a0ae05d0f6502fa6": "Diese Umgebung ist an TLS gepinnt und kann keine Verbindung über einen unverschlüsselten SSH-Tunnel herstellen.",
+  "7d26e66088cdc19c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "YHcode-Feedback verfasst",
+        "declined": "Verfassen von YHcode-Feedback abgelehnt",
+        "failed": "YHcode-Feedback konnte nicht verfasst werden",
+        "inProgress": "YHcode-Feedback wird verfasst",
+        "other": "YHcode-Feedback wird verfasst",
+        "stopped": "Verfassen von YHcode-Feedback abgebrochen"
+      }
+    ]
+  ],
+  "fd84ed543560d802": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "YHcode-Tools durchsucht",
+        "declined": "Durchsuchen von YHcode-Tools abgelehnt",
+        "failed": "YHcode-Tools konnten nicht durchsucht werden",
+        "inProgress": "YHcode-Tools werden durchsucht",
+        "other": "YHcode-Tools werden durchsucht",
+        "stopped": "Durchsuchen von YHcode-Tools abgebrochen"
+      }
+    ]
+  ],
+  "34200d88f3904691": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Home-Bildschirm-Widget festgelegt",
+        "declined": "Festlegen eines Home-Bildschirm-Widgets abgelehnt",
+        "failed": "Home-Bildschirm-Widget konnte nicht festgelegt werden",
+        "inProgress": "Home-Bildschirm-Widget wird festgelegt",
+        "other": "Home-Bildschirm-Widget wird festgelegt",
+        "stopped": "Festlegen eines Home-Bildschirm-Widgets abgebrochen"
+      }
+    ]
+  ],
+  "d9942401035785f8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Home-Bildschirm-Widgets aufgelistet",
+        "declined": "Auflisten von Home-Bildschirm-Widgets abgelehnt",
+        "failed": "Home-Bildschirm-Widgets konnten nicht aufgelistet werden",
+        "inProgress": "Home-Bildschirm-Widgets werden aufgelistet",
+        "other": "Home-Bildschirm-Widgets werden aufgelistet",
+        "stopped": "Auflisten von Home-Bildschirm-Widgets abgebrochen"
+      }
+    ]
+  ],
+  "7d81e12c573ee3cc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Home-Bildschirm-Widget gelöscht",
+        "declined": "Löschen eines Home-Bildschirm-Widgets abgelehnt",
+        "failed": "Home-Bildschirm-Widget konnte nicht gelöscht werden",
+        "inProgress": "Home-Bildschirm-Widget wird gelöscht",
+        "other": "Home-Bildschirm-Widget wird gelöscht",
+        "stopped": "Löschen eines Home-Bildschirm-Widgets abgebrochen"
+      }
+    ]
+  ],
   "17827157faa8b47a": "Erlaube YHcode in den Einstellungen, Fotos hinzuzufügen.",
   "6b39774da643aa8b": ["YHcode auf ", ["environment"], " aktualisieren"],
   "6072be55c79f7c3e": [
@@ -14366,7 +14522,6 @@
   "54d0c099d80ac898": "Der Kopplungslink konnte nicht erstellt werden",
   "9cadf972da80c2d7": [["name"], " widerrufen?"],
   "20250d0e7af62c46": "Sie werden sofort abgemeldet, verlieren jeden Thread, den du mit ihnen geteilt hast, und ihre ungenutzten Links funktionieren nicht mehr.",
-  "c3634a39f8c033a6": "Widerrufen",
   "9f40e8d6fcc52617": "Die mitwirkende Person konnte nicht widerrufen werden",
   "f0f7bb876bb9797b": "Dein Name in geteilten Threads",
   "2f9e75f0dec313ef": "Mitwirkende sehen ihn neben deinen Nachrichten. Leer verwendet den Namen dieses Rechners.",

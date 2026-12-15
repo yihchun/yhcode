@@ -1176,7 +1176,7 @@ function makePinnedNodeHttpClient(agent: NodeHttp.Agent): HttpClient.HttpClient 
 }
 
 function makePinnedFetch(agent: NodeHttp.Agent): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  return (async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
     const request =
       input instanceof Request && init === undefined ? input : new Request(input, init);
     const url = new URL(request.url);

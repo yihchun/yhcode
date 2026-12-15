@@ -185,6 +185,7 @@
       "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
       // T3 Connect relay tests are removed in this fork.
       "ignoreDependencies": ["@alchemy.run/test", "@effect/vitest"],
+      "vitest": { "entry": ["{src,stories}/**/*.{test,story}.ts"] },
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.
