@@ -31,6 +31,12 @@ export class LocalBackendTlsForwardError extends Schema.TaggedError<LocalBackend
       "invalid_url",
       "missing_pins",
       "unsupported_algorithm",
+      "connect_failed",
+      "pin_mismatch",
+      "certificate_rejected",
+      "not_direct_tls",
+      "pq_kem_required",
+      "context_failed",
       "verify_failed",
       "bind_failed",
       "closed",
@@ -39,6 +45,32 @@ export class LocalBackendTlsForwardError extends Schema.TaggedError<LocalBackend
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
+
+export type LocalBackendTlsForwardErrorReason = LocalBackendTlsForwardError["reason"];
+
+export const isTransientLocalBackendTlsForwardError = (
+  error: LocalBackendTlsForwardError,
+): boolean => error.reason === "connect_failed";
+
+function mapPinnedTlsVerifyReason(reason: string): LocalBackendTlsForwardErrorReason {
+  switch (reason) {
+    case "connect_failed":
+      return "connect_failed";
+    case "pin_mismatch":
+      return "pin_mismatch";
+    case "certificate_rejected":
+    case "unsupported_certificate_algorithm":
+      return "certificate_rejected";
+    case "not_direct_tls":
+    case "old_server":
+      return "not_direct_tls";
+    case "pq_kem_required":
+    case "psk_dhe_ke_required":
+      return "pq_kem_required";
+    default:
+      return "verify_failed";
+  }
+}
 
 export interface LocalBackendTlsForwardHandle {
   /** Stable loopback URL (`http://127.0.0.1:<ephemeralPort>/`) owned by this backend instance. */
@@ -168,7 +200,7 @@ export const make = Effect.fn("desktop.backend.makeLocalTlsForwarder")(function*
             Effect.mapError(
               (cause) =>
                 new LocalBackendTlsForwardError({
-                  reason: "verify_failed",
+                  reason: mapPinnedTlsVerifyReason(cause.reason),
                   message: cause.message,
                   cause,
                 }),
@@ -185,20 +217,32 @@ export const make = Effect.fn("desktop.backend.makeLocalTlsForwarder")(function*
           if (verified.pqKem) {
             pqKemRatcheted = true;
           }
-          const nextContext = createPinnedTlsContext(
-            pqKemRatcheted && !verified.pqKem ? { ...verified, pqKem: true } : verified,
-            {
-              ...(options.ecdhCurveOverride !== undefined
-                ? { ecdhCurveOverride: options.ecdhCurveOverride }
-                : {}),
-              ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-              onPqKemRatcheted: () => {
-                if (!closed) {
-                  pqKemRatcheted = true;
-                }
-              },
-            },
-          );
+          const nextContext = yield* Effect.try({
+            try: () =>
+              createPinnedTlsContext(
+                pqKemRatcheted && !verified.pqKem ? { ...verified, pqKem: true } : verified,
+                {
+                  ...(options.ecdhCurveOverride !== undefined
+                    ? { ecdhCurveOverride: options.ecdhCurveOverride }
+                    : {}),
+                  ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+                  onPqKemRatcheted: () => {
+                    if (!closed) {
+                      pqKemRatcheted = true;
+                    }
+                  },
+                },
+              ),
+            catch: (cause) =>
+              new LocalBackendTlsForwardError({
+                reason: "context_failed",
+                message:
+                  cause instanceof Error
+                    ? cause.message
+                    : `Failed to initialize pinned TLS context for local backend ${instanceId}.`,
+                cause,
+              }),
+          });
           const previous = upstream;
           upstream = { remote, context: nextContext };
           if (previous !== undefined) {

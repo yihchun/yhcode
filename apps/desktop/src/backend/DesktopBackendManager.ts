@@ -65,6 +65,8 @@ const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
 const STARTUP_FAILURE_RESTART_ATTEMPTS = 3;
 const STARTUP_FAILURE_OUTPUT_CHARS = 4_000;
+const MAX_TLS_ARM_TRANSIENT_RETRIES = 3;
+const INITIAL_TLS_ARM_RETRY_DELAY = Duration.millis(250);
 const { logWarning: logBackendProcessWarning } =
   DesktopObservability.makeComponentLogger("desktop-backend-process");
 
@@ -241,7 +243,11 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
     pid: number,
     tlsPins: ReadonlyArray<ServerTlsPinInfo> | undefined,
   ) => Effect.Effect<void, DesktopLocalBackendTlsForwarder.LocalBackendTlsForwardError>;
-  readonly onReadinessFailure?: (error: BackendReadinessTimeoutError) => Effect.Effect<void>;
+  readonly onReadinessFailure?: (
+    error:
+      | BackendReadinessTimeoutError
+      | DesktopLocalBackendTlsForwarder.LocalBackendTlsForwardError,
+  ) => Effect.Effect<void>;
   readonly onOutput?: (
     streamName: BackendProcessOutputStream,
     chunk: Uint8Array,
@@ -687,25 +693,55 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
               ),
           }),
         );
+  const tlsForwardFailure = yield* Ref.make<
+    DesktopLocalBackendTlsForwarder.LocalBackendTlsForwardError | undefined
+  >(undefined);
+  let tlsTransientAttempts = 0;
+
   // Cold WSL boots across /mnt/c can exceed one probe budget; retry while the backend is alive.
+  // Transient TLS connect errors get bounded exponential backoff; permanent TLS arming failures
+  // end this launch cleanly instead of spinning on a resolved control-channel readiness signal.
   const probeReadiness = Effect.fn("desktop.backendProcess.probeReadiness")(() =>
     awaitReady.pipe(
       Effect.flatMap((tlsPins) => options.onReady?.(handle.pid, tlsPins) ?? Effect.void),
-      Effect.as(true),
+      Effect.as("ready" as const),
       Effect.catchTags({
         BackendReadinessTimeoutError: (error) =>
-          (options.onReadinessFailure?.(error) ?? Effect.void).pipe(Effect.as(false)),
-        LocalBackendTlsForwardError: (error) =>
-          (
-            options.onReadinessFailure?.(
-              new BackendReadinessTimeoutError({
-                ...readinessContext,
-                readinessUrl: new URL(BACKEND_READINESS_PATH, options.httpBaseUrl),
-                timeoutMs: Duration.toMillis(readinessTimeout),
-                cause: error,
-              }),
-            ) ?? Effect.void
-          ).pipe(Effect.andThen(Effect.sleep(Duration.seconds(1))), Effect.as(false)),
+          (options.onReadinessFailure?.(error) ?? Effect.void).pipe(Effect.as("retry" as const)),
+        LocalBackendTlsForwardError: Effect.fn("desktop.backendProcess.handleTlsForwardError")(
+          function* (error) {
+            if (error.reason === "closed") {
+              return "failed" as const;
+            }
+            if (
+              DesktopLocalBackendTlsForwarder.isTransientLocalBackendTlsForwardError(error) &&
+              tlsTransientAttempts < MAX_TLS_ARM_TRANSIENT_RETRIES
+            ) {
+              const delay = Duration.times(INITIAL_TLS_ARM_RETRY_DELAY, 2 ** tlsTransientAttempts);
+              tlsTransientAttempts += 1;
+              yield* logBackendProcessWarning(
+                "transient local backend TLS arming error; retrying",
+                {
+                  reason: error.reason,
+                  attempt: tlsTransientAttempts,
+                  delayMs: Duration.toMillis(delay),
+                  error: error.message,
+                },
+              );
+              yield* Effect.sleep(delay);
+              return "retry" as const;
+            }
+            yield* Ref.set(tlsForwardFailure, error);
+            yield* options.onReadinessFailure?.(error) ?? Effect.void;
+            yield* handle
+              .kill({
+                killSignal: "SIGTERM",
+                forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE,
+              })
+              .pipe(Effect.ignore);
+            return "failed" as const;
+          },
+        ),
       }),
     ),
   );
@@ -743,8 +779,8 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
         });
 
   const readinessFiber = yield* probeReadiness().pipe(
-    Effect.repeat({ while: (ready) => !ready }),
-    Effect.andThen(publishHostServe),
+    Effect.repeat({ while: (outcome) => outcome === "retry" }),
+    Effect.flatMap((outcome) => (outcome === "ready" ? publishHostServe : Effect.void)),
     Effect.forkScoped,
   );
   const stopHostServe =
@@ -805,6 +841,13 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   );
   if (Exit.isFailure(exit)) {
     return yield* Effect.failCause(exit.cause);
+  }
+  const tlsFailure = yield* Ref.get(tlsForwardFailure);
+  if (tlsFailure !== undefined) {
+    return {
+      code: Option.none(),
+      reason: `tls-forward-failed (${tlsFailure.reason}): ${tlsFailure.message}`,
+    };
   }
   return exit.value;
 });
@@ -1041,6 +1084,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           }));
 
           const runScope = yield* Scope.make("sequential");
+          let failureSnapshotPersisted = false;
           const runId = yield* SubscriptionRef.modify(state, (latest) => [
             latest.nextRunId,
             {
@@ -1250,6 +1294,22 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             }),
             onReadinessFailure: Effect.fn("desktop.backendInstance.onReadinessFailure")(
               function* (error) {
+                if (error._tag === "LocalBackendTlsForwardError") {
+                  yield* logInstanceError("local backend pinned TLS verification failed", {
+                    reason: error.reason,
+                    error: error.message,
+                  });
+                  if (!failureSnapshotPersisted) {
+                    failureSnapshotPersisted = true;
+                    yield* backendOutputLog.persistFailureSnapshot({
+                      details: `${error.reason}: ${error.message}`,
+                    });
+                  }
+                  yield* reportStartupFailure(
+                    `Local backend TLS verification failed (${error.reason}): ${error.message}`,
+                  );
+                  return;
+                }
                 if (
                   (yield* Ref.get(migrationProgress)) !== null ||
                   isRunningDatabaseMigrations(yield* Ref.get(outputTail))
@@ -1262,9 +1322,12 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 yield* logInstanceWarning("backend readiness check failed during bootstrap", {
                   error: error.message,
                 });
-                yield* backendOutputLog.persistFailureSnapshot({
-                  details: error.message,
-                });
+                if (!failureSnapshotPersisted) {
+                  failureSnapshotPersisted = true;
+                  yield* backendOutputLog.persistFailureSnapshot({
+                    details: error.message,
+                  });
+                }
                 yield* reportStartupFailure("The server started but did not become ready in time.");
               },
             ),

@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -252,7 +253,12 @@ function makeFakeSafeStorageLayer() {
   } satisfies ElectronSafeStorage.ElectronSafeStorage["Service"]);
 }
 
-function makeInstanceRuntimeLayer(spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) {
+function makeInstanceRuntimeLayer(
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  options?: {
+    readonly onPersistFailureSnapshot?: (details: string) => void;
+  },
+) {
   return Layer.mergeAll(
     FileSystem.layerNoop({ exists: () => Effect.succeed(true) }),
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -263,7 +269,10 @@ function makeInstanceRuntimeLayer(spawner: ChildProcessSpawner.ChildProcessSpawn
         Effect.succeed({
           beginSession: () => Effect.void,
           writeOutputChunk: () => Effect.void,
-          persistFailureSnapshot: () => Effect.void,
+          persistFailureSnapshot: ({ details }) =>
+            Effect.sync(() => {
+              options?.onPersistFailureSnapshot?.(details);
+            }),
           persistFailure: () => Effect.void,
           discardSession: Effect.void,
         }),
@@ -481,7 +490,8 @@ describe("DesktopLocalBackendTlsForwarder", () => {
 
           for (const squatter of [wrongCertSquatter, plainSquatter]) {
             const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-            const readinessFailed = yield* Deferred.make<void>();
+            const readinessFailed =
+              yield* Deferred.make<DesktopBackendManager.BackendStartupFailure>();
             const spawner = ChildProcessSpawner.make(() =>
               Effect.gen(function* () {
                 yield* Effect.addFinalizer(() =>
@@ -519,13 +529,21 @@ describe("DesktopLocalBackendTlsForwarder", () => {
               label: Effect.succeed("Local environment"),
               configResolve: Effect.succeed(makeStartConfig({ port: squatter.port })),
               tlsForwarder,
-              onStartupFailure: () =>
-                Deferred.succeed(readinessFailed, undefined).pipe(Effect.asVoid),
+              onStartupFailure: (failure) =>
+                Deferred.succeed(readinessFailed, failure).pipe(Effect.asVoid),
             }).pipe(Effect.provide(makeInstanceRuntimeLayer(spawner)));
 
             yield* instance.start;
-            yield* Deferred.await(readinessFailed);
+            const startupFailure = yield* Deferred.await(readinessFailed);
             assert.isFalse((yield* instance.snapshot).ready);
+            assert.isTrue(
+              startupFailure.reason.includes("Local backend TLS verification failed"),
+              `expected TLS verification reason, got: ${startupFailure.reason}`,
+            );
+            assert.isFalse(
+              startupFailure.reason.includes("did not become ready in time"),
+              `must not mask TLS failure as readiness timeout: ${startupFailure.reason}`,
+            );
 
             // Even if a caller hits the forwarder port directly while disarmed, zero bytes reach the squatter.
             const http = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
@@ -736,5 +754,119 @@ describe("DesktopLocalBackendTlsForwarder", () => {
         yield* instance.stop();
       }).pipe(Effect.provide(Layer.merge(NodeServices.layer, PlatformNodeCrypto.layerMac))),
     ),
+  );
+
+  it.effect(
+    "fails closed once without spinning when a live child emits serverReady without tlsPins",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const tlsForwarder = yield* DesktopLocalBackendTlsForwarder.make({
+            supportedAlgorithms: ["p256"],
+          }).pipe(Effect.provide(NodeServices.layer));
+
+          const startupFailures: Array<DesktopBackendManager.BackendStartupFailure> = [];
+          const snapshotDetails: Array<string> = [];
+          const firstFailureSeen = yield* Deferred.make<void>();
+          const killRequested = yield* Deferred.make<void>();
+          const allowChildExit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+          let killCount = 0;
+
+          const spawner = ChildProcessSpawner.make(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() =>
+                Deferred.succeed(allowChildExit, ChildProcessSpawner.ExitCode(0)).pipe(
+                  Effect.asVoid,
+                ),
+              );
+              // Live child emits serverReady with NO tlsPins and stays alive until released.
+              const readyLine = encodeControl({ version: 1, type: "serverReady" });
+              return ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(405),
+                stdout: Stream.empty,
+                stderr: Stream.empty,
+                all: Stream.empty,
+                stdin: Sink.drain,
+                getInputFd: () => Sink.drain,
+                getOutputFd: (fd) =>
+                  fd === 5 ? Stream.encodeText(Stream.make(`${readyLine}\n`)) : Stream.empty,
+                exitCode: Deferred.await(allowChildExit),
+                exitStatus: Effect.map(Deferred.await(allowChildExit), (code) => ({
+                  _tag: "Exited",
+                  code,
+                })),
+                isRunning: Effect.succeed(true),
+                kill: () =>
+                  Effect.sync(() => {
+                    killCount += 1;
+                  }).pipe(
+                    Effect.andThen(Deferred.succeed(killRequested, undefined)),
+                    Effect.asVoid,
+                  ),
+                unref: Effect.succeed(Effect.void),
+              });
+            }),
+          );
+
+          const instance = yield* DesktopBackendManager.makeBackendInstance({
+            id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
+            label: Effect.succeed("Local environment"),
+            configResolve: Effect.succeed(makeStartConfig({ port: 3773 })),
+            tlsForwarder,
+            onStartupFailure: (failure) =>
+              Effect.sync(() => {
+                startupFailures.push(failure);
+              }).pipe(Effect.andThen(Deferred.succeed(firstFailureSeen, undefined)), Effect.asVoid),
+          }).pipe(
+            Effect.provide(
+              makeInstanceRuntimeLayer(spawner, {
+                onPersistFailureSnapshot: (details) => snapshotDetails.push(details),
+              }),
+            ),
+          );
+
+          yield* instance.start;
+          yield* Deferred.await(firstFailureSeen);
+          yield* Deferred.await(killRequested);
+          // Even across 10 s while the child has not yet exited, the readiness loop must have stopped.
+          yield* TestClock.adjust(Duration.seconds(10));
+
+          assert.isFalse((yield* instance.snapshot).ready);
+          assert.equal(killCount, 1);
+          assert.equal(
+            snapshotDetails.length,
+            1,
+            "failure snapshot must be persisted at most once per run",
+          );
+          assert.equal(
+            startupFailures.length,
+            1,
+            "permanent TLS failure must not spin onReadinessFailure",
+          );
+          assert.isTrue(
+            startupFailures[0]!.reason.includes("missing_pins"),
+            `expected missing_pins in startup failure, got: ${startupFailures[0]!.reason}`,
+          );
+          assert.isFalse(
+            startupFailures[0]!.reason.includes("180000"),
+            `must not report a fake 180 s timeout: ${startupFailures[0]!.reason}`,
+          );
+          assert.isTrue(
+            snapshotDetails[0]!.includes("missing_pins"),
+            `expected missing_pins in snapshot details, got: ${snapshotDetails[0]!}`,
+          );
+
+          // Forwarder stays disarmed and refuses connections.
+          const http = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
+          const clientUrl = Option.getOrThrow(yield* instance.clientHttpBaseUrl);
+          const disarmedResult = yield* http
+            .post(`${clientUrl.href}oauth/token`)
+            .pipe(Effect.result);
+          assert.equal(disarmedResult._tag, "Failure");
+
+          yield* Deferred.succeed(allowChildExit, ChildProcessSpawner.ExitCode(1));
+          yield* instance.stop();
+        }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
+      ),
   );
 });
