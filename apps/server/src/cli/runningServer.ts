@@ -4,7 +4,11 @@ import {
   type TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
 import { highestMutualTlsAlgorithm } from "@t3tools/shared/keyPin";
-import { createPinnedTlsContext, detectNodeTlsCapabilities } from "@t3tools/shared/pinnedTlsClient";
+import {
+  createPinnedTlsContext,
+  detectNodeTlsCapabilities,
+  type PinnedTlsContext,
+} from "@t3tools/shared/pinnedTlsClient";
 import * as Base64 from "effect/encoding/Base64";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
@@ -46,51 +50,108 @@ export class RunningServerNoReplyError extends Schema.TaggedError<RunningServerN
   }
 }
 
+export class RunningServerTlsPinError extends Schema.TaggedError<RunningServerTlsPinError>()(
+  "RunningServerTlsPinError",
+  { origin: Schema.String, detail: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `Could not pin TLS for the local YHcode server at ${this.origin}: ${this.detail}`;
+  }
+}
+
 export type ServerClient = HttpApiClient.ForApi<typeof EnvironmentHttpApi>;
 
 // The scope revokes the session; the TTL bounds it if that never runs.
 const SESSION_TTL = Duration.minutes(2);
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
-const resolveLocalPinnedHttpClient = Effect.fn("RunningServer.resolveLocalPinnedHttpClient")(
-  function* (origin: string, tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>) {
-    if (URL.parse(origin)?.protocol !== "http:") {
-      return Option.none<HttpClient.HttpClient>();
+const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedContext")(function* (
+  origin: string,
+  options?: {
+    readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+  },
+) {
+  if (URL.parse(origin)?.protocol !== "http:") {
+    return Option.none<PinnedTlsContext>();
+  }
+  const advertised = options?.tlsAlgorithms;
+  const requiresTls = advertised !== undefined && advertised.length > 0;
+  if (advertised !== undefined && advertised.length === 0) {
+    return Option.none<PinnedTlsContext>();
+  }
+  const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+  if (Option.isNone(secretStore)) {
+    if (requiresTls) {
+      return yield* new RunningServerTlsPinError({
+        origin,
+        detail: "ServerSecretStore is unavailable while the running server advertises TLS.",
+      });
     }
-    const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
-    if (Option.isNone(secretStore)) {
-      return Option.none<HttpClient.HttpClient>();
+    return Option.none<PinnedTlsContext>();
+  }
+  const readIdentity = (alg: TlsIdentityAlgorithm) =>
+    ServerTlsIdentity.readStoredTlsIdentity(alg).pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
+      Effect.mapError(
+        (cause) =>
+          new RunningServerTlsPinError({
+            origin,
+            detail: `Failed to read the stored ${alg} TLS identity.`,
+            cause,
+          }),
+      ),
+    );
+  const preferred = requiresTls
+    ? highestMutualTlsAlgorithm(detectNodeTlsCapabilities().supportedAlgorithms, advertised)
+    : ("p256" as const);
+  if (preferred === undefined) {
+    return yield* new RunningServerTlsPinError({
+      origin,
+      detail: `Server advertises TLS algorithms [${advertised?.join(", ") ?? ""}], none of which are supported by this runtime.`,
+    });
+  }
+  const stored = yield* readIdentity(preferred);
+  if (Option.isNone(stored)) {
+    if (requiresTls) {
+      return yield* new RunningServerTlsPinError({
+        origin,
+        detail: `Stored ${preferred} TLS identity is missing while the running server advertises TLS.`,
+      });
     }
-    const readIdentity = (alg: TlsIdentityAlgorithm) =>
-      ServerTlsIdentity.readStoredTlsIdentity(alg).pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
-        Effect.orElseSucceed(() => Option.none<ServerTlsIdentity.LoadedTlsIdentity>()),
-      );
-    const preferred =
-      highestMutualTlsAlgorithm(
-        detectNodeTlsCapabilities().supportedAlgorithms,
-        tlsAlgorithms !== undefined && tlsAlgorithms.length > 0 ? tlsAlgorithms : ["p256"],
-      ) ?? "p256";
-    let stored = yield* readIdentity(preferred);
-    if (Option.isNone(stored) && preferred !== "p256") {
-      stored = yield* readIdentity("p256");
-    }
-    if (Option.isNone(stored)) {
-      return Option.none<HttpClient.HttpClient>();
-    }
-    const identity = stored.value;
-    const pinnedContext = yield* Effect.acquireRelease(
-      Effect.sync(() =>
+    return Option.none<PinnedTlsContext>();
+  }
+  const identity = stored.value;
+  const pinnedContext = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () =>
         createPinnedTlsContext({
           certDerBase64: Base64.encode(identity.certDer),
           alg: identity.alg,
           pin: identity.pin,
           pqKem: false,
         }),
-      ),
-      (ctx) => Effect.sync(() => ctx.destroy()),
-    );
-    return Option.some(pinnedContext.httpClient);
+      catch: (cause) =>
+        new RunningServerTlsPinError({
+          origin,
+          detail: `Stored ${identity.alg} TLS identity is invalid.`,
+          cause,
+        }),
+    }),
+    (ctx) => Effect.sync(() => ctx.destroy()),
+  );
+  return Option.some(pinnedContext);
+});
+
+/** A pinned `fetch` implementation for local CLI connections to the running server at `origin`. */
+export const resolveLocalPinnedFetch = Effect.fn("RunningServer.resolveLocalPinnedFetch")(
+  function* (
+    origin: string,
+    options?: {
+      readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+    },
+  ) {
+    const context = yield* resolveLocalPinnedContext(origin, options);
+    return Option.map(context, (ctx) => ctx.fetch);
   },
 );
 
@@ -103,7 +164,7 @@ export const serverClient = Effect.fn("RunningServer.serverClient")(function* (
   },
 ) {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-  const pinnedHttpClient = yield* resolveLocalPinnedHttpClient(origin, options?.tlsAlgorithms);
+  const pinnedContext = yield* resolveLocalPinnedContext(origin, options);
   const session = yield* Effect.acquireRelease(
     environmentAuth.issueSession({ scopes, subject: "cli", label: "yhcode cli", ttl: SESSION_TTL }),
     ({ sessionId }) => environmentAuth.revokeSession(sessionId).pipe(Effect.ignore({ log: true })),
@@ -112,8 +173,10 @@ export const serverClient = Effect.fn("RunningServer.serverClient")(function* (
     baseUrl: origin,
     transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(session.token)),
   });
-  return Option.isSome(pinnedHttpClient)
-    ? yield* makeClient.pipe(Effect.provideService(HttpClient.HttpClient, pinnedHttpClient.value))
+  return Option.isSome(pinnedContext)
+    ? yield* makeClient.pipe(
+        Effect.provideService(HttpClient.HttpClient, pinnedContext.value.httpClient),
+      )
     : yield* makeClient;
 });
 

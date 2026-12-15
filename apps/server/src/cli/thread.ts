@@ -43,6 +43,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import * as RunningServer from "./runningServer.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -151,6 +152,7 @@ export class ThreadRunEndedError extends Schema.TaggedError<ThreadRunEndedError>
 const ThreadCliError = Schema.Union([
   ThreadServerNotRunningError,
   ThreadServerUnreachableError,
+  RunningServer.RunningServerTlsPinError,
   ThreadToolFailedError,
   ThreadToolMissingError,
   ThreadUsageError,
@@ -280,7 +282,11 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     if (Option.isNone(runtimeState)) {
       return yield* new ThreadServerNotRunningError({ baseDir: config.baseDir });
     }
-    const origin = runtimeState.value.origin;
+    const { origin, tlsAlgorithms } = runtimeState.value;
+    const pinnedFetch = yield* RunningServer.resolveLocalPinnedFetch(
+      origin,
+      tlsAlgorithms !== undefined ? { tlsAlgorithms } : undefined,
+    );
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
@@ -300,6 +306,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       endpoint: new URL("/mcp", origin).href,
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
+      ...(Option.isSome(pinnedFetch) ? { fetchImplementation: pinnedFetch.value } : {}),
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
     return yield* run(makeThreadTools(session, origin));
   }).pipe(

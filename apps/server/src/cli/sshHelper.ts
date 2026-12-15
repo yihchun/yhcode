@@ -4,9 +4,18 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
 
+import {
+  TLS_IDENTITY_ALGORITHM_PRIORITY,
+  type ServerTlsPinInfo,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts";
+import { computeCertPin, extractCertSpkiAlgorithm } from "@t3tools/shared/keyPin";
+import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
 
@@ -202,6 +211,93 @@ const homeOwned = Command.make("home-owned", {
   ),
 );
 
+const TLS_SECRET_FILE: Readonly<Record<TlsIdentityAlgorithm, string>> = {
+  "ml-dsa-65": "tls-identity-mldsa65.bin",
+  p256: "tls-identity-p256.bin",
+};
+
+const isSupportedTlsAlg = (value: unknown): value is TlsIdentityAlgorithm =>
+  value === "ml-dsa-65" || value === "p256";
+
+/**
+ * Reads the remote server's environment ID and active TLS certificate pins directly from disk so
+ * SSH launchers can pin TLS over the host-key-authenticated SSH exec channel before any HTTP call.
+ */
+export const readRemoteTlsPins = (
+  baseDir: string,
+): { readonly environmentId: string; readonly pins: ReadonlyArray<ServerTlsPinInfo> } | null => {
+  try {
+    const stateDir = NodePath.join(baseDir, "userdata");
+    const envIdPath = NodePath.join(stateDir, "environment-id");
+    if (!NodeFS.existsSync(envIdPath)) return null;
+    const environmentId = NodeFS.readFileSync(envIdPath, "utf8").trim();
+    if (environmentId.length === 0) return null;
+
+    let activeAlgorithms: ReadonlyArray<TlsIdentityAlgorithm> | undefined;
+    const runtimePath = NodePath.join(stateDir, "server-runtime.json");
+    if (NodeFS.existsSync(runtimePath)) {
+      try {
+        const runtime = JSON.parse(NodeFS.readFileSync(runtimePath, "utf8")) as {
+          readonly tlsAlgorithms?: unknown;
+        };
+        if (Array.isArray(runtime.tlsAlgorithms)) {
+          const valid = runtime.tlsAlgorithms.filter(isSupportedTlsAlg);
+          if (valid.length === 0) return null;
+          activeAlgorithms = TLS_IDENTITY_ALGORITHM_PRIORITY.filter((alg) => valid.includes(alg));
+        }
+      } catch {
+        // Ignore unreadable/partial runtime metadata and fall back to stored identities.
+      }
+    }
+
+    const candidates = activeAlgorithms ?? TLS_IDENTITY_ALGORITHM_PRIORITY;
+    const secretsDir = NodePath.join(stateDir, "secrets");
+    const pins: ServerTlsPinInfo[] = [];
+    for (const alg of candidates) {
+      const secretPath = NodePath.join(secretsDir, TLS_SECRET_FILE[alg]);
+      if (!NodeFS.existsSync(secretPath)) continue;
+      try {
+        const stored = JSON.parse(NodeFS.readFileSync(secretPath, "utf8")) as {
+          readonly v?: unknown;
+          readonly alg?: unknown;
+          readonly certDerBase64?: unknown;
+        };
+        if (stored.v !== 1 || stored.alg !== alg || typeof stored.certDerBase64 !== "string") {
+          continue;
+        }
+        const certDerResult = Base64.decode(stored.certDerBase64);
+        if (Result.isFailure(certDerResult)) continue;
+        if (extractCertSpkiAlgorithm(certDerResult.success) !== alg) continue;
+        pins.push({ alg, pin: computeCertPin(certDerResult.success) });
+      } catch {
+        continue;
+      }
+    }
+    if (pins.length === 0) return null;
+    return { environmentId, pins };
+  } catch {
+    return null;
+  }
+};
+
+const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/** Prints `{"environmentId":"...","pins":[...]}` for the server's active TLS certs, or exits 1. */
+const tlsPins = Command.make("tls-pins", {
+  baseDir: Argument.String("base-dir"),
+}).pipe(
+  Command.withHandler(({ baseDir }) =>
+    Effect.sync(() => {
+      const info = readRemoteTlsPins(baseDir);
+      if (info === null) {
+        process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(encodeUnknownJson(info));
+    }),
+  ),
+);
+
 export const sshHelperCommand = Command.make("__ssh-helper").pipe(
   Command.unlisted,
   Command.withSubcommands([
@@ -211,5 +307,6 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     updateRemaining,
     homeOwned,
     keepServer,
+    tlsPins,
   ]),
 );

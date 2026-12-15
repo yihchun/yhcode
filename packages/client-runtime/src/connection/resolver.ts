@@ -452,9 +452,14 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
     yield* assertNotRemoving(target.environmentId);
     let httpBaseUrl = prepared.bootstrap.httpBaseUrl;
     let wsBaseUrl = prepared.bootstrap.wsBaseUrl;
-    // Pin the server's TLS identity through the loopback SSH forward so a co-tenant squatting
-    // either loopback port on a shared host cannot intercept credentials.
-    if (pinnedTls.isAvailable && isDirectHttpUrl(httpBaseUrl)) {
+    // ensureSshEnvironment wraps TLS-capable SSH tunnels with an SSH-authenticated pinned TLS
+    // forward before any HTTP call. For legacy bootstraps without pinnedTls, still enforce any
+    // previously stored pin fail-closed so a saved environment can never downgrade to plaintext.
+    if (
+      prepared.bootstrap.pinnedTls !== true &&
+      pinnedTls.isAvailable &&
+      isDirectHttpUrl(httpBaseUrl)
+    ) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       if (existingPosture !== null) {
@@ -464,31 +469,8 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
         });
         httpBaseUrl = forward.localHttpBaseUrl;
         wsBaseUrl = forward.localWsBaseUrl;
-      } else {
-        const upgraded = yield* pinnedTls
-          .ensureForward({
-            environmentId: target.environmentId,
-            remoteHttpBaseUrl: httpBaseUrl,
-            bearerToken: prepared.bearerToken,
-          })
-          .pipe(
-            Effect.asSome,
-            Effect.catchIf(
-              (error) =>
-                error._tag === "ConnectionBlockedError" &&
-                error.failureCause === "pinned_tls_old_server",
-              () =>
-                assertNotRemoving(target.environmentId).pipe(
-                  Effect.as(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
-                ),
-            ),
-          );
-        if (Option.isSome(upgraded)) {
-          httpBaseUrl = upgraded.value.localHttpBaseUrl;
-          wsBaseUrl = upgraded.value.localWsBaseUrl;
-        }
+        yield* assertNotRemoving(target.environmentId);
       }
-      yield* assertNotRemoving(target.environmentId);
     }
     const authorized = yield* remote.authorizeBearer({
       expectedEnvironmentId: target.environmentId,

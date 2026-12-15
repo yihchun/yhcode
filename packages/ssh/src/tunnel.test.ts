@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -480,6 +481,39 @@ describe("ssh tunnel scripts", () => {
     return Effect.gen(function* () {
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
       assert.equal(result.remotePort, 3774);
+    }).pipe(Effect.provide(layerProcess));
+  });
+
+  it.effect("parses SSH-authenticated tlsIdentity from launch JSON", () => {
+    const target = {
+      alias: "devbox",
+      hostname: "devbox.example.com",
+      username: "julius",
+      port: 2222,
+    } as const;
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        makeSuccessfulProcess(
+          '{"remotePort":3774,"tlsIdentity":{"environmentId":"env-ssh-tls-1","pins":[{"alg":"ml-dsa-65","pin":"sha256:mldsa"},{"alg":"p256","pin":"sha256:p256"}]},"serverKind":"managed"}\n',
+        ),
+      ),
+    );
+    const layerSpawner = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner);
+    const layerProcess = Layer.merge(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+      layerSpawner,
+    );
+
+    return Effect.gen(function* () {
+      const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
+      assert.equal(result.remotePort, 3774);
+      assert.deepEqual(result.tlsIdentity, {
+        environmentId: EnvironmentId.make("env-ssh-tls-1"),
+        pins: [
+          { alg: "ml-dsa-65", pin: "sha256:mldsa" },
+          { alg: "p256", pin: "sha256:p256" },
+        ],
+      });
     }).pipe(Effect.provide(layerProcess));
   });
 

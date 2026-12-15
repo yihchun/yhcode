@@ -209,8 +209,12 @@ const makeWithConfig = Effect.fn("KeyPinService.makeWithConfig")(function* (
           else next.set(key, kept);
         }
         if (next.size >= KEY_PIN_MAX_TRACKED_ADDRESSES) {
-          const oldestKey = next.keys().next().value;
-          if (oldestKey !== undefined) next.delete(oldestKey);
+          for (const candidateKey of next.keys()) {
+            if (candidateKey !== KEY_PIN_LOOPBACK_BUCKET_KEY) {
+              next.delete(candidateKey);
+              break;
+            }
+          }
         }
       }
       const existing = (next.get(bucketKey) ?? []).filter((ts) => ts > cutoff);

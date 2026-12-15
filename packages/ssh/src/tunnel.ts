@@ -1,6 +1,8 @@
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
+  EnvironmentId,
+  ServerTlsPinInfo,
 } from "@t3tools/contracts";
 import type {
   DesktopSshEnvironmentBootstrap,
@@ -123,11 +125,17 @@ export interface SshEnvironmentManagerOptions {
   readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
 
+interface SshRemoteTlsIdentity {
+  readonly environmentId: EnvironmentId;
+  readonly pins: ReadonlyArray<ServerTlsPinInfo>;
+}
+
 interface SshTunnelEntry {
   readonly key: string;
   readonly target: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly tlsIdentity?: SshRemoteTlsIdentity;
   readonly localPort: number;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
@@ -203,10 +211,16 @@ export interface SshEnvironmentManagerShape {
   readonly markTunnelsUnverified: Effect.Effect<void>;
 }
 
+const RemoteLaunchTlsIdentity = Schema.Struct({
+  environmentId: EnvironmentId,
+  pins: Schema.Array(ServerTlsPinInfo),
+});
+
 const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
   remoteHost: Schema.optional(Schema.Literals(["127.0.0.1", "::1"])),
   serverKind: Schema.optional(Schema.Literals(["external", "managed"])),
+  tlsIdentity: Schema.optional(RemoteLaunchTlsIdentity),
 });
 
 const RemotePairingResult = Schema.Struct({
@@ -1172,7 +1186,12 @@ REMOTE_HOST_FIELD=""
 if [ "$REMOTE_HOST" = "::1" ]; then
   REMOTE_HOST_FIELD='"remoteHost":"::1",'
 fi
-printf '{"remotePort":%s,%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}"
+TLS_IDENTITY_FIELD=""
+TLS_IDENTITY_JSON="$("$RUNNER_FILE" __ssh-helper tls-pins "$DEFAULT_SERVER_HOME" 2>/dev/null || true)"
+if [ -n "$TLS_IDENTITY_JSON" ]; then
+  TLS_IDENTITY_FIELD="\\"tlsIdentity\\":$TLS_IDENTITY_JSON,"
+fi
+printf '{"remotePort":%s,%s%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "$TLS_IDENTITY_FIELD" "\${REMOTE_MANAGED:-managed}"
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
@@ -1362,6 +1381,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       readonly remotePort: number;
       readonly remoteHost: "127.0.0.1" | "::1";
       readonly remoteServerKind: "external" | "managed" | null;
+      readonly tlsIdentity?: SshRemoteTlsIdentity;
     },
     SshCommandError | SshInvalidTargetError | SshLaunchError,
     ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
@@ -1416,6 +1436,9 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       remotePort: parsed.remotePort,
       remoteHost: parsed.remoteHost ?? "127.0.0.1",
       remoteServerKind: parsed.serverKind ?? null,
+      ...(parsed.tlsIdentity !== undefined && parsed.tlsIdentity.pins.length > 0
+        ? { tlsIdentity: parsed.tlsIdentity }
+        : {}),
     };
   },
 );
@@ -1640,6 +1663,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   /** Forward through this live ControlMaster instead of signing in again. */
   readonly controlPath: string | null;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly tlsIdentity?: SshRemoteTlsIdentity;
   readonly scope: Scope.Closeable;
 }): Effect.fn.Return<
   SshTunnelEntry,
@@ -1790,6 +1814,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     target: input.resolvedTarget,
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
+    ...(input.tlsIdentity !== undefined ? { tlsIdentity: input.tlsIdentity } : {}),
     localPort: input.localPort,
     httpBaseUrl: input.httpBaseUrl,
     wsBaseUrl: input.wsBaseUrl,
@@ -2170,6 +2195,9 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             authOptions,
             controlPath,
             remoteServerKind: remoteLaunch.remoteServerKind,
+            ...(remoteLaunch.tlsIdentity !== undefined
+              ? { tlsIdentity: remoteLaunch.tlsIdentity }
+              : {}),
             scope: entryScope,
           });
         // A fresh login cannot answer a second factor such as Duo, but the user's signed-in
@@ -2436,6 +2464,12 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           ...(claim === undefined ? {} : { tunnelClaim: claim }),
           remotePort: entry.remotePort,
           ...(entry.remoteServerKind ? { remoteServerKind: entry.remoteServerKind } : {}),
+          ...(entry.tlsIdentity !== undefined
+            ? {
+                environmentId: entry.tlsIdentity.environmentId,
+                tlsPins: entry.tlsIdentity.pins,
+              }
+            : {}),
         };
       }),
     );

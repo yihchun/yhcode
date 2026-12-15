@@ -907,6 +907,7 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
     readonly reportedPins: ReadonlyArray<ServerTlsPinInfo>;
     readonly requirePqKem?: boolean;
     readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+    readonly ecdhCurveOverride?: string;
     readonly timeoutMs?: number;
   }) {
     const capabilities = detectNodeTlsCapabilities();
@@ -937,6 +938,9 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
           baseUrl: input.baseUrl,
           requirePqKem: input.requirePqKem === true,
           supportedAlgorithms: [targetAlg],
+          ...(input.ecdhCurveOverride !== undefined
+            ? { ecdhCurveOverride: input.ecdhCurveOverride }
+            : {}),
           ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         }),
       ).pipe(
@@ -979,6 +983,7 @@ export interface PinnedTlsContext {
   readonly pin: StoredTlsPin;
   readonly agent: NodeHttp.Agent;
   readonly httpClient: HttpClient.HttpClient;
+  readonly fetch: typeof fetch;
   readonly openSocket: (input: {
     readonly host: string;
     readonly port: number;
@@ -1201,6 +1206,91 @@ function makePinnedNodeHttpClient(agent: NodeHttp.Agent): HttpClient.HttpClient 
       }
     }
   });
+}
+
+function makePinnedFetch(agent: NodeHttp.Agent): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request =
+      input instanceof Request && init === undefined ? input : new Request(input, init);
+    const url = new URL(request.url);
+    if (url.protocol !== "http:") {
+      throw new PinnedTlsError({
+        reason: "non_http_url",
+        message: `Pinned TLS fetch only accepts http:// URLs, got ${url.protocol}`,
+      });
+    }
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    let bodyBytes: Uint8Array | undefined;
+    if (request.body !== null) {
+      bodyBytes = new Uint8Array(await request.arrayBuffer());
+      if (headers["content-length"] === undefined) {
+        headers["content-length"] = String(bodyBytes.byteLength);
+      }
+    }
+    const port = url.port.length > 0 ? Number.parseInt(url.port, 10) : 80;
+    const signal = request.signal;
+    return await new Promise<Response>((resolve, reject) => {
+      let settled = false;
+      const requestAbort = new AbortController();
+      let activeResponse: NodeHttp.IncomingMessage | undefined;
+
+      const onAbort = () => {
+        const abortReason =
+          signal.reason instanceof Error ? signal.reason : new Error("Request aborted");
+        requestAbort.abort(abortReason);
+        req.destroy(abortReason);
+        activeResponse?.destroy(abortReason);
+        if (!settled) {
+          settled = true;
+          reject(abortReason);
+        }
+      };
+
+      const req = NodeHttp.request(
+        {
+          protocol: "http:",
+          hostname: url.hostname.replace(/^\[|\]$/g, ""),
+          port,
+          path: `${url.pathname}${url.search}`,
+          method: request.method,
+          headers,
+          agent,
+          signal: requestAbort.signal,
+        },
+        (res) => {
+          activeResponse = res;
+          res.once("close", () => {
+            signal.removeEventListener("abort", onAbort);
+          });
+          if (settled) return;
+          settled = true;
+          resolve(nodeResponseToWebResponse(request.method, res));
+        },
+      );
+
+      req.on("error", (cause) => {
+        signal.removeEventListener("abort", onAbort);
+        if (settled) return;
+        settled = true;
+        reject(cause);
+      });
+
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+
+      if (bodyBytes !== undefined) {
+        req.end(bodyBytes);
+      } else {
+        req.end();
+      }
+    });
+  }) as typeof fetch;
 }
 
 export function createPinnedTlsContext(
@@ -1489,6 +1579,7 @@ export function createPinnedTlsContext(
 
   const agent = new PinnedTlsAgent({ keepAlive: true, maxSockets: 16 });
   const httpClient = makePinnedNodeHttpClient(agent);
+  const pinnedFetch = makePinnedFetch(agent);
 
   return {
     get pin() {
@@ -1496,6 +1587,7 @@ export function createPinnedTlsContext(
     },
     agent,
     httpClient,
+    fetch: pinnedFetch,
     openSocket,
     destroy: () => {
       if (destroyed) return;

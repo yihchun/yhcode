@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
+  type DesktopPinnedTlsPosture,
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -684,7 +685,9 @@ describe("ConnectionResolver", () => {
         expect(prepareErr._tag).toBe("ConnectionBlockedError");
         expect(bearerAuthCalls).toBe(0);
 
-        // 8. Loopback HTTP routes and SSH tunnels pin via pinnedTls when available (shared-host safety).
+        // 8. Loopback HTTP routes pin via pinnedTls; SSH tunnels already pinned by
+        // ensureSshEnvironment (pinnedTls: true) avoid double-wrapping, while legacy SSH
+        // bootstraps with an existing stored pin fail closed without falling back.
         const loopbackTarget = new BearerConnectionTarget({
           environmentId: ENVIRONMENT_ID,
           label: "Loopback Box",
@@ -710,11 +713,26 @@ describe("ConnectionResolver", () => {
         });
         const pinnedRemoteUrls: Array<string> = [];
         const authorizedUrls: Array<string> = [];
+        let sshBootstrapPinned = true;
+        let storedSshPosture: DesktopPinnedTlsPosture | null = null;
         const layerLoopbackPin = yield* makeDependencies({
           credentials: [
             ["loopback-1", new BearerConnectionCredential({ token: "loopback-bearer" })],
             ["ssh-pin-1", new BearerConnectionCredential({ token: "ssh-bearer" })],
           ],
+          prepareSsh: (input) =>
+            Effect.succeed({
+              bootstrap: {
+                target: input.target,
+                httpBaseUrl: sshBootstrapPinned
+                  ? "http://127.0.0.1:48888"
+                  : "http://127.0.0.1:4010",
+                wsBaseUrl: sshBootstrapPinned ? "ws://127.0.0.1:48888" : "ws://127.0.0.1:4010",
+                pairingToken: null,
+                ...(sshBootstrapPinned ? { pinnedTls: true } : {}),
+              },
+              bearerToken: input.bearerToken ?? "ssh-bearer",
+            }),
           authorizeBearer: (input) =>
             Effect.sync(() => {
               authorizedUrls.push(input.httpBaseUrl);
@@ -727,7 +745,7 @@ describe("ConnectionResolver", () => {
               };
             }),
           pinnedTls: {
-            getPosture: () => Effect.succeed(null),
+            getPosture: () => Effect.succeed(storedSshPosture),
             ensureForward: (input) => {
               pinnedRemoteUrls.push(input.remoteHttpBaseUrl);
               return Effect.succeed({
@@ -747,13 +765,27 @@ describe("ConnectionResolver", () => {
         expect(preparedLoopback.target._tag).toBe("PinnedTlsConnectionTarget");
         expect(preparedLoopback.httpBaseUrl).toBe("http://127.0.0.1:47777");
 
-        const preparedSsh = yield* brokerLoopback.prepare(
+        // Pre-pinned SSH bootstrap passes straight through without double-wrapping.
+        const preparedSshPinned = yield* brokerLoopback.prepare(
           catalogEntry(sshTarget, Option.some(sshProfile)),
         );
-        expect(preparedSsh.target._tag).toBe("SshConnectionTarget");
-        expect(preparedSsh.httpBaseUrl).toBe("http://127.0.0.1:47777");
+        expect(preparedSshPinned.target._tag).toBe("SshConnectionTarget");
+        expect(preparedSshPinned.httpBaseUrl).toBe("http://127.0.0.1:48888");
+        expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
+
+        // Legacy SSH bootstrap without pinnedTls still enforces an existing stored pin.
+        sshBootstrapPinned = false;
+        storedSshPosture = { mode: "pinned", alg: "p256", pqKem: true, pin: "sha256:saved" };
+        const preparedSshStoredPin = yield* brokerLoopback.prepare(
+          catalogEntry(sshTarget, Option.some(sshProfile)),
+        );
+        expect(preparedSshStoredPin.httpBaseUrl).toBe("http://127.0.0.1:47777");
         expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773", "http://127.0.0.1:4010"]);
-        expect(authorizedUrls).toEqual(["http://127.0.0.1:47777", "http://127.0.0.1:47777"]);
+        expect(authorizedUrls).toEqual([
+          "http://127.0.0.1:47777",
+          "http://127.0.0.1:48888",
+          "http://127.0.0.1:47777",
+        ]);
       }),
   );
 });

@@ -71,10 +71,12 @@ environment.
   `ml-dsa-65` via `pinKey` once both ends support it.
 - **Per-environment hybrid PQ KEM ratchet.** Once a pinned environment
   negotiates a hybrid PQ group (`X25519MLKEM768`, `SecP384r1MLKEM1024`, or
-  `SecP256r1MLKEM768`), the client sets `pqKem: true`, discards session tickets
-  from earlier classical handshakes, and refuses classical-only ECDHE thereafter
-  without retrying dropped large `ClientHello`s
+  `SecP256r1MLKEM768`), the client sets `pqKem: true`, clears any cached ticket,
+  and refuses classical-only ECDHE thereafter without retrying dropped large
+  `ClientHello`s
   ([`pinnedTlsClient.ts`](../../packages/shared/src/pinnedTlsClient.ts)).
+  Session tickets are cached only from validated hybrid-PQ handshakes (never
+  from classical ECDHE).
 - **Ephemeral resumption & per-pin isolation.** TLS 1.3 early data (0-RTT) is
   disabled, server session ticket keys are ephemeral in memory, resumption
   requires `psk_dhe_ke` (never PSK-only `psk_ke`), session tickets are cached
@@ -85,15 +87,30 @@ environment.
 - **Shared-host loopback protection.** Desktop direct routes, Desktop SSH
   tunnels, and peer links pin loopback `http://` targets just like non-loopback
   routes (`ssh -L` and local TCP forwards cannot be silently port-squatted by a
-  co-tenant OS user). The local CLI
-  ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts)) pins the
-  running server's certificate directly from `ServerSecretStore` (selecting the
-  active algorithm advertised in `server-runtime.json`), and Desktop's loopback
-  forwarder
-  ([`DesktopPinnedTlsForward.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsForward.ts))
-  checks local socket ownership on Linux and macOS
+  co-tenant OS user). Desktop SSH reads the remote server's `environmentId` and
+  TLS pins over the host-key-authenticated SSH exec channel
+  ([`sshHelper.ts`](../../apps/server/src/cli/sshHelper.ts),
+  [`tunnel.ts`](../../packages/ssh/src/tunnel.ts)) and binds
+  `DesktopPinnedTlsForward.ensureTrustedForward` inside
+  [`sshEnvironment.ts`](../../apps/desktop/src/ipc/methods/sshEnvironment.ts)
+  _before_ sending any HTTP request (descriptor, session-state, or bearer
+  bootstrap) over the loopback tunnel; it fails closed when SSH reports TLS
+  (never falling back on `old_server`) and automatically heals rotated certs on
+  reconnect. Local CLI clients
+  ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts), including
+  `yhcode thread`, `feedback`, and `workflow` MCP sessions via
+  [`thread.ts`](../../apps/server/src/cli/thread.ts)) pin the running server's
+  certificate directly from `ServerSecretStore` using `tlsAlgorithms` from
+  `server-runtime.json`, failing closed whenever `tlsAlgorithms` is present and
+  non-empty. Desktop's loopback forwarders
+  ([`DesktopPinnedTlsForward.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsForward.ts),
+  [`LoopbackTunnel.ts`](../../apps/desktop/src/ssh/LoopbackTunnel.ts)) enforce
+  local OS-user socket ownership on Linux and macOS
   ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts))
-  before opening upstream TLS sockets.
+  before forwarding traffic. Out of scope on loopback today: Desktop's primary
+  bundled local backend connection, local provider-CLI `/mcp` sessions spawned
+  by the server, and Windows local socket-ownership checks (which currently fail
+  open).
 - **`pinKey` lifecycle.** A session’s 256-bit `pinKey` is derived on demand as
   `HKDF-SHA256(ikm = signingSecret, salt = "t3-pin-key-v1", info = sessionId, len = 32)`
   ([`SessionStore.ts`](../../apps/server/src/auth/SessionStore.ts)) and returned
@@ -175,9 +192,10 @@ and reconnections never add offline guessing surface.
   session tokens and derived `pinKey`s), and rotates both `ML-DSA-65` and
   `P-256` TLS identities while leaving unrelated secret-store entries intact.
   For a desktop-managed server, quit the desktop app too so its in-memory
-  bootstrap secret is discarded. Clients pinned to a stolen key that the
-  attacker isolates from trusted `https://` routes must be notified out of band
-  to re-pair.
+  bootstrap secret is discarded. Desktop SSH connections heal automatically on
+  reconnect via SSH-authenticated pin replacement; other clients pinned to a
+  stolen key that the attacker isolates from trusted `https://` routes must be
+  notified out of band to re-pair.
 
 ## Formal verification (Tamarin proofs)
 

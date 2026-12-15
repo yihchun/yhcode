@@ -116,7 +116,7 @@ export interface ResolvedPeerLink {
   readonly token: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
-  /** Pinned TLS client for pinned http:// routes; standard client for https://, loopback, or legacy links. */
+  /** Pinned TLS client for pinned http:// routes; standard client for https:// or legacy links. */
   readonly httpClient: HttpClient.HttpClient;
 }
 
@@ -851,7 +851,7 @@ const make = Effect.gen(function* () {
       return { origin, descriptor, pin: undefined };
     }
 
-    // Non-loopback http:// — the code length decides whether TLS pinning is required.
+    // Direct http:// — the code length decides whether TLS pinning is required.
     const policy = classifyPairingCodePolicy(input.pairingCode);
     if (policy !== "require-pin") {
       if (!input.allowPlaintext) {

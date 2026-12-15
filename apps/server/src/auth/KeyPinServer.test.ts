@@ -17,12 +17,15 @@ import {
   deriveKeyPinKey,
   encodeKeyPinNonce,
   extractCertSpkiAlgorithm,
+  highestMutualTlsAlgorithm,
 } from "@t3tools/shared/keyPin";
 import {
   bootstrapKeyPin,
   createPinnedTlsContext,
+  detectNodeTlsCapabilities,
   OPENSSL_HYBRID_PQ_ECDH_CURVE,
 } from "@t3tools/shared/pinnedTlsClient";
+import * as NetService from "@t3tools/shared/Net";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
@@ -41,14 +44,21 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestClock from "effect/testing/TestClock";
+import { GlobalFlag } from "effect/cli";
 
 import * as RunningServer from "../cli/runningServer.ts";
+import { withThreadTools } from "../cli/thread.ts";
+import {
+  makePersistedServerRuntimeState,
+  persistServerRuntimeState,
+} from "../serverRuntimeState.ts";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
@@ -88,6 +98,7 @@ function makeAuthServerStack(
   options?: {
     readonly keyPinConfig?: KeyPinService.KeyPinServiceConfig;
     readonly extraRoutes?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
+    readonly onRequest?: (req: NodeHttp.IncomingMessage) => void;
   },
 ) {
   const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer);
@@ -118,6 +129,9 @@ function makeAuthServerStack(
       return NodeHttpServer.layer(
         () => {
           const server = NodeHttp.createServer();
+          if (options?.onRequest !== undefined) {
+            server.on("request", options.onRequest);
+          }
           attachTlsSniffer(server, tlsIdentity.tlsOptions);
           return server;
         },
@@ -1229,6 +1243,282 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
               expect(receivedAuthHeader).toBeUndefined();
             }),
           ).pipe(Effect.provide(fullLayer));
+        }),
+      ),
+  );
+
+  it.live(
+    "RunningServer.changeState and serverClient succeed over pinned TLS using persisted server-runtime.json and fail closed when TLS identity is unavailable",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dir = yield* makeTempDir();
+          const observedTls: Array<{ readonly directTls: boolean; readonly alg: string | null }> =
+            [];
+          const { served } = makeAuthServerStack(dir, {
+            onRequest: (req) => {
+              if (req.url?.startsWith("/api/auth/session")) {
+                const isTls = req.socket instanceof NodeTls.TLSSocket && req.socket.encrypted;
+                const cert = isTls ? (req.socket as NodeTls.TLSSocket).getCertificate() : undefined;
+                const alg =
+                  cert !== null &&
+                  cert !== undefined &&
+                  typeof cert === "object" &&
+                  "raw" in cert &&
+                  Buffer.isBuffer(cert.raw)
+                    ? (extractCertSpkiAlgorithm(Uint8Array.from(cert.raw)) ?? null)
+                    : null;
+                observedTls.push({ directTls: isTls, alg });
+              }
+            },
+          });
+
+          yield* Effect.gen(function* () {
+            const server = yield* HttpServer.HttpServer;
+            const config = yield* ServerConfig.ServerConfig;
+            const tlsIdentity = yield* ServerTlsIdentity.ServerTlsIdentity;
+            const addr = server.address;
+            if (typeof addr === "string" || !("port" in addr)) {
+              throw new Error("Expected TCP address");
+            }
+            const expectedAlg = highestMutualTlsAlgorithm(
+              detectNodeTlsCapabilities().supportedAlgorithms,
+              tlsIdentity.algorithms,
+            );
+
+            // 1. Positive dual-cert / highest-mutual-algorithm test through RunningServer.changeState
+            //    reading persisted server-runtime.json.
+            yield* persistServerRuntimeState({
+              path: config.serverRuntimeStatePath,
+              state: yield* makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: addr.port,
+                tlsAlgorithms: tlsIdentity.algorithms,
+              }),
+            });
+            const session = yield* RunningServer.changeState({
+              scopes: [AuthAccessReadScope],
+              viaServer: (client) => client.auth.session({ headers: {} }),
+              locally: Effect.die("changeState must route through the running TLS server"),
+            }).pipe(Effect.provide(FetchHttpClient.layer));
+            expect(session.authenticated).toBe(true);
+            expect(observedTls.at(-1)).toEqual({
+              directTls: true,
+              alg: expectedAlg ?? null,
+            });
+
+            // 2. Positive P-256-only selection when server advertises ["p256"].
+            const p256Session = yield* Effect.scoped(
+              RunningServer.serverClient(`http://127.0.0.1:${addr.port}`, [AuthAccessReadScope], {
+                tlsAlgorithms: ["p256"],
+              }).pipe(
+                Effect.flatMap((client) => client.auth.session({ headers: {} })),
+                Effect.provide(FetchHttpClient.layer),
+              ),
+            );
+            expect(p256Session.authenticated).toBe(true);
+            expect(observedTls.at(-1)).toEqual({ directTls: true, alg: "p256" });
+
+            // 3. Legacy server-runtime.json without tlsAlgorithms still pins stored P-256 cert when present.
+            yield* persistServerRuntimeState({
+              path: config.serverRuntimeStatePath,
+              state: yield* makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: addr.port,
+              }),
+            });
+            const legacyWithCertSession = yield* RunningServer.changeState({
+              scopes: [AuthAccessReadScope],
+              viaServer: (client) => client.auth.session({ headers: {} }),
+              locally: Effect.die("changeState must route through the running server"),
+            }).pipe(Effect.provide(FetchHttpClient.layer));
+            expect(legacyWithCertSession.authenticated).toBe(true);
+            expect(observedTls.at(-1)).toEqual({ directTls: true, alg: "p256" });
+
+            // 4. Fail-closed when tlsAlgorithms is non-empty and ServerSecretStore has no cert or fails.
+            const emptySecretsLayer = Layer.mock(ServerSecretStore.ServerSecretStore)({
+              get: () => Effect.succeedNone,
+            });
+            const missingIdentityErr = yield* Effect.scoped(
+              RunningServer.serverClient(`http://127.0.0.1:${addr.port}`, [AuthAccessReadScope], {
+                tlsAlgorithms: tlsIdentity.algorithms,
+              }),
+            ).pipe(
+              Effect.provide(Layer.mergeAll(emptySecretsLayer, FetchHttpClient.layer)),
+              Effect.flip,
+            );
+            expect(missingIdentityErr._tag).toBe("RunningServerTlsPinError");
+
+            const failingSecretsLayer = Layer.mock(ServerSecretStore.ServerSecretStore)({
+              get: () =>
+                Effect.fail(
+                  new ServerSecretStore.SecretStoreReadError({
+                    resource: "tls-identity",
+                    cause: new Error("permission denied"),
+                  }),
+                ),
+            });
+            const readFailureErr = yield* Effect.scoped(
+              RunningServer.serverClient(`http://127.0.0.1:${addr.port}`, [AuthAccessReadScope], {
+                tlsAlgorithms: tlsIdentity.algorithms,
+              }),
+            ).pipe(
+              Effect.provide(Layer.mergeAll(failingSecretsLayer, FetchHttpClient.layer)),
+              Effect.flip,
+            );
+            expect(readFailureErr._tag).toBe("RunningServerTlsPinError");
+          }).pipe(Effect.provide(served));
+        }),
+      ),
+  );
+
+  it.live(
+    "withThreadTools pins local server TLS for MCP sessions and sends zero tokens to a plain-HTTP squatter",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dir = yield* makeTempDir();
+          const observedMcp: Array<{
+            readonly method: string;
+            readonly directTls: boolean;
+            readonly alg: string | null;
+            readonly sessionReused: boolean;
+            readonly hasBearer: boolean;
+          }> = [];
+          const mcpRoute = HttpRouter.add(
+            "POST",
+            "/mcp",
+            Effect.gen(function* () {
+              const req = yield* HttpServerRequest.HttpServerRequest;
+              const info = getDirectTlsSocketInfo(req);
+              const authHeader = req.headers.authorization;
+              observedMcp.push({
+                method: "POST",
+                directTls: info !== undefined,
+                alg: info?.alg ?? null,
+                sessionReused: info?.sessionReused === true,
+                hasBearer: typeof authHeader === "string" && authHeader.startsWith("Bearer "),
+              });
+              const body = (yield* req.json) as { id?: number | string; method?: string };
+              if (body.method === "initialize") {
+                return yield* HttpServerResponse.json(
+                  {
+                    jsonrpc: "2.0",
+                    id: body.id,
+                    result: {
+                      protocolVersion: "2025-03-26",
+                      capabilities: { tools: {} },
+                      serverInfo: { name: "test-mcp", version: "0.0.0" },
+                    },
+                  },
+                  { headers: { "mcp-session-id": "mcp-sess-1" } },
+                );
+              }
+              if (body.method === "notifications/initialized") {
+                return HttpServerResponse.empty({ status: 202 });
+              }
+              if (body.method === "tools/call") {
+                return yield* HttpServerResponse.json({
+                  jsonrpc: "2.0",
+                  id: body.id,
+                  result: {
+                    content: [{ type: "text", text: "pong" }],
+                    structuredContent: { ok: true },
+                  },
+                });
+              }
+              return yield* HttpServerResponse.json({ jsonrpc: "2.0", id: body.id, result: {} });
+            }).pipe(Effect.orDie),
+          );
+          const mcpDeleteRoute = HttpRouter.add(
+            "DELETE",
+            "/mcp",
+            Effect.succeed(HttpServerResponse.empty({ status: 204 })),
+          );
+          const { served } = makeAuthServerStack(dir, {
+            extraRoutes: Layer.mergeAll(mcpRoute, mcpDeleteRoute),
+          });
+
+          yield* Effect.gen(function* () {
+            const server = yield* HttpServer.HttpServer;
+            const config = yield* ServerConfig.ServerConfig;
+            const tlsIdentity = yield* ServerTlsIdentity.ServerTlsIdentity;
+            const addr = server.address;
+            if (typeof addr === "string" || !("port" in addr)) {
+              throw new Error("Expected TCP address");
+            }
+            const expectedAlg = highestMutualTlsAlgorithm(
+              detectNodeTlsCapabilities().supportedAlgorithms,
+              tlsIdentity.algorithms,
+            );
+
+            // 1. Positive TLS MCP tool call through real withThreadTools -> mcpToolSession.
+            yield* persistServerRuntimeState({
+              path: config.serverRuntimeStatePath,
+              state: yield* makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: addr.port,
+                tlsAlgorithms: tlsIdentity.algorithms,
+              }),
+            });
+            const cliPlatformLayer = Layer.mergeAll(
+              Layer.succeed(GlobalFlag.LogLevel, Option.none()),
+              NetService.layer,
+              NodeServices.layer,
+              NodeCryptoLayer.layer,
+              FetchHttpClient.layer,
+            );
+            const pingSchema = Schema.Struct({ ok: Schema.Boolean });
+            const callResult = yield* withThreadTools(
+              { baseDir: Option.some(dir), json: true },
+              (tools) => tools.call("t3_ping", {}, pingSchema),
+            ).pipe(Effect.provide(cliPlatformLayer));
+            expect(callResult).toEqual({ ok: true });
+            expect(observedMcp.length).toBeGreaterThanOrEqual(2);
+            expect(observedMcp[0]?.alg).toBe(expectedAlg);
+            expect(
+              observedMcp.every(
+                (entry) =>
+                  entry.directTls &&
+                  entry.hasBearer &&
+                  (entry.sessionReused || entry.alg === expectedAlg),
+              ),
+            ).toBe(true);
+
+            // 2. Plain-HTTP squatter receives zero tokens and zero requests.
+            let squatterSawRequest = false;
+            let squatterAuthHeader: string | undefined;
+            const squatter = yield* Effect.acquireRelease(
+              Effect.promise(async () => {
+                const srv = NodeHttp.createServer((req, res) => {
+                  squatterSawRequest = true;
+                  squatterAuthHeader = req.headers.authorization;
+                  res.writeHead(200, { "content-type": "application/json" });
+                  res.end("{}");
+                });
+                await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+                return srv;
+              }),
+              (srv) =>
+                Effect.promise(() => new Promise<void>((resolve) => srv.close(() => resolve()))),
+            );
+            const squatterPort = (squatter.address() as NodeNet.AddressInfo).port;
+            yield* persistServerRuntimeState({
+              path: config.serverRuntimeStatePath,
+              state: yield* makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: squatterPort,
+                tlsAlgorithms: tlsIdentity.algorithms,
+              }),
+            });
+            const squatterErr = yield* withThreadTools(
+              { baseDir: Option.some(dir), json: true },
+              (tools) => tools.call("t3_ping", {}, pingSchema),
+            ).pipe(Effect.provide(cliPlatformLayer), Effect.flip);
+            expect(squatterErr).toBeDefined();
+            expect(squatterSawRequest).toBe(false);
+            expect(squatterAuthHeader).toBeUndefined();
+          }).pipe(Effect.provide(served));
         }),
       ),
   );

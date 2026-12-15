@@ -271,7 +271,10 @@ describe("desktop SSH pairing", () => {
       });
 
       expect(prepared.bearerToken).toBe("saved-token");
-      expect(ensure).toHaveBeenCalledExactlyOnceWith(TARGET, { issuePairingToken: false });
+      expect(ensure).toHaveBeenCalledExactlyOnceWith(TARGET, {
+        issuePairingToken: false,
+        expectedEnvironmentId: EnvironmentId.make("environment-ssh"),
+      });
       expect(calls).toEqual(["ensure", "descriptor", "session"]);
     }),
   );
