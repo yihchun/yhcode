@@ -569,7 +569,7 @@ describe("SSH environment IPC", () => {
           );
           const tlsForwarder = yield* makeSshTlsForwardFactory({
             supportedAlgorithms: ["p256"],
-          }).pipe(Effect.provide(sshRuntimeLayer));
+          }).pipe(Effect.provide(fsLayer));
 
           const managerLayer = SshTunnel.SshEnvironmentManager.layer({
             resolveCliRunner: Effect.succeed({ nodeScriptPath: "/fake/server.ts" }),

@@ -40,7 +40,7 @@ const procAddresses = (ip: string, port: number): ReadonlyArray<string> => {
 };
 
 /** The owner of the row whose local end is the client and remote end is the listener. */
-export const procConnectionOwner = (
+const procConnectionOwner = (
   tables: ReadonlyArray<string>,
   client: ConnectionEnd,
   listener: ConnectionEnd,
@@ -70,7 +70,7 @@ const formatLsofHost = (address: string): string =>
  * `u<uid>`, then each of its sockets as `n<local>-><remote>`. Without root it lists this user's
  * processes only, so another user's client has no row.
  */
-export const lsofConnectionOwner = (
+const lsofConnectionOwner = (
   output: string,
   client: ConnectionEnd,
   listener: ConnectionEnd,

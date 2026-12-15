@@ -1490,7 +1490,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
   },
 );
 
-export const readRemoteTlsIdentity = Effect.fn("ssh/tunnel.readRemoteTlsIdentity")(function* (
+const readRemoteTlsIdentity = Effect.fn("ssh/tunnel.readRemoteTlsIdentity")(function* (
   target: DesktopSshEnvironmentTarget,
   input?: SshAuth.SshAuthOptions,
   runner?: RemoteT3RunnerOptions,

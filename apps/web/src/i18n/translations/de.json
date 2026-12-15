@@ -2904,6 +2904,7 @@
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
   "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
+  "a0ae05d0f6502fa6": "Diese Umgebung ist an TLS gepinnt und kann keine Verbindung über einen unverschlüsselten SSH-Tunnel herstellen.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
   "8e52844c1ee827e5": ["Die Verbindung zu ", ["host"], " ist unerwartet fehlgeschlagen."],
@@ -8532,6 +8533,11 @@
     "Dieser Host erreicht ",
     ["label"],
     ", einen anderen Rechner. Füge ihn stattdessen als eigene Umgebung hinzu."
+  ],
+  "0d33ebaa4a39609c": [
+    "Der SSH-Host hat eine andere Umgebungsidentität als ",
+    ["label"],
+    " gemeldet. Verbindung wird abgelehnt."
   ],
   "c491de1edb2de01a": "Melde dich bei T3 Connect an, um diese Umgebung zu verbinden.",
   "1ffd2114f5398807": "Die T3-Connect-Sitzung ist nicht verfügbar.",

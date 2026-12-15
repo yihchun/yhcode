@@ -24,7 +24,7 @@ export function parseRemoteHttpOrigin(rawUrl: string): ParsedRemoteHttpOrigin | 
   }
 }
 
-export function isLoopbackRemoteAddress(address: string | undefined): boolean {
+function isLoopbackRemoteAddress(address: string | undefined): boolean {
   if (address === undefined) return false;
   const plain = address.replace(/^::ffff:/i, "");
   return plain === "127.0.0.1" || plain === "::1";

@@ -2853,6 +2853,7 @@
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
+  "a0ae05d0f6502fa6": "This environment is pinned to TLS and cannot connect over an unencrypted SSH tunnel.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote link",
   "8e52844c1ee827e5": [["host"], " connection failed unexpectedly."],
@@ -8343,6 +8344,11 @@
     "That host reaches ",
     ["label"],
     ", a different machine. Add it as its own environment instead."
+  ],
+  "0d33ebaa4a39609c": [
+    "The SSH host reported a different environment identity than ",
+    ["label"],
+    ". Refusing connection."
   ],
   "c491de1edb2de01a": "Sign in to T3 Connect to connect this environment.",
   "1ffd2114f5398807": "The T3 Connect session is unavailable.",

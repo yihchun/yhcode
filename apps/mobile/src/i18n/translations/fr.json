@@ -7336,6 +7336,7 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "a0ae05d0f6502fa6": "Cet environnement est épinglé à TLS et ne peut pas se connecter via un tunnel SSH non chiffré.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
