@@ -7,7 +7,6 @@ import {
   type EnvironmentId,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -152,10 +151,9 @@ function pinnedTlsConnectionId(environmentId: EnvironmentId, httpBaseUrl: string
   return `pinned-tls:${environmentId}:${new URL(httpBaseUrl).origin}`;
 }
 
-function isDirectNonLoopbackHttpUrl(httpBaseUrl: string): boolean {
+function isDirectHttpUrl(httpBaseUrl: string): boolean {
   try {
-    const parsed = new URL(httpBaseUrl);
-    return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+    return new URL(httpBaseUrl).protocol === "http:";
   } catch {
     return false;
   }
@@ -197,8 +195,9 @@ const preparePairingRegistrationWithClaim = Effect.fn(
   const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
 
   // Browsers (and mobile before native pinning lands) cannot pin self-signed TLS certificates, so
-  // only platforms with a pinned TLS forward enforce the code-length pinning policy on direct HTTP.
-  if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(target.httpBaseUrl)) {
+  // only platforms with a pinned TLS forward enforce the code-length pinning policy on direct HTTP
+  // (including loopback / ssh -L routes on shared hosts).
+  if (pinnedTls.isAvailable && isDirectHttpUrl(target.httpBaseUrl)) {
     const policy = classifyPairingCodePolicy(target.credential);
     if (policy !== "require-pin") {
       if (input.allowPlaintext !== true) {
@@ -646,7 +645,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       }),
   });
   const connectionId = entry.target.connectionId;
-  if (isEditablePinnedTls && isDirectNonLoopbackHttpUrl(httpBaseUrl)) {
+  if (isEditablePinnedTls && isDirectHttpUrl(httpBaseUrl)) {
     return new PinnedTlsConnectionRegistration({
       target: new PinnedTlsConnectionTarget({
         environmentId: options.input.environmentId,

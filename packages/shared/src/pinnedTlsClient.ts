@@ -1333,9 +1333,9 @@ export function createPinnedTlsContext(
       );
 
       socket.on("session", (ticket: Buffer) => {
-        // Store tickets only for validated sockets and never retain classical tickets after PQ ratchet.
-        if (destroyed || !validated) return;
-        if (pqKemRequired && !socketNegotiatedPq) return;
+        // Store tickets only for validated PQ handshakes so a classical-KEX ticket can never be
+        // resumed into a post-quantum handshake (matching `tickets.spthy`).
+        if (destroyed || !validated || !socketNegotiatedPq) return;
         sessionTicket = ticket;
       });
 
@@ -1407,6 +1407,15 @@ export function createPinnedTlsContext(
             new PinnedTlsError({
               reason: "pq_kem_required",
               message: `Server at ${targetUrl} negotiated classical key exchange (${kemGroup}) after post-quantum KEM ratchet engaged.`,
+            }),
+          );
+          return;
+        }
+        if (!pqKemRequired && negotiatedPq && socket.isSessionReused()) {
+          fail(
+            new PinnedTlsError({
+              reason: "pq_kem_required",
+              message: `Server at ${targetUrl} resumed a non-PQ session into post-quantum key exchange; a full handshake is required.`,
             }),
           );
           return;

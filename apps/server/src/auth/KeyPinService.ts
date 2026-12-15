@@ -23,8 +23,10 @@ import * as SessionStore from "./SessionStore.ts";
 export const KEY_PIN_MAX_BODY_BYTES = 2048;
 const KEY_PIN_MAX_CONCURRENT = 16;
 const KEY_PIN_RATE_LIMIT_MAX_REQUESTS = 30;
+const KEY_PIN_LOOPBACK_RATE_LIMIT_MAX_REQUESTS = 120;
 const KEY_PIN_RATE_LIMIT_WINDOW_MS = 60_000;
 const KEY_PIN_MAX_TRACKED_ADDRESSES = 1024;
+const KEY_PIN_LOOPBACK_BUCKET_KEY = "__loopback__";
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 export type ParsedKeyPinRequest =
@@ -153,6 +155,7 @@ function isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
 export interface KeyPinServiceConfig {
   readonly maxConcurrent?: number;
   readonly rateLimitMaxRequests?: number;
+  readonly loopbackRateLimitMaxRequests?: number;
   readonly rateLimitWindowMs?: number;
 }
 
@@ -177,6 +180,8 @@ const makeWithConfig = Effect.fn("KeyPinService.makeWithConfig")(function* (
 
   const maxConcurrent = config?.maxConcurrent ?? KEY_PIN_MAX_CONCURRENT;
   const rateLimitMax = config?.rateLimitMaxRequests ?? KEY_PIN_RATE_LIMIT_MAX_REQUESTS;
+  const loopbackRateLimitMax =
+    config?.loopbackRateLimitMaxRequests ?? KEY_PIN_LOOPBACK_RATE_LIMIT_MAX_REQUESTS;
   const rateLimitWindowMs = config?.rateLimitWindowMs ?? KEY_PIN_RATE_LIMIT_WINDOW_MS;
 
   const inFlightRef = yield* Ref.make(0);
@@ -185,10 +190,14 @@ const makeWithConfig = Effect.fn("KeyPinService.makeWithConfig")(function* (
   const checkRateLimit = Effect.fn("KeyPinService.checkRateLimit")(function* (
     remoteAddress: string | undefined,
   ) {
-    // Loopback is exempt because behind `ssh -L` every remote client shares loopback.
-    if (remoteAddress === undefined || isLoopbackRemoteAddress(remoteAddress)) {
+    if (remoteAddress === undefined) {
       return true;
     }
+    // Loopback shares one higher-ceiling bucket: generous enough for multiple `ssh -L` clients
+    // while bounding local co-tenant CPU/concurrency abuse on shared machines.
+    const isLoopback = isLoopbackRemoteAddress(remoteAddress);
+    const bucketKey = isLoopback ? KEY_PIN_LOOPBACK_BUCKET_KEY : remoteAddress;
+    const limit = isLoopback ? loopbackRateLimitMax : rateLimitMax;
     const now = yield* Clock.currentTimeMillis;
     const cutoff = now - rateLimitWindowMs;
     return yield* Ref.modify(rateBucketsRef, (current) => {
@@ -204,12 +213,12 @@ const makeWithConfig = Effect.fn("KeyPinService.makeWithConfig")(function* (
           if (oldestKey !== undefined) next.delete(oldestKey);
         }
       }
-      const existing = (next.get(remoteAddress) ?? []).filter((ts) => ts > cutoff);
-      if (existing.length >= rateLimitMax) {
-        next.set(remoteAddress, existing);
+      const existing = (next.get(bucketKey) ?? []).filter((ts) => ts > cutoff);
+      if (existing.length >= limit) {
+        next.set(bucketKey, existing);
         return [false, next] as const;
       }
-      next.set(remoteAddress, [...existing, now]);
+      next.set(bucketKey, [...existing, now]);
       return [true, next] as const;
     });
   });

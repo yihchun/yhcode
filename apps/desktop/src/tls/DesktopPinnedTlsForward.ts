@@ -54,6 +54,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
+import { makeLocalSocketOwnerCheck } from "../net/LocalSocketOwner.ts";
 import * as DesktopPinnedTlsStore from "./DesktopPinnedTlsStore.ts";
 
 // The pairing is redeemed for the web UI this app runs, which shows collaborators only their shares.
@@ -258,6 +259,7 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
   );
   const random = yield* SecureRandom.SecureRandom;
   const httpClient = yield* HttpClient.HttpClient;
+  const isOwnLocalSocket = yield* makeLocalSocketOwnerCheck;
   const runtimeServices = yield* Effect.context<never>();
 
   const envContexts = new Map<EnvironmentId, PinnedTlsContext>();
@@ -1367,6 +1369,13 @@ export const make = Effect.fn("DesktopPinnedTlsForward.make")(function* (
         });
 
         const connectUpstream = async () => {
+          const ownConnection = await Effect.runPromiseWith(runtimeServices)(
+            isOwnLocalSocket(localSocket).pipe(Effect.orElseSucceed(() => false)),
+          );
+          if (!ownConnection || closed || localSocket.destroyed) {
+            localSocket.destroy();
+            return;
+          }
           const ctx = input.getContext();
           if (ctx === undefined) {
             localSocket.destroy();

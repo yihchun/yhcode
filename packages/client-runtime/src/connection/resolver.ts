@@ -51,7 +51,6 @@ import {
   type RelayConnectionTarget,
   type SshConnectionTarget,
 } from "./model.ts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
   appendOrchestrationProtocol,
@@ -87,10 +86,9 @@ const isSshProfile = Schema.is(SshConnectionProfile);
 const isPinnedTlsProfile = Schema.is(PinnedTlsConnectionProfile);
 const isBearerCredential = Schema.is(BearerConnectionCredential);
 
-const isDirectNonLoopbackHttpUrl = (httpBaseUrl: string): boolean => {
+const isDirectHttpUrl = (httpBaseUrl: string): boolean => {
   try {
-    const parsed = new URL(httpBaseUrl);
-    return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+    return new URL(httpBaseUrl).protocol === "http:";
   } catch {
     return false;
   }
@@ -215,7 +213,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
-    if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(profile.httpBaseUrl)) {
+    if (pinnedTls.isAvailable && isDirectHttpUrl(profile.httpBaseUrl)) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =
@@ -396,6 +394,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
   return Effect.fn("clientRuntime.connection.broker.ssh")(function* (
@@ -451,10 +450,50 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
     }
     yield* profiles.put(preparedProfile);
     yield* assertNotRemoving(target.environmentId);
+    let httpBaseUrl = prepared.bootstrap.httpBaseUrl;
+    let wsBaseUrl = prepared.bootstrap.wsBaseUrl;
+    // Pin the server's TLS identity through the loopback SSH forward so a co-tenant squatting
+    // either loopback port on a shared host cannot intercept credentials.
+    if (pinnedTls.isAvailable && isDirectHttpUrl(httpBaseUrl)) {
+      const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+      yield* assertNotRemoving(target.environmentId);
+      if (existingPosture !== null) {
+        const forward = yield* pinnedTls.ensureForward({
+          environmentId: target.environmentId,
+          remoteHttpBaseUrl: httpBaseUrl,
+        });
+        httpBaseUrl = forward.localHttpBaseUrl;
+        wsBaseUrl = forward.localWsBaseUrl;
+      } else {
+        const upgraded = yield* pinnedTls
+          .ensureForward({
+            environmentId: target.environmentId,
+            remoteHttpBaseUrl: httpBaseUrl,
+            bearerToken: prepared.bearerToken,
+          })
+          .pipe(
+            Effect.asSome,
+            Effect.catchIf(
+              (error) =>
+                error._tag === "ConnectionBlockedError" &&
+                error.failureCause === "pinned_tls_old_server",
+              () =>
+                assertNotRemoving(target.environmentId).pipe(
+                  Effect.as(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
+                ),
+            ),
+          );
+        if (Option.isSome(upgraded)) {
+          httpBaseUrl = upgraded.value.localHttpBaseUrl;
+          wsBaseUrl = upgraded.value.localWsBaseUrl;
+        }
+      }
+      yield* assertNotRemoving(target.environmentId);
+    }
     const authorized = yield* remote.authorizeBearer({
       expectedEnvironmentId: target.environmentId,
-      httpBaseUrl: prepared.bootstrap.httpBaseUrl,
-      wsBaseUrl: prepared.bootstrap.wsBaseUrl,
+      httpBaseUrl,
+      wsBaseUrl,
       bearerToken: prepared.bearerToken,
       connectionMethod: "ssh",
     });

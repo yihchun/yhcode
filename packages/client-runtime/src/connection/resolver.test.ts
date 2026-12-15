@@ -683,6 +683,77 @@ describe("ConnectionResolver", () => {
         const prepareErr = yield* Fiber.join(prepareFiber).pipe(Effect.flip);
         expect(prepareErr._tag).toBe("ConnectionBlockedError");
         expect(bearerAuthCalls).toBe(0);
+
+        // 8. Loopback HTTP routes and SSH tunnels pin via pinnedTls when available (shared-host safety).
+        const loopbackTarget = new BearerConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "Loopback Box",
+          connectionId: "loopback-1",
+        });
+        const loopbackProfile = new BearerConnectionProfile({
+          connectionId: "loopback-1",
+          environmentId: ENVIRONMENT_ID,
+          label: "Loopback Box",
+          httpBaseUrl: "http://127.0.0.1:4773",
+          wsBaseUrl: "ws://127.0.0.1:4773",
+        });
+        const sshTarget = new SshConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "SSH Box",
+          connectionId: "ssh-pin-1",
+        });
+        const sshProfile = new SshConnectionProfile({
+          connectionId: "ssh-pin-1",
+          environmentId: ENVIRONMENT_ID,
+          label: "SSH Box",
+          target: { alias: "devbox", hostname: "example.com", username: "dev", port: 22 },
+        });
+        const pinnedRemoteUrls: Array<string> = [];
+        const authorizedUrls: Array<string> = [];
+        const layerLoopbackPin = yield* makeDependencies({
+          credentials: [
+            ["loopback-1", new BearerConnectionCredential({ token: "loopback-bearer" })],
+            ["ssh-pin-1", new BearerConnectionCredential({ token: "ssh-bearer" })],
+          ],
+          authorizeBearer: (input) =>
+            Effect.sync(() => {
+              authorizedUrls.push(input.httpBaseUrl);
+              return {
+                environmentId: input.expectedEnvironmentId,
+                label: "Pinned Box",
+                httpBaseUrl: input.httpBaseUrl,
+                socketUrl: `${input.wsBaseUrl}/ws?wsTicket=pinned`,
+                httpAuthorization: { _tag: "Bearer" as const, token: input.bearerToken },
+              };
+            }),
+          pinnedTls: {
+            getPosture: () => Effect.succeed(null),
+            ensureForward: (input) => {
+              pinnedRemoteUrls.push(input.remoteHttpBaseUrl);
+              return Effect.succeed({
+                localHttpBaseUrl: "http://127.0.0.1:47777",
+                localWsBaseUrl: "ws://127.0.0.1:47777",
+                posture: { mode: "pinned", alg: "ml-dsa-65", pqKem: true, pin: "sha256:loop" },
+              });
+            },
+          },
+        });
+        const brokerLoopback = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerLoopbackPin),
+        );
+        const preparedLoopback = yield* brokerLoopback.prepare(
+          catalogEntry(loopbackTarget, Option.some(loopbackProfile)),
+        );
+        expect(preparedLoopback.target._tag).toBe("PinnedTlsConnectionTarget");
+        expect(preparedLoopback.httpBaseUrl).toBe("http://127.0.0.1:47777");
+
+        const preparedSsh = yield* brokerLoopback.prepare(
+          catalogEntry(sshTarget, Option.some(sshProfile)),
+        );
+        expect(preparedSsh.target._tag).toBe("SshConnectionTarget");
+        expect(preparedSsh.httpBaseUrl).toBe("http://127.0.0.1:47777");
+        expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773", "http://127.0.0.1:4010"]);
+        expect(authorizedUrls).toEqual(["http://127.0.0.1:47777", "http://127.0.0.1:47777"]);
       }),
   );
 });

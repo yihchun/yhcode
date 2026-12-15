@@ -11,11 +11,13 @@ numbered docs (`00_`–`17_`+).
 ## Fork security deltas
 
 - **Pinned post-quantum TLS for direct `http://` connections.** Upgraded
-  desktop, CLI, and server-to-server peer-link clients automatically wrap direct
-  `http://` routes in TLS 1.3 with hybrid post-quantum key exchange
-  (`X25519MLKEM768` preferred), self-signed server identity certificates
-  (`ML-DSA-65` + `P-256` on OpenSSL 3.5+, `P-256` on Electron/BoringSSL), and
-  `POST /api/auth/key-pin` MAC authentication. See
+  desktop (including SSH forwards), local CLI, and server-to-server peer-link
+  clients automatically wrap direct `http://` routes—including loopback—in
+  TLS 1.3 with hybrid post-quantum key exchange (`X25519MLKEM768` preferred),
+  self-signed server identity certificates (`ML-DSA-65` + `P-256` on OpenSSL
+  3.5+, `P-256` on Electron/BoringSSL), and `POST /api/auth/key-pin` MAC
+  authentication. Desktop's loopback forwarder enforces local OS-user socket
+  ownership on Linux and macOS. See
   [Pinned TLS for direct connections](./docs/internals/_-01_pinned-tls.md) and
   its Tamarin proofs in
   [`docs/internals/_-01_pinned-tls/`](./docs/internals/_-01_pinned-tls/).
@@ -161,9 +163,12 @@ a real finding in YHcode crosses one of these:
 - Peer-link pinning and downgrade-safe storage:
   [`apps/server/src/peer/PeerLinks.ts`](./apps/server/src/peer/PeerLinks.ts),
   [`apps/server/src/persistence/ForkMigrations.ts`](./apps/server/src/persistence/ForkMigrations.ts)
-- Desktop pinned TLS forwarder and encrypted pin store:
+- Desktop pinned TLS forwarder, local socket-owner check, and encrypted pin store:
   [`apps/desktop/src/tls/DesktopPinnedTlsForward.ts`](./apps/desktop/src/tls/DesktopPinnedTlsForward.ts),
+  [`apps/desktop/src/net/LocalSocketOwner.ts`](./apps/desktop/src/net/LocalSocketOwner.ts),
   [`apps/desktop/src/tls/DesktopPinnedTlsStore.ts`](./apps/desktop/src/tls/DesktopPinnedTlsStore.ts)
+- Local CLI pinned transport:
+  [`apps/server/src/cli/runningServer.ts`](./apps/server/src/cli/runningServer.ts)
 - Client route policy and learned-pin sync:
   [`packages/client-runtime/src/connection/onboarding.ts`](./packages/client-runtime/src/connection/onboarding.ts),
   [`packages/client-runtime/src/connection/routes.ts`](./packages/client-runtime/src/connection/routes.ts),

@@ -1,4 +1,11 @@
-import { type AuthEnvironmentScope, EnvironmentHttpApi } from "@t3tools/contracts";
+import {
+  type AuthEnvironmentScope,
+  EnvironmentHttpApi,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts";
+import { highestMutualTlsAlgorithm } from "@t3tools/shared/keyPin";
+import { createPinnedTlsContext, detectNodeTlsCapabilities } from "@t3tools/shared/pinnedTlsClient";
+import * as Base64 from "effect/encoding/Base64";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -11,6 +18,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
@@ -43,20 +52,69 @@ export type ServerClient = HttpApiClient.ForApi<typeof EnvironmentHttpApi>;
 const SESSION_TTL = Duration.minutes(2);
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
+const resolveLocalPinnedHttpClient = Effect.fn("RunningServer.resolveLocalPinnedHttpClient")(
+  function* (origin: string, tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>) {
+    if (URL.parse(origin)?.protocol !== "http:") {
+      return Option.none<HttpClient.HttpClient>();
+    }
+    const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+    if (Option.isNone(secretStore)) {
+      return Option.none<HttpClient.HttpClient>();
+    }
+    const readIdentity = (alg: TlsIdentityAlgorithm) =>
+      ServerTlsIdentity.readStoredTlsIdentity(alg).pipe(
+        Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
+        Effect.orElseSucceed(() => Option.none<ServerTlsIdentity.LoadedTlsIdentity>()),
+      );
+    const preferred =
+      highestMutualTlsAlgorithm(
+        detectNodeTlsCapabilities().supportedAlgorithms,
+        tlsAlgorithms !== undefined && tlsAlgorithms.length > 0 ? tlsAlgorithms : ["p256"],
+      ) ?? "p256";
+    let stored = yield* readIdentity(preferred);
+    if (Option.isNone(stored) && preferred !== "p256") {
+      stored = yield* readIdentity("p256");
+    }
+    if (Option.isNone(stored)) {
+      return Option.none<HttpClient.HttpClient>();
+    }
+    const identity = stored.value;
+    const pinnedContext = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        createPinnedTlsContext({
+          certDerBase64: Base64.encode(identity.certDer),
+          alg: identity.alg,
+          pin: identity.pin,
+          pqKem: false,
+        }),
+      ),
+      (ctx) => Effect.sync(() => ctx.destroy()),
+    );
+    return Option.some(pinnedContext.httpClient);
+  },
+);
+
 /** A client of the server at `origin`, signed in as a short-lived session for the scope. */
 export const serverClient = Effect.fn("RunningServer.serverClient")(function* (
   origin: string,
   scopes: ReadonlyArray<AuthEnvironmentScope>,
+  options?: {
+    readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+  },
 ) {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const pinnedHttpClient = yield* resolveLocalPinnedHttpClient(origin, options?.tlsAlgorithms);
   const session = yield* Effect.acquireRelease(
     environmentAuth.issueSession({ scopes, subject: "cli", label: "yhcode cli", ttl: SESSION_TTL }),
     ({ sessionId }) => environmentAuth.revokeSession(sessionId).pipe(Effect.ignore({ log: true })),
   );
-  return yield* HttpApiClient.make(EnvironmentHttpApi, {
+  const makeClient = HttpApiClient.make(EnvironmentHttpApi, {
     baseUrl: origin,
     transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(session.token)),
   });
+  return Option.isSome(pinnedHttpClient)
+    ? yield* makeClient.pipe(Effect.provideService(HttpClient.HttpClient, pinnedHttpClient.value))
+    : yield* makeClient;
 });
 
 // The request never reached a server, so it changed nothing there.
@@ -111,8 +169,12 @@ export const changeState = Effect.fn("RunningServer.changeState")(function* <A, 
 
   const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
   if (Option.isNone(running)) return yield* changeLocally(Effect.fail);
-  const { origin } = running.value;
-  return yield* serverClient(origin, scopes).pipe(
+  const { origin, tlsAlgorithms } = running.value;
+  return yield* serverClient(
+    origin,
+    scopes,
+    tlsAlgorithms !== undefined ? { tlsAlgorithms } : undefined,
+  ).pipe(
     Effect.flatMap(viaServer),
     Effect.timeout(REQUEST_TIMEOUT),
     Effect.scoped,

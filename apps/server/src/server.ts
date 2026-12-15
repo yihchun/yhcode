@@ -1173,10 +1173,12 @@ const layerMakeServer = Layer.unwrap(
         }
 
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
+        const tlsIdentity = yield* Effect.serviceOption(ServerTlsIdentity.ServerTlsIdentity);
         const state = yield* makePersistedServerRuntimeState({
           config,
           port: address.port,
           serviceManaged: launcher.managed,
+          ...(Option.isSome(tlsIdentity) ? { tlsAlgorithms: tlsIdentity.value.algorithms } : {}),
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),
         });
         yield* ownership

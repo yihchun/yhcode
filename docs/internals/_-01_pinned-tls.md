@@ -35,8 +35,10 @@ enforcement map.
   [`keyPinHttp.ts`](../../apps/server/src/auth/keyPinHttp.ts) returns `421` for
   non-direct or resumed TLS sockets (OpenSSL exposes the negotiated server
   certificate reliably only on full handshakes) and enforces body, concurrency,
-  and per-address rate limits (exempting loopback so `ssh -L` clients do not
-  lock each other out; [`KeyPinService.ts`](../../apps/server/src/auth/KeyPinService.ts)).
+  and per-address rate limits (using a separate higher-ceiling shared loopback
+  bucket so `ssh -L` clients are not throttled at the per-LAN-IP cap while local
+  co-tenant abuse stays bounded;
+  [`KeyPinService.ts`](../../apps/server/src/auth/KeyPinService.ts)).
 - **`algorithms` and `environmentId` are MAC-bound.** `POST /api/auth/key-pin`
   (`v: 1`) derives `K = HKDF-SHA256(ikm = C, salt = nonce, info = "t3-key-pin-v1", len = 32)`
   and returns `HMAC-SHA256(K, "pin\0" || environmentId || "\0" || pin || "\0" || canonicalAlgorithms)`
@@ -75,9 +77,23 @@ environment.
   ([`pinnedTlsClient.ts`](../../packages/shared/src/pinnedTlsClient.ts)).
 - **Ephemeral resumption & per-pin isolation.** TLS 1.3 early data (0-RTT) is
   disabled, server session ticket keys are ephemeral in memory, resumption
-  requires `psk_dhe_ke` (never PSK-only `psk_ke`), and each pin owns an isolated
-  TLS context, connection pool, and session cache that is closed and discarded
-  on pin replacement.
+  requires `psk_dhe_ke` (never PSK-only `psk_ke`), session tickets are cached
+  only from validated hybrid-PQ handshakes (never classical ECDHE, so a
+  classical ticket can never resume into a PQ ratchet), and each pin owns an
+  isolated TLS context, connection pool, and session cache that is closed and
+  discarded on pin replacement.
+- **Shared-host loopback protection.** Desktop direct routes, Desktop SSH
+  tunnels, and peer links pin loopback `http://` targets just like non-loopback
+  routes (`ssh -L` and local TCP forwards cannot be silently port-squatted by a
+  co-tenant OS user). The local CLI
+  ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts)) pins the
+  running server's certificate directly from `ServerSecretStore` (selecting the
+  active algorithm advertised in `server-runtime.json`), and Desktop's loopback
+  forwarder
+  ([`DesktopPinnedTlsForward.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsForward.ts))
+  checks local socket ownership on Linux and macOS
+  ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts))
+  before opening upstream TLS sockets.
 - **`pinKey` lifecycle.** A session’s 256-bit `pinKey` is derived on demand as
   `HKDF-SHA256(ikm = signingSecret, salt = "t3-pin-key-v1", info = sessionId, len = 32)`
   ([`SessionStore.ts`](../../apps/server/src/auth/SessionStore.ts)) and returned

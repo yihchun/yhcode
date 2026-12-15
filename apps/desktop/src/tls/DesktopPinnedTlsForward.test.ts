@@ -36,6 +36,7 @@ import {
   PREFERRED_TLS13_CIPHERS,
 } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -8802,6 +8803,83 @@ describe("DesktopPinnedTlsForward", () => {
                     }),
                 }),
               }),
+            ),
+          );
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
+  it.live(
+    "refuses local loopback connections from another OS user on Linux/macOS before touching upstream",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const platform = yield* HostProcess.Platform;
+          if (platform !== "linux" && platform !== "darwin") {
+            return;
+          }
+          const currentUid = (yield* HostProcess.UserId) ?? 0;
+          const fs = yield* FileSystem.FileSystem;
+          const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-owner-" });
+          const envId = EnvironmentId.make("env-owner-check");
+          const p256 = generateSelfSignedTlsIdentity("p256");
+          const code = "ABCD23456789EFGHJKLM";
+          const server = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              startMockRemoteBox({
+                environmentId: envId,
+                label: "Owner Check Box",
+                identities: [p256],
+                pairingCode: code,
+              }),
+            ),
+            (b) => Effect.promise(() => b.close()),
+          );
+
+          // Pair with the real OS user so the pin is saved, then open the forward with a
+          // mismatched HostProcess.UserId to simulate a co-tenant OS user connecting to loopback.
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const boot = yield* forward.bootstrapPairing({
+              remoteHttpBaseUrl: server.origin,
+              pairingCode: code,
+              expectedEnvironmentId: envId,
+              claimForward: false,
+            });
+            yield* forward.redeemPairing({ forwardClaim: boot.forwardClaim!, pairingCode: code });
+          }).pipe(Effect.provide(makeDesktopLayers(dir, { supportedAlgorithms: ["p256"] })));
+
+          const handshakesBefore = server.serverHandshakes.length;
+          yield* Effect.gen(function* () {
+            const forward = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
+            const ensured = yield* forward.ensureForward({
+              environmentId: envId,
+              remoteHttpBaseUrl: server.origin,
+            });
+            const localPort = Number(new URL(ensured.localHttpBaseUrl).port);
+            const closedWithoutResponse = yield* Effect.promise(
+              () =>
+                new Promise<boolean>((resolve) => {
+                  let received = 0;
+                  const sock = NodeNet.connect({ host: "127.0.0.1", port: localPort }, () => {
+                    sock.write(
+                      "GET /.well-known/t3/environment HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                    );
+                  });
+                  sock.on("data", (chunk) => {
+                    received += chunk.byteLength;
+                  });
+                  sock.once("close", () => resolve(received === 0));
+                  sock.on("error", () => {});
+                }),
+            );
+            expect(closedWithoutResponse).toBe(true);
+            expect(server.serverHandshakes.length).toBe(handshakesBefore);
+          }).pipe(
+            Effect.provide(
+              makeDesktopLayers(dir, { supportedAlgorithms: ["p256"] }).pipe(
+                Layer.provideMerge(Layer.succeed(HostProcess.UserId, currentUid + 1)),
+              ),
             ),
           );
         }).pipe(Effect.provide(NodeServices.layer)),
