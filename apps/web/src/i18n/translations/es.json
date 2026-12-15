@@ -23068,7 +23068,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode en ", ["host"], " estaba demasiado ocupado para responder."],
   "2a35521e83ff88a1": "Este servidor usa un código de vinculación anterior y no puede cifrar conexiones HTTP directas. Confirma para continuar por HTTP sin cifrar o actualiza el servidor.",
-  "3b2261999af320ad": "No se pudo preparar la sesión de vinculación con TLS fijado.",
   "cb51b615b70b4a07": "Actualiza YHcode en este entorno para emparejar directamente.",
   "a08850a969ba66b9": [
     "Actualiza YHcode en ",

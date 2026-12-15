@@ -23064,7 +23064,6 @@
   ],
   "6722b9ee16a4dc4a": ["O YHcode em ", ["host"], " estava ocupado demais para responder."],
   "2a35521e83ff88a1": "Este servidor usa um código de pareamento mais antigo e não consegue criptografar conexões HTTP diretas. Confirme para continuar por HTTP sem criptografia ou atualize o servidor.",
-  "3b2261999af320ad": "Não foi possível preparar a sessão de pareamento com TLS fixado.",
   "cb51b615b70b4a07": "Atualize o YHcode neste ambiente para parear diretamente.",
   "a08850a969ba66b9": [
     "Atualize o YHcode em ",

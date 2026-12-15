@@ -23119,7 +23119,6 @@
   ],
   "6722b9ee16a4dc4a": ["YHcode auf ", ["host"], " war zu beschäftigt, um zu antworten."],
   "2a35521e83ff88a1": "Dieser Server verwendet einen älteren Kopplungscode und kann direkte HTTP-Verbindungen nicht verschlüsseln. Bestätige, um über unverschlüsseltes HTTP fortzufahren, oder aktualisiere den Server.",
-  "3b2261999af320ad": "Die angepinnte TLS-Kopplungssitzung konnte nicht vorbereitet werden.",
   "cb51b615b70b4a07": "Aktualisiere YHcode in dieser Umgebung, um direkt zu koppeln.",
   "a08850a969ba66b9": [
     "Aktualisiere YHcode auf ",

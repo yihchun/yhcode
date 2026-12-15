@@ -785,7 +785,7 @@ describe("connection onboarding", () => {
           },
           credential: { token: "pinned-access-token" },
         });
-        expect(releasedClaims).toEqual([]);
+        expect(releasedClaims).toEqual(["claim-1"]);
 
         // 2. 12-char legacy code on non-loopback http:// fails with plaintext_opt_in_required unless opted in.
         const legacyRefused = yield* preparePairingRegistration({
