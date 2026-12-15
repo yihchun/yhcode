@@ -1,6 +1,9 @@
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
+  EnvironmentId,
+  formatDesktopPinnedTlsIpcError,
+  ServerTlsPinInfo,
 } from "@t3tools/contracts";
 import type {
   DesktopSshEnvironmentBootstrap,
@@ -117,10 +120,33 @@ export interface RemoteT3RunnerOptions {
   readonly releaseBaseUrl?: string | null;
 }
 
+export interface SshRemoteTlsIdentity {
+  readonly environmentId: EnvironmentId;
+  readonly pins: ReadonlyArray<ServerTlsPinInfo>;
+}
+
+export interface SshTlsForwardHandle {
+  readonly localHttpBaseUrl: string;
+  readonly localWsBaseUrl: string;
+  readonly verifyCurrent: Effect.Effect<"ok" | "mismatch", SshLaunchError>;
+  readonly refresh: (pins: ReadonlyArray<ServerTlsPinInfo>) => Effect.Effect<void, SshLaunchError>;
+  readonly close: Effect.Effect<void>;
+}
+
+export interface SshTlsForwardFactory {
+  readonly create: (input: {
+    readonly rawHttpBaseUrl: string;
+    readonly environmentId: EnvironmentId;
+    readonly pins: ReadonlyArray<ServerTlsPinInfo>;
+  }) => Effect.Effect<SshTlsForwardHandle, SshLaunchError>;
+}
+
 export interface SshEnvironmentManagerOptions {
   readonly resolveCliRunner?: Effect.Effect<RemoteT3RunnerOptions>;
   // Identifies this install to the remote across edits of a connection; null when unknown.
   readonly resolveLauncherId?: Effect.Effect<string | null>;
+  /** Optional store-free pinned TLS forwarder owned by each SSH tunnel's scope. */
+  readonly tlsForwarder?: SshTlsForwardFactory;
 }
 
 interface SshTunnelEntry {
@@ -128,9 +154,14 @@ interface SshTunnelEntry {
   readonly target: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
+  tlsIdentity: SshRemoteTlsIdentity;
   readonly localPort: number;
-  readonly httpBaseUrl: string;
-  readonly wsBaseUrl: string;
+  readonly rawHttpBaseUrl: string;
+  readonly rawWsBaseUrl: string;
+  httpBaseUrl: string;
+  wsBaseUrl: string;
+  pinnedTls: boolean;
+  tlsForward?: SshTlsForwardHandle;
   readonly process: ChildProcessSpawner.ChildProcessHandle;
   readonly scope: Scope.Closeable;
 }
@@ -203,10 +234,16 @@ export interface SshEnvironmentManagerShape {
   readonly markTunnelsUnverified: Effect.Effect<void>;
 }
 
+const RemoteLaunchTlsIdentity = Schema.Struct({
+  environmentId: EnvironmentId,
+  pins: Schema.Array(ServerTlsPinInfo),
+});
+
 const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
   remoteHost: Schema.optional(Schema.Literals(["127.0.0.1", "::1"])),
   serverKind: Schema.optional(Schema.Literals(["external", "managed"])),
+  tlsIdentity: RemoteLaunchTlsIdentity,
 });
 
 const RemotePairingResult = Schema.Struct({
@@ -215,6 +252,7 @@ const RemotePairingResult = Schema.Struct({
 
 const decodeRemoteLaunchResult = Schema.decodeEffect(fromLenientJson(RemoteLaunchResult));
 const decodeRemotePairingResult = Schema.decodeEffect(fromLenientJson(RemotePairingResult));
+const decodeRemoteTlsIdentityResult = Schema.decodeEffect(fromLenientJson(RemoteLaunchTlsIdentity));
 
 const decodeRemoteJsonOutput = <A, E>(
   stdout: string,
@@ -241,6 +279,9 @@ const decodeRemoteLaunchOutput = (stdout: string) =>
 
 const decodeRemotePairingOutput = (stdout: string) =>
   decodeRemoteJsonOutput(stdout, decodeRemotePairingResult);
+
+const decodeRemoteTlsIdentityOutput = (stdout: string) =>
+  decodeRemoteJsonOutput(stdout, decodeRemoteTlsIdentityResult);
 
 const remoteNodeEngineCheckMain = function remoteNodeEngineCheckMain() {
   const range = process.argv[2] || "";
@@ -1172,7 +1213,26 @@ REMOTE_HOST_FIELD=""
 if [ "$REMOTE_HOST" = "::1" ]; then
   REMOTE_HOST_FIELD='"remoteHost":"::1",'
 fi
-printf '{"remotePort":%s,%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}"
+TLS_IDENTITY_JSON="$("$RUNNER_FILE" __ssh-helper tls-pins "$DEFAULT_SERVER_HOME")"
+if [ -z "$TLS_IDENTITY_JSON" ]; then
+  printf 'Remote YHcode server did not report its TLS identity.\\n' >&2
+  exit 1
+fi
+TLS_IDENTITY_FIELD="\\"tlsIdentity\\":$TLS_IDENTITY_JSON,"
+printf '{"remotePort":%s,%s%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "$TLS_IDENTITY_FIELD" "\${REMOTE_MANAGED:-managed}"
+`;
+
+const REMOTE_TLS_PINS_SCRIPT = `set -eu
+STATE_DIR="$HOME/.yhcode/ssh-launch/@@T3_STATE_KEY@@"
+DEFAULT_SERVER_HOME="$HOME/.yhcode"
+RUNNER_FILE="$STATE_DIR/run-t3.sh"
+@@T3_ENSURE_T3_HOME_SCRIPT@@
+mkdir -p "$STATE_DIR"
+cat >"$RUNNER_FILE" <<'SH'
+@@T3_RUNNER_SCRIPT@@
+SH
+chmod 700 "$RUNNER_FILE"
+"$RUNNER_FILE" __ssh-helper tls-pins "$DEFAULT_SERVER_HOME"
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
@@ -1323,6 +1383,14 @@ function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOption
   });
 }
 
+function buildRemoteTlsPinsScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
+  return applyScriptPlaceholders(REMOTE_TLS_PINS_SCRIPT, {
+    T3_STATE_KEY: stateKey,
+    T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
+    T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
+  });
+}
+
 // Launcher IDs are interpolated into remote shell commands, so only hex passes.
 const validLauncherId = (launcherId: string | null | undefined) =>
   typeof launcherId === "string" && /^[0-9a-f]{32}$/u.test(launcherId) ? launcherId : null;
@@ -1362,6 +1430,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       readonly remotePort: number;
       readonly remoteHost: "127.0.0.1" | "::1";
       readonly remoteServerKind: "external" | "managed" | null;
+      readonly tlsIdentity: SshRemoteTlsIdentity;
     },
     SshCommandError | SshInvalidTargetError | SshLaunchError,
     ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
@@ -1416,9 +1485,46 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       remotePort: parsed.remotePort,
       remoteHost: parsed.remoteHost ?? "127.0.0.1",
       remoteServerKind: parsed.serverKind ?? null,
+      tlsIdentity: parsed.tlsIdentity,
     };
   },
 );
+
+const readRemoteTlsIdentity = Effect.fn("ssh/tunnel.readRemoteTlsIdentity")(function* (
+  target: DesktopSshEnvironmentTarget,
+  input?: SshAuth.SshAuthOptions,
+  runner?: RemoteT3RunnerOptions,
+): Effect.fn.Return<
+  SshRemoteTlsIdentity,
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
+> {
+  const stateKey = yield* remoteStateKey(target);
+  const result = yield* runSshCommand(target, {
+    remoteCommandArgs: remoteLoginShellArgs(),
+    stdin: buildRemoteTlsPinsScript(stateKey, runner),
+    ...(isNodeScriptRunner(runner) ? {} : { timeoutMs: REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS }),
+    ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
+    ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+  });
+  if (!getLastNonEmptyOutputLine(result.stdout)) {
+    return yield* new SshLaunchError({
+      message: "Remote SSH host did not return a TLS identity.",
+      stdout: result.stdout,
+    });
+  }
+  return yield* decodeRemoteTlsIdentityOutput(result.stdout).pipe(
+    Effect.mapError(
+      (cause) =>
+        new SshLaunchError({
+          message: "Remote SSH host returned unparseable TLS identity output.",
+          stdout: result.stdout,
+          cause,
+        }),
+    ),
+  );
+});
 
 export const issueRemotePairingToken = Effect.fn("ssh/tunnel.issueRemotePairingToken")(function* (
   target: DesktopSshEnvironmentTarget,
@@ -1640,6 +1746,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   /** Forward through this live ControlMaster instead of signing in again. */
   readonly controlPath: string | null;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly tlsIdentity: SshRemoteTlsIdentity;
   readonly scope: Scope.Closeable;
 }): Effect.fn.Return<
   SshTunnelEntry,
@@ -1790,9 +1897,13 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     target: input.resolvedTarget,
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
+    tlsIdentity: input.tlsIdentity,
     localPort: input.localPort,
+    rawHttpBaseUrl: input.httpBaseUrl,
+    rawWsBaseUrl: input.wsBaseUrl,
     httpBaseUrl: input.httpBaseUrl,
     wsBaseUrl: input.wsBaseUrl,
+    pinnedTls: false,
     process: child,
     scope,
   };
@@ -1991,7 +2102,11 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     );
   });
 
-  const closeAllTunnels = Effect.sync(() => [...tunnels.values()]).pipe(
+  let closeAllGeneration = 0;
+  const closeAllTunnels = Effect.sync(() => {
+    closeAllGeneration += 1;
+    return [...tunnels.values()];
+  }).pipe(
     Effect.flatMap((entries) =>
       Effect.forEach(entries, closeTunnelEntry, { concurrency: "unbounded" }),
     ),
@@ -2130,6 +2245,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       ...sshRunnerLogFields(input.runner),
       key: input.key,
     });
+    const startCloseAllGen = closeAllGeneration;
     const launcherId = yield* resolveLauncherId;
     const remoteLaunch = yield* runWithSshAuth({
       key: input.key,
@@ -2170,6 +2286,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             authOptions,
             controlPath,
             remoteServerKind: remoteLaunch.remoteServerKind,
+            tlsIdentity: remoteLaunch.tlsIdentity,
             scope: entryScope,
           });
         // A fresh login cannot answer a second factor such as Duo, but the user's signed-in
@@ -2185,8 +2302,6 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         );
       },
     }).pipe(Effect.onError(() => Scope.close(entryScope, Exit.void).pipe(Effect.ignore)));
-    tunnels.set(input.key, tunnelEntry);
-    preferredPorts.set(input.key, localPort);
     const spawnerService = yield* ChildProcessSpawner.ChildProcessSpawner;
     const digestService = yield* Digest.Digest;
     const fileSystemService = yield* FileSystem.FileSystem;
@@ -2247,6 +2362,33 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         });
       }).pipe(Effect.ignore),
     );
+    if (remoteLaunch.tlsIdentity.pins.length > 0 && options.tlsForwarder !== undefined) {
+      const tlsForward = yield* options.tlsForwarder
+        .create({
+          rawHttpBaseUrl: tunnelEntry.rawHttpBaseUrl,
+          environmentId: remoteLaunch.tlsIdentity.environmentId,
+          pins: remoteLaunch.tlsIdentity.pins,
+        })
+        .pipe(Effect.onError(() => Scope.close(entryScope, Exit.void).pipe(Effect.ignore)));
+      // Register after the SSH process finalizer so sequential LIFO closes the forwarder first.
+      yield* Scope.addFinalizer(entryScope, tlsForward.close.pipe(Effect.ignore));
+      tunnelEntry.tlsForward = tlsForward;
+      tunnelEntry.httpBaseUrl = tlsForward.localHttpBaseUrl;
+      tunnelEntry.wsBaseUrl = tlsForward.localWsBaseUrl;
+      tunnelEntry.pinnedTls = true;
+    }
+    if (closeAllGeneration !== startCloseAllGen) {
+      yield* closeTunnelEntry(tunnelEntry);
+      return yield* new SshLaunchError({
+        message: formatDesktopPinnedTlsIpcError(
+          "connect_failed",
+          "SSH tunnel manager closed before the tunnel became ready.",
+        ),
+        stdout: "",
+      });
+    }
+    tunnels.set(input.key, tunnelEntry);
+    preferredPorts.set(input.key, localPort);
     yield* Effect.logDebug("ssh.environment.tunnel.create.succeeded", {
       ...sshTargetLogFields(input.resolvedTarget),
       key: input.key,
@@ -2261,6 +2403,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     resolvedTarget: DesktopSshEnvironmentTarget,
     runner?: RemoteT3RunnerOptions,
   ): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
+    const startCloseAllGen = closeAllGeneration;
     const entry = tunnels.get(key) ?? null;
 
     if (entry !== null) {
@@ -2281,7 +2424,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       const readinessExit = sshRunning
         ? yield* Effect.exit(
             waitForHttpReady({
-              baseUrl: entry.httpBaseUrl,
+              baseUrl: entry.rawHttpBaseUrl,
               timeoutMs: SSH_TUNNEL_READY_PROBE_TIMEOUT_MS,
             }).pipe(
               Effect.provideService(
@@ -2317,24 +2460,81 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       }
       if (Exit.isSuccess(readinessExit)) {
         unverifiedTunnels.delete(entry);
-        yield* Effect.logDebug("ssh.environment.tunnel.reused", {
+        let rebuildForEnvChange = false;
+        if (entry.tlsForward !== undefined) {
+          const verification = yield* entry.tlsForward.verifyCurrent;
+          if (closeAllGeneration !== startCloseAllGen || tunnels.get(key) !== entry) {
+            return yield* new SshLaunchError({
+              message: formatDesktopPinnedTlsIpcError(
+                "connect_failed",
+                "SSH tunnel was closed while verifying its TLS certificate.",
+              ),
+              stdout: "",
+            });
+          }
+          if (verification === "mismatch") {
+            const refreshedIdentity = yield* runWithSshAuth({
+              key,
+              target: entry.target,
+              operation: (authOptions) => readRemoteTlsIdentity(entry.target, authOptions, runner),
+            });
+            if (closeAllGeneration !== startCloseAllGen || tunnels.get(key) !== entry) {
+              return yield* new SshLaunchError({
+                message: formatDesktopPinnedTlsIpcError(
+                  "connect_failed",
+                  "SSH tunnel was closed while refreshing its TLS identity.",
+                ),
+                stdout: "",
+              });
+            }
+            if (refreshedIdentity.environmentId !== entry.tlsIdentity.environmentId) {
+              tunnels.delete(key);
+              yield* closeTunnelEntry(entry);
+              rebuildForEnvChange = true;
+            } else if (refreshedIdentity.pins.length === 0) {
+              return yield* new SshLaunchError({
+                message: formatDesktopPinnedTlsIpcError(
+                  "certificate_rejected",
+                  "Remote SSH server stopped advertising TLS certificates.",
+                ),
+                stdout: "",
+              });
+            } else {
+              yield* entry.tlsForward.refresh(refreshedIdentity.pins);
+              if (closeAllGeneration !== startCloseAllGen || tunnels.get(key) !== entry) {
+                return yield* new SshLaunchError({
+                  message: formatDesktopPinnedTlsIpcError(
+                    "connect_failed",
+                    "SSH tunnel was closed while updating its TLS forwarder.",
+                  ),
+                  stdout: "",
+                });
+              }
+              entry.tlsIdentity = refreshedIdentity;
+            }
+          }
+        }
+        if (!rebuildForEnvChange) {
+          yield* Effect.logDebug("ssh.environment.tunnel.reused", {
+            ...sshTargetLogFields(resolvedTarget),
+            key,
+            localPort: entry.localPort,
+            remotePort: entry.remotePort,
+          });
+          return entry;
+        }
+      } else {
+        yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
           ...sshTargetLogFields(resolvedTarget),
           key,
           localPort: entry.localPort,
           remotePort: entry.remotePort,
+          cause: readinessExit.cause,
         });
-        return entry;
+        // Closing a stale forward must not run the manager-owned remote stop.
+        tunnels.delete(key);
+        yield* closeTunnelEntry(entry);
       }
-      yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-        cause: readinessExit.cause,
-      });
-      // Closing a stale forward must not run the manager-owned remote stop.
-      tunnels.delete(key);
-      yield* closeTunnelEntry(entry);
     }
 
     return yield* createTunnelEntry({
@@ -2436,6 +2636,9 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           ...(claim === undefined ? {} : { tunnelClaim: claim }),
           remotePort: entry.remotePort,
           ...(entry.remoteServerKind ? { remoteServerKind: entry.remoteServerKind } : {}),
+          environmentId: entry.tlsIdentity.environmentId,
+          tlsPins: entry.tlsIdentity.pins,
+          ...(entry.pinnedTls ? { pinnedTls: true } : {}),
         };
       }),
     );

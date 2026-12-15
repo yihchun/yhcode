@@ -11,11 +11,25 @@ numbered docs (`00_`–`17_`+).
 ## Fork security deltas
 
 - **Pinned post-quantum TLS for direct `http://` connections.** Upgraded
-  desktop, CLI, and server-to-server peer-link clients automatically wrap direct
-  `http://` routes in TLS 1.3 with hybrid post-quantum key exchange
+  desktop (including its managed local/WSL2 backends and SSH forwards), local
+  CLI (including `yhcode thread`, `feedback`, and `workflow` MCP sessions), and
+  server-to-server peer-link clients automatically wrap direct `http://`
+  routes—including loopback—in TLS 1.3 with hybrid post-quantum key exchange
   (`X25519MLKEM768` preferred), self-signed server identity certificates
   (`ML-DSA-65` + `P-256` on OpenSSL 3.5+, `P-256` on Electron/BoringSSL), and
-  `POST /api/auth/key-pin` MAC authentication. See
+  `POST /api/auth/key-pin` MAC authentication. Desktop's managed local and WSL2
+  backends learn active TLS pins through their authenticated startup channels
+  (`serverReady` on `fd5` for native backends; HMAC-authenticated
+  `/.well-known/t3/desktop-readiness?tls=1` for WSL2) and own an ephemeral,
+  store-free pinned TLS forwarder per backend instance before any bootstrap
+  secret or bearer token crosses the socket (never writing into
+  `DesktopPinnedTlsStore`). Desktop SSH similarly learns the remote server's TLS
+  pins over the host-key-authenticated SSH exec channel and owns an ephemeral,
+  store-free pinned TLS forwarder per SSH tunnel before any credentialed HTTP
+  request crosses the loopback tunnel. Local CLI pinning fails closed whenever
+  `server-runtime.json` advertises `tlsAlgorithms`. Desktop's loopback
+  forwarders enforce local OS-user socket ownership on Linux and macOS (Windows
+  fails open). See
   [Pinned TLS for direct connections](./docs/internals/_-01_pinned-tls.md) and
   its Tamarin proofs in
   [`docs/internals/_-01_pinned-tls/`](./docs/internals/_-01_pinned-tls/).
@@ -113,6 +127,12 @@ a real finding in YHcode crosses one of these:
   native TLS pinning lands, 12-character legacy codes with explicit user opt-in
   (`--allow-plaintext`), pre-upgrade unpinned pairings until their first
   upgrade, and any code that crossed plain HTTP before reaching the client.
+- **Remaining local-host paths outside pinned TLS.** Local provider-CLI `/mcp`
+  sessions spawned by the server, plain-HTTP Vite dev proxy traffic in
+  development mode, and local socket-ownership checks on Windows
+  ([`LocalSocketOwner.ts`](./apps/desktop/src/net/LocalSocketOwner.ts) enforces
+  OS-user socket ownership on Linux and macOS and fails open on Windows) are
+  currently out of scope for loopback TLS pinning / socket-owner enforcement.
 - **Runtime algorithm tiers and monotonicity.** Standalone Node servers
   (`OpenSSL 3.5+`) serve `ML-DSA-65` + `P-256`; Electron’s BoringSSL runtime
   currently negotiates `P-256` identity certificates (with `X25519MLKEM768`
@@ -161,9 +181,22 @@ a real finding in YHcode crosses one of these:
 - Peer-link pinning and downgrade-safe storage:
   [`apps/server/src/peer/PeerLinks.ts`](./apps/server/src/peer/PeerLinks.ts),
   [`apps/server/src/persistence/ForkMigrations.ts`](./apps/server/src/persistence/ForkMigrations.ts)
-- Desktop pinned TLS forwarder and encrypted pin store:
+- Desktop pinned TLS forwarder, ephemeral local-backend and SSH pinned TLS
+  forwarders, local socket-owner check, and encrypted pin store:
   [`apps/desktop/src/tls/DesktopPinnedTlsForward.ts`](./apps/desktop/src/tls/DesktopPinnedTlsForward.ts),
+  [`apps/desktop/src/tls/PinnedLoopbackForward.ts`](./apps/desktop/src/tls/PinnedLoopbackForward.ts),
+  [`apps/desktop/src/backend/DesktopLocalBackendTlsForwarder.ts`](./apps/desktop/src/backend/DesktopLocalBackendTlsForwarder.ts),
+  [`apps/desktop/src/backend/DesktopBackendManager.ts`](./apps/desktop/src/backend/DesktopBackendManager.ts),
+  [`apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts`](./apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts),
+  [`apps/desktop/src/ssh/SshPinnedTlsForwarder.ts`](./apps/desktop/src/ssh/SshPinnedTlsForwarder.ts),
+  [`apps/desktop/src/ipc/methods/sshEnvironment.ts`](./apps/desktop/src/ipc/methods/sshEnvironment.ts),
+  [`packages/ssh/src/tunnel.ts`](./packages/ssh/src/tunnel.ts),
+  [`apps/server/src/cli/sshHelper.ts`](./apps/server/src/cli/sshHelper.ts),
+  [`apps/desktop/src/net/LocalSocketOwner.ts`](./apps/desktop/src/net/LocalSocketOwner.ts),
   [`apps/desktop/src/tls/DesktopPinnedTlsStore.ts`](./apps/desktop/src/tls/DesktopPinnedTlsStore.ts)
+- Local CLI pinned transport (HTTP API and MCP commands):
+  [`apps/server/src/cli/runningServer.ts`](./apps/server/src/cli/runningServer.ts),
+  [`apps/server/src/cli/thread.ts`](./apps/server/src/cli/thread.ts)
 - Client route policy and learned-pin sync:
   [`packages/client-runtime/src/connection/onboarding.ts`](./packages/client-runtime/src/connection/onboarding.ts),
   [`packages/client-runtime/src/connection/routes.ts`](./packages/client-runtime/src/connection/routes.ts),

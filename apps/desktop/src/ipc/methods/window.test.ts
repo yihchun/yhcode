@@ -72,6 +72,7 @@ const defaultWslInstance: DesktopBackendManager.DesktopBackendInstance = {
   start: Effect.void,
   stop: () => Effect.void,
   currentConfig: Effect.succeedSome(readyWslConfig),
+  clientHttpBaseUrl: Effect.succeedSome(readyWslConfig.httpBaseUrl),
   snapshot: Effect.succeed({
     desiredRunning: true,
     ready: true,

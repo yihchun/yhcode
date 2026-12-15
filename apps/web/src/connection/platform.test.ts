@@ -271,7 +271,10 @@ describe("desktop SSH pairing", () => {
       });
 
       expect(prepared.bearerToken).toBe("saved-token");
-      expect(ensure).toHaveBeenCalledExactlyOnceWith(TARGET, { issuePairingToken: false });
+      expect(ensure).toHaveBeenCalledExactlyOnceWith(TARGET, {
+        issuePairingToken: false,
+        expectedEnvironmentId: EnvironmentId.make("environment-ssh"),
+      });
       expect(calls).toEqual(["ensure", "descriptor", "session"]);
     }),
   );
@@ -325,6 +328,24 @@ describe("desktop SSH pairing", () => {
       }).pipe(Effect.flip);
 
       expect(error).toMatchObject({ reason: "configuration" });
+      expect(calls).toEqual(["ensure", "descriptor"]);
+    }),
+  );
+
+  it.effect("blocks initial onboarding when descriptor environmentId disagrees with SSH", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const bridge = makeBridge(calls);
+      const originalEnsure = bridge.ensureSshEnvironment;
+      vi.spyOn(bridge, "ensureSshEnvironment").mockImplementation(async (target, opts) => ({
+        ...(await originalEnsure(target, opts)),
+        environmentId: EnvironmentId.make("environment-ssh-reported"),
+      }));
+
+      const error = yield* provisionDesktopSshEnvironment(bridge, TARGET).pipe(Effect.flip);
+
+      expect(error).toBeInstanceOf(ConnectionBlockedError);
+      expect(error).toMatchObject({ reason: "authentication" });
       expect(calls).toEqual(["ensure", "descriptor"]);
     }),
   );

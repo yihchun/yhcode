@@ -114,6 +114,26 @@ function createIdentityMaterial(alg: TlsIdentityAlgorithm): LoadedTlsIdentity {
   };
 }
 
+/**
+ * Reads an existing persisted TLS identity from the secret store without generating or modifying it.
+ */
+export const readStoredTlsIdentity = Effect.fn("ServerTlsIdentity.readStoredTlsIdentity")(
+  function* (alg: TlsIdentityAlgorithm) {
+    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const existing = yield* secretStore.get(secretNameForAlgorithm(alg)).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ServerTlsIdentityLoadError({
+            message: `Failed to read ${alg} TLS identity from secret store.`,
+            cause,
+          }),
+      ),
+    );
+    if (Option.isNone(existing)) return Option.none<LoadedTlsIdentity>();
+    return Option.fromNullishOr(parseIdentityMaterial(alg, existing.value));
+  },
+);
+
 const loadOrCreateIdentity = Effect.fn("ServerTlsIdentity.loadOrCreateIdentity")(function* (
   alg: TlsIdentityAlgorithm,
 ) {

@@ -206,6 +206,9 @@ export function currentClientMetadata() {
 }
 
 function sshPreparationError(cause: unknown) {
+  if (parseDesktopPinnedTlsIpcError(cause).reason !== undefined) {
+    return pinnedTlsGatewayError(cause);
+  }
   const message = cause instanceof Error ? cause.message : String(cause);
   if (message.toLowerCase().includes("cancel")) {
     return new ConnectionBlockedError({
@@ -365,17 +368,21 @@ const releaseSshTunnelClaim = (bridge: DesktopBridge, claim: string) =>
     catch: sshPreparationError,
   }).pipe(Effect.ignore({ log: "Warn" }));
 
-const sshSetupKey = (target: DesktopSshEnvironmentTarget, claimTunnel: boolean) =>
-  `${claimTunnel}:${sshTargetKey(target)}`;
+const sshSetupKey = (
+  target: DesktopSshEnvironmentTarget,
+  claimTunnel: boolean,
+  expectedEnvironmentId?: EnvironmentId,
+) => `${claimTunnel}:${expectedEnvironmentId ?? ""}:${sshTargetKey(target)}`;
 
 const ensureDesktopSshEnvironment = (
   bridge: DesktopBridge,
   target: DesktopSshEnvironmentTarget,
   claimTunnel: boolean,
+  expectedEnvironmentId?: EnvironmentId,
 ) =>
   Effect.tryPromise({
     try: (signal) => {
-      const key = sshSetupKey(target, claimTunnel);
+      const key = sshSetupKey(target, claimTunnel, expectedEnvironmentId);
       const pending = pendingSshSetups.get(key);
       if (pending?.signal.aborted) {
         pending.signal = signal;
@@ -385,6 +392,7 @@ const ensureDesktopSshEnvironment = (
         promise: bridge.ensureSshEnvironment(target, {
           issuePairingToken: true,
           ...(claimTunnel ? { claimTunnel } : {}),
+          ...(expectedEnvironmentId !== undefined ? { expectedEnvironmentId } : {}),
         }),
         signal,
       };
@@ -413,7 +421,9 @@ export const provisionDesktopSshEnvironment = Effect.fn(
 ) {
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, claimTunnel));
+      const bootstrap = yield* restore(
+        ensureDesktopSshEnvironment(bridge, target, claimTunnel, expectedEnvironmentId),
+      );
       const claim = bootstrap.tunnelClaim;
       const provisioned = yield* restore(
         authenticateDesktopSshEnvironment(bridge, bootstrap, expectedEnvironmentId),
@@ -461,6 +471,17 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       ),
     });
   }
+  if (
+    bootstrap.environmentId !== undefined &&
+    descriptor.environmentId !== bootstrap.environmentId
+  ) {
+    return yield* new ConnectionBlockedError({
+      reason: "authentication",
+      detail: m(
+        msg`The SSH host reported a different environment identity than ${{ label: descriptor.label }}. Refusing connection.`,
+      ),
+    });
+  }
   const access = yield* Effect.tryPromise({
     try: () => bridge.bootstrapSshBearerSession(bootstrap.httpBaseUrl, pairingToken),
     catch: (cause) => {
@@ -504,7 +525,11 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
     const bearerToken = input.bearerToken;
     if (bearerToken !== undefined) {
       const bootstrap = yield* Effect.tryPromise({
-        try: () => bridge.ensureSshEnvironment(input.target, { issuePairingToken: false }),
+        try: () =>
+          bridge.ensureSshEnvironment(input.target, {
+            issuePairingToken: false,
+            expectedEnvironmentId: input.expectedEnvironmentId,
+          }),
         catch: sshPreparationError,
       });
       // Check identity before sending saved credentials or pairing.
@@ -640,8 +665,12 @@ const layerCapabilities = Layer.effectContext(
         if (bridge === undefined) {
           return;
         }
-        pendingSshSetups.delete(sshSetupKey(target, false));
-        pendingSshSetups.delete(sshSetupKey(target, true));
+        const targetSuffix = `:${sshTargetKey(target)}`;
+        for (const key of pendingSshSetups.keys()) {
+          if (key.endsWith(targetSuffix)) {
+            pendingSshSetups.delete(key);
+          }
+        }
         yield* Effect.tryPromise({
           try: () => bridge.disconnectSshEnvironment(target),
           catch: (cause) =>

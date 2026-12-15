@@ -2894,6 +2894,7 @@
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
+  "a0ae05d0f6502fa6": "Den här miljön är fäst vid TLS och kan inte ansluta över en okrypterad SSH-tunnel.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",
   "8e52844c1ee827e5": ["Anslutningen till ", ["host"], " misslyckades oväntat."],
@@ -8429,6 +8430,11 @@
     "Den värden når ",
     ["label"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
+  ],
+  "0d33ebaa4a39609c": [
+    "SSH-värden rapporterade en annan miljöidentitet än ",
+    ["label"],
+    ". Anslutningen nekas."
   ],
   "c491de1edb2de01a": "Logga in på T3 Connect för att ansluta den här miljön.",
   "1ffd2114f5398807": "T3 Connect-sessionen är inte tillgänglig.",

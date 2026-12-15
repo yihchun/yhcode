@@ -6638,6 +6638,7 @@
   "dbd54874f8c4c135": "路由顺序必须包含每条已保存的路由，且不能重复。",
   "35ae3cbd471897be": ["连接配置 ", ["connectionId"], " 不是 Bearer 连接。"],
   "da5aa1c1c5cb3638": ["连接配置 ", ["connectionId"], " 不是 SSH 连接。"],
+  "a0ae05d0f6502fa6": "此环境已固定为 TLS，无法通过未加密的 SSH 隧道连接。",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "远程连接",
   "8e52844c1ee827e5": [["host"], " 连接意外失败。"],

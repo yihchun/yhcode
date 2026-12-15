@@ -1,11 +1,13 @@
 import * as NodeOS from "node:os";
 
+import type { ServerTlsPinInfo } from "@t3tools/contracts";
 import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import {
   DESKTOP_READINESS_CHALLENGE_PARAM,
   DESKTOP_READINESS_PROOF_PATH,
-  isValidDesktopReadinessProof,
+  DESKTOP_READINESS_TLS_PARAM,
+  verifyDesktopReadinessTlsProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -818,14 +820,20 @@ export const make = Effect.gen(function* () {
   // A secret per launch: only the backend started with it can pass that launch's probe.
   const makeLaunchReadiness = Effect.gen(function* () {
     const secret = Hex.encode(yield* random.randomBytes(32));
+    const verifiedPinsRef = yield* Ref.make(Option.none<ReadonlyArray<ServerTlsPinInfo>>());
     const probe = Effect.gen(function* () {
       const challenge = Hex.encode(yield* random.randomBytes(16).pipe(Effect.orDie));
       return {
-        path: `${DESKTOP_READINESS_PROOF_PATH}?${DESKTOP_READINESS_CHALLENGE_PARAM}=${challenge}`,
+        path: `${DESKTOP_READINESS_PROOF_PATH}?${DESKTOP_READINESS_CHALLENGE_PARAM}=${challenge}&${DESKTOP_READINESS_TLS_PARAM}=1`,
         accept: (body: string) =>
-          isValidDesktopReadinessProof(secret, challenge, body).pipe(
+          verifyDesktopReadinessTlsProof(secret, challenge, body).pipe(
             Effect.provideService(Mac.Mac, mac),
+            Effect.tap((pins) =>
+              Option.isSome(pins) ? Ref.set(verifiedPinsRef, pins) : Effect.void,
+            ),
+            Effect.map(Option.isSome),
           ),
+        verifiedTlsPins: Ref.get(verifiedPinsRef),
       };
     });
     return { secret, probe } satisfies LaunchReadiness;

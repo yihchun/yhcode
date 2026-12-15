@@ -28,7 +28,11 @@ export const captureLauncherFor = Effect.fn("test.captureLauncher")(function* (
       }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(123),
-        stdout: Stream.make(new TextEncoder().encode('{"remotePort":3773}\n')),
+        stdout: Stream.make(
+          new TextEncoder().encode(
+            '{"remotePort":3773,"tlsIdentity":{"environmentId":"env-launcher-test","pins":[]}}\n',
+          ),
+        ),
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -129,6 +133,11 @@ Date.now = () => Number(fs.readFileSync(process.env.HOME + '/clock', 'utf8'));
       options.archive ? "test-node" : "node",
       `
 case "\${2:-}" in
+  __ssh-helper)
+    if [ "\${3:-}" = tls-pins ]; then
+      printf '{"environmentId":"env-launcher-test","pins":[]}'
+      exit 0
+    fi ;;
   */server-runtime.json)
     # A started server publishes its runtime record, which the launch waits for.
     # The fake nohup runs in the background, so wait for it instead of racing it.
@@ -246,6 +255,7 @@ if [ "$1" = --version ]; then printf 1.2.3; exit; fi
 case "$2" in
   update-remaining) printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"; exec "$TEST_REAL_NODE" --require "$HOME/clock.cjs" "$HOME/helper.ts" "$2" "$3" ;;
   home-owned) exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" "$3" ;;
+  tls-pins) printf '{"environmentId":"env-launcher-test","pins":[]}' ;;
   runtime-port | pick-port | wait-ready) exec "$HOME/bin/test-node" - "$3" ;;
   *) exit 1 ;;
 esac

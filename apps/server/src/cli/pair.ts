@@ -7,6 +7,7 @@ import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
+  type TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -504,6 +505,7 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
 const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
   readonly config: ServerConfig.ServerConfig["Service"];
   readonly origin: string;
+  readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly ttl: Option.Option<Duration.Duration>;
   readonly label: Option.Option<string>;
@@ -519,10 +521,11 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
       // The running server holds the sharing setting and the collaborator directory, so it
       // decides; this CLI cannot tell whether sharing is on.
       const scopes = input.scopes.filter(isAuthGrantScope);
-      const client = yield* RunningServer.serverClient(input.origin, [
-        AuthAccessWriteScope,
-        ...scopes,
-      ]);
+      const client = yield* RunningServer.serverClient(
+        input.origin,
+        [AuthAccessWriteScope, ...scopes],
+        input.tlsAlgorithms !== undefined ? { tlsAlgorithms: input.tlsAlgorithms } : undefined,
+      );
       const collaboratorId = input.collaborator.value.collaboratorId;
       const issued = yield* client.collaborators
         .pairingCredential({
@@ -687,6 +690,9 @@ export const pairCommand = Command.make("pair", {
       const issued = yield* mintPairingLink({
         config,
         origin: target.state.origin,
+        ...(target.state.tlsAlgorithms !== undefined
+          ? { tlsAlgorithms: target.state.tlsAlgorithms }
+          : {}),
         scopes: flags.scopes,
         ttl: flags.ttl,
         label: flags.label,

@@ -2910,6 +2910,7 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "a0ae05d0f6502fa6": "Cet environnement est épinglé à TLS et ne peut pas se connecter via un tunnel SSH non chiffré.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
@@ -8530,6 +8531,11 @@
     "Cet hôte mène à ",
     ["label"],
     ", une autre machine. Ajoutez-la plutôt comme environnement à part entière."
+  ],
+  "0d33ebaa4a39609c": [
+    "L’hôte SSH a signalé une identité d’environnement différente de ",
+    ["label"],
+    ". Connexion refusée."
   ],
   "c491de1edb2de01a": "Connectez-vous à T3 Connect pour connecter cet environnement.",
   "1ffd2114f5398807": "La session T3 Connect est indisponible.",

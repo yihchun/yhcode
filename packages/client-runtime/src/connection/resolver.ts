@@ -51,7 +51,6 @@ import {
   type RelayConnectionTarget,
   type SshConnectionTarget,
 } from "./model.ts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
   appendOrchestrationProtocol,
@@ -87,10 +86,9 @@ const isSshProfile = Schema.is(SshConnectionProfile);
 const isPinnedTlsProfile = Schema.is(PinnedTlsConnectionProfile);
 const isBearerCredential = Schema.is(BearerConnectionCredential);
 
-const isDirectNonLoopbackHttpUrl = (httpBaseUrl: string): boolean => {
+const isDirectHttpUrl = (httpBaseUrl: string): boolean => {
   try {
-    const parsed = new URL(httpBaseUrl);
-    return parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname);
+    return new URL(httpBaseUrl).protocol === "http:";
   } catch {
     return false;
   }
@@ -215,7 +213,14 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
-    if (pinnedTls.isAvailable && isDirectNonLoopbackHttpUrl(profile.httpBaseUrl)) {
+    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
+    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
+    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
+    if (
+      pinnedTls.isAvailable &&
+      !isDesktopManagedLocalBackend &&
+      isDirectHttpUrl(profile.httpBaseUrl)
+    ) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =
@@ -396,6 +401,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
   return Effect.fn("clientRuntime.connection.broker.ssh")(function* (
@@ -451,10 +457,29 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
     }
     yield* profiles.put(preparedProfile);
     yield* assertNotRemoving(target.environmentId);
+    const httpBaseUrl = prepared.bootstrap.httpBaseUrl;
+    const wsBaseUrl = prepared.bootstrap.wsBaseUrl;
+    // SSH tunnels own their own ephemeral pinned TLS forwarder (never writing to
+    // DesktopPinnedTlsStore). If an SSH bootstrap arrived without pinnedTls yet this
+    // environment already has a stored pin, fail closed rather than downgrading to plaintext.
+    if (prepared.bootstrap.pinnedTls !== true && pinnedTls.isAvailable) {
+      const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+      yield* assertNotRemoving(target.environmentId);
+      if (existingPosture !== null) {
+        return yield* new ConnectionBlockedError({
+          reason: "authentication",
+          ...translatableDetail(
+            msg(
+              "This environment is pinned to TLS and cannot connect over an unencrypted SSH tunnel.",
+            ),
+          ),
+        });
+      }
+    }
     const authorized = yield* remote.authorizeBearer({
       expectedEnvironmentId: target.environmentId,
-      httpBaseUrl: prepared.bootstrap.httpBaseUrl,
-      wsBaseUrl: prepared.bootstrap.wsBaseUrl,
+      httpBaseUrl,
+      wsBaseUrl,
       bearerToken: prepared.bearerToken,
       connectionMethod: "ssh",
     });

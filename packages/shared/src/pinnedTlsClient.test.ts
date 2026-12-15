@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Pinned TLS client tests bind a real Node TLS/HTTP server.
+import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
@@ -37,6 +38,7 @@ interface MockTlsServerOptions {
   readonly identities: ReadonlyArray<ReturnType<typeof generateSelfSignedTlsIdentity>>;
   readonly advertisedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly ecdhCurve?: string;
+  readonly ticketKeys?: Buffer;
   readonly secretForRequest?: (body: Record<string, unknown>) => Uint8Array | string | undefined;
   readonly onHttpRequest?: (req: NodeHttp.IncomingMessage) => void;
   readonly customKeyPinStatus?: number;
@@ -108,6 +110,7 @@ async function startMockTlsHttpServer(options: MockTlsServerOptions) {
       ciphers: PREFERRED_TLS13_CIPHERS,
       cert: currentCerts.map((item) => item.certPem),
       key: currentCerts.map((item) => item.privateKeyPem),
+      ...(options.ticketKeys !== undefined ? { ticketKeys: options.ticketKeys } : {}),
     },
     (tlsSocket) => {
       const entry = { resumed: tlsSocket.isSessionReused(), bytesAfterHandshake: 0 };
@@ -436,6 +439,7 @@ describe("pinnedTlsClient", () => {
         Effect.gen(function* () {
           const envId = EnvironmentId.make("env-kem-ratchet");
           const identity = generateSelfSignedTlsIdentity("p256");
+          const sharedTicketKeys = NodeCrypto.randomBytes(48);
 
           const classicalServer = yield* Effect.acquireRelease(
             Effect.promise(() =>
@@ -443,6 +447,7 @@ describe("pinnedTlsClient", () => {
                 environmentId: envId,
                 identities: [identity],
                 ecdhCurve: CLASSICAL_ECDH_CURVE,
+                ticketKeys: sharedTicketKeys,
               }),
             ),
             (srv) => Effect.promise(() => srv.close()),
@@ -453,12 +458,18 @@ describe("pinnedTlsClient", () => {
                 environmentId: envId,
                 identities: [identity],
                 ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                ticketKeys: sharedTicketKeys,
               }),
             ),
             (srv) => Effect.promise(() => srv.close()),
           );
 
           let ratchetedCount = 0;
+          const handshakes: Array<{
+            readonly resumed: boolean;
+            readonly kemGroup: string;
+            readonly pqKem: boolean;
+          }> = [];
           const ctx = yield* Effect.acquireRelease(
             Effect.sync(() =>
               createPinnedTlsContext(
@@ -472,28 +483,58 @@ describe("pinnedTlsClient", () => {
                   onPqKemRatcheted: () => {
                     ratchetedCount += 1;
                   },
+                  onHandshake: (info) => {
+                    handshakes.push(info);
+                  },
                 },
               ),
             ),
             (pinned) => Effect.sync(() => pinned.destroy()),
           );
 
-          // 1. Connect to classical-only server first (ratchet not yet engaged).
+          // 1. Connect to classical-only server first and wait for its TLS 1.3 NewSessionTicket.
           const s1 = yield* Effect.promise(() =>
             ctx.openSocket({ host: "127.0.0.1", port: classicalServer.port }),
+          );
+          yield* Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                s1.once("session", () => resolve());
+                s1.resume();
+              }),
           );
           expect(ctx.pin.pqKem).toBe(false);
           s1.destroy();
 
-          // 2. Connect to PQ server -> ratchets pqKem to true and discards classical tickets.
+          // 2. Connect to PQ server sharing the same STEK -> MUST NOT resume the classical ticket,
+          // must ratchet via a full certificate-authenticated PQ handshake, and then cache PQ tickets.
           const s2 = yield* Effect.promise(() =>
             ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
           );
+          yield* Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                s2.once("session", () => resolve());
+                s2.resume();
+              }),
+          );
           expect(ctx.pin.pqKem).toBe(true);
           expect(ratchetedCount).toBe(1);
+          expect(pqServer.handshakes[0]?.resumed).toBe(false);
+          expect(handshakes.at(-1)?.resumed).toBe(false);
+          expect(handshakes.at(-1)?.pqKem).toBe(true);
           s2.destroy();
 
-          // 3. Later connection back to classical-only server MUST fail before sending any bytes.
+          // 3. Subsequent PQ connection DOES resume the PQ ticket via psk_dhe_ke.
+          const s3 = yield* Effect.promise(() =>
+            ctx.openSocket({ host: "127.0.0.1", port: pqServer.port }),
+          );
+          expect(s3.isSessionReused()).toBe(true);
+          expect(handshakes.at(-1)?.resumed).toBe(true);
+          expect(handshakes.at(-1)?.pqKem).toBe(true);
+          s3.destroy();
+
+          // 4. Later connection back to classical-only server MUST fail before sending any bytes.
           const bytesBefore = classicalServer.receivedApplicationBytes.count;
           const classicalErr = yield* ctx.httpClient
             .execute(

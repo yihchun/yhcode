@@ -5,7 +5,9 @@ import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapTo
 import {
   DESKTOP_READINESS_CHALLENGE_PARAM,
   DESKTOP_READINESS_PROOF_PATH,
+  DESKTOP_READINESS_TLS_PARAM,
   desktopReadinessProof,
+  desktopReadinessTlsProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -681,17 +683,33 @@ describe("DesktopBackendConfiguration", () => {
         assert.notEqual(probe.path, laterProbe.path);
         const url = new URL(probe.path, first.httpBaseUrl);
         assert.equal(url.pathname, DESKTOP_READINESS_PROOF_PATH);
+        assert.equal(url.searchParams.get(DESKTOP_READINESS_TLS_PARAM), "1");
         const challenge = url.searchParams.get(DESKTOP_READINESS_CHALLENGE_PARAM)!;
-        const answerWith = (secret: string) =>
-          desktopReadinessProof(secret, challenge).pipe(Effect.provide(NodeCrypto.layerMac));
+        const samplePins = [{ alg: "p256" as const, pin: `sha256:${"A".repeat(43)}` }];
+        const answerWith = (secret: string, pins = samplePins) =>
+          desktopReadinessTlsProof(secret, challenge, pins).pipe(
+            Effect.map((proof) => JSON.stringify({ v: 2, pins, proof })),
+            Effect.provide(NodeCrypto.layerMac),
+          );
+        const legacyAnswer = yield* desktopReadinessProof(firstSecret!, challenge).pipe(
+          Effect.provide(NodeCrypto.layerMac),
+        );
 
-        assert.isTrue(yield* probe.accept(yield* answerWith(firstSecret!)));
+        assert.isFalse(yield* probe.accept(legacyAnswer));
         assert.isFalse(yield* probe.accept(yield* answerWith(secondSecret!)));
         assert.isFalse(
           yield* probe.accept(yield* answerWith(first.bootstrap.desktopBootstrapSecret!)),
         );
         assert.isFalse(yield* laterProbe.accept(yield* answerWith(firstSecret!)));
         assert.isFalse(yield* probe.accept("{}"));
+        const validResponse = yield* answerWith(firstSecret!);
+        const tamperedPinsResponse = JSON.stringify({
+          ...JSON.parse(validResponse),
+          pins: [{ alg: "p256", pin: `sha256:${"B".repeat(43)}` }],
+        });
+        assert.isFalse(yield* probe.accept(tamperedPinsResponse));
+        assert.isTrue(yield* probe.accept(validResponse));
+        assert.deepEqual(yield* probe.verifiedTlsPins!, Option.some(samplePins));
       }),
     ),
   );

@@ -116,7 +116,7 @@ export interface ResolvedPeerLink {
   readonly token: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
-  /** Pinned TLS client for pinned http:// routes; standard client for https://, loopback, or legacy links. */
+  /** Pinned TLS client for pinned http:// routes; standard client for https:// or legacy links. */
   readonly httpClient: HttpClient.HttpClient;
 }
 
@@ -236,9 +236,9 @@ const normalizePeerOrigin = (url: string) => {
   return Effect.succeed(parsed.origin);
 };
 
-const isDirectNonLoopbackHttp = (origin: string, isOwnLoopback: (host: string) => boolean) => {
+const isDirectHttp = (origin: string) => {
   const parsed = URL.parse(origin);
-  return parsed !== null && parsed.protocol === "http:" && !isOwnLoopback(parsed.hostname);
+  return parsed !== null && parsed.protocol === "http:";
 };
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
@@ -625,7 +625,7 @@ const make = Effect.gen(function* () {
     url: string,
     pinState: RowPinState,
   ): Option.Option<HttpClient.HttpClient> => {
-    if (isDirectNonLoopbackHttp(url, isOwnLoopback)) {
+    if (isDirectHttp(url)) {
       if (pinState._tag === "Invalid") return Option.none();
       if (pinState._tag === "Pinned") {
         const ctx = getOrCreatePinnedContext(environmentId, pinState.pin);
@@ -649,7 +649,7 @@ const make = Effect.gen(function* () {
     const urls = yield* rowUrls(row);
     const pinState = rowPinState(row);
     const transport =
-      pinState._tag === "Invalid" && urls.some((url) => isDirectNonLoopbackHttp(url, isOwnLoopback))
+      pinState._tag === "Invalid" && urls.some((url) => isDirectHttp(url))
         ? undefined
         : transportPostureFor(
             urls,
@@ -814,9 +814,9 @@ const make = Effect.gen(function* () {
 
   /**
    * Checks one candidate address during linking according to the pairing-code policy:
-   * - `https://` and loopback use standard transport.
-   * - Non-loopback `http://` with a 20/28-char code MUST pin via `/api/auth/key-pin` (no fallback).
-   * - Non-loopback `http://` with a 12-char/other code requires explicit `allowPlaintext: true`.
+   * - `https://` uses standard CA-validated transport.
+   * - Direct `http://` (including loopback / `ssh -L`) with a 20/28-char code MUST pin via `/api/auth/key-pin` (no fallback).
+   * - Direct `http://` with a 12-char/other code requires explicit `allowPlaintext: true`.
    */
   const checkLinkCandidate = Effect.fn("PeerLinks.checkLinkCandidate")(function* (input: {
     readonly url: string;
@@ -836,7 +836,7 @@ const make = Effect.gen(function* () {
       });
     }
 
-    if (!isDirectNonLoopbackHttp(origin, isOwnLoopback)) {
+    if (!isDirectHttp(origin)) {
       const descriptor = yield* probe(origin, peerHttpClient);
       if (
         input.expectedEnvironmentId !== undefined &&
@@ -851,7 +851,7 @@ const make = Effect.gen(function* () {
       return { origin, descriptor, pin: undefined };
     }
 
-    // Non-loopback http:// — the code length decides whether TLS pinning is required.
+    // Direct http:// — the code length decides whether TLS pinning is required.
     const policy = classifyPairingCodePolicy(input.pairingCode);
     if (policy !== "require-pin") {
       if (!input.allowPlaintext) {
@@ -953,12 +953,12 @@ const make = Effect.gen(function* () {
 
       // Normalize any alternate URLs and ensure none violate transport policy.
       // An HTTPS-paired token must never attach unpinned plain-HTTP alternates, and a 20/28-char
-      // code must pin any direct non-loopback HTTP alternate even when primary is loopback.
+      // code must pin any direct HTTP alternate.
       const extraOrigins: string[] = [];
       const codePolicy = classifyPairingCodePolicy(input.pairingCode);
       for (const altUrl of urls.slice(1)) {
         const altOrigin = yield* normalizePeerOrigin(altUrl);
-        if (isDirectNonLoopbackHttp(altOrigin, isOwnLoopback) && chosenPin === undefined) {
+        if (isDirectHttp(altOrigin) && chosenPin === undefined) {
           if (codePolicy === "require-pin") {
             const checkedAlt = yield* checkLinkCandidate({
               url: altOrigin,
@@ -1042,9 +1042,7 @@ const make = Effect.gen(function* () {
       chosenPin = matching.find((item) => item.pin !== undefined)?.pin;
       const keptOrigins =
         primary.startsWith("https:") && chosenPin === undefined
-          ? matching
-              .filter((found) => !isDirectNonLoopbackHttp(found.origin, isOwnLoopback))
-              .map((found) => found.origin)
+          ? matching.filter((found) => !isDirectHttp(found.origin)).map((found) => found.origin)
           : matching.map((found) => found.origin);
       origins = [...new Set(keptOrigins)];
     }
@@ -1086,7 +1084,7 @@ const make = Effect.gen(function* () {
     }
 
     const signInPinnedContext =
-      chosenPin !== undefined && isDirectNonLoopbackHttp(primary, isOwnLoopback)
+      chosenPin !== undefined && isDirectHttp(primary)
         ? createPinnedTlsContext(chosenPin, {
             ...(tlsConfig.strictPqKem !== undefined ? { strictPqKem: tlsConfig.strictPqKem } : {}),
             ...(tlsConfig.ecdhCurveOverride !== undefined
@@ -1283,7 +1281,7 @@ const make = Effect.gen(function* () {
       const tempContext =
         pinState._tag === "Pinned" ? tryCreatePinnedContext(pinState.pin) : undefined;
       const usableUrls = urls.filter((url) => {
-        if (!isDirectNonLoopbackHttp(url, isOwnLoopback)) return true;
+        if (!isDirectHttp(url)) return true;
         if (pinState._tag === "Invalid") return false;
         if (pinState._tag === "Pinned") return tempContext !== undefined;
         return true;
@@ -1295,7 +1293,7 @@ const make = Effect.gen(function* () {
       return yield* Effect.raceAll(
         usableUrls.map((url) => {
           const transport =
-            tempContext !== undefined && isDirectNonLoopbackHttp(url, isOwnLoopback)
+            tempContext !== undefined && isDirectHttp(url)
               ? tempContext.httpClient
               : peerHttpClient;
           return answersAs(url, environmentId, transport).pipe(
@@ -1543,7 +1541,7 @@ const make = Effect.gen(function* () {
     readonly initialPinState: RowPinState;
   }) {
     let activePinState: RowPinState = input.initialPinState;
-    const directHttp = isDirectNonLoopbackHttp(input.url, isOwnLoopback);
+    const directHttp = isDirectHttp(input.url);
 
     if (activePinState._tag === "Invalid" && directHttp) {
       return Option.none();

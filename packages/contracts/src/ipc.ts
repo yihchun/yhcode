@@ -444,6 +444,12 @@ export interface DesktopSshEnvironmentBootstrap {
   tunnelClaim?: string;
   remotePort?: number;
   remoteServerKind?: "external" | "managed";
+  /** Environment ID reported over the host-key-authenticated SSH exec channel. */
+  environmentId?: EnvironmentId;
+  /** Server TLS certificate pins reported over the SSH exec channel. */
+  tlsPins?: ReadonlyArray<ServerTlsPinInfo>;
+  /** True when `httpBaseUrl` / `wsBaseUrl` already traverse Desktop's pinned TLS forward. */
+  pinnedTls?: boolean;
 }
 
 export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
@@ -454,6 +460,9 @@ export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
   tunnelClaim: Schema.optionalKey(Schema.String),
   remotePort: Schema.optionalKey(Schema.Number),
   remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
+  environmentId: Schema.optionalKey(EnvironmentId),
+  tlsPins: Schema.optionalKey(Schema.Array(ServerTlsPinInfo)),
+  pinnedTls: Schema.optionalKey(Schema.Boolean),
 });
 
 export interface DesktopSshPasswordPromptRequest {
@@ -474,6 +483,7 @@ export const DesktopSshPasswordPromptCancelledResultSchema = Schema.Struct({
 export const DesktopSshEnvironmentEnsureOptionsSchema = Schema.Struct({
   issuePairingToken: Schema.optionalKey(Schema.Boolean),
   claimTunnel: Schema.optionalKey(Schema.Boolean),
+  expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
 });
 
 export type DesktopSshEnvironmentEnsureOptions =

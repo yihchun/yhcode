@@ -1,13 +1,27 @@
+import { TlsIdentityAlgorithm } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import packageJson from "../package.json" with { type: "json" };
 import type * as ServerConfig from "./config.ts";
+
+const isKnownTlsIdentityAlgorithm = Schema.is(TlsIdentityAlgorithm);
+const LenientTlsAlgorithms = Schema.Array(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.Array(TlsIdentityAlgorithm),
+    SchemaTransformation.transform({
+      decode: (values): ReadonlyArray<TlsIdentityAlgorithm> =>
+        values.filter(isKnownTlsIdentityAlgorithm),
+      encode: (values): ReadonlyArray<string> => values,
+    }),
+  ),
+);
 
 export const PersistedServerRuntimeState = Schema.Struct({
   version: Schema.Literal(1),
@@ -22,6 +36,8 @@ export const PersistedServerRuntimeState = Schema.Struct({
   startedAt: Schema.String,
   serviceManaged: Schema.optional(Schema.Boolean),
   serverVersion: Schema.optional(Schema.String),
+  /** Active TLS identity algorithms loaded on the server listener, for local CLI pinning. */
+  tlsAlgorithms: Schema.optional(LenientTlsAlgorithms),
   // The managed policy this server loaded at startup, null for none; absent from older servers.
   managedPolicy: Schema.optional(
     Schema.NullOr(
@@ -68,6 +84,7 @@ export const makePersistedServerRuntimeState = (input: {
   >;
   readonly port: number;
   readonly serviceManaged?: boolean;
+  readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
   Effect.map(DateTime.now, (now) => ({
@@ -81,6 +98,9 @@ export const makePersistedServerRuntimeState = (input: {
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),
     serverVersion: packageJson.version,
+    ...(input.tlsAlgorithms !== undefined && input.tlsAlgorithms.length > 0
+      ? { tlsAlgorithms: [...input.tlsAlgorithms] }
+      : {}),
     ...(input.managedPolicy === undefined ? {} : { managedPolicy: input.managedPolicy }),
   }));
 

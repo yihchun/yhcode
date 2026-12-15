@@ -170,6 +170,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         backendDesiredRunning = false;
       }).pipe(Effect.andThen(options.stopBackend ?? Effect.void)),
     currentConfig: Effect.succeedNone,
+    clientHttpBaseUrl: Effect.succeedNone,
     snapshot: Effect.sync(() => ({
       desiredRunning: backendDesiredRunning,
       ready: false,

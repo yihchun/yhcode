@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { ServerTlsPinInfo } from "./auth.ts";
 import {
   NonBlankString,
   NonNegativeInt,
@@ -553,6 +554,7 @@ export type DesktopTelemetryCancelDesktopUpdate = typeof DesktopTelemetryCancelD
 export const DesktopTelemetryServerReady = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("serverReady"),
+  tlsPins: Schema.optionalKey(Schema.Array(ServerTlsPinInfo)),
 });
 export type DesktopTelemetryServerReady = typeof DesktopTelemetryServerReady.Type;
 

@@ -1102,6 +1102,9 @@ export const make = Effect.gen(function* () {
     readonly reported: ReadonlyArray<ReportedEndpoint>;
     readonly reportedPins?: ReadonlyArray<ServerTlsPinInfo>;
   }) {
+    if (input.activeRoute.target._tag === "SshConnectionTarget") {
+      return Option.none<ConnectionCatalogEntry>();
+    }
     if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
       return Option.none<ConnectionCatalogEntry>();
     }

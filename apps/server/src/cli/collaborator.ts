@@ -63,11 +63,13 @@ const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(functi
     if (Option.isNone(running)) {
       return yield* new CollaboratorServerNotRunningError({ baseDir: config.baseDir });
     }
-    const client = yield* RunningServer.serverClient(running.value.origin, [
-      AuthAccessReadScope,
-      AuthAccessWriteScope,
-      ...extraScopes,
-    ]);
+    const client = yield* RunningServer.serverClient(
+      running.value.origin,
+      [AuthAccessReadScope, AuthAccessWriteScope, ...extraScopes],
+      ...(running.value.tlsAlgorithms !== undefined
+        ? [{ tlsAlgorithms: running.value.tlsAlgorithms }]
+        : []),
+    );
     return yield* run(client).pipe(
       // The server's reason, such as sharing being managed, on stderr without a stack trace.
       Effect.catchIf(

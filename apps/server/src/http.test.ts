@@ -41,12 +41,14 @@ import { layerOtlpSerialization } from "@t3tools/shared/observability";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
+  verifyDesktopReadinessTlsProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "./auth/ServerTlsIdentity.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
@@ -407,7 +409,10 @@ it.layer(layerBrowserTraceAuth)("browser trace export", (it) => {
 
 describe("desktop readiness proof", () => {
   // Request handlers read these from the app's own context.
-  const serveRoute = (overrides: Partial<ServerConfig.ServerConfig["Service"]>) =>
+  const serveRoute = (
+    overrides: Partial<ServerConfig.ServerConfig["Service"]>,
+    tlsPins?: ReadonlyArray<{ readonly alg: "ml-dsa-65" | "p256"; readonly pin: string }>,
+  ) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         HttpRouter.toWebHandler(
@@ -421,6 +426,15 @@ describe("desktop readiness proof", () => {
                   ServerConfig.layerTest(process.cwd(), { prefix: "http-readiness-test-" }),
                 ),
               ),
+            ),
+            Layer.provideMerge(
+              tlsPins !== undefined
+                ? Layer.succeed(ServerTlsIdentity.ServerTlsIdentity, {
+                    algorithms: tlsPins.map((p) => p.alg),
+                    pins: tlsPins,
+                    tlsOptions: {},
+                  })
+                : Layer.empty,
             ),
             Layer.provideMerge(NodeCrypto.layerMac),
             Layer.provide(NodeServices.layer),
@@ -456,6 +470,23 @@ describe("desktop readiness proof", () => {
 
       expect((yield* get("")).status).toBe(404);
       expect((yield* get(`?challenge=${"a".repeat(129)}`)).status).toBe(404);
+      // Fails closed when tls=1 is requested without an active ServerTlsIdentity.
+      expect((yield* get("?challenge=abc123&tls=1")).status).toBe(404);
+    }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layerMac)),
+  );
+
+  it.effect("returns HMAC-authenticated TLS pins when tls=1 is requested", () =>
+    Effect.gen(function* () {
+      const pins = [{ alg: "p256" as const, pin: `sha256:${"A".repeat(43)}` }];
+      const get = yield* serveRoute({ desktopReadinessSecret: "launch-secret" }, pins);
+
+      const response = yield* get("?challenge=tls-nonce&tls=1");
+      const body = yield* Effect.promise(() => response.text());
+
+      expect(response.status).toBe(200);
+      expect(yield* verifyDesktopReadinessTlsProof("launch-secret", "tls-nonce", body)).toEqual(
+        Option.some(pins),
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layerMac)),
   );
 });

@@ -687,6 +687,7 @@ describe("DesktopUpdates", () => {
             ready = false;
           }),
         currentConfig: Effect.succeedNone,
+        clientHttpBaseUrl: Effect.succeedNone,
         snapshot: Effect.sync(() => ({
           desiredRunning,
           ready,
@@ -748,6 +749,7 @@ describe("DesktopUpdates", () => {
         id,
         label: Effect.succeed(id),
         currentConfig: Effect.succeedNone,
+        clientHttpBaseUrl: Effect.succeedNone,
         start: Effect.sync(() => {
           starts.push(id);
           desiredRunning = true;

@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import {
+  classifyPairingCodePolicy,
   EnvironmentAuthInvalidError,
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
@@ -24,10 +25,12 @@ import {
   EnvironmentScopeRequiredError,
   AuthAccessTokenResult,
   AuthSessionState,
+  formatDesktopPinnedTlsIpcError,
 } from "@t3tools/contracts";
 import { SshHttpBridgeError } from "@t3tools/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@t3tools/ssh/tunnel";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
@@ -36,6 +39,7 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "../../ssh/DesktopSshPasswordPrompts.ts";
+import * as DesktopPinnedTlsForward from "../../tls/DesktopPinnedTlsForward.ts";
 
 const DesktopSshEnvironmentRequestOperation = Schema.Literals([
   "fetch-environment-descriptor",
@@ -131,6 +135,9 @@ export const resolveSshHost = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const encodeIpcPinnedTlsError = (error: DesktopPinnedTlsForward.DesktopPinnedTlsError) =>
+  new Error(formatDesktopPinnedTlsIpcError(error.reason, error.message));
+
 export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.ENSURE_SSH_ENVIRONMENT_CHANNEL,
   payload: DesktopSshEnvironmentEnsureInputSchema,
@@ -140,20 +147,91 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
     event,
   ) {
     const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
+    const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     const document =
       options?.claimTunnel === true && renderer !== undefined
         ? SshOnboardingClaims.watchDocument(renderer)
         : undefined;
     return yield* sshEnvironment.ensureEnvironment(target, options).pipe(
-      Effect.tap((bootstrap) => {
-        const token = bootstrap.tunnelClaim;
-        if (token === undefined) return Effect.void;
-        const finish = (retain: boolean) => sshEnvironment.finishTunnelClaim(token, retain);
-        return renderer === undefined || document === undefined
-          ? finish(false)
-          : SshOnboardingClaims.track(renderer, document, token, finish);
-      }),
+      Effect.flatMap((bootstrap) =>
+        Effect.gen(function* () {
+          if (
+            options?.expectedEnvironmentId !== undefined &&
+            bootstrap.environmentId !== options.expectedEnvironmentId
+          ) {
+            return yield* Effect.fail(
+              encodeIpcPinnedTlsError(
+                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                  reason: "environment_mismatch",
+                  message: `SSH host reported environment ${bootstrap.environmentId ?? "unknown"}, expected ${options.expectedEnvironmentId}.`,
+                }),
+              ),
+            );
+          }
+          if (bootstrap.pinnedTls === true) {
+            return bootstrap;
+          }
+          if (bootstrap.tlsPins !== undefined && bootstrap.tlsPins.length > 0) {
+            return yield* Effect.fail(
+              encodeIpcPinnedTlsError(
+                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                  reason: "certificate_rejected",
+                  message:
+                    "The remote SSH server reported TLS certificate pins, but no pinned TLS forward was established.",
+                }),
+              ),
+            );
+          }
+          if (options?.expectedEnvironmentId !== undefined) {
+            // Read-only fail-closed check: never downgrade an already-pinned environment to
+            // unencrypted SSH loopback HTTP and never write SSH state into DesktopPinnedTlsStore.
+            const existingPosture = yield* pinnedTls
+              .getPosture(options.expectedEnvironmentId)
+              .pipe(Effect.mapError(encodeIpcPinnedTlsError));
+            if (existingPosture !== null) {
+              return yield* Effect.fail(
+                encodeIpcPinnedTlsError(
+                  new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                    reason: "certificate_rejected",
+                    message:
+                      "This environment is pinned to TLS and cannot connect over unencrypted SSH loopback HTTP.",
+                  }),
+                ),
+              );
+            }
+          }
+          if (
+            bootstrap.pairingToken !== null &&
+            classifyPairingCodePolicy(bootstrap.pairingToken) === "require-pin"
+          ) {
+            return yield* Effect.fail(
+              encodeIpcPinnedTlsError(
+                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                  reason: "certificate_rejected",
+                  message:
+                    "The remote SSH server issued a pinned-TLS pairing code, but did not provide a pinned TLS connection over SSH.",
+                }),
+              ),
+            );
+          }
+          return bootstrap;
+        }).pipe(
+          Effect.onExit((exit) =>
+            Exit.isFailure(exit) && bootstrap.tunnelClaim !== undefined
+              ? sshEnvironment.finishTunnelClaim(bootstrap.tunnelClaim, false).pipe(Effect.ignore)
+              : Effect.void,
+          ),
+          Effect.tap((pinnedBootstrap) => {
+            const token = pinnedBootstrap.tunnelClaim;
+            if (token === undefined) return Effect.void;
+            const finish = (retain: boolean) => sshEnvironment.finishTunnelClaim(token, retain);
+            return renderer === undefined || document === undefined
+              ? finish(false)
+              : SshOnboardingClaims.track(renderer, document, token, finish);
+          }),
+        ),
+      ),
       Effect.catchIf(DesktopSshEnvironment.isDesktopSshPasswordPromptCancellation, (error) =>
         Effect.succeed({
           type: DesktopSshPasswordPromptCancelledType,

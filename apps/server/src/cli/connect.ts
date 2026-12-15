@@ -317,7 +317,13 @@ const runLiveCloudUnlink = Effect.fn("cloud.cli.run_live_unlink")(function* () {
   }
 
   const result = yield* Effect.exit(
-    RunningServer.serverClient(runtimeState.value.origin, [AuthRelayWriteScope]).pipe(
+    RunningServer.serverClient(
+      runtimeState.value.origin,
+      [AuthRelayWriteScope],
+      ...(runtimeState.value.tlsAlgorithms !== undefined
+        ? [{ tlsAlgorithms: runtimeState.value.tlsAlgorithms }]
+        : []),
+    ).pipe(
       Effect.flatMap((client) => client.connect.unlink({ headers: {} })),
       Effect.timeout(CLOUD_CLI_LIVE_SERVER_TIMEOUT),
       Effect.scoped,
@@ -338,7 +344,13 @@ const checkLiveReachability = Effect.fn("cloud.cli.check_live_reachability")(fun
   const config = yield* ServerConfig.ServerConfig;
   const runtimeState = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
   if (Option.isNone(runtimeState)) return null;
-  return yield* RunningServer.serverClient(runtimeState.value.origin, [AuthRelayReadScope]).pipe(
+  return yield* RunningServer.serverClient(
+    runtimeState.value.origin,
+    [AuthRelayReadScope],
+    ...(runtimeState.value.tlsAlgorithms !== undefined
+      ? [{ tlsAlgorithms: runtimeState.value.tlsAlgorithms }]
+      : []),
+  ).pipe(
     Effect.flatMap((client) => client.connect.checkReachability({ headers: {} })),
     Effect.timeout(CLOUD_CLI_REACHABILITY_TIMEOUT),
     Effect.scoped,

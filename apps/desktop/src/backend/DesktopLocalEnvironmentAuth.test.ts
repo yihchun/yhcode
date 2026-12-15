@@ -74,6 +74,7 @@ describe("DesktopLocalEnvironmentAuth", () => {
             id: PRIMARY_LOCAL_ENVIRONMENT_ID,
             label: Effect.succeed("Windows"),
             currentConfig: Effect.succeedSome(config),
+            clientHttpBaseUrl: Effect.succeedSome(config.httpBaseUrl),
             waitForReady: (timeout: Duration.Duration) =>
               Deferred.succeed(waiting, undefined).pipe(
                 Effect.andThen(Deferred.await(ready)),
@@ -139,6 +140,7 @@ describe("DesktopLocalEnvironmentAuth", () => {
               id: PRIMARY_LOCAL_ENVIRONMENT_ID,
               label: Effect.succeed("Windows"),
               waitForReady: () => Effect.succeed(true),
+              clientHttpBaseUrl: Effect.succeedSome(config.httpBaseUrl),
               currentConfig: Effect.succeedSome({
                 ...config,
                 bootstrap: { ...config.bootstrap, desktopBootstrapSecret: "desktop-secret" },
@@ -189,6 +191,7 @@ describe("DesktopLocalEnvironmentAuth", () => {
         id: PRIMARY_LOCAL_ENVIRONMENT_ID,
         label: Effect.succeed("Windows"),
         currentConfig: Effect.succeedSome(config),
+        clientHttpBaseUrl: Effect.succeedSome(config.httpBaseUrl),
         waitForReady: () => Effect.succeed(true),
       },
     ]),
@@ -242,6 +245,7 @@ describe("DesktopLocalEnvironmentAuth", () => {
             id: PRIMARY_LOCAL_ENVIRONMENT_ID,
             label: Effect.succeed("Windows"),
             currentConfig: Effect.succeedSome(config),
+            clientHttpBaseUrl: Effect.succeedSome(config.httpBaseUrl),
             waitForReady: () =>
               Ref.get(stopped).pipe(
                 Effect.flatMap((isStopped) =>
