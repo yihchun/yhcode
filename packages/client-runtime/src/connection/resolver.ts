@@ -213,7 +213,14 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
-    if (pinnedTls.isAvailable && isDirectHttpUrl(profile.httpBaseUrl)) {
+    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
+    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
+    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
+    if (
+      pinnedTls.isAvailable &&
+      !isDesktopManagedLocalBackend &&
+      isDirectHttpUrl(profile.httpBaseUrl)
+    ) {
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =

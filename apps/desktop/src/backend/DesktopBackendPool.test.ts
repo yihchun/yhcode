@@ -29,6 +29,7 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
+import * as DesktopLocalBackendTlsForwarder from "./DesktopLocalBackendTlsForwarder.ts";
 import type { DesktopBackendStartConfig } from "./DesktopBackendManager.ts";
 
 // These backends use synthetic PIDs; never spawn the native recovery worker against them.
@@ -204,6 +205,7 @@ function layerPool(
           currentBootstrapToken: Effect.die("unexpected bootstrap token read"),
         } satisfies DesktopBackendConfiguration.DesktopBackendConfiguration["Service"]),
         DesktopAppSettings.layerTest(),
+        DesktopLocalBackendTlsForwarder.layerPassthroughForTests,
         DesktopState.layer,
         DesktopWslEnvironment.layerTest(),
         Layer.succeed(ElectronDialog.ElectronDialog, {

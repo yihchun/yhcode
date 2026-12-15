@@ -13,6 +13,7 @@ import {
   type DesktopUpdateChannel,
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
+  type ServerTlsPinInfo,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -190,7 +191,9 @@ export class DesktopTelemetryReceiver extends Context.Service<
       enabled: boolean,
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
-    readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    readonly announceServerReady: (
+      tlsPins?: ReadonlyArray<ServerTlsPinInfo>,
+    ) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly requestDesktopUpdate: (
       requestId: string,
       trackSwitch?: DesktopTrackSwitch,
@@ -745,8 +748,14 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     health: Ref.get(health),
     subscribeHealth: subscribeBeforeSnapshotWithoutMutex(healthChanges, Ref.get(health)),
     setDiagnosticsDemand,
-    announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
-      Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
+    announceServerReady: Effect.fn("DesktopTelemetryReceiver.announceServerReady")(
+      function (tlsPins) {
+        return sendControlMessage({
+          version: 1,
+          type: "serverReady",
+          ...(tlsPins !== undefined ? { tlsPins } : {}),
+        });
+      },
     ),
     requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(
       function (requestId, trackSwitch) {
@@ -824,7 +833,9 @@ export const layerTest = (
       setDiagnosticsDemand: Effect.fn("DesktopTelemetryReceiver.setDiagnosticsDemand")(function () {
         return Effect.void;
       }),
-      announceServerReady: Effect.void,
+      announceServerReady: Effect.fn("DesktopTelemetryReceiver.announceServerReady")(function () {
+        return Effect.void;
+      }),
       requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {
         return Effect.void;
       }),

@@ -23,7 +23,9 @@ import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
   DESKTOP_READINESS_CHALLENGE_PARAM,
   DESKTOP_READINESS_PROOF_PATH,
+  DESKTOP_READINESS_TLS_PARAM,
   desktopReadinessProof,
+  desktopReadinessTlsProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
@@ -78,6 +80,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as ServerTlsIdentity from "./auth/ServerTlsIdentity.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
@@ -611,15 +614,23 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
     const config = yield* ServerConfig.ServerConfig;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const secret = config.desktopReadinessSecret;
-    const challenge = Option.getOrUndefined(requestUrl(request))?.searchParams.get(
-      DESKTOP_READINESS_CHALLENGE_PARAM,
-    );
+    const url = Option.getOrUndefined(requestUrl(request));
+    const challenge = url?.searchParams.get(DESKTOP_READINESS_CHALLENGE_PARAM);
     if (
       secret === undefined ||
       !challenge ||
       challenge.length > DESKTOP_READINESS_CHALLENGE_MAX_LENGTH
     ) {
       return HttpServerResponse.empty({ status: 404 });
+    }
+    if (url?.searchParams.get(DESKTOP_READINESS_TLS_PARAM) === "1") {
+      const tlsIdentity = yield* Effect.serviceOption(ServerTlsIdentity.ServerTlsIdentity);
+      if (Option.isNone(tlsIdentity) || tlsIdentity.value.pins.length === 0) {
+        return HttpServerResponse.empty({ status: 404 });
+      }
+      const pins = tlsIdentity.value.pins;
+      const proof = yield* desktopReadinessTlsProof(secret, challenge, pins);
+      return HttpServerResponse.jsonUnsafe({ v: 2, pins, proof });
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
   }),

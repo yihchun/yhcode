@@ -719,6 +719,7 @@ describe("ConnectionResolver", () => {
           credentials: [
             ["loopback-1", new BearerConnectionCredential({ token: "loopback-bearer" })],
             ["ssh-pin-1", new BearerConnectionCredential({ token: "ssh-bearer" })],
+            ["local:wsl:Ubuntu", new BearerConnectionCredential({ token: "wsl-local-bearer" })],
           ],
           prepareSsh: (input) =>
             Effect.succeed({
@@ -773,6 +774,27 @@ describe("ConnectionResolver", () => {
         expect(preparedSshPinned.httpBaseUrl).toBe("http://127.0.0.1:48888");
         expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
 
+        // Desktop-managed local/WSL backends (`local:*`) already run behind DesktopBackendPool's
+        // ephemeral pinned TLS forward and must not be double-wrapped or stored in DesktopPinnedTlsStore.
+        const localWslTarget = new BearerConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "WSL (Ubuntu)",
+          connectionId: "local:wsl:Ubuntu",
+        });
+        const localWslProfile = new BearerConnectionProfile({
+          connectionId: "local:wsl:Ubuntu",
+          environmentId: ENVIRONMENT_ID,
+          label: "WSL (Ubuntu)",
+          httpBaseUrl: "http://127.0.0.1:49999",
+          wsBaseUrl: "ws://127.0.0.1:49999",
+        });
+        const preparedLocalWsl = yield* brokerLoopback.prepare(
+          catalogEntry(localWslTarget, Option.some(localWslProfile)),
+        );
+        expect(preparedLocalWsl.target._tag).toBe("BearerConnectionTarget");
+        expect(preparedLocalWsl.httpBaseUrl).toBe("http://127.0.0.1:49999");
+        expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
+
         // Unpinned SSH bootstrap when a stored pin already exists fails closed (never downgrades
         // to plaintext and never calls pinnedTls.ensureForward for SSH).
         sshBootstrapPinned = false;
@@ -782,7 +804,11 @@ describe("ConnectionResolver", () => {
           .pipe(Effect.flip);
         expect(downgradeErr._tag).toBe("ConnectionBlockedError");
         expect(pinnedRemoteUrls).toEqual(["http://127.0.0.1:4773"]);
-        expect(authorizedUrls).toEqual(["http://127.0.0.1:47777", "http://127.0.0.1:48888"]);
+        expect(authorizedUrls).toEqual([
+          "http://127.0.0.1:47777",
+          "http://127.0.0.1:48888",
+          "http://127.0.0.1:49999",
+        ]);
       }),
   );
 });

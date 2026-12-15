@@ -84,11 +84,27 @@ environment.
   classical ticket can never resume into a PQ ratchet), and each pin owns an
   isolated TLS context, connection pool, and session cache that is closed and
   discarded on pin replacement.
-- **Shared-host loopback protection.** Desktop direct routes, Desktop SSH
-  tunnels, and peer links pin loopback `http://` targets just like non-loopback
-  routes (`ssh -L` and local TCP forwards cannot be silently port-squatted by a
-  co-tenant OS user). Desktop SSH reads the remote server's `environmentId` and
-  TLS pins over the host-key-authenticated SSH exec channel
+- **Shared-host loopback protection.** Desktop direct routes, Desktop-managed
+  local and WSL2 backends, Desktop SSH tunnels, and peer links pin loopback
+  `http://` targets just like non-loopback routes (`ssh -L`, local backends, and
+  local TCP forwards cannot be silently port-squatted by a co-tenant OS user).
+  Desktop-managed local and WSL2 backends learn active TLS pins through each
+  launch's authenticated startup channel (`serverReady` on `fd5` for native
+  backends via
+  [`DesktopTelemetryReceiver.ts`](../../apps/server/src/resourceTelemetry/DesktopTelemetryReceiver.ts);
+  HMAC-authenticated `/.well-known/t3/desktop-readiness?tls=1` for WSL2 via
+  [`desktopReadinessProof.ts`](../../packages/shared/src/desktopReadinessProof.ts))
+  and own a store-free, per-instance pinned TLS forwarder
+  ([`DesktopLocalBackendTlsForwarder.ts`](../../apps/desktop/src/backend/DesktopLocalBackendTlsForwarder.ts),
+  [`DesktopBackendManager.ts`](../../apps/desktop/src/backend/DesktopBackendManager.ts))
+  that verifies the backend's certificate credential-free before arming, routes
+  both [`DesktopLocalEnvironmentAuth.ts`](../../apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts)
+  and renderer `getLocalEnvironmentBootstraps` traffic over TLS 1.3 (while
+  keeping [`DesktopServerExposure.ts`](../../apps/desktop/src/backend/DesktopServerExposure.ts)
+  pointed at the real backend port and preserving plain-HTTP Vite dev proxy
+  compatibility), disarms immediately on backend exit/stop, and never writes to
+  `DesktopPinnedTlsStore`. Desktop SSH reads the remote server's `environmentId`
+  and TLS pins over the host-key-authenticated SSH exec channel
   ([`sshHelper.ts`](../../apps/server/src/cli/sshHelper.ts),
   [`tunnel.ts`](../../packages/ssh/src/tunnel.ts)) and owns an ephemeral,
   store-free per-tunnel pinned TLS forwarder
@@ -110,9 +126,9 @@ environment.
   [`LoopbackTunnel.ts`](../../apps/desktop/src/preview/LoopbackTunnel.ts))
   enforce local OS-user socket ownership on Linux and macOS
   ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts))
-  before forwarding traffic. Out of scope on loopback today: Desktop's primary
-  bundled local backend connection, local provider-CLI `/mcp` sessions spawned
-  by the server, and Windows local socket-ownership checks (which currently fail
+  before forwarding traffic. Out of scope on loopback today: local provider-CLI
+  `/mcp` sessions spawned by the server, plain-HTTP Vite dev proxy traffic in
+  dev mode, and Windows local socket-ownership checks (which currently fail
   open).
 - **`pinKey` lifecycle.** A session’s 256-bit `pinKey` is derived on demand as
   `HKDF-SHA256(ikm = signingSecret, salt = "t3-pin-key-v1", info = sessionId, len = 32)`

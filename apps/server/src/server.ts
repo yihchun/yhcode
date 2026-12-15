@@ -1155,8 +1155,13 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const receiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
+        const tlsIdentity = yield* Effect.serviceOption(ServerTlsIdentity.ServerTlsIdentity);
         yield* startup.awaitCommandReady.pipe(
-          Effect.andThen(receiver.announceServerReady),
+          Effect.andThen(
+            receiver.announceServerReady(
+              Option.isSome(tlsIdentity) ? tlsIdentity.value.pins : undefined,
+            ),
+          ),
           Effect.ignore,
           Effect.forkScoped,
         );
