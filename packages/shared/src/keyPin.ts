@@ -32,12 +32,11 @@ const OID_SECP256R1 = Uint8Array.from([0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01,
 
 const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
 
+// Unknown legacy fields (such as `pqKem`) are stripped on decode; hybrid PQ KEM is always required.
 export const StoredTlsPin = Schema.Struct({
   certDerBase64: TrimmedNonEmptyString,
   alg: TlsIdentityAlgorithm,
   pin: TrimmedNonEmptyString,
-  /** True once a hybrid post-quantum KEM has been negotiated for this environment. */
-  pqKem: Schema.Boolean,
 });
 export type StoredTlsPin = typeof StoredTlsPin.Type;
 

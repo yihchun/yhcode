@@ -42,11 +42,8 @@ import {
 } from "./keyPin.ts";
 import { generateSelfSignedTlsIdentity } from "./selfSignedCert.ts";
 
-export const OPENSSL_HYBRID_PQ_ECDH_CURVE =
-  "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519:P-256:P-384";
-const OPENSSL_STRICT_PQ_ECDH_CURVE = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
-const BORINGSSL_HYBRID_PQ_ECDH_CURVE = "X25519MLKEM768:X25519:P-256:P-384";
-const BORINGSSL_STRICT_PQ_ECDH_CURVE = "X25519MLKEM768";
+export const OPENSSL_HYBRID_PQ_ECDH_CURVE = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
+const BORINGSSL_HYBRID_PQ_ECDH_CURVE = "X25519MLKEM768";
 export const CLASSICAL_ECDH_CURVE = "X25519:P-256:P-384";
 export const PREFERRED_TLS13_CIPHERS =
   "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256";
@@ -60,8 +57,7 @@ export interface NodeTlsCapabilities {
   readonly supportsDualCertMlDsaServer: boolean;
   readonly supportsHybridPqKem: boolean;
   readonly supportedAlgorithms: ReadonlyArray<TlsIdentityAlgorithm>;
-  readonly ecdhCurve: string;
-  readonly strictPqEcdhCurve: string | undefined;
+  readonly ecdhCurve: string | undefined;
   readonly ciphers: string;
 }
 
@@ -122,11 +118,6 @@ export function detectNodeTlsCapabilities(): NodeTlsCapabilities {
     ? OPENSSL_HYBRID_PQ_ECDH_CURVE
     : hasBoringsslPq
       ? BORINGSSL_HYBRID_PQ_ECDH_CURVE
-      : CLASSICAL_ECDH_CURVE;
-  const strictPqEcdhCurve = hasOpensslPq
-    ? OPENSSL_STRICT_PQ_ECDH_CURVE
-    : hasBoringsslPq
-      ? BORINGSSL_STRICT_PQ_ECDH_CURVE
       : undefined;
 
   cachedCapabilities = {
@@ -135,7 +126,6 @@ export function detectNodeTlsCapabilities(): NodeTlsCapabilities {
     supportsHybridPqKem: hasOpensslPq || hasBoringsslPq,
     supportedAlgorithms: mlDsa.supportsClient ? ["ml-dsa-65", "p256"] : ["p256"],
     ecdhCurve,
-    strictPqEcdhCurve,
     ciphers: PREFERRED_TLS13_CIPHERS,
   };
   return cachedCapabilities;
@@ -310,7 +300,6 @@ interface BootstrapTlsSocketResult {
   readonly certAlg: TlsIdentityAlgorithm;
   readonly pin: string;
   readonly kemGroup: string;
-  readonly pqKem: boolean;
   /** Any socket error or premature close observed after `secureConnect` before request adoption. */
   readonly getPostHandshakeError: () => unknown;
   readonly isPostHandshakeClosed: () => boolean;
@@ -318,7 +307,6 @@ interface BootstrapTlsSocketResult {
 
 function openBootstrapTlsSocket(input: {
   readonly baseUrl: string;
-  readonly requirePqKem: boolean;
   readonly supportedAlgorithms: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly ecdhCurveOverride?: string;
   readonly timeoutMs?: number;
@@ -338,9 +326,7 @@ function openBootstrapTlsSocket(input: {
     }
 
     const capabilities = detectNodeTlsCapabilities();
-    const ecdhCurve =
-      input.ecdhCurveOverride ??
-      (input.requirePqKem ? capabilities.strictPqEcdhCurve : capabilities.ecdhCurve);
+    const ecdhCurve = input.ecdhCurveOverride ?? capabilities.ecdhCurve;
     if (ecdhCurve === undefined) {
       resume(
         Effect.fail(
@@ -431,8 +417,7 @@ function openBootstrapTlsSocket(input: {
         );
         return;
       }
-      const pqKem = isHybridPqKemGroup(kemGroup);
-      if (input.requirePqKem && !pqKem) {
+      if (!isHybridPqKemGroup(kemGroup)) {
         fail(
           new PinnedTlsError({
             reason: "pq_kem_required",
@@ -489,7 +474,6 @@ function openBootstrapTlsSocket(input: {
           certAlg,
           pin: computeCertPin(certDer),
           kemGroup,
-          pqKem,
           getPostHandshakeError: () => postHandshakeError,
           isPostHandshakeClosed: () => postHandshakeClosed,
         }),
@@ -669,14 +653,11 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
   readonly credential: KeyPinCredential;
   readonly expectedEnvironmentId?: EnvironmentId;
   readonly previousAlg?: TlsIdentityAlgorithm;
-  readonly requirePqKem?: boolean;
   readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
   readonly ecdhCurveOverride?: string;
   readonly timeoutMs?: number;
   /** Runs after TLS handshake completes and right before sending POST /api/auth/key-pin. */
-  readonly onBeforeSendRequest?: (info: {
-    readonly pqKem: boolean;
-  }) => Effect.Effect<void, PinnedTlsError>;
+  readonly onBeforeSendRequest?: () => Effect.Effect<void, PinnedTlsError>;
   /** Runs after receiving the MAC response and before accepting the pin. */
   readonly onAfterResponse?: () => Effect.Effect<void, PinnedTlsError>;
 }) {
@@ -752,7 +733,6 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
     restore(
       openBootstrapTlsSocket({
         baseUrl: input.baseUrl,
-        requirePqKem: input.requirePqKem === true,
         supportedAlgorithms,
         ...(input.ecdhCurveOverride !== undefined
           ? { ecdhCurveOverride: input.ecdhCurveOverride }
@@ -764,7 +744,7 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
         restore(
           Effect.gen(function* () {
             if (input.onBeforeSendRequest !== undefined) {
-              yield* input.onBeforeSendRequest({ pqKem: bootstrap.pqKem });
+              yield* input.onBeforeSendRequest();
             }
 
             const response = yield* sendBootstrapKeyPinRequest({
@@ -885,7 +865,6 @@ export const bootstrapKeyPin = Effect.fn("PinnedTlsClient.bootstrapKeyPin")(func
                 certDerBase64: Base64.encode(bootstrap.certDer),
                 alg: bootstrap.certAlg,
                 pin: bootstrap.pin,
-                pqKem: input.requirePqKem === true || bootstrap.pqKem,
               },
               serverAlgorithms,
               kemGroup: bootstrap.kemGroup,
@@ -905,7 +884,6 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
   function* (input: {
     readonly baseUrl: string;
     readonly reportedPins: ReadonlyArray<ServerTlsPinInfo>;
-    readonly requirePqKem?: boolean;
     readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
     readonly ecdhCurveOverride?: string;
     readonly timeoutMs?: number;
@@ -936,7 +914,6 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
       restore(
         openBootstrapTlsSocket({
           baseUrl: input.baseUrl,
-          requirePqKem: input.requirePqKem === true,
           supportedAlgorithms: [targetAlg],
           ...(input.ecdhCurveOverride !== undefined
             ? { ecdhCurveOverride: input.ecdhCurveOverride }
@@ -957,7 +934,6 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
                 certDerBase64: Base64.encode(bootstrap.certDer),
                 alg: bootstrap.certAlg,
                 pin: bootstrap.pin,
-                pqKem: input.requirePqKem === true || bootstrap.pqKem,
               } satisfies StoredTlsPin;
             }),
           ).pipe(Effect.ensuring(Effect.sync(() => bootstrap.socket.destroy()))),
@@ -968,15 +944,9 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
 );
 
 export interface PinnedTlsContextOptions {
-  readonly strictPqKem?: boolean;
   readonly ecdhCurveOverride?: string;
   readonly timeoutMs?: number;
-  readonly onPqKemRatcheted?: () => void;
-  readonly onHandshake?: (info: {
-    readonly resumed: boolean;
-    readonly kemGroup: string;
-    readonly pqKem: boolean;
-  }) => void;
+  readonly onHandshake?: (info: { readonly resumed: boolean; readonly kemGroup: string }) => void;
 }
 
 export interface PinnedTlsContext {
@@ -996,13 +966,10 @@ export interface PinnedTlsContext {
 function buildPinnedSecureContext(input: {
   readonly certPem: string;
   readonly alg: TlsIdentityAlgorithm;
-  readonly requirePqKem: boolean;
   readonly ecdhCurveOverride?: string;
 }): NodeTls.SecureContext {
   const capabilities = detectNodeTlsCapabilities();
-  const ecdhCurve =
-    input.ecdhCurveOverride ??
-    (input.requirePqKem ? capabilities.strictPqEcdhCurve : capabilities.ecdhCurve);
+  const ecdhCurve = input.ecdhCurveOverride ?? capabilities.ecdhCurve;
   if (ecdhCurve === undefined) {
     throw new PinnedTlsError({
       reason: "pq_kem_required",
@@ -1315,12 +1282,9 @@ export function createPinnedTlsContext(
   }
 
   const certPem = encodeCertPem(certDer);
-  let pqKemRequired = initialPin.pqKem || options?.strictPqKem === true;
-  let currentPin: StoredTlsPin = { ...initialPin, pqKem: pqKemRequired };
-  let secureContext = buildPinnedSecureContext({
+  const secureContext = buildPinnedSecureContext({
     certPem,
     alg: initialPin.alg,
-    requirePqKem: pqKemRequired,
     ...(options?.ecdhCurveOverride !== undefined
       ? { ecdhCurveOverride: options.ecdhCurveOverride }
       : {}),
@@ -1328,7 +1292,6 @@ export function createPinnedTlsContext(
   let sessionTicket: Buffer | undefined;
   let destroyed = false;
   const activeSockets = new Set<NodeTls.TLSSocket>();
-  const pqSockets = new WeakSet<NodeTls.TLSSocket>();
 
   const openSocket: PinnedTlsContext["openSocket"] = ({ host, port, timeoutMs, signal }) =>
     new Promise<NodeTls.TLSSocket>((resolve, reject) => {
@@ -1354,17 +1317,15 @@ export function createPinnedTlsContext(
       }
 
       const offeredTicket = sessionTicket;
-      const contextAtConnect = secureContext;
       let settled = false;
       let validated = false;
-      let socketNegotiatedPq = false;
 
       let socket: NodeTls.TLSSocket;
       try {
         socket = NodeTls.connect({
           host,
           port,
-          secureContext: contextAtConnect,
+          secureContext,
           rejectUnauthorized: true,
           checkServerIdentity: () => undefined,
           ALPNProtocols: ["http/1.1"],
@@ -1423,9 +1384,7 @@ export function createPinnedTlsContext(
       );
 
       socket.on("session", (ticket: Buffer) => {
-        // Store tickets only for validated PQ handshakes so a classical-KEX ticket can never be
-        // resumed into a post-quantum handshake (matching `tickets.spthy`).
-        if (destroyed || !validated || !socketNegotiatedPq) return;
+        if (destroyed || !validated) return;
         sessionTicket = ticket;
       });
 
@@ -1491,53 +1450,14 @@ export function createPinnedTlsContext(
           return;
         }
 
-        const negotiatedPq = isHybridPqKemGroup(kemGroup);
-        if (pqKemRequired && !negotiatedPq) {
+        if (!isHybridPqKemGroup(kemGroup)) {
           fail(
             new PinnedTlsError({
               reason: "pq_kem_required",
-              message: `Server at ${targetUrl} negotiated classical key exchange (${kemGroup}) after post-quantum KEM ratchet engaged.`,
+              message: `Server at ${targetUrl} negotiated classical key exchange (${kemGroup}); post-quantum key exchange is required.`,
             }),
           );
           return;
-        }
-        if (!pqKemRequired && negotiatedPq && socket.isSessionReused()) {
-          fail(
-            new PinnedTlsError({
-              reason: "pq_kem_required",
-              message: `Server at ${targetUrl} resumed a non-PQ session into post-quantum key exchange; a full handshake is required.`,
-            }),
-          );
-          return;
-        }
-
-        socketNegotiatedPq = negotiatedPq;
-        if (negotiatedPq) {
-          pqSockets.add(socket);
-        }
-        if (!pqKemRequired && negotiatedPq) {
-          // Ratchet: discard classical tickets, close any idle classical sockets, and require PQ KEMs.
-          sessionTicket = undefined;
-          pqKemRequired = true;
-          currentPin = { ...currentPin, pqKem: true };
-          for (const other of activeSockets) {
-            if (other !== socket && !pqSockets.has(other)) {
-              other.destroy();
-            }
-          }
-          try {
-            secureContext = buildPinnedSecureContext({
-              certPem,
-              alg: initialPin.alg,
-              requirePqKem: true,
-              ...(options?.ecdhCurveOverride !== undefined
-                ? { ecdhCurveOverride: options.ecdhCurveOverride }
-                : {}),
-            });
-          } catch {
-            // Keep validating negotiatedPq on every secureConnect even with an explicit curve override.
-          }
-          options?.onPqKemRatcheted?.();
         }
 
         validated = true;
@@ -1547,7 +1467,6 @@ export function createPinnedTlsContext(
         options?.onHandshake?.({
           resumed: socket.isSessionReused(),
           kemGroup,
-          pqKem: negotiatedPq,
         });
         resolve(socket);
       });
@@ -1582,9 +1501,7 @@ export function createPinnedTlsContext(
   const pinnedFetch = makePinnedFetch(agent);
 
   return {
-    get pin() {
-      return currentPin;
-    },
+    pin: initialPin,
     agent,
     httpClient,
     fetch: pinnedFetch,

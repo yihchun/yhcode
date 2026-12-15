@@ -2,19 +2,16 @@ theory T3AsImplemented
 begin
 
 /*
- * As-implemented Tamarin extraction for YHcode (branch
- * fix/pinned-tls-loopback-and-resumption, verified against 3ceda648dc).
+ * As-implemented Tamarin extraction for YHcode (branch yihchun).
  *
  * Extracted bottom-up from the shipped code rather than the design doc:
  *
  * 1. Explicit client state machine for `createPinnedTlsContext`
  *    (packages/shared/src/pinnedTlsClient.ts):
- *    - NO axiomatic `restriction KemRatchet`: the classical -> PQ ratchet is
- *      derived directly from linear state `CanUseClassical(cid)` being
- *      permanently consumed on the first PQ handshake (transitioning to
- *      absorbing `!ClientPq(cid)`).
- *    - Classical full handshakes do NOT cache session tickets (`socket.on("session")`).
- *    - Non-PQ session resumption into PQ is rejected in `secureConnect`.
+ *    - Hybrid PQ KEM is unconditionally required on every handshake
+ *      (`!isHybridPqKemGroup(kemGroup)` fails closed with `pq_kem_required`);
+ *      no classical ECDHE fallback or KEM ratchet state exists.
+ *    - Session tickets are cached only after full validation (`validated`).
  *    - Resumption requires `psk_dhe_ke` (fresh ephemeral ~eph2 via `readEphemeralGroupName`).
  *
  * 2. Local CLI direct-pinning from 0700 `ServerSecretStore`
@@ -56,6 +53,8 @@ begin
  *    - Omitting the `LeakReadiness` disjunct from `desktop_wsl_pin_auth` fails.
  *    - Omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC breaking P-256
  *      compromise a previously ML-DSA-pinned SSH tunnel with zero ML-DSA leaks.
+ *    - Omitting `!isHybridPqKemGroup(kemGroup)` on direct clients lets HNDL
+ *      decrypt classical ECDHE traffic with zero key or ticket leaks.
  */
 
 builtins: hashing, symmetric-encryption
@@ -100,85 +99,46 @@ rule Leak_Ticket_Key:
 
 /* =========================================================================
  * 1. PinnedTlsClient State Machine (`createPinnedTlsContext`)
- *    Linear `CanUseClassical(cid)` is permanently consumed on the first PQ
- *    handshake (ratcheting to absorbing `!ClientPq(cid)`). Zero axiomatic
- *    `restriction KemRatchet` is needed.
+ *    Hybrid PQ KEM is unconditionally required on every full and resumed
+ *    handshake (no classical ECDHE fallback, no KEM ratchet state).
  * ========================================================================= */
 
 rule DirectPin_Install:
   [ !EnvKey(env, $alg, ltk), Fr(~cid) ]
   --[ DirectPinned(~cid, env, $alg, pk(ltk)) ]->
-  [ !DirectPinStore(~cid, env, $alg, ltk),
-    CanUseClassical(~cid) ]
+  [ !DirectPinStore(~cid, env, $alg, ltk) ]
 
-/* Full classical handshake: ONLY possible while linear `CanUseClassical(cid)` exists.
- * Does NOT cache any session ticket (`if (!socketNegotiatedPq) return`). */
-rule Client_Send_Full_Classical:
-  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'classical', ~m),
-      UsedClassical(cid, env) ]->
-  [ CanUseClassical(cid),
-    ClassicalKEX(~eph),
-    Out(senc(~m, kdf('full', ~eph))) ]
-
-/* First full PQ handshake: consumes `CanUseClassical(cid)`, enters absorbing
- * `!ClientPq(cid)`, and caches a PQ ticket. */
-rule Client_Send_Full_PQ_Ratchet:
-  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
-      RatchetedPQ(cid, env),
-      UsedPQ(cid, env) ]->
-  [ !ClientPq(cid),
-    !PqTicket(cid, env, $alg, pk(ltk), kdf('ticket', ~eph)),
-    Out(senc(~m, kdf('full', ~eph))) ]
-
-/* Active full-handshake MITM on first PQ handshake: requires ltk BEFORE handshake. */
-rule Client_Send_Full_MITM_Ratchet:
-  [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), In(ltk), Fr(~t_att), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
-      RatchetedPQ(cid, env),
-      UsedPQ(cid, env),
-      ActiveFullMITM(cid, env, $alg, pk(ltk)) ]->
-  [ !ClientPq(cid),
-    !PqTicket(cid, env, $alg, pk(ltk), ~t_att),
-    Out(~t_att), Out(~m) ]
-
-/* Subsequent full PQ handshake in absorbing `!ClientPq(cid)` state. */
+/* Full PQ handshake: caches a PQ ticket after validation. */
 rule Client_Send_Full_PQ:
-  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid), Fr(~eph), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
-      UsedPQ(cid, env) ]->
+  [ !DirectPinStore(cid, env, $alg, ltk), Fr(~eph), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), ~m) ]->
   [ !PqTicket(cid, env, $alg, pk(ltk), kdf('ticket', ~eph)),
     Out(senc(~m, kdf('full', ~eph))) ]
 
-/* Active full-handshake MITM in `!ClientPq(cid)`: requires ltk BEFORE handshake. */
+/* Active full-handshake MITM: requires ltk BEFORE handshake. */
 rule Client_Send_Full_MITM:
-  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid), In(ltk), Fr(~t_att), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
-      UsedPQ(cid, env),
+  [ !DirectPinStore(cid, env, $alg, ltk), In(ltk), Fr(~t_att), Fr(~m) ]
+  --[ ClientSent(cid, env, $alg, pk(ltk), ~m),
       ActiveFullMITM(cid, env, $alg, pk(ltk)) ]->
   [ !PqTicket(cid, env, $alg, pk(ltk), ~t_att),
     Out(~t_att), Out(~m) ]
 
-/* Resumed PQ handshake (`psk_dhe_ke`): ONLY consumes `!PqTicket` (never classical),
- * only in `!ClientPq(cid)`, mixes fresh ~eph2. */
+/* Resumed PQ handshake (`psk_dhe_ke`): mixes fresh ~eph2 with cached PQ ticket. */
 rule Client_Send_Resumed_PQ:
-  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid),
+  [ !DirectPinStore(cid, env, $alg, ltk),
     !PqTicket(cid, env, $alg, pk(ltk), t),
     Fr(~eph2), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
-      Resumed(cid, ~m),
-      UsedPQ(cid, env) ]->
+  --[ ClientSent(cid, env, $alg, pk(ltk), ~m),
+      Resumed(cid, ~m) ]->
   [ Out(senc(~m, kdf('resume', <t, ~eph2>))) ]
 
 /* Active resumed-handshake MITM: requires ticket PSK t BEFORE resumption. */
 rule Client_Send_Resumed_MITM:
-  [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid),
+  [ !DirectPinStore(cid, env, $alg, ltk),
     !PqTicket(cid, env, $alg, pk(ltk), t),
     In(t), Fr(~m) ]
-  --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
+  --[ ClientSent(cid, env, $alg, pk(ltk), ~m),
       Resumed(cid, ~m),
-      UsedPQ(cid, env),
       ActiveResumedMITM(cid, env, $alg, pk(ltk)) ]->
   [ Out(~m) ]
 
@@ -364,6 +324,15 @@ rule Ssh_Send_NoRatchet_MITM:
   --[ SshSentAfterNoRatchet(tid, env, pk(ltkP256), ~cred) ]->
   [ Out(~cred) ]
 
+/* 5c. Unsafe direct-client alternative: omit `!isHybridPqKemGroup(kemGroup)` so
+ *     a classical ECDHE handshake is accepted, letting HNDL (`Break_Classical_KEX`)
+ *     decrypt traffic with zero key or ticket leaks. */
+rule Client_Send_Classical_Unsafe:
+  [ !DirectPinStore(cid, env, $alg, ltk), Fr(~eph), Fr(~m) ]
+  --[ ClientSentClassicalUnsafe(cid, env, $alg, pk(ltk), ~m) ]->
+  [ ClassicalKEX(~eph),
+    Out(senc(~m, kdf('full', ~eph))) ]
+
 /* =========================================================================
  * Lemmas
  * ========================================================================= */
@@ -382,52 +351,26 @@ prio:
   regex ".*!PqTicket\(.*"
   regex ".*!KU\(.*"
 deprio:
-  regex ".*!ClientPq\(.*"
-  regex ".*CanUseClassical\(.*"
   regex ".*SshTunnel\(.*"
   regex ".*DesktopLocalOpen\(.*"
 
-/* Helper: once RatchetedPQ consumes CanUseClassical(cid), no later classical send can fire. */
-lemma no_classical_after_ratchet [reuse, use_induction]:
-  "All cid env #r #c.
-     RatchetedPQ(cid, env) @r & UsedClassical(cid, env) @c ==> #c < #r"
-
-/* Helper: every UsedPQ implies RatchetedPQ happened at or before it. */
-lemma used_pq_implies_ratchet [reuse]:
-  "All cid env #p.
-     UsedPQ(cid, env) @p ==> Ex #r. RatchetedPQ(cid, env) @r & (#r < #p | #r = #p)"
-
-/* 1. DERIVED KEM ratchet (NO restriction needed!): once UsedPQ fires on a
- *    PinnedTlsClient instance, no later classical send can occur on that client. */
-lemma derived_kem_ratchet [reuse]:
-  "All cid env #p #c.
-     UsedPQ(cid, env) @p & UsedClassical(cid, env) @c ==> #c < #p"
-
-/* 2. Direct PinnedTlsClient PQ forward secrecy + HNDL resistance (no classical
- *    ticket resumption across PQ ratchet; later key or STEK leak doesn't break past sends). */
+/* 1. Direct PinnedTlsClient PQ forward secrecy + HNDL resistance on EVERY send
+ *    (full or psk_dhe_ke resumed; later key or STEK leak doesn't break past sends). */
 lemma direct_pq_secrecy [reuse, heuristic={solve_secrecy}]:
   "All cid env alg pkS m #i.
-     ClientSent(cid, env, alg, pkS, 'pq', m) @i ==>
+     ClientSent(cid, env, alg, pkS, m) @i ==>
      not (Ex #k. K(m) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
    | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
 
-/* 3. After UsedPQ on a direct client, EVERY later send (any kem) has PQ forward secrecy. */
-lemma direct_post_ratchet_secrecy [heuristic={solve_secrecy}]:
-  "All cid env alg pkS kem m #p #i.
-     UsedPQ(cid, env) @p & ClientSent(cid, env, alg, pkS, kem, m) @i & #p < #i ==>
-     not (Ex #k. K(m) @k)
-   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
-   | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
-
-/* 4. Local CLI (`runningServer.ts` + `thread.ts`) credential secrecy against DY / port-squatter. */
+/* 2. Local CLI (`runningServer.ts` + `thread.ts`) credential secrecy against DY / port-squatter. */
 lemma cli_pinned_secrecy:
   "All cid env alg pkS tok #i.
      CliSent(cid, env, alg, pkS, 'pq', tok) @i ==>
      not (Ex #k. K(tok) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
 
-/* 5. Desktop SSH ephemeral forwarder: credential secrecy, monotonic algorithm ratchet,
+/* 3. Desktop SSH ephemeral forwarder: credential secrecy, monotonic algorithm ratchet,
  *    and linear retirement of the old P-256 key once refreshed to ML-DSA. */
 lemma ssh_ephemeral_secrecy [heuristic={solve_secrecy}]:
   "All tid env alg pkS cred #i.
@@ -449,7 +392,7 @@ lemma ssh_refresh_retires_old_p256_key:
      SshRefreshed(tid, env, 'p256', pkOld, 'mldsa', pkNew) @r
    & SshSent(tid, env, 'p256', pkAny, 'pq', cred) @s ==> #s < #r"
 
-/* 6. Cross-environment isolation (R2-B1): a hostile SSH server claiming victim's
+/* 4. Cross-environment isolation (R2-B1): a hostile SSH server claiming victim's
  *    public env NEVER installs or overwrites a pin in DesktopPinnedTlsStore;
  *    every DirectPinned key genuinely belongs to env. */
 lemma hostile_ssh_cannot_corrupt_direct_pin_store:
@@ -457,7 +400,7 @@ lemma hostile_ssh_cannot_corrupt_direct_pin_store:
      DirectPinned(cid, env, alg, pkS) @i ==>
      Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i"
 
-/* 7. Desktop local & WSL2 linear disarm-on-exit. */
+/* 5. Desktop local & WSL2 linear disarm-on-exit. */
 lemma desktop_local_no_live_after_disarm [reuse, use_induction, heuristic=C]:
   "All lid #d #s.
      DesktopLocalDisarmed(lid) @d
@@ -468,7 +411,7 @@ lemma desktop_local_disarm_stops_sends:
      DesktopLocalDisarmed(lid) @d
    & DesktopLocalPinnedSent(lid, env, alg, pkS, chan, cred) @s ==> #s < #d"
 
-/* 8. Desktop WSL2 HMAC-v2 readiness pin authentication: Desktop only arms a pin
+/* 6. Desktop WSL2 HMAC-v2 readiness pin authentication: Desktop only arms a pin
  *    that the real WSL2 server endorsed for this launch's challenge, unless rsec leaked. */
 lemma desktop_wsl_pin_auth [reuse]:
   "All lid env rsec chal alg pkS #i.
@@ -476,7 +419,7 @@ lemma desktop_wsl_pin_auth [reuse]:
      (Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i)
    | (Ex #l. LeakReadiness(env, rsec) @l & #l < #i)"
 
-/* 9. Desktop primary local & WSL2 backend credential secrecy. */
+/* 7. Desktop primary local & WSL2 backend credential secrecy. */
 lemma desktop_local_pinned_secrecy [heuristic={solve_secrecy}]:
   "All lid env alg pkS chan cred #i.
      DesktopLocalPinnedSent(lid, env, alg, pkS, chan, cred) @i ==>
@@ -487,10 +430,9 @@ lemma desktop_local_pinned_secrecy [heuristic={solve_secrecy}]:
 /* Sanity: honest PQ full + resumed and CLI sends execute cleanly. */
 lemma exec_direct_and_cli: exists-trace
   "Ex cid1 cid2 env pk1 m1 tok #i #j.
-     ClientSent(cid1, env, 'mldsa', pk1, 'pq', m1) @i
+     ClientSent(cid1, env, 'mldsa', pk1, m1) @i
    & Resumed(cid1, m1) @i
    & CliSent(cid2, env, 'mldsa', pk1, 'pq', tok) @j
-   & not (Ex c e #u. UsedClassical(c, e) @u)
    & not (Ex c e a p #x. ActiveFullMITM(c, e, a, p) @x)
    & not (Ex c e a p #x. ActiveResumedMITM(c, e, a, p) @x)
    & not (Ex c e a p #x. CliMITM(c, e, a, p) @x)
@@ -521,7 +463,7 @@ lemma exec_desktop_local_and_wsl [heuristic=C]: exists-trace
    & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
    & not (Ex e r #x. LeakReadiness(e, r) @x)"
 
-/* 9. Expected to FAIL: omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style
+/* 8. Expected to FAIL: omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style
  *    challenge-only proof) lets an active attacker relay the genuine HMAC, substitute
  *    their own TLS key, and steal credentials with zero key leaks and zero rsec leaks. */
 lemma desktop_wsl_secrecy_without_pin_in_mac:
@@ -531,14 +473,14 @@ lemma desktop_wsl_secrecy_without_pin_in_mac:
    | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
    | (Ex e r #l. LeakReadiness(e, r) @l)"
 
-/* 10. Expected to FAIL: without the `LeakReadiness` condition, leaking `desktopReadinessSecret`
+/* 9. Expected to FAIL: without the `LeakReadiness` condition, leaking `desktopReadinessSecret`
  *     lets an attacker forge a v2 HMAC for an arbitrary key. */
 lemma desktop_wsl_pin_auth_ignoring_rsec_leak:
   "All lid env rsec chal alg pkS #i.
      DesktopWslVerified(lid, env, rsec, chal, alg, pkS) @i ==>
      Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i"
 
-/* 11. Expected to FAIL: omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC
+/* 10. Expected to FAIL: omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC
  *     breaking `p256` intercept credentials on a previously `mldsa`-pinned SSH tunnel
  *     with zero `mldsa` key leaks. */
 lemma ssh_secrecy_without_refresh_ratchet:
@@ -546,5 +488,14 @@ lemma ssh_secrecy_without_refresh_ratchet:
      SshSentAfterNoRatchet(tid, env, pkP256, cred) @i ==>
      not (Ex #k. K(cred) @k)
    | (Ex e k0 #l. LeakKey(e, 'mldsa', k0) @l)"
+
+/* 11. Expected to FAIL: omitting `!isHybridPqKemGroup(kemGroup)` on direct clients
+ *     exposes classical ECDHE traffic to HNDL with zero key or ticket leaks. */
+lemma direct_secrecy_without_pq_kem_requirement:
+  "All cid env alg pkS m #i.
+     ClientSentClassicalUnsafe(cid, env, alg, pkS, m) @i ==>
+     not (Ex #k. K(m) @k)
+   | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
+   | (Ex c e a k0 t #l. LeakTicket(c, e, a, k0, t) @l)"
 
 end

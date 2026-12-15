@@ -346,7 +346,7 @@ export function connectionRouteTransportPosture(
         : { mode: "loopback" };
     case "PinnedTlsConnectionTarget":
       return pinnedPosture != null
-        ? { mode: "pinned", alg: pinnedPosture.alg, pqKem: pinnedPosture.pqKem }
+        ? { mode: "pinned", alg: pinnedPosture.alg }
         : { mode: "pinned-unknown" };
     case "BearerConnectionTarget": {
       const httpBaseUrl = routeHttpBaseUrl(route);

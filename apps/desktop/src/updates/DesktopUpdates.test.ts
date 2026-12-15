@@ -702,7 +702,7 @@ describe("DesktopUpdates", () => {
         closeAll: Effect.fail(
           new DesktopPinnedTlsForward.DesktopPinnedTlsError({
             reason: "storage_unavailable",
-            message: "Could not flush PQ TLS ratchet before update install.",
+            message: "Could not close pinned TLS forwards before update install.",
           }),
         ),
       });
@@ -721,7 +721,7 @@ describe("DesktopUpdates", () => {
           assert.equal(result.state.errorContext, "install");
           assert.equal(
             result.state.message,
-            "Could not flush PQ TLS ratchet before update install.",
+            "Could not close pinned TLS forwards before update install.",
           );
           assert.equal(harness.quitAndInstalls(), 0);
           assert.equal(stopCalls, 0);

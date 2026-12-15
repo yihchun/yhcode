@@ -128,7 +128,6 @@ const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedCon
           certDerBase64: Base64.encode(identity.certDer),
           alg: identity.alg,
           pin: identity.pin,
-          pqKem: false,
         }),
       catch: (cause) =>
         new RunningServerTlsPinError({

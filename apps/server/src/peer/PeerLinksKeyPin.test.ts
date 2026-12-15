@@ -9,6 +9,7 @@ import {
   normalizePairingCode,
   OrchestratorMcpFailure,
   PEER_LINK_THREAD_STREAM_ROUTE,
+  PeerLinkTransportPosture,
   ThreadId,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
@@ -179,14 +180,14 @@ const serveCustom = (
     ),
   );
 
+const decodePeerLinkTransportPosture = Schema.decodeEffect(PeerLinkTransportPosture);
+
 const storedPinFrom = (
   identity: ReturnType<typeof generateSelfSignedTlsIdentity>,
-  pqKem = true,
 ): StoredTlsPin => ({
   pin: computeCertPin(identity.certDer),
   alg: identity.alg,
   certDerBase64: Base64.encode(identity.certDer),
-  pqKem,
 });
 
 const callPing = (a: Effect.Success<ReturnType<typeof makeLaptopWith>>, peer: ServedPeer) =>
@@ -231,6 +232,20 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             alg: "ml-dsa-65",
             pqKem: true,
           });
+          // Wire compatibility: PeerLinkTransportPosture decodes both with and without deprecated `pqKem`.
+          expect(
+            yield* decodePeerLinkTransportPosture({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+            }),
+          ).toEqual({ mode: "pinned", alg: "ml-dsa-65", pqKem: true });
+          expect(
+            yield* decodePeerLinkTransportPosture({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+            }),
+          ).toEqual({ mode: "pinned", alg: "ml-dsa-65" });
 
           // Downgrade-safe DB check: older servers see empty urls_json and never send bearer in clear.
           const [row] = yield* a.sql<{
@@ -446,7 +461,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const oldMlDsa = generateSelfSignedTlsIdentity("ml-dsa-65");
           yield* aDual.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldMlDsa, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldMlDsa))}
             WHERE environment_id = ${box.environmentId}
           `;
           // Re-build client context so in-memory cache picks up the stale pin from SQLite.
@@ -460,7 +475,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(yield* callPing(aAfterRotate, b)).toEqual({ pong: true });
 
           // 4. Once pinKey is retired (e.g. after trusted pin replacement), a cert mismatch MUST fail with 0 bearer bytes!
-          const replacementPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"), true);
+          const replacementPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"));
           yield* aAfterRotate.sql`
             UPDATE peer_environment_links
             SET key_pin_json = ${JSON.stringify(replacementPin)},
@@ -494,7 +509,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const staleMlDsa = generateSelfSignedTlsIdentity("ml-dsa-65");
           yield* a.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(staleMlDsa, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(staleMlDsa))}
             WHERE environment_id = ${box.environmentId}
           `;
           const aConcurrent = yield* makeLaptopWith(dbLayer, {}, sharedSecrets);
@@ -540,7 +555,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const oldP256 = generateSelfSignedTlsIdentity("p256");
           yield* clientP256.sql`
             UPDATE peer_environment_links
-            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldP256, true))}
+            SET key_pin_json = ${JSON.stringify(storedPinFrom(oldP256))}
             WHERE environment_id = ${p256Box.environmentId}
           `;
           const freshMlDsaClient = yield* makeLaptopWith(
@@ -585,7 +600,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             certDerBase64: "not-valid-der",
             alg: "ml-dsa-65",
             pin: "sha256:corrupt",
-            pqKem: true,
           };
           yield* aLegacyFresh.sql`
             INSERT INTO peer_environment_links (
@@ -602,6 +616,26 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           const corruptEntry = listed.find((item) => item.environmentId === "env-corrupt-pin");
           expect(healthyEntry?.status).toBe("reachable");
           expect(corruptEntry?.status).toBe("unreachable");
+
+          // 5. Legacy SQLite rows storing `pqKem: true` or `pqKem: false` in `key_pin_json` decode cleanly.
+          const [storedRow] = yield* aLegacyFresh.sql<{ key_pin_json: string | null }>`
+            SELECT key_pin_json FROM peer_environment_links WHERE environment_id = ${box.environmentId}
+          `;
+          const parsedPin = JSON.parse(storedRow?.key_pin_json ?? "{}") as Record<string, unknown>;
+          for (const legacyPqKem of [true, false]) {
+            yield* aLegacyFresh.sql`
+              UPDATE peer_environment_links
+              SET key_pin_json = ${JSON.stringify({ ...parsedPin, pqKem: legacyPqKem })}
+              WHERE environment_id = ${box.environmentId}
+            `;
+            const reloaded = yield* makeLaptopWith(dbLegacy, {}, secretsLegacy);
+            const resolvedLegacy = yield* reloaded.links.resolve(box.environmentId);
+            expect(resolvedLegacy.link.transport).toEqual({
+              mode: "pinned",
+              alg: "ml-dsa-65",
+              pqKem: true,
+            });
+          }
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
@@ -650,7 +684,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(row?.pin_key_secret_name).toBeNull();
 
           // Since token-upgraded links hold no pinKey, a subsequent cert change must NOT silently re-pin.
-          const wrongPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"), true);
+          const wrongPin = storedPinFrom(generateSelfSignedTlsIdentity("ml-dsa-65"));
           yield* a.sql`
             UPDATE peer_environment_links
             SET key_pin_json = ${JSON.stringify(wrongPin)}
@@ -699,7 +733,6 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             certDerBase64: Base64.encode(validCert.certDer),
             alg: "ml-dsa-87",
             pin: computeCertPin(validCert.certDer),
-            pqKem: true,
           };
           const corruptCases = [
             {
@@ -784,7 +817,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           yield* p256Client.sql`
             UPDATE peer_environment_links
             SET pinned_urls_json = ${JSON.stringify([unreachableUrl, b.url])},
-                key_pin_json = ${JSON.stringify(storedPinFrom(staleP256, true))}
+                key_pin_json = ${JSON.stringify(storedPinFrom(staleP256))}
             WHERE environment_id = ${box.environmentId}
           `;
 
@@ -923,7 +956,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
               pin_key_secret_name, access, linked_at, expires_at
             ) VALUES (
               ${upgradeDenyEnv.environmentId}, 'peer-secret-deny-token', 'UpgradeDenyBox',
-              '[]', ${JSON.stringify([denyUrl])}, ${JSON.stringify(storedPinFrom(denyP256, true))},
+              '[]', ${JSON.stringify([denyUrl])}, ${JSON.stringify(storedPinFrom(denyP256))},
               'peer-secret-deny-pinkey', 'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
             )
           `;
