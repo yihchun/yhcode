@@ -14,7 +14,7 @@ begin
  * - Leak_TLS_Key models either a host/memory key leak or a CRQC breaking a
  *   'p256' key while 'mldsa' and symmetric keys remain intact.
  * - Hybrid PQ KEM is mandatory on every direct pinned TLS handshake; a disjoint
- *   unsafe alternative (Client_Redeem_Classical_Unsafe + Break_Classical_KEX)
+ *   unsafe alternative (Classical_Redeem_Unsafe + Break_Classical_KEX)
  *   confirms that classical-ECDHE redemption would leak pinKey under HNDL.
  */
 

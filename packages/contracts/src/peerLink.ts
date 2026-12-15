@@ -7,6 +7,8 @@ export const PeerLinkTransportPosture = Schema.Union([
   Schema.Struct({
     mode: Schema.Literal("pinned"),
     alg: TlsIdentityAlgorithm,
+    /** Deprecated wire-compat field for v0.1.14–v0.1.17 clients; servers always emit `true`. */
+    pqKem: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ mode: Schema.Literal("https") }),
   Schema.Struct({ mode: Schema.Literal("loopback") }),

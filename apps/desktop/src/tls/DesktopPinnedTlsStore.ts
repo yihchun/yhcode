@@ -103,8 +103,6 @@ export class DesktopPinnedTlsStore extends Context.Service<
       readonly expectedPinKey?: string;
       /** Atomic guard: apply only if the currently stored `sessionId` still matches. */
       readonly expectedSessionId?: AuthSessionId;
-      /** Invoked synchronously under the store lock with the exact persisted entry on success. */
-      readonly onPersisted?: (entry: StoredDesktopTlsPinEntry) => void;
     }) => Effect.Effect<boolean, DesktopPinnedTlsStoreError>;
     readonly retirePinKeyAndReplacePin: (input: {
       readonly environmentId: EnvironmentId;
@@ -325,7 +323,6 @@ const make = Effect.gen(function* () {
             ...(input.entry.pinKey !== undefined ? { pinKey: input.entry.pinKey } : {}),
           };
           yield* persistPinsUnlocked(current, { ...current.pins, [input.environmentId]: entry });
-          input.onPersisted?.(entry);
           return true;
         }),
       );

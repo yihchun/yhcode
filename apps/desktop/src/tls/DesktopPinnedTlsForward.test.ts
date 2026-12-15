@@ -23,6 +23,7 @@ import {
   deriveKeyPinKey,
   deriveSessionPinKey,
   encodePinKey,
+  isHybridPqKemGroup,
 } from "@t3tools/shared/keyPin";
 import {
   CLASSICAL_ECDH_CURVE,
@@ -571,7 +572,7 @@ describe("DesktopPinnedTlsForward", () => {
               rawWebSocketEcho(ensured.localHttpBaseUrl, "hello-pqc-ws"),
             );
             expect(wsReply).toBe("hello-pqc-ws");
-            expect(handshakes.length).toBeGreaterThan(0);
+            expect(handshakes.some((h) => isHybridPqKemGroup(h.kemGroup))).toBe(true);
           }).pipe(
             Effect.provide(
               makeDesktopLayers(baseDir, {
@@ -1170,7 +1171,6 @@ describe("DesktopPinnedTlsForward", () => {
             ),
           );
 
-          // B3: classical onboarding colliding with a concurrent PQ ratchet fails closed everywhere.
           // Legacy ensureForward token-claims upgrade installs pin without pinKey and forwards HTTP.
           const legacyUpgradeDir = yield* fs.makeTempDirectoryScoped({
             prefix: "t3-desktop-token-upgrade-",

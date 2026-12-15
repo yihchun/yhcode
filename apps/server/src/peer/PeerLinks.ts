@@ -343,7 +343,8 @@ function transportPostureFor(
   isOwnLoopback: (host: string) => boolean,
 ): PeerLinkTransportPosture {
   if (pin !== undefined) {
-    return { mode: "pinned", alg: pin.alg };
+    // Emit `pqKem: true` for v0.1.14–v0.1.17 clients whose schema requires the boolean field.
+    return { mode: "pinned", alg: pin.alg, pqKem: true };
   }
   if (urls.length > 0 && urls.every((url) => URL.parse(url)?.protocol === "https:")) {
     return { mode: "https" };

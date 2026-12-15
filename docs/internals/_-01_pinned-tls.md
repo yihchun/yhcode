@@ -75,9 +75,9 @@ environment.
   fails closed on classical-only ECDHE
   ([`pinnedTlsClient.ts`](../../packages/shared/src/pinnedTlsClient.ts),
   [`ServerTlsIdentity.ts`](../../apps/server/src/auth/ServerTlsIdentity.ts)).
-  Because Node 26 (`OpenSSL 3.5+`) and Electron 44 (`BoringSSL`) both support
-  `X25519MLKEM768`, there is no classical-to-PQ KEM upgrade state or fallback
-  path.
+  Because Node `>=22.20` / `>=24.10` (`OpenSSL 3.5+`) and Electron 44 (`BoringSSL`)
+  both support `X25519MLKEM768`, there is no classical-to-PQ KEM upgrade state or
+  fallback path.
 - **Ephemeral resumption & per-pin isolation.** TLS 1.3 early data (0-RTT) is
   disabled, server session ticket keys are ephemeral in memory, resumption
   requires `psk_dhe_ke` (never PSK-only `psk_ke`), session tickets are cached

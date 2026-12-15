@@ -21,6 +21,7 @@ import {
 } from "@t3tools/shared/keyPin";
 import {
   bootstrapKeyPin,
+  CLASSICAL_ECDH_CURVE,
   createPinnedTlsContext,
   detectNodeTlsCapabilities,
   OPENSSL_HYBRID_PQ_ECDH_CURVE,
@@ -524,6 +525,17 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
             });
             expect(pinnedP256.pin.alg).toBe("p256");
             expect(pinnedP256.serverAlgorithms).toEqual(["ml-dsa-65", "p256"]);
+
+            // Server itself rejects a classical-only ECDHE client (mandatory hybrid PQ KEM).
+            const classicalClientErr = yield* Effect.flip(
+              bootstrapKeyPin({
+                baseUrl,
+                credential: { kind: "pairing-code", code: code28.credential },
+                ecdhCurveOverride: CLASSICAL_ECDH_CURVE,
+              }),
+            );
+            expect(classicalClientErr._tag).toBe("PinnedTlsError");
+            expect(classicalClientErr.reason).toBe("tls_handshake_failed");
 
             // 5. Plain HTTP /oauth/token does NOT return pinKey (even with forged X-Forwarded-Proto).
             const plainExchangeRes = yield* Effect.promise(() =>
