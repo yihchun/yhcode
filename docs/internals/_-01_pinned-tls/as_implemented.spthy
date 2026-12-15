@@ -3,52 +3,59 @@ begin
 
 /*
  * As-implemented Tamarin extraction for YHcode (branch
- * fix/pinned-tls-loopback-and-resumption, verified against 13af18647e).
+ * fix/pinned-tls-loopback-and-resumption, verified against 3ceda648dc).
  *
  * Extracted bottom-up from the shipped code rather than the design doc:
  *
- * 1. Explicit client state machine for PinnedTlsClient
- *    (packages/shared/src/pinnedTlsClient.ts:1296-1603):
+ * 1. Explicit client state machine for `createPinnedTlsContext`
+ *    (packages/shared/src/pinnedTlsClient.ts):
  *    - NO axiomatic `restriction KemRatchet`: the classical -> PQ ratchet is
  *      derived directly from linear state `CanUseClassical(cid)` being
  *      permanently consumed on the first PQ handshake (transitioning to
  *      absorbing `!ClientPq(cid)`).
- *    - Classical full handshakes do NOT cache session tickets (line 1428).
- *    - Non-PQ session resumption into PQ is rejected (line 1504).
- *    - Resumption requires psk_dhe_ke (fresh ephemeral ~eph2, line 1484).
+ *    - Classical full handshakes do NOT cache session tickets (`socket.on("session")`).
+ *    - Non-PQ session resumption into PQ is rejected in `secureConnect`.
+ *    - Resumption requires `psk_dhe_ke` (fresh ephemeral ~eph2 via `readEphemeralGroupName`).
  *
- * 2. Local CLI direct-pinning from 0700 ServerSecretStore
- *    (apps/server/src/cli/runningServer.ts:68-180, thread.ts:269-315):
- *    - Reads server's stored cert directly; fails closed whenever
- *      `tlsAlgorithms` is present in server-runtime.json (including `[]`).
+ * 2. Local CLI direct-pinning from 0700 `ServerSecretStore`
+ *    (`resolveLocalPinnedContext` / `serverClient` in apps/server/src/cli/runningServer.ts,
+ *     `withThreadTools` in apps/server/src/cli/thread.ts):
+ *    - Reads the server's stored certificate directly; fails closed whenever
+ *      `tlsAlgorithms` is present in `server-runtime.json` (including `[]`).
  *
  * 3. Desktop SSH ephemeral per-tunnel pinned TLS forwarder
- *    (packages/ssh/src/tunnel.ts:2365-2379, SshPinnedTlsForwarder.ts,
- *     sshEnvironment.ts:172-218, platform.ts:447-568, resolver.ts:453-478):
+ *    (`makeSshTlsForwardFactory` in apps/desktop/src/ssh/SshPinnedTlsForwarder.ts,
+ *     `createTunnelEntry` in packages/ssh/src/tunnel.ts,
+ *     `ensureSshEnvironment` in apps/desktop/src/ipc/methods/sshEnvironment.ts,
+ *     `prepareDesktopSshEnvironment` in apps/web/src/connection/platform.ts,
+ *     `makeSshBroker` in packages/client-runtime/src/connection/resolver.ts):
  *    - Learns cert pin over host-key-authenticated SSH exec channel, verifies
- *      credential-free before any HTTP request (bootstrapSshBearerSession /
- *      fetchSshSessionState / authorizeBearer), and NEVER writes to the
- *      persistent DesktopPinnedTlsStore (blocking hostile-SSH cross-env
- *      pin overwrite even though `env` is public).
- *    - Cert rotation heals via SSH `tls-pins` refresh without downgrading
- *      identity algorithm (`mldsa` -> `p256`) or tunnel-local PQ ratchet.
+ *      credential-free before any HTTP request (`bootstrapSshBearerSession` /
+ *      `fetchSshSessionState` / `authorizeBearer`), and NEVER writes to
+ *      `DesktopPinnedTlsStore` (blocking hostile-SSH cross-env pin overwrite
+ *      even though `environmentId` is public).
+ *    - Active tunnel key is linear replaceable state `SshTunnel(tid, env, alg, ltk)`:
+ *      refresh replaces and retires the old key while enforcing `isAlgorithmDowngrade`
+ *      (`mldsa` -> `p256` forbidden).
  *
  * 4. Desktop-managed primary local & WSL2 backend ephemeral TLS forwarder
- *    (apps/desktop/src/backend/DesktopLocalBackendTlsForwarder.ts,
- *     DesktopBackendManager.ts, DesktopLocalEnvironmentAuth.ts,
- *     packages/shared/src/desktopReadinessProof.ts, apps/server/src/http.ts):
- *    - Native backends deliver `tlsPins` over private `fd5` control pipe.
+ *    (`DesktopLocalBackendTlsForwarder`, `makeBackendInstance` in DesktopBackendManager.ts,
+ *     `DesktopLocalEnvironmentAuth`, `desktopReadinessTlsProof` in
+ *     packages/shared/src/desktopReadinessProof.ts, `layerDesktopReadinessProofRoute`
+ *     in apps/server/src/http.ts):
+ *    - Native backends deliver `tlsPins` over private `fd5` `serverReady` pipe.
  *    - WSL2 backends deliver `tlsPins` authenticated by HMAC-SHA256 under
- *      `desktopReadinessSecret` over `/.well-known/t3/desktop-readiness?tls=1`.
- *    - Forwarder verifies pin credential-free before arming, disarms on exit,
- *      routes both `desktopBootstrapSecret` and renderer bearer/WS traffic
- *      through pinned TLS, and NEVER writes to `DesktopPinnedTlsStore`.
+ *      `desktopReadinessSecret` (`t3-desktop-readiness-v2:challenge:pins`).
+ *    - Active forwarder state `DesktopLocalTls` is linear and permanently consumed
+ *      by `Desktop_Local_Disarm` on exit/stop, never writes to `DesktopPinnedTlsStore`.
  *
- * 5. Explicit negative controls:
- *    - Pre-upgrade unpinned direct route (`resolver.ts:235-263`,
- *      `PeerLinks.ts:1471-1510`) falling back on `old_server`.
- *    - Legacy v1 Desktop local readiness proof without TLS pinning (disjoint
- *      unsafe alternative confirming why v1 check-then-send fails).
+ * 5. Genuine protocol-sensitivity negative controls (disjoint unsafe rules):
+ *    - Omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style MAC over
+ *      challenge only) lets an active attacker relay the real server's HMAC,
+ *      substitute an attacker key, and steal credentials with zero secret leaks.
+ *    - Omitting the `LeakReadiness` disjunct from `desktop_wsl_pin_auth` fails.
+ *    - Omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC breaking P-256
+ *      compromise a previously ML-DSA-pinned SSH tunnel with zero ML-DSA leaks.
  */
 
 builtins: hashing, symmetric-encryption
@@ -92,7 +99,7 @@ rule Leak_Ticket_Key:
   [ Out(t) ]
 
 /* =========================================================================
- * 1. PinnedTlsClient State Machine (pinnedTlsClient.ts:1296-1603)
+ * 1. PinnedTlsClient State Machine (`createPinnedTlsContext`)
  *    Linear `CanUseClassical(cid)` is permanently consumed on the first PQ
  *    handshake (ratcheting to absorbing `!ClientPq(cid)`). Zero axiomatic
  *    `restriction KemRatchet` is needed.
@@ -105,7 +112,7 @@ rule DirectPin_Install:
     CanUseClassical(~cid) ]
 
 /* Full classical handshake: ONLY possible while linear `CanUseClassical(cid)` exists.
- * Line 1428: does NOT cache any session ticket (`if (!socketNegotiatedPq) return`). */
+ * Does NOT cache any session ticket (`if (!socketNegotiatedPq) return`). */
 rule Client_Send_Full_Classical:
   [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
   --[ ClientSent(cid, env, $alg, pk(ltk), 'classical', ~m),
@@ -114,8 +121,8 @@ rule Client_Send_Full_Classical:
     ClassicalKEX(~eph),
     Out(senc(~m, kdf('full', ~eph))) ]
 
-/* First full PQ handshake: consumes `CanUseClassical(cid)` (line 1518-1522),
- * enters absorbing `!ClientPq(cid)`, and caches a PQ ticket (line 1428). */
+/* First full PQ handshake: consumes `CanUseClassical(cid)`, enters absorbing
+ * `!ClientPq(cid)`, and caches a PQ ticket. */
 rule Client_Send_Full_PQ_Ratchet:
   [ !DirectPinStore(cid, env, $alg, ltk), CanUseClassical(cid), Fr(~eph), Fr(~m) ]
   --[ ClientSent(cid, env, $alg, pk(ltk), 'pq', ~m),
@@ -153,8 +160,8 @@ rule Client_Send_Full_MITM:
   [ !PqTicket(cid, env, $alg, pk(ltk), ~t_att),
     Out(~t_att), Out(~m) ]
 
-/* Resumed PQ handshake (psk_dhe_ke): ONLY consumes `!PqTicket` (never classical),
- * only in `!ClientPq(cid)` (line 1504 blocks non-PQ resumption into PQ), mixes fresh ~eph2. */
+/* Resumed PQ handshake (`psk_dhe_ke`): ONLY consumes `!PqTicket` (never classical),
+ * only in `!ClientPq(cid)`, mixes fresh ~eph2. */
 rule Client_Send_Resumed_PQ:
   [ !DirectPinStore(cid, env, $alg, ltk), !ClientPq(cid),
     !PqTicket(cid, env, $alg, pk(ltk), t),
@@ -176,9 +183,9 @@ rule Client_Send_Resumed_MITM:
   [ Out(~m) ]
 
 /* =========================================================================
- * 2. Local CLI Direct Pinning (runningServer.ts:68-180, thread.ts:269-315)
- *    Reads server's cert directly from 0700 ServerSecretStore; fails closed
- *    whenever `tlsAlgorithms` is present in server-runtime.json (incl. `[]`).
+ * 2. Local CLI Direct Pinning (`runningServer.ts`, `thread.ts`)
+ *    Reads server's cert directly from 0700 `ServerSecretStore`; fails closed
+ *    whenever `tlsAlgorithms` is present in `server-runtime.json` (incl. `[]`).
  * ========================================================================= */
 
 rule Cli_Send_Pinned_PQ:
@@ -188,54 +195,59 @@ rule Cli_Send_Pinned_PQ:
 
 rule Cli_Send_Pinned_MITM:
   [ !EnvKey(env, $alg, ltk), In(ltk), Fr(~cid), Fr(~tok) ]
-  --[ CliSent(~cid, env, $alg, pk(ltk), 'pq', ~tok) ]->
+  --[ CliSent(~cid, env, $alg, pk(ltk), 'pq', ~tok),
+      CliMITM(~cid, env, $alg, pk(ltk)) ]->
   [ Out(~tok) ]
 
 /* =========================================================================
  * 3. Desktop SSH Ephemeral Per-Tunnel Pinned TLS Forwarder
- *    (tunnel.ts:2365-2379, SshPinnedTlsForwarder.ts, sshEnvironment.ts:172-218,
- *     platform.ts:447-568, resolver.ts:453-478)
+ *    (`SshPinnedTlsForwarder`, `SshEnvironmentManager`, `sshEnvironment.ts`)
  *
  *    - Pin is learned from host-key-authenticated SSH exec channel (`!EnvKey`).
- *    - Kept strictly in ephemeral tunnel state; NEVER touches `!DirectPinStore`.
- *    - Linear `SshAlg` enforces monotonic algorithm ratchet across cert rotation.
+ *    - Active tunnel identity is linear `SshTunnel(tid, env, alg, ltk)`:
+ *      refresh replaces and retires the previous key (`currentContext.destroy()`),
+ *      and NEVER touches `!DirectPinStore`.
  *    - Hostile SSH server can claim ANY public `env` with its own key, NEVER
  *      writing to `!DirectPinStore`.
  * ========================================================================= */
 
 rule Ssh_Tunnel_Create_Honest:
   [ !EnvKey(env, $alg, ltk), Fr(~tid) ]
-  --[ SshTunnelCreated(~tid, env, $alg, pk(ltk)) ]->
-  [ SshAlg(~tid, env, $alg),
-    !SshKey(~tid, env, $alg, ltk) ]
+  --[ SshTunnelCreated(~tid, env, $alg, pk(ltk)),
+      SshLive(~tid, $alg) ]->
+  [ SshTunnel(~tid, env, $alg, ltk) ]
 
-/* Honest SSH sends pairingToken / bearerToken through ephemeral pinned TLS forwarder. */
+/* Honest SSH sends pairingToken / bearerToken through current linear `SshTunnel`. */
 rule Ssh_Send_Credential_PQ:
-  [ !SshKey(tid, env, $alg, ltk), Fr(~eph), Fr(~cred) ]
-  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred) ]->
-  [ Out(senc(~cred, kdf('ssh_tls', ~eph))) ]
+  [ SshTunnel(tid, env, $alg, ltk), !EnvKey(env, $alg, ltk), Fr(~eph), Fr(~cred) ]
+  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred),
+      SshLive(tid, $alg) ]->
+  [ SshTunnel(tid, env, $alg, ltk),
+    Out(senc(~cred, kdf('ssh_tls', ~eph))) ]
 
 rule Ssh_Send_Credential_MITM:
-  [ !SshKey(tid, env, $alg, ltk), In(ltk), Fr(~cred) ]
-  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred) ]->
-  [ Out(~cred) ]
+  [ SshTunnel(tid, env, $alg, ltk), !EnvKey(env, $alg, ltk), In(ltk), Fr(~cred) ]
+  --[ SshSent(tid, env, $alg, pk(ltk), 'pq', ~cred),
+      SshLive(tid, $alg) ]->
+  [ SshTunnel(tid, env, $alg, ltk),
+    Out(~cred) ]
 
-/* SSH cert rotation (auth recover): re-reads tls-pins over SSH exec channel;
- * SshPinnedTlsForwarder.ts:244 forbids mldsa -> p256 downgrade. */
+/* SSH cert rotation (`auth recover`): replaces linear `SshTunnel` with new key
+ * (retiring the old key). `isAlgorithmDowngrade` forbids `mldsa` -> `p256`. */
 rule Ssh_Tunnel_Refresh_From_P256:
-  [ SshAlg(tid, env, 'p256'), !EnvKey(env, $algNew, ltkNew) ]
-  --[ SshRefreshed(tid, env, 'p256', $algNew, pk(ltkNew)) ]->
-  [ SshAlg(tid, env, $algNew),
-    !SshKey(tid, env, $algNew, ltkNew) ]
+  [ SshTunnel(tid, env, 'p256', ltkOld), !EnvKey(env, $algNew, ltkNew) ]
+  --[ SshRefreshed(tid, env, 'p256', pk(ltkOld), $algNew, pk(ltkNew)),
+      SshLive(tid, 'p256') ]->
+  [ SshTunnel(tid, env, $algNew, ltkNew) ]
 
 rule Ssh_Tunnel_Refresh_From_MLDSA:
-  [ SshAlg(tid, env, 'mldsa'), !EnvKey(env, 'mldsa', ltkNew) ]
-  --[ SshRefreshed(tid, env, 'mldsa', 'mldsa', pk(ltkNew)) ]->
-  [ SshAlg(tid, env, 'mldsa'),
-    !SshKey(tid, env, 'mldsa', ltkNew) ]
+  [ SshTunnel(tid, env, 'mldsa', ltkOld), !EnvKey(env, 'mldsa', ltkNew) ]
+  --[ SshRefreshed(tid, env, 'mldsa', pk(ltkOld), 'mldsa', pk(ltkNew)),
+      SshLive(tid, 'mldsa') ]->
+  [ SshTunnel(tid, env, 'mldsa', ltkNew) ]
 
 /* Hostile SSH host claims victim's public env with attacker-chosen key.
- * Because SSH is store-free, it NEVER creates or modifies !DirectPinStore. */
+ * Because SSH is store-free, it NEVER creates or modifies `!DirectPinStore`. */
 rule Ssh_Tunnel_Hostile_Claims_Victim_Env:
   [ !Env(victimEnv), In(pkAtt), Fr(~tid) ]
   --[ HostileSshClaimed(~tid, victimEnv, pkAtt) ]->
@@ -243,29 +255,30 @@ rule Ssh_Tunnel_Hostile_Claims_Victim_Env:
 
 /* =========================================================================
  * 4. Desktop-Managed Primary Local & WSL2 Backend Ephemeral TLS Forwarder
- *    (DesktopLocalBackendTlsForwarder.ts, DesktopBackendManager.ts,
- *     DesktopLocalEnvironmentAuth.ts, desktopReadinessProof.ts, http.ts)
+ *    (`DesktopLocalBackendTlsForwarder`, `DesktopBackendManager`,
+ *     `DesktopLocalEnvironmentAuth`, `desktopReadinessTlsProof`)
  *
  *    - Native local backend: learns authentic tlsPins over private `fd5` pipe.
  *    - WSL2 backend: learns tlsPins over HTTP authenticated by HMAC-SHA256
  *      under `desktopReadinessSecret` (`t3-desktop-readiness-v2:challenge:pins`).
- *    - Both arm a store-free ephemeral `PinnedLoopbackForward` (never writing
- *      to `!DirectPinStore`), verify credential-free before arming, and disarm
- *      on process exit/stop.
+ *    - Active forwarder state `DesktopLocalTls` is linear: `Desktop_Local_Disarm`
+ *      permanently consumes it on exit/stop, and nothing writes `!DirectPinStore`.
  * ========================================================================= */
 
 /* 4a. Native local backend: private fd5 serverReady delivers authentic pin. */
 rule Desktop_Local_Fd5_Arm:
   [ !EnvKey(env, $alg, ltk), Fr(~lid) ]
-  --[ DesktopLocalArmed(~lid, env, $alg, pk(ltk), 'fd5') ]->
-  [ !DesktopLocalTls(~lid, env, $alg, pk(ltk), 'fd5') ]
+  --[ DesktopLocalArmed(~lid, env, $alg, pk(ltk), 'fd5'),
+      DesktopLocalLive(~lid) ]->
+  [ DesktopLocalOpen(~lid),
+    !DesktopLocalKey(~lid, env, $alg, pk(ltk), 'fd5') ]
 
 /* 4b. WSL2 backend: HMAC-v2 readiness proof authenticates pin over public net. */
 rule Desktop_Wsl_Launch:
-  [ !Env(env), Fr(~lid), Fr(~rsec), Fr(~chal) ]
-  --[ WslLaunched(~lid, env, ~rsec, ~chal) ]->
+  [ !Env(env), Fr(~rsec), Fr(~chal) ]
+  --[ WslLaunched(env, ~rsec, ~chal) ]->
   [ !WslReadinessSecret(env, ~rsec),
-    WslPending(~lid, env, ~rsec, ~chal),
+    WslPending(env, ~rsec, ~chal),
     Out(~chal) ]
 
 rule Leak_Wsl_Readiness_Secret:
@@ -279,67 +292,100 @@ rule Server_Wsl_Readiness_V2:
   [ Out(<$alg, pk(ltk), hmac(rsec, <'readiness_v2', chal, $alg, pk(ltk)>)>) ]
 
 rule Desktop_Wsl_Verify_And_Arm:
-  [ WslPending(lid, env, rsec, chal),
+  [ WslPending(env, rsec, chal), Fr(~lid),
     In(<$alg, pkS, hmac(rsec, <'readiness_v2', chal, $alg, pkS>)>) ]
-  --[ DesktopWslVerified(lid, env, rsec, chal, $alg, pkS),
-      DesktopLocalArmed(lid, env, $alg, pkS, 'wsl_v2') ]->
-  [ !DesktopLocalTls(lid, env, $alg, pkS, 'wsl_v2') ]
+  --[ DesktopWslVerified(~lid, env, rsec, chal, $alg, pkS),
+      DesktopLocalArmed(~lid, env, $alg, pkS, 'wsl_v2'),
+      DesktopLocalLive(~lid) ]->
+  [ DesktopLocalOpen(~lid),
+    !DesktopLocalKey(~lid, env, $alg, pkS, 'wsl_v2') ]
 
-/* Honest pinned send (desktopBootstrapSecret / bearerToken / WS ticket) through
- * the armed DesktopLocalBackendTlsForwarder. */
+/* Honest pinned send (`desktopBootstrapSecret` / `bearerToken` / WS ticket)
+ * through the currently armed linear `DesktopLocalOpen(lid)` forwarder. */
 rule Desktop_Local_Send_PQ:
-  [ !DesktopLocalTls(lid, env, $alg, pkS, $chan), Fr(~eph), Fr(~cred) ]
-  --[ DesktopLocalPinnedSent(lid, env, $alg, pkS, $chan, ~cred) ]->
-  [ Out(senc(~cred, kdf('desktop_local_tls', ~eph))) ]
+  [ DesktopLocalOpen(lid), !DesktopLocalKey(lid, env, $alg, pkS, $chan), Fr(~eph), Fr(~cred) ]
+  --[ DesktopLocalPinnedSent(lid, env, $alg, pkS, $chan, ~cred),
+      DesktopLocalLive(lid) ]->
+  [ DesktopLocalOpen(lid),
+    Out(senc(~cred, kdf('desktop_local_tls', ~eph))) ]
 
-/* Active MITM on DesktopLocalBackendTlsForwarder: requires knowing the private
- * key `sk` corresponding to the armed pin `pk(sk)` BEFORE the send. */
+/* Active MITM on armed `DesktopLocalOpen`: requires knowing private key `sk`
+ * corresponding to the armed pin `pk(sk)` BEFORE the send. */
 rule Desktop_Local_Send_MITM:
-  [ !DesktopLocalTls(lid, env, $alg, pk(sk), $chan), In(sk), Fr(~cred) ]
-  --[ DesktopLocalPinnedSent(lid, env, $alg, pk(sk), $chan, ~cred) ]->
-  [ Out(~cred) ]
+  [ DesktopLocalOpen(lid), !DesktopLocalKey(lid, env, $alg, pk(sk), $chan),
+    In(sk), Fr(~cred) ]
+  --[ DesktopLocalPinnedSent(lid, env, $alg, pk(sk), $chan, ~cred),
+      DesktopLocalLive(lid) ]->
+  [ DesktopLocalOpen(lid),
+    Out(~cred) ]
+
+/* Disarm on process exit/stop (`disarmInternal`): permanently consumes `DesktopLocalOpen`. */
+rule Desktop_Local_Disarm:
+  [ DesktopLocalOpen(lid) ]
+  --[ DesktopLocalDisarmed(lid),
+      DesktopLocalLive(lid) ]->
+  [ ]
 
 /* =========================================================================
- * 5. Explicit Negative Controls (Expected to FAIL)
+ * 5. Genuine Protocol-Sensitivity Negative Controls (Disjoint Unsafe Rules)
+ *    Each breaks a single load-bearing guard in the modeled mechanism.
  * ========================================================================= */
 
-/* 5a. Pre-upgrade UNPINNED legacy direct route (`resolver.ts:235-263`,
- *     `PeerLinks.ts:1471-1510`): falls back to plain HTTP on `old_server`.
- *     An active attacker on loopback/LAN can reply with `old_server` and capture ~tok. */
-rule Legacy_Unpinned_OldServer_Fallback:
-  [ !Env(env), In('old_server'), Fr(~cid), Fr(~tok) ]
-  --[ LegacyUnpinnedSent(~cid, env, ~tok) ]->
-  [ Out(~tok) ]
+/* 5a. Unsafe WSL2 alternative: HMAC binds ONLY `chal` (v1-style readiness proof,
+ *     omitting `$alg` and `pkS`). Attacker relays the real server's HMAC and
+ *     substitutes an attacker key `pk(skAtt)`, then MITMs the pinned send with
+ *     zero `LeakReadiness` and zero `LeakKey`. */
+rule Server_Wsl_Readiness_NoPinMac:
+  [ !WslReadinessSecret(env, rsec), !EnvKey(env, $alg, ltk), In(chal) ]
+  -->
+  [ Out(<$alg, pk(ltk), hmac(rsec, <'readiness_v1_nopin', chal>)>) ]
 
-/* 5b. Disjoint legacy v1 Desktop local readiness proof WITHOUT TLS pinning:
- *     startup HMAC proof succeeds against real server, then subsequent
- *     plain-HTTP request sends ~tok in clear (post-crash / TOCTOU port-squat). */
-rule Desktop_Local_V1_Readiness_Init:
-  [ !Env(env), Fr(~rsec), Fr(~chal) ]
-  --[ ReadinessV1Proven(env, ~chal) ]->
-  [ DesktopLocalV1Ready(env, ~rsec), Out(hmac(~rsec, ~chal)) ]
+rule Desktop_Wsl_Verify_NoPinMac:
+  [ WslPending(env, rsec, chal), Fr(~lid),
+    In(<$alg, pkS, hmac(rsec, <'readiness_v1_nopin', chal>)>) ]
+  --[ DesktopWslVerifiedNoPinMac(~lid, env, rsec, chal, $alg, pkS) ]->
+  [ DesktopWslNoPinMac(~lid, env, $alg, pkS) ]
 
-rule Desktop_Local_V1_PlainHttp_Send:
-  [ DesktopLocalV1Ready(env, rsec), Fr(~tok) ]
-  --[ DesktopLocalV1Sent(env, ~tok) ]->
-  [ DesktopLocalV1Ready(env, rsec), Out(~tok) ]
+rule Desktop_Wsl_Send_NoPinMac_MITM:
+  [ DesktopWslNoPinMac(lid, env, $alg, pk(sk)), In(sk), Fr(~cred) ]
+  --[ DesktopWslSentNoPinMac(lid, env, $alg, pk(sk), ~cred) ]->
+  [ Out(~cred) ]
+
+/* 5b. Unsafe SSH refresh alternative: omit `isAlgorithmDowngrade` so an
+ *     `mldsa`-pinned SSH tunnel refreshes back to a `p256` key, letting a
+ *     CRQC (`Leak_TLS_Key` on `p256`) intercept credentials with zero `mldsa` leak. */
+rule Ssh_Tunnel_Refresh_NoRatchet_Downgrade:
+  [ SshTunnel(tid, env, 'mldsa', ltkOld), !EnvKey(env, 'p256', ltkP256) ]
+  --[ SshDowngradedNoRatchet(tid, env, pk(ltkOld), pk(ltkP256)) ]->
+  [ SshNoRatchetDowngraded(tid, env, ltkP256) ]
+
+rule Ssh_Send_NoRatchet_MITM:
+  [ SshNoRatchetDowngraded(tid, env, ltkP256), In(ltkP256), Fr(~cred) ]
+  --[ SshSentAfterNoRatchet(tid, env, pk(ltkP256), ~cred) ]->
+  [ Out(~cred) ]
 
 /* =========================================================================
  * Lemmas
  * ========================================================================= */
 
 /* Tactic for secrecy lemmas: resolve intruder knowledge and persistent pin/ticket
- * facts before unfolding the linear classical-state chain. Soundness-neutral. */
+ * facts before unfolding linear send self-loops. Soundness-neutral. */
 tactic: solve_secrecy
 presort: s
 prio:
   regex ".*ClientSent\(.*"
+  regex ".*SshSent\(.*"
+  regex ".*DesktopLocalPinnedSent\(.*"
   regex ".*!DirectPinStore\(.*"
+  regex ".*!EnvKey\(.*"
+  regex ".*!DesktopLocalKey\(.*"
   regex ".*!PqTicket\(.*"
   regex ".*!KU\(.*"
 deprio:
   regex ".*!ClientPq\(.*"
   regex ".*CanUseClassical\(.*"
+  regex ".*SshTunnel\(.*"
+  regex ".*DesktopLocalOpen\(.*"
 
 /* Helper: once RatchetedPQ consumes CanUseClassical(cid), no later classical send can fire. */
 lemma no_classical_after_ratchet [reuse, use_induction]:
@@ -374,24 +420,34 @@ lemma direct_post_ratchet_secrecy [heuristic={solve_secrecy}]:
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
    | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
 
-/* 4. Local CLI (runningServer.ts + thread.ts) credential secrecy against DY / port-squatter. */
+/* 4. Local CLI (`runningServer.ts` + `thread.ts`) credential secrecy against DY / port-squatter. */
 lemma cli_pinned_secrecy:
   "All cid env alg pkS tok #i.
      CliSent(cid, env, alg, pkS, 'pq', tok) @i ==>
      not (Ex #k. K(tok) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
 
-/* 5. Desktop SSH ephemeral forwarder credential secrecy (against loopback port-squatting
- *    on either end) and algorithm non-downgrade across cert rotation. */
-lemma ssh_ephemeral_secrecy:
+/* 5. Desktop SSH ephemeral forwarder: credential secrecy, monotonic algorithm ratchet,
+ *    and linear retirement of the old P-256 key once refreshed to ML-DSA. */
+lemma ssh_ephemeral_secrecy [heuristic={solve_secrecy}]:
   "All tid env alg pkS cred #i.
      SshSent(tid, env, alg, pkS, 'pq', cred) @i ==>
      not (Ex #k. K(cred) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
 
 lemma ssh_refresh_no_mldsa_downgrade:
-  "All tid env pkNew #i.
-     SshRefreshed(tid, env, 'mldsa', 'p256', pkNew) @i ==> F"
+  "All tid env pkOld pkNew #i.
+     SshRefreshed(tid, env, 'mldsa', pkOld, 'p256', pkNew) @i ==> F"
+
+lemma ssh_no_p256_live_after_upgrade [reuse, use_induction, heuristic=C]:
+  "All tid env pkOld pkNew #r #s.
+     SshRefreshed(tid, env, 'p256', pkOld, 'mldsa', pkNew) @r
+   & SshLive(tid, 'p256') @s ==> #s < #r | #s = #r"
+
+lemma ssh_refresh_retires_old_p256_key:
+  "All tid env pkOld pkNew pkAny cred #r #s.
+     SshRefreshed(tid, env, 'p256', pkOld, 'mldsa', pkNew) @r
+   & SshSent(tid, env, 'p256', pkAny, 'pq', cred) @s ==> #s < #r"
 
 /* 6. Cross-environment isolation (R2-B1): a hostile SSH server claiming victim's
  *    public env NEVER installs or overwrites a pin in DesktopPinnedTlsStore;
@@ -401,7 +457,18 @@ lemma hostile_ssh_cannot_corrupt_direct_pin_store:
      DirectPinned(cid, env, alg, pkS) @i ==>
      Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i"
 
-/* 7. Desktop WSL2 HMAC-v2 readiness pin authentication: Desktop only arms a pin
+/* 7. Desktop local & WSL2 linear disarm-on-exit. */
+lemma desktop_local_no_live_after_disarm [reuse, use_induction, heuristic=C]:
+  "All lid #d #s.
+     DesktopLocalDisarmed(lid) @d
+   & DesktopLocalLive(lid) @s ==> #s < #d | #s = #d"
+
+lemma desktop_local_disarm_stops_sends:
+  "All lid env alg pkS chan cred #d #s.
+     DesktopLocalDisarmed(lid) @d
+   & DesktopLocalPinnedSent(lid, env, alg, pkS, chan, cred) @s ==> #s < #d"
+
+/* 8. Desktop WSL2 HMAC-v2 readiness pin authentication: Desktop only arms a pin
  *    that the real WSL2 server endorsed for this launch's challenge, unless rsec leaked. */
 lemma desktop_wsl_pin_auth [reuse]:
   "All lid env rsec chal alg pkS #i.
@@ -409,49 +476,75 @@ lemma desktop_wsl_pin_auth [reuse]:
      (Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i)
    | (Ex #l. LeakReadiness(env, rsec) @l & #l < #i)"
 
-/* 8. Desktop primary local & WSL2 backend credential secrecy: both fd5-armed and
- *    WSL2 HMAC-v2-armed sends stay secret against DY / port-squatter unless the
- *    server's TLS key leaked first (or rsec leaked first on WSL2). */
-lemma desktop_local_pinned_secrecy:
+/* 9. Desktop primary local & WSL2 backend credential secrecy. */
+lemma desktop_local_pinned_secrecy [heuristic={solve_secrecy}]:
   "All lid env alg pkS chan cred #i.
      DesktopLocalPinnedSent(lid, env, alg, pkS, chan, cred) @i ==>
      not (Ex #k. K(cred) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
    | (Ex rsec #l. LeakReadiness(env, rsec) @l & #l < #i & chan = 'wsl_v2')"
 
-/* Sanity: honest PQ full + resumed, CLI, and SSH send + refresh execute cleanly. */
-lemma exec_all_honest_paths [heuristic={solve_secrecy}]: exists-trace
-  "Ex cid1 cid2 tid env pk1 pk2 m1 tok cred #i #j #k #l.
+/* Sanity: honest PQ full + resumed and CLI sends execute cleanly. */
+lemma exec_direct_and_cli: exists-trace
+  "Ex cid1 cid2 env pk1 m1 tok #i #j.
      ClientSent(cid1, env, 'mldsa', pk1, 'pq', m1) @i
    & Resumed(cid1, m1) @i
    & CliSent(cid2, env, 'mldsa', pk1, 'pq', tok) @j
-   & SshSent(tid, env, 'p256', pk2, 'pq', cred) @k
-   & SshRefreshed(tid, env, 'p256', 'mldsa', pk1) @l
    & not (Ex c e #u. UsedClassical(c, e) @u)
+   & not (Ex c e a p #x. ActiveFullMITM(c, e, a, p) @x)
+   & not (Ex c e a p #x. ActiveResumedMITM(c, e, a, p) @x)
+   & not (Ex c e a p #x. CliMITM(c, e, a, p) @x)
    & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
    & not (Ex c e a k0 t #x. LeakTicket(c, e, a, k0, t) @x)
    & not (Ex eph #x. BreakClassical(eph) @x)"
 
-/* Sanity: honest Desktop local (fd5) and WSL2 (HMAC-v2) pinned sends execute cleanly. */
-lemma exec_desktop_local_and_wsl: exists-trace
-  "Ex lid1 lid2 env pk2 d1 d2 #d #w.
+/* Sanity: honest ordered SSH send -> refresh -> send on refreshed key executes cleanly. */
+lemma exec_ssh_ordered_refresh [heuristic=C]: exists-trace
+  "Ex tid env pk1 pk2 cred1 cred2 #k #l #m.
+     SshSent(tid, env, 'p256', pk2, 'pq', cred1) @k
+   & SshRefreshed(tid, env, 'p256', pk2, 'mldsa', pk1) @l
+   & SshSent(tid, env, 'mldsa', pk1, 'pq', cred2) @m
+   & #k < #l & #l < #m
+   & (All e a p c #x. SshSent(tid, e, a, p, 'pq', c) @x ==> #x = #k | #x = #m)
+   & (All e a1 p1 a2 p2 #x. SshRefreshed(tid, e, a1, p1, a2, p2) @x ==> #x = #l)
+   & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)"
+
+/* Sanity: honest Desktop local (fd5) and WSL2 (HMAC-v2) pinned sends followed by disarm. */
+lemma exec_desktop_local_and_wsl [heuristic=C]: exists-trace
+  "Ex lid1 lid2 env pk2 d1 d2 #d #w #x1 #x2.
      DesktopLocalPinnedSent(lid1, env, 'p256', pk2, 'fd5', d1) @d
+   & DesktopLocalDisarmed(lid1) @x1 & #d < #x1
    & DesktopLocalPinnedSent(lid2, env, 'p256', pk2, 'wsl_v2', d2) @w
+   & DesktopLocalDisarmed(lid2) @x2 & #w < #x2
+   & (All e a p ch c #x. DesktopLocalPinnedSent(lid1, e, a, p, ch, c) @x ==> #x = #d)
+   & (All e a p ch c #x. DesktopLocalPinnedSent(lid2, e, a, p, ch, c) @x ==> #x = #w)
    & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
    & not (Ex e r #x. LeakReadiness(e, r) @x)"
 
-/* 9. Expected to FAIL: pre-upgrade unpinned legacy route can be downgraded to
- *    plain HTTP via `old_server`, leaking the token with zero key compromise. */
-lemma legacy_unpinned_secrecy_fails:
-  "All cid env tok #i.
-     LegacyUnpinnedSent(cid, env, tok) @i ==>
-     not (Ex #k. K(tok) @k)"
+/* 9. Expected to FAIL: omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style
+ *    challenge-only proof) lets an active attacker relay the genuine HMAC, substitute
+ *    their own TLS key, and steal credentials with zero key leaks and zero rsec leaks. */
+lemma desktop_wsl_secrecy_without_pin_in_mac:
+  "All lid env alg pkS cred #i.
+     DesktopWslSentNoPinMac(lid, env, alg, pkS, cred) @i ==>
+     not (Ex #k. K(cred) @k)
+   | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
+   | (Ex e r #l. LeakReadiness(e, r) @l)"
 
-/* 10. Expected to FAIL: legacy v1 Desktop startup HMAC readiness proof without
- *     TLS pinning does NOT protect subsequent plain-HTTP sends against a port-squatter. */
-lemma desktop_local_unpinned_v1_fails:
-  "All env tok #i.
-     DesktopLocalV1Sent(env, tok) @i ==>
-     not (Ex #k. K(tok) @k)"
+/* 10. Expected to FAIL: without the `LeakReadiness` condition, leaking `desktopReadinessSecret`
+ *     lets an attacker forge a v2 HMAC for an arbitrary key. */
+lemma desktop_wsl_pin_auth_ignoring_rsec_leak:
+  "All lid env rsec chal alg pkS #i.
+     DesktopWslVerified(lid, env, rsec, chal, alg, pkS) @i ==>
+     Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i"
+
+/* 11. Expected to FAIL: omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC
+ *     breaking `p256` intercept credentials on a previously `mldsa`-pinned SSH tunnel
+ *     with zero `mldsa` key leaks. */
+lemma ssh_secrecy_without_refresh_ratchet:
+  "All tid env pkP256 cred #i.
+     SshSentAfterNoRatchet(tid, env, pkP256, cred) @i ==>
+     not (Ex #k. K(cred) @k)
+   | (Ex e k0 #l. LeakKey(e, 'mldsa', k0) @l)"
 
 end
