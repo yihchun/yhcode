@@ -189,7 +189,6 @@
   "f5d52ecc6e4e824d": ["Sign in to ", ["product"], " to see agents"],
   "48e19f09d546191b": ["Couldn't reach ", ["product"]],
   "46031a631d8ffd36": "Loading agents…",
-  "36a546b8a6a11fd7": "Ask an agent in YHcode to make a widget",
   "715f10c75e69c6df": "Account",
   "018f9e5edf0f7b0a": ["Open ", ["app"], " to refresh"],
   "b41df0905d0e909e": "No session limit reported",
@@ -763,7 +762,6 @@
   "a8fc51f0b2663813": "Snoozed thread",
   "01d4c303ea0528cd": "Unpinned thread",
   "c9d86f68f5e2e61f": "Undo",
-  "116aaec563129dd4": "That took too long, so YHcode didn't do it. Try again.",
   "dd633616606eb095": "Search labels",
   "fc859072a76ba3d6": "Search people",
   "07c70cd83e3aa30c": "Couldn't load labels",
@@ -2350,7 +2348,6 @@
   "8a8ff278f0e01f14": "Refresh cloud environments",
   "27c4ea0622dd8d08": "No environments connected yet.",
   "20fb17df3ae85930": "Tap + to add one.",
-  "941bc957068732de": "Ask an agent for a widget, such as “a widget with my open PRs”. Then add the YHcode widget to your Home Screen and pick it.",
   "30744965b7824336": "Off",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
   "67b629d0f2dcabdb": "When I ask",
@@ -6999,7 +6996,16 @@
   "fa8574804caba656": ["Sleeping at ", ["step"]],
   "2f83677044ff3a39": ["Queued for ", ["pool"]],
   "9857884318f5d36c": ["Runs ", ["run"]],
-  "b587ba15d20394a8": [["count"], " runs under way"],
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " run under way"],
+        "other": [["count"], " runs under way"]
+      }
+    ]
+  ],
   "6826ad7049c1da32": "Waiting",
   "3f4c4394275ba960": ["Waiting for ", ["step"]],
   "96e261ec462ae465": "Finished",
@@ -7674,7 +7680,6 @@
     "."
   ],
   "bea831d808c58a30": "Server update failed:",
-  "2899fb7cd3cf34f6": "YHcode tools",
   "4794fd5ae2302a97": [["count"], " always allowed"],
   "7d58eea9b7b3617b": "Could not synchronize environment data.",
   "1f18ce565b54190e": [
@@ -8073,11 +8078,22 @@
   "e6f8df86f9a695b1": "Context compaction stopped",
   "652d49a870f94e28": ["Context compacted ", ["before"], " → ", ["after"], " tokens"],
   "16c02d4e869171fd": "Context compacted",
+  "5ef0f0c490befdec": ["Declined · ", ["label"]],
+  "dd7a0e610bf902ea": ["Stopped · ", ["label"]],
+  "9853fc48123a72bc": ["Failed · ", ["label"]],
   "72161971be7a78f6": "Running command",
   "0ab0a23e9ef2d537": "Failed command",
   "f1a5c9265c6696b0": "Declined command",
   "0e2fac3a29f00795": "Stopped command",
   "88a050751d858e0e": "Ran command",
+  "07376fb60aafbb40": ["Declined · ", ["path"]],
+  "fab434b13ad60559": ["Stopped · ", ["path"]],
+  "ab679a5ba95bf9b2": ["Failed to create ", ["label"]],
+  "ff98175d9ea0ed3b": ["Failed to edit ", ["label"]],
+  "2c35be7a859941f0": ["Creating ", ["label"]],
+  "be81ceabbb653b72": ["Editing ", ["label"]],
+  "0f8f5455c3cd666f": ["Created ", ["label"]],
+  "e33b2780c2056117": ["Edited ", ["label"]],
   "c86bded629290a45": [
     [
       "count",
@@ -8160,7 +8176,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " and ", ["second"]],
-  "b3b574a4fc90cc14": [["items"], ", and ", ["last"]],
   "645318050ff9cf71": "Thought",
   "fa44b4c161a9e427": ["Thought (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -13240,6 +13255,7 @@
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
   "394673f8222519ae": "or paste an API key",
   "e26f668651d90a25": "Could not load speech models. Check the environment connection and speech server setup.",
+  "929573e3cfc82ae9": "Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.",
   "d36051f565e7adbe": "Could not download the model. Check the environment’s connection and disk space.",
   "0a75e07822f0a9dc": "Could not change the model. Try again.",
   "60558c23fb38674e": [
@@ -13779,7 +13795,6 @@
   "25bccb6a4e3571f5": "That thread didn't load. Check that its environment is connected.",
   "159da61a487ae4d0": ["Sent to ", ["title"], "."],
   "200b4b8a0e780bff": "That project didn't load. Check that its environment is connected.",
-  "8a2be1f0a7a5abdc": "YHcode couldn't read the project's branches. Try again.",
   "bde35a67a94a3e42": [
     "Saved a chat in ",
     ["project"],
@@ -13787,13 +13802,21 @@
   ],
   "6310de4b0aa9e385": ["Started a chat in ", ["project"], "."],
   "af14d98ea14638ce": ["Started ", ["title"], "."],
-  "5c6e5eb47bc46e22": "YHcode couldn't do that.",
   "f4b11cba3f95acdb": "Home Screen widget",
   "3de27c47288a73e8": "Loading widget…",
   "79660b93d914e497": "This widget was deleted.",
   "c9dfe145a351c5d0": "Home Screen widget",
   "2c8c9a369371dbc7": "Home Screen widgets aren't supported in this app.",
   "6759f4c70136add9": "Add to Home Screen",
+  "4db0f99622091c2c": "This widget couldn't load. Check that its environment is connected.",
+  "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
+  "184a922d82984a2b": "These skill instructions would make the message too long to send. Shorten the draft or choose a shorter skill.",
+  "36a546b8a6a11fd7": "Ask an agent in YHcode to make a widget",
+  "116aaec563129dd4": "That took too long, so YHcode didn't do it. Try again.",
+  "941bc957068732de": "Ask an agent for a widget, such as “a widget with my open PRs”. Then add the YHcode widget to your Home Screen and pick it.",
+  "2899fb7cd3cf34f6": "YHcode tools",
+  "8a2be1f0a7a5abdc": "YHcode couldn't read the project's branches. Try again.",
+  "5c6e5eb47bc46e22": "YHcode couldn't do that.",
   "fc794d1676e30127": [
     "Touch and hold an empty spot on your Home Screen, tap Widgets, and add Custom Widget from YHcode. Then choose “",
     ["title"],
@@ -13804,7 +13827,6 @@
     ["title"],
     "”."
   ],
-  "4db0f99622091c2c": "This widget couldn't load. Check that its environment is connected.",
   "d89aa9234436994f": [
     "Prepare context while the agent works with ",
     ["providers"],

@@ -1,0 +1,155 @@
+import { ProjectId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import { v2Project, v2ThreadShell } from "../src/state/orchestrationV2TestFixtures.ts";
+import * as Story from "../testkit/story/Story.ts";
+
+const { Shell } = Story;
+
+const COLLABORATOR_ROWS = { collaboratorDirectoryVersion: 4 } as const;
+
+describe("Spec: Collaborator shell rows", () => {
+  it.effect(
+    "resumes a collaborator's rows with the directory revision they were built from",
+    () => {
+      const box = Shell.box("env-collab-resume");
+      return Story.make({ name: "collaborator-directory-resume", hosts: [box] })(
+        Shell.open(box),
+        Shell.acceptSub(box),
+        Shell.push(box, Shell.snapshot(1, COLLABORATOR_ROWS), Shell.synced()),
+        Shell.expectLive(box, { sequence: 1 }),
+
+        Shell.reconnect(box, { minGeneration: 2 }),
+        Shell.acceptSub(box, { match: { afterSequence: 1, collaboratorDirectoryVersion: 4 } }),
+      );
+    },
+  );
+
+  it.effect("resumes owner rows without a directory revision", () => {
+    const box = Shell.box("env-owner-resume");
+    return Story.make({ name: "owner-resume-without-directory", hosts: [box] })(
+      Shell.open(box),
+      Shell.acceptSub(box),
+      Shell.push(box, Shell.snapshot(1), Shell.synced()),
+      Shell.expectLive(box, { sequence: 1 }),
+
+      Shell.reconnect(box, { minGeneration: 2 }),
+      Shell.acceptSub(box, {
+        match: { afterSequence: 1 },
+        without: ["collaboratorDirectoryVersion"],
+      }),
+    );
+  });
+
+  it.effect("applies a directory update in place without moving the cursor", () => {
+    const box = Shell.box("env-collab-directory");
+    const renamed: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      participants: [{ kind: "owner", name: "Theo Renamed", initials: "TR" }],
+    };
+    return Story.make({ name: "collaborator-directory-update", hosts: [box] })(
+      Shell.open(box),
+      Shell.acceptSub(box),
+      Shell.push(box, Shell.snapshot(1, COLLABORATOR_ROWS), Shell.synced()),
+      Shell.expectLive(box, { sequence: 1 }),
+
+      Shell.push(box, {
+        kind: "directory.updated",
+        directoryVersion: 5,
+        updatedThreads: [renamed],
+      }),
+      Story.settle(),
+      Shell.expectState(box, "renamed in place at the same cursor", (current) => {
+        const snapshot = Option.getOrThrow(current.snapshot);
+        expect(snapshot.snapshotSequence).toBe(1);
+        expect(snapshot.collaboratorDirectoryVersion).toBe(5);
+        expect(snapshot.threads[0]?.participants?.[0]?.name).toBe("Theo Renamed");
+      }),
+
+      // A later delta at the next sequence still applies; the update never poisoned the cursor.
+      Shell.push(box, Shell.threadUpdated(2, { ...renamed, title: "After rename" })),
+      Shell.expectLive(box, { sequence: 2, threadTitle: "After rename" }),
+    );
+  });
+
+  it.effect("applies a visibility delta as one step and drops the hidden thread's cache", () => {
+    const box = Shell.box("env-collab-visibility");
+    const otherProject = { ...v2Project, id: ProjectId.make("project-shared") };
+    const sharedThread: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: ThreadId.make("thread-shared"),
+      projectId: otherProject.id,
+      threadAccess: "read",
+    };
+    return Story.make({ name: "collaborator-visibility-delta", hosts: [box] })(
+      Shell.open(box),
+      Shell.acceptSub(box),
+      Shell.push(box, Shell.snapshot(1, COLLABORATOR_ROWS), Shell.synced()),
+      Shell.expectLive(box, { sequence: 1 }),
+
+      Shell.push(box, {
+        kind: "visibility.delta",
+        sequence: 2,
+        upsertProjects: [otherProject],
+        upsertThreads: [sharedThread],
+        removeThreadIds: [v2ThreadShell.id],
+        removeProjectIds: [v2Project.id],
+      }),
+      Shell.expectLive(box, { sequence: 2 }),
+      Shell.expectState(box, "only what is still shared remains", (current) => {
+        const snapshot = Option.getOrThrow(current.snapshot);
+        expect(snapshot.projects.map((project) => project.id)).toEqual([otherProject.id]);
+        expect(snapshot.threads.map((thread) => thread.id)).toEqual([sharedThread.id]);
+      }),
+      Story.settle(),
+      Shell.expectState(box, "the hidden thread's cached body is gone", (_current, { storage }) => {
+        expect(storage.counters.threadRemoves).toBe(1);
+      }),
+
+      // A replayed delta at or below the cursor is ignored.
+      Shell.push(
+        box,
+        {
+          kind: "visibility.delta",
+          sequence: 2,
+          upsertProjects: [],
+          upsertThreads: [],
+          removeThreadIds: [sharedThread.id],
+          removeProjectIds: [],
+        },
+        Shell.threadUpdated(3, { ...sharedThread, title: "Still here" }),
+      ),
+      Shell.expectLive(box, { sequence: 3, threadTitle: "Still here" }),
+    );
+  });
+
+  it.effect("drops a collaborator's rows and cache once the host ends their access", () => {
+    const box = Shell.box("env-collab-ended");
+    return Story.make({ name: "collaborator-access-ended", hosts: [box] })(
+      Shell.open(box),
+      Shell.acceptSub(box),
+      Shell.push(box, Shell.snapshot(1, COLLABORATOR_ROWS), Shell.synced()),
+      Shell.expectLive(box, { sequence: 1 }),
+      Story.advance("1 second"),
+      Shell.expectDiskCache(box, { sequence: 1 }),
+
+      Story.do("host ends the collaborator's access", (state) =>
+        Effect.sync(() => {
+          state.host(box).setWebSocketTicketFault({
+            status: 401,
+            reason: "collaborator_access_ended",
+          });
+        }),
+      ),
+      Shell.dropSocket(box, { awaitPhase: "backoff" }),
+      Story.advance("1 minute"),
+      Story.do("await the blocked connection", (state) =>
+        state.awaitState(box.environmentId, (current) => current.phase === "blocked"),
+      ),
+      Shell.expectSnapshot(box, { status: "empty", await: true }),
+      Shell.expectNoSnapshot(box, { notCached: true }),
+    );
+  });
+});

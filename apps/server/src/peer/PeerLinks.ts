@@ -1151,8 +1151,24 @@ const make = Effect.gen(function* () {
     // Discard any old pinned TLS context (closing old sockets and session tickets).
     destroyPinnedContext(peer.environmentId);
     if (Option.isSome(previous)) {
+      // Linking again replaces the old token and ends its session there, as unlinking does.
+      // A racing link may leave its own behind; it is unused either way.
       if (previous.value.secret_name !== secretName) {
+        const token = yield* secrets
+          .get(previous.value.secret_name)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
         yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+        if (Option.isSome(token)) {
+          const urls = yield* rowUrls(previous.value).pipe(
+            Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+          );
+          yield* revokeAtPeer(
+            peer.environmentId,
+            urls,
+            new TextDecoder().decode(token.value),
+            rowPinState(previous.value),
+          );
+        }
       }
       if (
         previous.value.pin_key_secret_name !== null &&

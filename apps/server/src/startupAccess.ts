@@ -21,7 +21,9 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import { hostShellWord } from "./cli/invocation.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
+import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
   readonly connectionString: string;
@@ -356,10 +358,15 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
       ),
     );
   }
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const pairCommand =
+    baseDir === (yield* resolveBaseDir(undefined))
+      ? "yhcode pair"
+      : `yhcode pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
   return [
     "YHcode server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
-    "Run `yhcode pair` on this machine to connect a device.",
+    `Run \`${pairCommand}\` on this machine to connect a device.`,
     "",
   ].join("\n");
 });

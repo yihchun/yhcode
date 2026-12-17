@@ -519,19 +519,27 @@ export const make = Effect.gen(function* () {
         ? []
         : [relativeRoot.split(path.sep).join("/")];
     });
+    const isFile = (candidate: string) =>
+      Effect.promise(async () => {
+        const absolute = path.join(realCwd, candidate);
+        if (confineTo !== undefined) {
+          const real = await NodeFSP.realpath(absolute).catch(() => undefined);
+          if (real === undefined || !isSameOrInsideReal(confineTo, real)) return null;
+        }
+        const stat = await NodeFSP.stat(absolute).catch(() => null);
+        return stat?.isFile() ? candidate : null;
+      });
+    // A pasted workspace-relative path may already name the worktree. A checkout can also
+    // hold a directory of its own name, so a miss still searches inside each worktree.
+    if (
+      worktreeRoots.some((root) => relativePath.startsWith(`${root}/`)) &&
+      (yield* isFile(relativePath)) !== null
+    ) {
+      return [{ path: relativePath, kind: "file" } satisfies ProjectEntry];
+    }
     const matches = yield* Effect.forEach(
       worktreeRoots,
-      (relativeRoot) =>
-        Effect.promise(async () => {
-          const candidate = `${relativeRoot}/${relativePath}`;
-          const absolute = path.join(realCwd, candidate);
-          if (confineTo !== undefined) {
-            const real = await NodeFSP.realpath(absolute).catch(() => undefined);
-            if (real === undefined || !isSameOrInsideReal(confineTo, real)) return null;
-          }
-          const stat = await NodeFSP.stat(absolute).catch(() => null);
-          return stat?.isFile() ? candidate : null;
-        }),
+      (root) => isFile(`${root}/${relativePath}`),
       { concurrency: "unbounded" },
     );
     return matches

@@ -25,6 +25,7 @@ import {
   parseThreadSegmentFromAttachmentId,
 } from "../attachmentStore.ts";
 import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { extractedTextPath } from "../attachmentPaths.ts";
 import * as ServerConfig from "../config.ts";
 import * as AttachmentUploads from "../persistence/AttachmentUploads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -68,7 +69,7 @@ describe("AttachmentClaims", () => {
       const pendingId = createPendingAttachmentId("docx");
       const path = NodePath.join(config.attachmentsDir, pendingId + ".docx");
       NodeFS.writeFileSync(path, "invalid document");
-      NodeFS.writeFileSync(path + ".txt", "North calibration: 946");
+      NodeFS.writeFileSync(extractedTextPath(path), "North calibration: 946");
       const claimed = yield* claimPendingAttachments({
         threadId: "thread-document",
         attachments: [
@@ -87,7 +88,7 @@ describe("AttachmentClaims", () => {
       expect(yield* documents.ensure(claimed.claimedPaths[0]!)).toBe(claimed.claimedPaths[1]);
       yield* releaseClaimedAttachments(claimed.claimedPaths);
       expect(NodeFS.existsSync(claimed.claimedPaths[1]!)).toBe(false);
-      expect(NodeFS.existsSync(path + ".txt")).toBe(true);
+      expect(NodeFS.existsSync(extractedTextPath(path))).toBe(true);
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -159,6 +160,7 @@ describe("AttachmentClaims", () => {
         NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.rtf-v2.txt`), "ії 49 ¤");
         NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.rtf-v3.txt`), "ії 49 € ");
         NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.rtf-v4.txt`), "ії 49 € ");
+        NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.rtf-v5.txt`), "stale\tcolumn");
 
         const claimed = yield* claimPendingAttachments({
           threadId: "thread-claims-rtf",

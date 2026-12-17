@@ -63,6 +63,10 @@ export class ConnectionTargetStore extends Context.Service<
     /** Environments mid-removal; must remain disabled and blocked from connecting until finished. */
     readonly listRemoving: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
     readonly listPinned: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
+    readonly listLastConnectedRoutes: Effect.Effect<
+      ReadonlyMap<EnvironmentId, string>,
+      ConnectionPersistenceError
+    >;
   }
 >()("@t3tools/client-runtime/platform/persistence/ConnectionTargetStore") {}
 
@@ -99,6 +103,10 @@ export class ConnectionRegistrationStore extends Context.Service<
     readonly setPinned: (
       environmentId: EnvironmentId,
       pinned: boolean,
+    ) => Effect.Effect<void, ConnectionPersistenceError>;
+    readonly setLastConnectedRoute: (
+      environmentId: EnvironmentId,
+      routeId: string | null,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
   }
 >()("@t3tools/client-runtime/platform/persistence/ConnectionRegistrationStore") {}

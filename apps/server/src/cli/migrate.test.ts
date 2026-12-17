@@ -13,10 +13,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Command from "effect/cli/Command";
 import * as TestConsole from "effect/testing/TestConsole";
 
-import { makeCli } from "../binCli.ts";
+import { runCliWith } from "../binCli.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 
 const NOW_ISO = "2026-10-01T12:00:00.000Z";
@@ -28,7 +27,7 @@ const layerCli = Layer.mergeAll(
 );
 
 const runMigrateCli = (args: ReadonlyArray<string>, fakeHome: string) =>
-  Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(
+  runCliWith(args, { version: "0.0.0" }).pipe(
     Effect.provide(layerCli),
     Effect.provideService(HostProcess.HomeDirectory, fakeHome),
   );

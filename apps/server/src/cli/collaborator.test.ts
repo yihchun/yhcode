@@ -19,9 +19,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 
-import { cli } from "../binCli.ts";
+import { runCliWith } from "../binCli.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -149,7 +148,7 @@ const withCreateServer = <A, E, R>(
 
 // Quiet logs, so the console holds only what the command prints.
 const runCli = (args: ReadonlyArray<string>) =>
-  Command.runWith(cli, { version: "0.0.0" })(["--log-level", "error", ...args]).pipe(
+  runCliWith(["--log-level", "error", ...args], { version: "0.0.0" }).pipe(
     Effect.exit,
     Effect.flatMap((exit) =>
       Effect.all([TestConsole.logLines, TestConsole.errorLines, Effect.succeed(exit)]),
