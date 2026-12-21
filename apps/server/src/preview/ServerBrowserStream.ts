@@ -375,7 +375,11 @@ const serveDownload = Effect.fnUntraced(function* (
       download: true,
       fileName: download.value.fileName,
     }),
-  });
+  }).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () =>
+      Effect.succeed(HttpServerResponse.text("Not Found", { status: 404 })),
+    ),
+  );
   return session.collaboratorId === undefined
     ? response
     : interruptResponseWhen(response, access.value);

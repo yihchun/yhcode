@@ -19,6 +19,7 @@ import {
   resolveServerConfig,
   sharedServerCommandFlags,
 } from "./config.ts";
+import { markServerRunning } from "./serverStop.ts";
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
@@ -61,6 +62,7 @@ const runServerCommand = Effect.fnUntraced(function* (
   }
   // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
   yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
+  yield* markServerRunning;
   const run = Effect.raceFirst(
     DatabaseMaintenance.withReclaimOnExit(
       config,

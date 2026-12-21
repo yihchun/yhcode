@@ -12,12 +12,12 @@ import {
   NoProjectsHero,
   SharedThreadsHero,
 } from "../components/NoProjectsHero";
-import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { pickHomeProject } from "../homeDraft";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
@@ -33,7 +33,6 @@ import {
 } from "../state/environments";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
 import { useAtomValue } from "@effect/atom-react";
-import { canLaunchInProject } from "@t3tools/client-runtime/collaboration";
 import {
   accessEndedEnvironmentsAtom,
   collaboratorViewersAtom,
@@ -83,25 +82,14 @@ function IndexDraftLanding() {
     expectsPrimaryEnvironment();
   const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
 
-  const recentProjects = sortScopedProjectsForSidebar(
-    // A collaborator sees projects only through shared threads; most cannot start one there.
-    projects.filter(
-      (project) =>
-        project.archivedAt == null &&
-        canLaunchInProject(project, threads, viewers.get(project.environmentId) ?? null),
-    ),
+  const homeProject = pickHomeProject({
+    projects,
+    viewers,
     threads,
-    "updated_at",
-  );
-  // Keep the primary's cached projects usable while it connects. If every
-  // machine is offline, preserve the existing recency order.
-  const availableProject = recentProjects.find(
-    (project) =>
-      connected.includes(project.environmentId) ||
-      (starting && project.environmentId === primary?.environmentId),
-  );
-  const mostRecentProject =
-    waitingForPrimary && !timedOut ? null : (availableProject ?? recentProjects[0] ?? null);
+    connectedEnvironmentIds: connected,
+    primary,
+  });
+  const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index

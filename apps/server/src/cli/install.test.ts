@@ -21,7 +21,7 @@ const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-install-" });
-  const runtimeDir = path.join(root, ".t3/runtime");
+  const runtimeDir = path.join(root, ".yhcode/runtime");
   const executable = path.join(runtimeDir, "versions", VERSION, "yhcode");
   yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
   yield* fs.writeFileString(executable, "");
@@ -66,7 +66,7 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
 
       // A link written through a symlinked T3 home is still ours.
       const alias = path.join(root, "alias");
-      yield* fs.symlink(path.join(root, ".t3"), alias);
+      yield* fs.symlink(path.join(root, ".yhcode"), alias);
       yield* fs.remove(link);
       yield* fs.symlink(path.join(alias, "runtime/versions", VERSION, "yhcode"), link);
       const onPath = yield* provide(installCli(), { PATH: `/usr/bin:${path.join(root, "bin")}/` });
@@ -125,7 +125,7 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       assert.include(sibling.message, "Another yhcode is already at");
       // This home's desktop launcher is replaced, as install.sh does.
       yield* fs.remove(link);
-      yield* fs.symlink(path.join(root, ".t3/bin/yhcode"), link);
+      yield* fs.symlink(path.join(root, ".yhcode/bin/yhcode"), link);
       yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
 
@@ -137,7 +137,7 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       // install.sh can have written the script through a symlinked T3CODE_HOME.
       yield* fs.makeDirectory(path.dirname(older));
       yield* fs.writeFileString(older, "", { mode: 0o755 });
-      yield* fs.symlink(path.join(root, ".t3"), alias);
+      yield* fs.symlink(path.join(root, ".yhcode"), alias);
       yield* fs.writeFileString(
         link,
         posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/yhcode")),
@@ -194,13 +194,61 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       const olderExe = path.join(runtimeDir, "versions/0.0.1/yhcode.exe");
       yield* fs.writeFileString(olderExe, "");
       const junction = path.join(root, "junction");
-      yield* fs.symlink(path.join(root, ".t3"), junction);
+      yield* fs.symlink(path.join(root, ".yhcode"), junction);
       yield* fs.writeFileString(
         shim,
         `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.1/yhcode.exe")}" %*`,
       );
       yield* windows(installCli());
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
+      // A junction to binDir on PATH is still this install; another yhcode still shadows it.
+      const binJunction = path.join(root, "bin-junction");
+      yield* fs.symlink(path.join(root, "bin"), binJunction);
+      const otherWinBin = path.join(root, "other-win-bin");
+      yield* fs.makeDirectory(otherWinBin);
+      yield* fs.writeFileString(path.join(otherWinBin, "yhcode.exe"), "");
+      const windowsOnPath = (PATH: string) =>
+        provide(installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")), { PATH });
+      const viaJunction = yield* windowsOnPath(`${binJunction};${otherWinBin}`);
+      assert.isTrue(viaJunction.onPath);
+      assert.isUndefined(viaJunction.shadowedBy);
+      const viaJunctionCased = yield* provide(
+        installCli().pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            realPath: (target) =>
+              target === path.join(binJunction, "yhcode.cmd")
+                ? fs.realPath(target).pipe(Effect.map((real) => real.toUpperCase()))
+                : fs.realPath(target),
+          }),
+        ),
+        { PATH: `${binJunction};${otherWinBin}` },
+      );
+      assert.isTrue(viaJunctionCased.onPath);
+      assert.isUndefined(viaJunctionCased.shadowedBy);
+      const shadowedWin = yield* windowsOnPath(`${otherWinBin};${binJunction}`);
+      assert.isFalse(shadowedWin.onPath);
+      assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, "yhcode.exe"));
+      // A higher-precedence yhcode.exe in binDir (direct or junctioned) still shadows yhcode.cmd.
+      const directBinDir = path.join(root, "bin");
+      const sameDirExe = path.join(directBinDir, "yhcode.exe");
+      yield* fs.writeFileString(sameDirExe, "");
+      for (const candidateDir of [binJunction, directBinDir]) {
+        const shadowedSameDir = yield* windowsOnPath(`${candidateDir};${otherWinBin}`);
+        assert.isFalse(shadowedSameDir.onPath);
+        assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, "yhcode.exe"));
+        const cmdFirst = yield* provide(
+          installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")),
+          { PATH: `${candidateDir};${otherWinBin}`, PATHEXT: ".CMD;.EXE" },
+        );
+        assert.isTrue(cmdFirst.onPath);
+        assert.isUndefined(cmdFirst.shadowedBy);
+      }
+      yield* fs.remove(sameDirExe);
+      const directNoExe = yield* windowsOnPath(`${directBinDir};${otherWinBin}`);
+      assert.isTrue(directNoExe.onPath);
+      assert.isUndefined(directNoExe.shadowedBy);
       const unrunnable = yield* windows(
         installCli().pipe(
           Effect.provideService(
@@ -236,6 +284,85 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       );
       assert.include(output.join("\n"), `so run '${path.join(newBin, "yhcode")}' to use this one.`);
     }),
+  );
+
+  it.effect(
+    "recognizes pruned and desktop launchers through a symlinked home, not traversals",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, runtimeDir, executable, link, provide } = yield* setup;
+        const alias = path.join(root, "alias");
+        const binDir = path.dirname(link);
+        const pruned = path.join(alias, "runtime/versions/0.0.1/yhcode");
+        const desktop = path.join(alias, "bin/yhcode");
+        const outside = path.join(root, "outside");
+        yield* fs.symlink(path.join(root, ".yhcode"), alias);
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.makeDirectory(path.join(outside, "d0/d1/d2"), { recursive: true });
+        yield* fs.makeDirectory(path.join(outside, "bin"));
+        yield* fs.writeFileString(path.join(outside, "yhcode"), "", { mode: 0o755 });
+        yield* fs.writeFileString(path.join(outside, "bin/yhcode"), "", { mode: 0o755 });
+        yield* fs.symlink(path.join(outside, "d0/d1/d2"), path.join(runtimeDir, "versions/evil"));
+        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.1\\tools"));
+        yield* fs.writeFileString(path.join(runtimeDir, "versions/0.0.1\\tools/yhcode"), "", {
+          mode: 0o755,
+        });
+
+        const replaced = <E>(write: Effect.Effect<void, E>) =>
+          Effect.gen(function* () {
+            yield* fs.remove(link, { force: true });
+            yield* write;
+            yield* provide(installCli());
+            assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+          });
+        yield* replaced(fs.writeFileString(link, posixLauncherScript(pruned)));
+        yield* replaced(fs.symlink(path.relative(binDir, pruned), link));
+        yield* replaced(fs.symlink(desktop, link));
+        // install.sh writes `/cwd/./home/...` for a relative YHCODE_HOME.
+        yield* replaced(
+          fs.writeFileString(
+            link,
+            posixLauncherScript(`${root}/./.yhcode/runtime/versions/${VERSION}/yhcode`),
+          ),
+        );
+        yield* replaced(
+          fs.writeFileString(
+            link,
+            posixLauncherScript(`${root}/bin/../.yhcode/runtime/versions/${VERSION}/yhcode`),
+          ),
+        );
+        yield* replaced(fs.symlink(`../alias/runtime/./versions/${VERSION}/yhcode`, link));
+
+        const rejected = [
+          // `..` after a symlinked directory leaves it in the kernel's walk, not the lexical one.
+          `${alias}/runtime/versions/evil/../0.0.1/yhcode`,
+          `${alias}/runtime/versions/evil/../${VERSION}/yhcode`,
+          `${alias}/runtime/versions/evil/../../../bin/yhcode`,
+          `${alias}/runtime/versions/missing/../0.0.1/yhcode`,
+          // On POSIX this is one literal filename in binDir, not a path up to the runtime.
+          "..\\.yhcode\\runtime\\versions\\0.0.1\\yhcode",
+          "../alias/runtime/versions/0.0.1\\yhcode",
+          // A backslash inside the version directory, followed by a real separator.
+          "../alias/runtime/versions/0.0.1\\tools/yhcode",
+          path.join(outside, "yhcode"),
+        ];
+        for (const bad of rejected) {
+          yield* fs.remove(link, { force: true });
+          yield* fs.symlink(bad, link);
+          const error = yield* provide(installCli()).pipe(Effect.flip);
+          assert.include(error.message, "Another yhcode is already at", bad);
+        }
+
+        // A desktop launcher that is itself a link to a foreign binary is not ours.
+        yield* fs.makeDirectory(path.join(root, ".yhcode/bin"));
+        yield* fs.symlink(path.join(outside, "yhcode"), path.join(root, ".yhcode/bin/yhcode"));
+        yield* fs.remove(link);
+        yield* fs.symlink(desktop, link);
+        const hijacked = yield* provide(installCli()).pipe(Effect.flip);
+        assert.include(hijacked.message, "Another yhcode is already at");
+      }),
   );
 
   it.effect("asks npx users without a t3 command once per minor release and installs on yes", () =>

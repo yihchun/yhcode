@@ -51,6 +51,7 @@ export function partitionEnvironmentCache(
     saveShell: (id, snapshot, origin) => store.saveShell(map(id), snapshot, origin),
     loadThread: (id, threadId) => store.loadThread(map(id), threadId),
     saveThread: (id, snapshot) => store.saveThread(map(id), snapshot),
+    saveThreadIfNewer: (id, snapshot, wanted) => store.saveThreadIfNewer(map(id), snapshot, wanted),
     removeThread: (id, threadId) => store.removeThread(map(id), threadId),
     loadServerConfig: (id) => store.loadServerConfig(map(id)),
     saveServerConfig: (id, config) => store.saveServerConfig(map(id), config),

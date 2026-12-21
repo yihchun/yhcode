@@ -1,4 +1,9 @@
-import { CollaboratorId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  CollaboratorId,
+  EnvironmentId,
+  type OrchestrationV2ThreadDetailSnapshot,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 
@@ -26,6 +31,10 @@ function recordingStore() {
       return Effect.succeedNone;
     },
     saveThread: record("saveThread"),
+    saveThreadIfNewer: (id) => {
+      calls.push(["saveThreadIfNewer", id]);
+      return Effect.succeed(true);
+    },
     removeThread: record("removeThread"),
     loadServerConfig: (id) => {
       calls.push(["loadServerConfig", id]);
@@ -61,6 +70,7 @@ describe("partitionEnvironmentCache", () => {
       yield* Effect.all([
         view.loadShell(ENVIRONMENT),
         view.loadThread(ENVIRONMENT, ThreadId.make("thread-1")),
+        view.saveThreadIfNewer(ENVIRONMENT, {} as OrchestrationV2ThreadDetailSnapshot, () => true),
         view.loadServerConfig(ENVIRONMENT),
         view.loadVcsRefs(ENVIRONMENT, "/repo"),
         view.clear(ENVIRONMENT),
@@ -70,6 +80,7 @@ describe("partitionEnvironmentCache", () => {
       expect(calls).toEqual([
         ["loadShell", partition],
         ["loadThread", partition],
+        ["saveThreadIfNewer", partition],
         ["loadServerConfig", partition],
         ["loadVcsRefs", partition],
         ["clear", partition],
