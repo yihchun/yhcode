@@ -1,8 +1,22 @@
-import { ProjectId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import {
+  CollaboratorId,
+  ProjectId,
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+} from "../src/connection/catalog.ts";
+import { BearerConnectionTarget } from "../src/connection/model.ts";
+import * as EnvironmentSupervisor from "../src/connection/supervisor.ts";
+import { removedEnvironmentIds } from "../src/state/environmentStreams.ts";
 import { v2Project, v2ThreadShell } from "../src/state/orchestrationV2TestFixtures.ts";
 import * as Story from "../testkit/story/Story.ts";
 
@@ -152,4 +166,106 @@ describe("Spec: Collaborator shell rows", () => {
       Shell.expectNoSnapshot(box, { notCached: true }),
     );
   });
+
+  it.effect(
+    "resets followStream and idle caches on principal switch but not same-principal replacement",
+    () => {
+      const box = Story.Host.define("env-principal-switch", {
+        label: "Switch Box",
+        httpBaseUrl: "https://switch-1.example.test",
+        aliasOrigins: ["https://switch-2.example.test"],
+      });
+      const events: Array<string> = [];
+      const removedIds: Array<string> = [];
+
+      return Story.make({ name: "principal-switch-resets-followstream", hosts: [box] })(
+        Story.Client.registerBearer(box, {
+          connectionId: `bearer:${box.environmentId}:owner-1`,
+          httpBaseUrl: "https://switch-1.example.test",
+          bearerToken: "owner-tok-1",
+        }),
+        Story.Client.awaitConnected(box, { minGeneration: 1 }),
+        Story.do("watch followStream and removedEnvironmentIds", (state) =>
+          Effect.gen(function* () {
+            const registry = state.registry();
+            yield* registry
+              .followStream(
+                box.environmentId,
+                Stream.unwrap(
+                  EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+                    Effect.map((supervisor) =>
+                      Stream.make(`actor:${supervisor.target.collaboratorId ?? "owner"}`),
+                    ),
+                  ),
+                ),
+                { onRemoved: Stream.make("reset") },
+              )
+              .pipe(
+                Stream.runForEach((item) =>
+                  Effect.sync(() => {
+                    events.push(item);
+                  }),
+                ),
+                Effect.forkScoped,
+              );
+            yield* removedEnvironmentIds(registry).pipe(
+              Stream.runForEach((id) =>
+                Effect.sync(() => {
+                  removedIds.push(id);
+                }),
+              ),
+              Effect.forkScoped,
+            );
+          }),
+        ),
+        Story.settle(),
+        Story.do("initial owner stream started without reset", () =>
+          Effect.sync(() => {
+            expect(events).toEqual(["actor:owner"]);
+            expect(removedIds).toEqual([]);
+          }),
+        ),
+        // Replacing routes for the same principal keeps in-memory state intact.
+        Story.Client.registerBearer(box, {
+          connectionId: `bearer:${box.environmentId}:owner-2`,
+          httpBaseUrl: "https://switch-2.example.test",
+          bearerToken: "owner-tok-2",
+        }),
+        Story.settle(),
+        Story.do("same-principal supervisor replacement does not trigger reset", () =>
+          Effect.sync(() => {
+            expect(events).toEqual(["actor:owner", "actor:owner"]);
+            expect(removedIds).toEqual([]);
+          }),
+        ),
+        // Re-pairing the same environment as a collaborator must reset in-memory caches.
+        Story.Client.register(
+          "collaborator credential on same environment",
+          new BearerConnectionRegistration({
+            target: new BearerConnectionTarget({
+              environmentId: box.environmentId,
+              label: "Switch Box",
+              connectionId: `bearer:${box.environmentId}:collab-1`,
+              collaboratorId: CollaboratorId.make("collab:1"),
+            }),
+            profile: new BearerConnectionProfile({
+              connectionId: `bearer:${box.environmentId}:collab-1`,
+              environmentId: box.environmentId,
+              label: "Switch Box",
+              httpBaseUrl: "https://switch-1.example.test",
+              wsBaseUrl: "wss://switch-1.example.test",
+            }),
+            credential: new BearerConnectionCredential({ token: "collab-tok-1" }),
+          }),
+        ),
+        Story.settle(),
+        Story.do("principal switch runs onRemoved and emits from removedEnvironmentIds", () =>
+          Effect.sync(() => {
+            expect(events).toEqual(["actor:owner", "actor:owner", "reset", "actor:collab:1"]);
+            expect(removedIds).toEqual([box.environmentId]);
+          }),
+        ),
+      );
+    },
+  );
 });

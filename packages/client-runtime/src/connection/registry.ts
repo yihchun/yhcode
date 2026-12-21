@@ -29,7 +29,12 @@ import {
   SshConnectionProfile,
   connectionRegistrationCatalogEntry,
 } from "./catalog.ts";
-import { actorFields, connectionActorKey, partitionEnvironmentCache } from "./actor.ts";
+import {
+  actorFields,
+  type ConnectionActorKey,
+  connectionActorKey,
+  partitionEnvironmentCache,
+} from "./actor.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as Connectivity from "./connectivity.ts";
@@ -570,10 +575,10 @@ export const make = Effect.gen(function* () {
     },
   ) =>
     Stream.suspend(() => {
-      // Only removal resets; a replacement supervisor for the same environment keeps cached state.
-      // Stays set until `onRemoved` finishes so a rapid re-add that interrupts a pending reset
-      // still runs `onRemoved` before starting the replacement supervisor's stream.
-      let hadSupervisor = false;
+      // Only removal or a principal switch resets; a replacement supervisor for the same
+      // principal keeps cached state. Stays set until `onRemoved` finishes so a rapid re-add
+      // that interrupts a pending reset still runs `onRemoved` before starting the replacement.
+      let previousActor: ConnectionActorKey | undefined;
       let needsReset = false;
       return Stream.concat(
         Stream.fromEffect(SubscriptionRef.get(entries)),
@@ -593,8 +598,16 @@ export const make = Effect.gen(function* () {
           (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
         ),
         Stream.switchMap((current) => {
-          if (hadSupervisor && Option.isNone(current)) needsReset = true;
-          hadSupervisor = Option.isSome(current);
+          const currentActor = Option.isSome(current)
+            ? connectionActorKey(current.value.target)
+            : undefined;
+          if (
+            previousActor !== undefined &&
+            (currentActor === undefined || currentActor !== previousActor)
+          ) {
+            needsReset = true;
+          }
+          previousActor = currentActor;
           const reset =
             needsReset && options?.onRemoved !== undefined
               ? Stream.concat(
