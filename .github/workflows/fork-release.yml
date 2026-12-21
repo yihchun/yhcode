@@ -255,7 +255,7 @@ jobs:
   mac_arm64:
     name: Build macOS arm64 Desktop & CLI
     needs: [resolve, build_bundle]
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     # Holds the Developer ID certificate and notarization key. Runs only from the environment's
     # allowed branch and waits for its reviewers; without the secrets the build is unsigned.
