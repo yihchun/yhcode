@@ -284,6 +284,7 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.pullRequestsPreview]: "owner_only",
   [WS_METHODS.pullRequestsChecks]: "owner_only",
   [WS_METHODS.pullRequestsActivity]: "owner_only",
+  [WS_METHODS.pullRequestsArtifacts]: "owner_only",
   [WS_METHODS.pullRequestsReviewGuide]: "owner_only",
   [WS_METHODS.pullRequestsGenerateReviewGuide]: "owner_only",
   [WS_METHODS.pullRequestsThreadComments]: "owner_only",
@@ -400,6 +401,7 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.threadHandoffAdopt]: "owner_only",
   [WS_METHODS.threadHandoffCancel]: "owner_only",
   [WS_METHODS.secretsAnswerRequest]: "owner_only",
+  [WS_METHODS.secretsStorePasted]: "owner_only",
   [WS_METHODS.agentFeedbackAnswerRequest]: "owner_only",
 
   [WS_METHODS.workflowsSubscribe]: "owner_only",

@@ -19,7 +19,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { serviceLauncherLockPath } from "../serviceLauncher.ts";
+import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
@@ -836,6 +836,72 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
+  it.effect.each(["linux", "darwin"] as const)(
+    "installs again after the service was uninstalled during a pending update on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs, statePath } = yield* makeHarness(platform);
+        yield* service.install();
+        yield* fs.writeFileString(
+          statePath,
+          JSON.stringify({
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.2.3",
+            update: {
+              id: "interrupted-update",
+              fromVersion: "1.2.3",
+              targetVersion: "1.2.4",
+              dbPath: "/state.sqlite",
+              status: "pending",
+            },
+          }),
+        );
+        expect(yield* service.uninstall).toBe(true);
+
+        yield* service.install();
+
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.2.3",
+        });
+        expect((yield* service.status).installed).toBe(true);
+      }),
+  );
+
+  it.effect("keeps an interrupted rollback for the old launcher after uninstall on linux", () =>
+    Effect.gen(function* () {
+      const { service, fs, baseDir, statePath } = yield* makeHarness();
+      const path = yield* Path.Path;
+      yield* service.install();
+      const pendingState = JSON.stringify({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.2.3",
+        update: {
+          id: "interrupted-rollback",
+          fromVersion: "1.2.3",
+          targetVersion: "1.2.4",
+          dbPath: "/state.sqlite",
+          status: "pending",
+        },
+      });
+      yield* fs.writeFileString(statePath, pendingState);
+      const marker = restoreMarkerPath(baseDir, "interrupted-rollback");
+      yield* fs.makeDirectory(path.dirname(marker), { recursive: true });
+      yield* fs.writeFileString(marker, "");
+      expect(yield* service.uninstall).toBe(true);
+
+      const error = yield* service.install().pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "BootServiceUpdatePendingError",
+        recoveryCommand: expect.stringContaining(
+          "/runtime/versions/1.2.3/yhcode' __service-launcher",
+        ),
+      });
+      expect(yield* fs.readFileString(statePath)).toBe(pendingState);
+    }),
+  );
+
   it.effect("preserves a newer version that finishes updating during stop on linux", () =>
     Effect.gen(function* () {
       const { service, fs, statePath, commands, control } = yield* makeHarness();
@@ -1107,11 +1173,6 @@ process.disconnect();
 
       const error = yield* service.install({ start: false }).pipe(Effect.flip);
       expect(error._tag).toBe("BootServiceUpdatePendingError");
-      expect(yield* fs.readFileString(statePath)).toBe(pendingState);
-      yield* fs.remove((yield* service.status).unitPath);
-      expect((yield* service.install({ start: false }).pipe(Effect.flip))._tag).toBe(
-        "BootServiceUpdatePendingError",
-      );
       expect(yield* fs.readFileString(statePath)).toBe(pendingState);
     }),
   );

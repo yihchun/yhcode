@@ -206,6 +206,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
@@ -296,6 +297,9 @@ function setup(input: {
         }),
       )
     : null;
+  const previousSettings = getClientSettings();
+  // Git actions are off by default.
+  __setClientSettingsForTests({ ...previousSettings, threadDetailsItems: { gitActions: true } });
   useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
   const anchor = document.createElement("div");
   document.body.append(anchor);
@@ -305,6 +309,7 @@ function setup(input: {
     [Symbol.dispose]: () => {
       if (input.draftId) useComposerDraftStore.getState().clearDraftThread(input.draftId);
       anchor.remove();
+      __setClientSettingsForTests(previousSettings);
     },
   };
 }

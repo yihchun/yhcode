@@ -109,6 +109,7 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
           workflowRun: _workflowRun,
           importedNativeThread: _importedNativeThread,
           initialMessage: _initialMessage,
+          reviewPullRequest: _reviewPullRequest,
           toolOverrides: _toolOverrides,
           ...rest
         } = command;

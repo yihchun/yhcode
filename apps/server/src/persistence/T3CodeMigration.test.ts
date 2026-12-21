@@ -2004,7 +2004,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
           const events = yield* OrchestrationEventStore.OrchestrationEventStore;
           const projections = yield* ProjectionStore.ProjectionStoreV2;
 
-          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3, ["wf-tag"]), []);
           assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
 
           const sharedSnap = yield* projections.getThreadSnapshot(sharedThreadId);
@@ -2136,7 +2136,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const wfStore = yield* WorkflowStore.WorkflowStore;
-          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3, ["wf-tag"]), []);
           assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
           // R4-B1: every exported workflow step must encode cleanly through WorkflowStep (status = 'failed', never 'cancelled').
           const exportedSteps = yield* wfStore.steps("wf-r3-export-active");
@@ -2215,7 +2215,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
 
         yield* Effect.gen(function* () {
           const wfStore = yield* WorkflowStore.WorkflowStore;
-          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3), []);
+          assert.deepEqual(yield* wfStore.runsToEnd(END_STEP, 3, ["wf-tag"]), []);
           assert.deepEqual(yield* wfStore.cancelsCutShort(END_STEP), []);
           const steps = yield* wfStore.steps("wf-r4-active");
           assert.isAtLeast(steps.length, 2);

@@ -314,6 +314,7 @@ export const make = Effect.gen(function* () {
       const entries: Array<{ readonly name: string; readonly fullPath: string }> = [];
       const symlinkCandidates: Array<{ readonly name: string; readonly fullPath: string }> = [];
       for (const dirent of dirents) {
+        if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue;
         // Project workspace roots are trimmed on decode, so a trailing-space folder would add a different path.
         if (
           !dirent.name.toLowerCase().startsWith(lowerPrefix) ||
@@ -463,11 +464,10 @@ export const make = Effect.gen(function* () {
     indexed: ReadonlyArray<ProjectEntry>,
     confineTo: string | undefined,
   ) {
-    // Like the index query, `./src/a.ts` names `src/a.ts`.
-    const relativePath = query
-      .trim()
-      .replaceAll("\\", "/")
-      .replace(/^(?:\.\/)+/, "");
+    // Like the index query, ./src/a.ts names src/a.ts. Only Windows treats \ as a separator.
+    const trimmed = query.trim();
+    const hostPath = (yield* HostProcess.isWindows) ? trimmed.replaceAll("\\", "/") : trimmed;
+    const relativePath = hostPath.replace(/^(?:\.\/)+/, "");
     if (
       !relativePath.includes("/") ||
       relativePath.endsWith("/") ||
@@ -896,12 +896,17 @@ export const make = Effect.gen(function* () {
               .filter((record) => record.startsWith(`!! ${statusPrefix}`))
               .map((record) => record.slice(3 + statusPrefix.length)),
           );
-          const ignoredFolders = [...ignoredPaths].filter((p) => p.endsWith("/"));
+          // A matching folder must be the entry itself or one of its parents.
           for (const gitPath of batch) {
-            if (
-              ignoredPaths.has(gitPath) ||
-              ignoredFolders.some((folder) => `${gitPath}/`.startsWith(folder))
+            let ignoredEntry = ignoredPaths.has(gitPath) || ignoredPaths.has(`${gitPath}/`);
+            for (
+              let slash = gitPath.indexOf("/");
+              !ignoredEntry && slash >= 0;
+              slash = gitPath.indexOf("/", slash + 1)
             ) {
+              ignoredEntry = ignoredPaths.has(gitPath.slice(0, slash + 1));
+            }
+            if (ignoredEntry) {
               ignored.add(gitPrefix + gitPath);
             }
           }
