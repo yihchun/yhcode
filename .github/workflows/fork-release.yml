@@ -255,7 +255,7 @@ jobs:
   mac_arm64:
     name: Build macOS arm64 Desktop & CLI
     needs: [resolve, build_bundle]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     # Holds the Developer ID certificate and notarization key. Runs only from the environment's
     # allowed branch and waits for its reviewers; without the secrets the build is unsigned.
@@ -313,10 +313,61 @@ jobs:
       - name: Apply web client branding
         run: node scripts/apply-web-brand-assets.ts "${{ needs.resolve.outputs.brand }}" apps/server/dist/client
 
+      - name: Resolve target Node.js for the CLI executable
+        id: target_node
+        if: runner.arch != 'ARM64'
+        shell: bash
+        run: echo "version=$(node -p 'require("./package.json").engines.node')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore target Node.js for the CLI executable
+        id: target_node_cache
+        if: runner.arch != 'ARM64'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-download
+          key: node-download-v${{ steps.target_node.outputs.version }}-darwin-arm64
+
+      - name: Download target Node.js for the CLI executable
+        if: runner.arch != 'ARM64' && steps.target_node_cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.target_node.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="node-v$VERSION-darwin-arm64"
+          dir="$RUNNER_TEMP/node-download"
+          mkdir -p "$dir"
+          fetch=(curl -fsSL --retry 5 --retry-all-errors --connect-timeout 10 --speed-limit 102400 --speed-time 30)
+          "${fetch[@]}" -o "$dir/$name.tar.gz" "https://nodejs.org/dist/v$VERSION/$name.tar.gz"
+          "${fetch[@]}" -o "$dir/SHASUMS256.txt" "https://nodejs.org/dist/v$VERSION/SHASUMS256.txt"
+          (cd "$dir" && grep " $name.tar.gz\$" SHASUMS256.txt | shasum -a 256 -c -)
+
+      - name: Save target Node.js for the CLI executable
+        if: runner.arch != 'ARM64' && steps.target_node_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-download
+          key: ${{ steps.target_node_cache.outputs.cache-primary-key }}
+
+      - name: Install target Node.js for the CLI executable
+        if: runner.arch != 'ARM64'
+        shell: bash
+        env:
+          VERSION: ${{ steps.target_node.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="node-v$VERSION-darwin-arm64"
+          dir="$RUNNER_TEMP/node-download"
+          dest="$HOME/Library/Caches/tsdown/node/v$VERSION/darwin-arm64"
+          mkdir -p "$dest"
+          (cd "$dir" && grep " $name.tar.gz\$" SHASUMS256.txt | shasum -a 256 -c -)
+          tar -xzf "$dir/$name.tar.gz" -C "$dest" --strip-components=2 "$name/bin/node"
+          chmod 755 "$dest/node"
+
       - name: Build CLI single-executable
         env:
           T3CODE_TELEMETRY_CHANNEL: dev
-        run: node apps/server/scripts/cli.ts build-exe --verbose
+        run: node apps/server/scripts/cli.ts build-exe --verbose ${{ runner.arch != 'ARM64' && '--target darwin-arm64' || '' }}
 
       - name: Import macOS signing certificate for the CLI archive
         shell: bash
@@ -383,6 +434,7 @@ jobs:
             --notary-submission-file "$RUNNER_TEMP/t3-cli-notary-submission"
 
       - name: Smoke-test CLI archive
+        if: runner.arch == 'ARM64'
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ needs.resolve.outputs.version }}"
 
       - name: Build macOS arm64 desktop DMG & ZIP
