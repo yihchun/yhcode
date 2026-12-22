@@ -34,6 +34,7 @@ const makeCatalogHarness = Effect.fn("TestCatalog.makeHarness")(function* () {
   );
   const session = yield* SubscriptionRef.make(Option.some({} as RpcSession.RpcSession));
   const supervisor = {
+    target: { environmentId: ENVIRONMENT_ID },
     state,
     session,
   } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];

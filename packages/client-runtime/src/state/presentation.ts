@@ -10,7 +10,11 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
-import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionTarget,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 import {
   connectionCatalogDisplayUrl,
   presentConnectionState,
@@ -84,14 +88,32 @@ function sameRouteIds(left: ReadonlyArray<string>, right: ReadonlyArray<string>)
   return left.length === right.length && left.every((routeId, index) => right[index] === routeId);
 }
 
-function withoutProviders(
+type EnvironmentDescriptor = ServerConfig["environment"];
+const environmentsWithoutIssues = new WeakMap<EnvironmentDescriptor, EnvironmentDescriptor>();
+
+/** Issues are the owner's, but hosts that do not project capabilities still offer them to collaborators. */
+function withoutIssues(environment: EnvironmentDescriptor): EnvironmentDescriptor {
+  if (environment.capabilities.issues !== true) return environment;
+  const existing = environmentsWithoutIssues.get(environment);
+  if (existing !== undefined) return existing;
+  const next = { ...environment, capabilities: { ...environment.capabilities, issues: false } };
+  environmentsWithoutIssues.set(environment, next);
+  return next;
+}
+
+function presentServerConfig(
   config: ServerConfig | null,
+  target: ConnectionTarget,
   previous: EnvironmentServerConfig | null,
 ): EnvironmentServerConfig | null {
   if (config === null) {
     return null;
   }
-  const { providers: _providers, ...next } = config;
+  const { providers: _providers, ...shared } = config;
+  const next =
+    target.collaboratorId === undefined
+      ? shared
+      : { ...shared, environment: withoutIssues(shared.environment) };
   if (previous === null) {
     return next;
   }
@@ -140,8 +162,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
           previous !== null && sameConnection(previous.connection, connection)
             ? previous.connection
             : connection,
-        serverConfig: withoutProviders(
+        serverConfig: presentServerConfig(
           get(input.serverConfigValueAtom(environmentId)),
+          entry.target,
           previous?.serverConfig ?? null,
         ),
         refusedRouteIds:

@@ -21,6 +21,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import { type ConnectionActorKey, connectionActorKey } from "../connection/actor.ts";
 import type { PreparedConnection, SupervisorConnectionState } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
@@ -165,14 +166,22 @@ export const transportSessionChanges = (environmentId: EnvironmentId) =>
     Stream.make(Option.none<RpcSession>()),
   );
 
-export type EnvironmentConnection = readonly [SupervisorConnectionState, Option.Option<RpcSession>];
+export type EnvironmentConnection = readonly [
+  SupervisorConnectionState,
+  Option.Option<RpcSession>,
+  ConnectionActorKey,
+];
+
+const supervisorConnection = (
+  supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+): Stream.Stream<EnvironmentConnection> =>
+  SubscriptionRef.changes(supervisor.state).pipe(
+    Stream.zipLatest(SubscriptionRef.changes(supervisor.session)),
+    Stream.map(([state, session]) => [state, session, connectionActorKey(supervisor.target)]),
+  );
 
 export const connectionChanges = (environmentId: EnvironmentId) =>
-  supervisorChanges(environmentId, (supervisor) =>
-    SubscriptionRef.changes(supervisor.state).pipe(
-      Stream.zipLatest(SubscriptionRef.changes(supervisor.session)),
-    ),
-  );
+  supervisorChanges(environmentId, supervisorConnection);
 
 export interface SessionGeneration {
   readonly session: RpcSession | null;
@@ -282,13 +291,7 @@ const make = Effect.gen(function* () {
       yield* followStreamInEnvironment(
         environmentId,
         Stream.unwrap(
-          EnvironmentSupervisor.EnvironmentSupervisor.pipe(
-            Effect.map((supervisor) =>
-              SubscriptionRef.changes(supervisor.state).pipe(
-                Stream.zipLatest(SubscriptionRef.changes(supervisor.session)),
-              ),
-            ),
-          ),
+          EnvironmentSupervisor.EnvironmentSupervisor.pipe(Effect.map(supervisorConnection)),
         ),
         {
           onRemoved: Stream.fromEffect(

@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import { actorCacheEnvironmentId, type ConnectionActorKey } from "../connection/actor.ts";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
@@ -736,9 +737,11 @@ function queryConnectionAtoms<R, ER>(
       const next = AsyncResult.getOrElse(get(connectionAtom(environmentId)), () => null);
       const previous = Option.getOrNull(get.self<EnvironmentConnection | null>());
       if (previous === null || next === null) return next;
-      const [{ confirmedResumes: _previous, ...previousState }, previousSession] = previous;
-      const [{ confirmedResumes: _next, ...nextState }, nextSession] = next;
+      const [{ confirmedResumes: _previous, ...previousState }, previousSession, previousActor] =
+        previous;
+      const [{ confirmedResumes: _next, ...nextState }, nextSession, nextActor] = next;
       const same =
+        previousActor === nextActor &&
         Option.getOrUndefined(previousSession) === Option.getOrUndefined(nextSession) &&
         (Object.keys(nextState) as Array<keyof typeof nextState>).every((key) =>
           Object.is(previousState[key], nextState[key]),
@@ -812,6 +815,8 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   const cacheFamily = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
+    // Whose answer each registry's atom holds, so another principal's never outlives a switch.
+    const heldFor = new WeakMap<AtomRegistry.AtomRegistry, ConnectionActorKey>();
     const queryAtom = runtime
       .atom<
         A,
@@ -821,6 +826,9 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         | EnvironmentRpcUnavailableError
       >((get) => {
         const connection = get(connectionAtom(target.environmentId));
+        const actor = connection?.[2];
+        const heldActor = heldFor.get(get.registry);
+        if (actor !== undefined) heldFor.set(get.registry, actor);
         // A refetch that returns equal content keeps the previous value's
         // references, so readers of the data skip re-rendering on idle polls.
         const share = (value: A): A =>
@@ -830,14 +838,16 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
             ),
             value,
           );
-        const emit = (value: A) =>
-          Effect.sync(() => get.setSelf(AsyncResult.success(share(value), { waiting: true }))).pipe(
+        const show = (result: AsyncResult.AsyncResult<A, never>) =>
+          Effect.sync(() => get.setSelf(result)).pipe(
             // A value set while the atom builds wins over the build's own
             // result, so a query that then settled synchronously would stay
             // waiting forever. Suspend on a promise (`yieldNow` is drained
             // inside the build) so the settled result arrives asynchronously.
             Effect.andThen(Effect.promise(() => Promise.resolve())),
           );
+        const emit = (value: A) =>
+          Effect.suspend(() => show(AsyncResult.success(share(value), { waiting: true })));
         const execute = (): Effect.Effect<
           A,
           | E
@@ -909,17 +919,21 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
                 Effect.map(share),
                 Effect.tap((value) => onAnswer(target, value, get.registry)),
               );
-        if (!options.persistence) return answer();
         const persistence = options.persistence;
-        const cacheKey = queryPersistenceKey(options.label, target.input);
-        const previous = Option.flatMap(
-          get.self<AsyncResult.AsyncResult<A, unknown>>(),
-          AsyncResult.value,
-        );
-        return Effect.gen(function* () {
+        const read = Effect.gen(function* () {
+          if (persistence === undefined) return yield* answer();
+          const cacheKey = queryPersistenceKey(options.label, target.input);
+          const previous = Option.flatMap(
+            get.self<AsyncResult.AsyncResult<A, unknown>>(),
+            AsyncResult.value,
+          );
+          // Until the connection says who it acts as, no principal's saved answer may show.
+          if (actor === undefined)
+            return Option.isSome(previous) ? previous.value : yield* answer();
+          const cacheId = actorCacheEnvironmentId(target.environmentId, actor);
           const cached = Option.isSome(previous)
             ? previous
-            : yield* persistence.load(target.environmentId, cacheKey);
+            : yield* persistence.load(cacheId, cacheKey);
           if (
             Option.isSome(cached) &&
             (connection === null || connection[0].phase !== "connected")
@@ -931,10 +945,13 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
           // The save ends with the query, so a removed environment's cache stays cleared.
           return yield* answer().pipe(
             Effect.tap((value) =>
-              persistence.save(target.environmentId, cacheKey, value).pipe(Effect.forkScoped),
+              persistence.save(cacheId, cacheKey, value).pipe(Effect.forkScoped),
             ),
           );
         });
+        return heldActor === undefined || actor === undefined || heldActor === actor
+          ? read
+          : show(AsyncResult.initial(true)).pipe(Effect.andThen(read));
       })
       .pipe(Atom.setIdleTTL(idleTtlMs));
     return queryAtom;

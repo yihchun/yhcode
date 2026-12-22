@@ -131,6 +131,18 @@ describe("owner-only summaries", () => {
       });
       expect(h.registry.get(h.pullRequestsSupportedAtom)).toBe(true);
       expect(h.registry.get(h.issuesSupportedAtom)).toBe(true);
+      // Issue lists pick their environments from these configs, whatever the host advertises.
+      const offersIssues = () =>
+        [...h.registry.get(h.full.serverConfigsAtom)].map(
+          ([id, { environment }]) => [id, environment.capabilities.issues] as const,
+        );
+      expect(offersIssues()).toEqual([
+        [FIRST, false],
+        [SECOND, true],
+      ]);
+      const before = h.registry.get(h.full.presentationAtom(FIRST))?.serverConfig;
+      h.registry.set(h.configs(FIRST), { ...withIssues, providers: [] });
+      expect(h.registry.get(h.full.presentationAtom(FIRST))?.serverConfig).toBe(before);
     } finally {
       stopPullRequests();
       stopIssues();

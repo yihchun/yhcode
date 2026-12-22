@@ -1,4 +1,7 @@
 import {
+  AuthOrchestrationReadScope,
+  CollaboratorId,
+  EnvironmentAuthorizationError,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
@@ -6,18 +9,34 @@ import {
   type IssueCommentsPage,
   type IssueListEntry,
   type IssueListResult,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Latch from "effect/Latch";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AVAILABLE_CONNECTION_STATE,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import {
   createIssueCommentPager,
+  createIssueEnvironmentAtoms,
   createMergedIssueListAtoms,
   issueListPersistence,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
+import { PullRequestRefreshes } from "./pullRequestRefreshes.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
@@ -192,4 +211,178 @@ describe("issueListPersistence", () => {
       }),
     );
   });
+});
+
+describe("saved issue lists across principals", () => {
+  const environmentId = EnvironmentId.make("shared-host");
+  const ada = CollaboratorId.make("collab:ada");
+  const owned: IssueListResult = {
+    viewers: {},
+    trackers: [],
+    entries: [entry({ key: "1", title: "Owner's private issue" })],
+    errors: [],
+    nextCursors: {},
+  };
+  const refusal = new EnvironmentAuthorizationError({
+    message: "Only the owner can read issues.",
+    requiredScope: AuthOrchestrationReadScope,
+  });
+
+  /** A supervisor for one principal, whose host answers `issues.list` with `answer`. */
+  const supervisorFor = Effect.fnUntraced(function* (
+    collaboratorId: CollaboratorId | undefined,
+    answer: Effect.Effect<IssueListResult, EnvironmentAuthorizationError>,
+    phase: "connected" | "offline" = "connected",
+  ) {
+    return EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: new PrimaryConnectionTarget({
+        environmentId,
+        label: "Shared host",
+        httpBaseUrl: "https://shared.example.test",
+        wsBaseUrl: "wss://shared.example.test",
+        ...(collaboratorId === undefined ? {} : { collaboratorId }),
+      }),
+      state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        phase,
+        generation: 1,
+      }),
+      session: yield* SubscriptionRef.make(
+        phase === "connected"
+          ? Option.some({
+              client: { [WS_METHODS.issuesList]: () => answer },
+            } as unknown as RpcSession.RpcSession)
+          : Option.none<RpcSession.RpcSession>(),
+      ),
+      prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    });
+  });
+  type Supervisor = Effect.Success<ReturnType<typeof supervisorFor>>;
+
+  /** One page load: its own atoms and registry over the browser's `records`. */
+  const openPage = Effect.fnUntraced(function* (
+    records: Map<string, string>,
+    initial: Supervisor,
+    saved: Latch.Latch = Latch.makeUnsafe(),
+  ) {
+    const current = yield* SubscriptionRef.make(initial);
+    const provide = Effect.provideServiceEffect(
+      EnvironmentSupervisor.EnvironmentSupervisor,
+      SubscriptionRef.get(current),
+    );
+    const runtime = Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+          run: (_id: EnvironmentId, effect: Effect.Effect<unknown>) => provide(effect),
+          followStream: (_id: EnvironmentId, stream: Stream.Stream<unknown>) =>
+            SubscriptionRef.changes(current).pipe(
+              Stream.switchMap((supervisor) =>
+                Stream.provideService(
+                  stream,
+                  EnvironmentSupervisor.EnvironmentSupervisor,
+                  supervisor,
+                ),
+              ),
+            ),
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+        Layer.succeed(PullRequestRefreshes, {
+          logs: () => Stream.never,
+          changes: () => Stream.never,
+          linkedThreadChanges: () => Stream.never,
+        }),
+        Layer.succeed(EnvironmentQueryStore, {
+          load: (id, key) =>
+            Effect.sync(() => Option.fromUndefinedOr(records.get(`${id}\n${key}`))),
+          save: (id, key, payload) =>
+            Effect.sync(() => {
+              records.set(`${id}\n${key}`, payload);
+              saved.openUnsafe();
+            }),
+        }),
+      ),
+    );
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const list = createIssueEnvironmentAtoms(runtime).list({
+      environmentId,
+      input: { state: "open" },
+    });
+    const shown: Array<string> = [];
+    registry.subscribe(
+      list,
+      (result) => {
+        const value = Option.getOrUndefined(AsyncResult.value(result));
+        shown.push(value === undefined ? result._tag : `rows:${value.entries.length}`);
+      },
+      { immediate: true },
+    );
+    const settled = (tag: "Success" | "Failure") =>
+      AtomRegistry.toStream(registry, list).pipe(
+        Stream.filter((result) => result._tag === tag && !result.waiting),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+    return {
+      registry,
+      list,
+      shown,
+      settled,
+      switchTo: (next: Supervisor) => SubscriptionRef.set(current, next),
+    };
+  });
+
+  const ownerRecords = Effect.gen(function* () {
+    const records = new Map<string, string>();
+    const saved = Latch.makeUnsafe();
+    const page = yield* openPage(
+      records,
+      yield* supervisorFor(undefined, Effect.succeed(owned)),
+      saved,
+    );
+    yield* page.settled("Success");
+    yield* saved.await;
+    return { records, page };
+  });
+
+  it.effect("never shows a collaborator the list the owner saved in the same browser", () =>
+    Effect.gen(function* () {
+      const { records } = yield* ownerRecords;
+
+      const refused = yield* openPage(records, yield* supervisorFor(ada, Effect.fail(refusal)));
+      const result = yield* refused.settled("Failure");
+      expect(AsyncResult.value(result)).toEqual(Option.none());
+      expect(refused.shown).not.toContain("rows:1");
+
+      const offline = yield* openPage(
+        records,
+        yield* supervisorFor(ada, Effect.fail(refusal), "offline"),
+      );
+      expect(AsyncResult.value(yield* offline.settled("Failure"))).toEqual(Option.none());
+      expect(offline.shown).not.toContain("rows:1");
+
+      // The owner's own rows are still there for the owner.
+      const owner = yield* openPage(
+        records,
+        yield* supervisorFor(undefined, Effect.succeed(owned), "offline"),
+      );
+      expect(Option.getOrThrow(AsyncResult.value(yield* owner.settled("Success")))).toMatchObject({
+        saved: true,
+        entries: [{ title: "Owner's private issue" }],
+      });
+    }),
+  );
+
+  it.effect("drops the owner's list from an open page once it acts as a collaborator", () =>
+    Effect.gen(function* () {
+      const { page } = yield* ownerRecords;
+      page.shown.length = 0;
+      yield* page.switchTo(yield* supervisorFor(ada, Effect.fail(refusal)));
+      expect(AsyncResult.value(yield* page.settled("Failure"))).toEqual(Option.none());
+      expect(page.shown).not.toContain("rows:1");
+    }),
+  );
 });

@@ -71,7 +71,7 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
   skills: provider.skills.map(({ path: _path, ...skill }) => ({ ...skill, path: skill.name })),
 });
 
-/** Collaborator clients cannot use host peer links, so hide link affordances on the host. */
+/** Peer links and issues are the owner's, so a collaborator's client must not offer them. */
 const projectEnvironment = (
   environment: ServerConfig["environment"],
 ): ServerConfig["environment"] =>
@@ -82,6 +82,7 @@ const projectEnvironment = (
         capabilities: {
           ...environment.capabilities,
           peerLinks: false,
+          issues: false,
         },
       };
 
