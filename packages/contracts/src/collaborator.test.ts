@@ -307,7 +307,7 @@ describe("withMessageSenderNote for collaborators", () => {
           title: "x",
         },
       },
-      'the agent in T3 thread "r" on linked environment "e", acting for collaborator "Bob"',
+      'the agent in YHcode thread "r" on linked environment "e", acting for collaborator "Bob"',
     ],
   ] as const)("names the collaborator behind %j", (message, expected) => {
     const noted = withMessageSenderNote(message, "Hi");

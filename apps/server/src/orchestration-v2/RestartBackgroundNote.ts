@@ -153,7 +153,7 @@ export function restartCancelledBackgroundWorkNote(
 ): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the YHcode server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
@@ -301,7 +301,7 @@ export function pendingStoppedPullRequestWatches(input: {
 export function stoppedPullRequestWatchesNote(links: ReadonlyArray<ThreadPullRequestLink>): string {
   const omitted = links.length - MAX_NOTE_ENTRIES;
   return [
-    "Note: Stop on this thread also stopped watching these pull requests. T3 Code will not wake you on their changes unless you call watch_pull_request again:",
+    "Note: Stop on this thread also stopped watching these pull requests. YHcode will not wake you on their changes unless you call watch_pull_request again:",
     ...links.slice(0, MAX_NOTE_ENTRIES).map((link) => `- #${link.number} (${link.url})`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");

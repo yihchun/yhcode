@@ -126,7 +126,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
     references,
   });
   if (removed.length > 0) {
-    yield* Effect.logInfo("Removed unused t3 runtimes.", { versions: removed });
+    yield* Effect.logInfo("Removed unused yhcode runtimes.", { versions: removed });
   }
   return removed;
 });

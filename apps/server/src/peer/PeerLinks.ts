@@ -121,7 +121,17 @@ export interface ResolvedPeerLink {
 }
 
 /** What a link's session is called in the peer's Connections, before this environment's label. */
-export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
+export const LINK_CLIENT_NAME_PREFIX = "YHcode · ";
+/** Links paired before the rename, and links from T3 Code itself, still carry this one. */
+const LEGACY_LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
+
+/** The environment's own label inside a link session's name. */
+export const linkClientEnvironmentLabel = (label: string): string => {
+  const prefix = [LINK_CLIENT_NAME_PREFIX, LEGACY_LINK_CLIENT_NAME_PREFIX].find((candidate) =>
+    label.startsWith(candidate),
+  );
+  return prefix === undefined ? label : label.slice(prefix.length);
+};
 
 export interface PeerLinkTlsClientConfig {
   readonly supportedAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;

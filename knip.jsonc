@@ -132,15 +132,6 @@
         "src/cloud/{managedAuth.tsx,relayClientInstallDialog.ts}": ["exports", "nsExports"],
       },
     },
-    "apps/docs": {
-      // The blume CLI loads its config and component overrides by file name.
-      "entry": ["blume.config.ts!", "components.ts!"],
-    },
-    "apps/marketing": {
-      // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.
-      // The build task in vite.config.ts depends on @t3tools/docs#build and copies its output.
-      "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
-    },
     "apps/mobile-nitro": {
       // A ui primitive the trial's thread and PR screens adopt next; nothing renders it yet.
       // Nitro UI loads the bundler plugin by its path in app.json.

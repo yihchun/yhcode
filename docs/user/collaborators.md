@@ -1,11 +1,11 @@
 # Collaborators
 
-Share single threads with teammates who connect to your machine with their own T3 Code app (beta). They see only the threads you share with them, and their agents run on your machine with your provider subscription.
+Share single threads with teammates who connect to your machine with their own YHcode app (beta). They see only the threads you share with them, and their agents run on your machine with your provider subscription.
 
 ## Only Read only keeps your machine safe
 
 - **Read only**: they watch the thread. Nothing runs on your machine.
-- **Read and fork**, **Send messages** and **Full access**: they can make agents run on your machine as your OS user, with your files and provider sign-ins. T3 Code keeps them to the threads you shared and out of your settings, but a prompt can steer an agent anywhere its permission mode allows. Give these levels only to teammates you trust.
+- **Read and fork**, **Send messages** and **Full access**: they can make agents run on your machine as your OS user, with your files and provider sign-ins. YHcode keeps them to the threads you shared and out of your settings, but a prompt can steer an agent anywhere its permission mode allows. Give these levels only to teammates you trust.
 
 **Send messages** cannot settle, archive or delete your thread. **Full access** can do everything you can on that thread.
 

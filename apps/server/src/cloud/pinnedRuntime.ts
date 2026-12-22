@@ -210,8 +210,8 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
             new PinnedRuntimeInstallError({
               step:
                 cause._tag === "TimeoutError"
-                  ? "listing t3 releases (timed out)"
-                  : "listing t3 releases",
+                  ? "listing yhcode releases (timed out)"
+                  : "listing yhcode releases",
               httpStatus:
                 HttpClientError.isHttpClientError(cause) && cause.reason._tag === "StatusCodeError"
                   ? cause.reason.response.status
@@ -227,7 +227,7 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
         Effect.mapError(
           (cause) =>
             new PinnedRuntimeInstallError({
-              step: "decoding the t3 release index",
+              step: "decoding the yhcode release index",
               cause,
             }),
         ),
@@ -409,7 +409,7 @@ const fetchNamedReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_named_relea
       const assetUrl = releaseAssets.get(fileName);
       if (assetUrl === undefined) {
         return yield* new PinnedRuntimeInstallError({
-          step: `finding ${fileName} in the t3 release assets`,
+          step: `finding ${fileName} in the yhcode release assets`,
         });
       }
       const headers: Record<string, string> = { Accept: "application/octet-stream" };
@@ -441,7 +441,7 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   if (platformKey === undefined) {
     return yield* new PinnedRuntimeInstallError({
-      step: `selecting a t3 release archive for ${input.platform}-${input.arch}`,
+      step: `selecting a yhcode release archive for ${input.platform}-${input.arch}`,
     });
   }
   input.onProgress?.({ stage: "download", received: 0, total: undefined });
@@ -449,7 +449,7 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
   const archive = yield* fetchNamedReleaseAsset(
     input,
     fileName,
-    "downloading the t3 release archive",
+    "downloading the yhcode release archive",
     true,
     releaseAssets,
     input.onProgress,
@@ -458,11 +458,11 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
   const digest = yield* Effect.tryPromise({
     try: () => crypto.subtle.digest("SHA-256", archive),
     catch: (cause) =>
-      new PinnedRuntimeInstallError({ step: "verifying the t3 release archive", cause }),
+      new PinnedRuntimeInstallError({ step: "verifying the yhcode release archive", cause }),
   });
   if (Hex.encode(new Uint8Array(digest)) !== expected) {
     return yield* new PinnedRuntimeInstallError({
-      step: "verifying the t3 release archive checksum",
+      step: "verifying the yhcode release archive checksum",
     });
   }
   return archive;
@@ -479,11 +479,12 @@ const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(fun
     .writeFile(archivePath, archive)
     .pipe(
       Effect.mapError(
-        (cause) => new PinnedRuntimeInstallError({ step: "writing the t3 release archive", cause }),
+        (cause) =>
+          new PinnedRuntimeInstallError({ step: "writing the yhcode release archive", cause }),
       ),
     );
   input.onProgress?.({ stage: "extract" });
-  const extractStep = "extracting the t3 release archive";
+  const extractStep = "extracting the yhcode release archive";
   // Strip the archive's stem directory so the executable lands at <versionDir>/t3.
   yield* input.runner
     .run({
@@ -524,7 +525,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
     return yield* fetchNamedReleaseAsset(
       input,
       CLI_RELEASE_CHECKSUMS_FILE,
-      "downloading the t3 release checksums",
+      "downloading the yhcode release checksums",
       false,
       releaseAssets,
     );
@@ -536,7 +537,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
       : yield* fetchNamedReleaseAsset(
           input,
           CLI_RELEASE_CHECKSUMS_FILE,
-          "downloading the t3 release checksums",
+          "downloading the yhcode release checksums",
           false,
           undefined,
         ).pipe(
@@ -549,7 +550,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
   const expected = checksums.get(fileName);
   if (expected === undefined) {
     return yield* new PinnedRuntimeInstallError({
-      step: `finding ${fileName} in the t3 release checksums`,
+      step: `finding ${fileName} in the yhcode release checksums`,
     });
   }
   return { fileName, expected, releaseAssets };
@@ -561,7 +562,7 @@ const isPinnedRuntimeInstallError = Schema.is(PinnedRuntimeInstallError);
 export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInstallError =>
   isPinnedRuntimeInstallError(error) &&
   (error.step.startsWith("finding ") ||
-    (error.step.startsWith("downloading the t3 release") &&
+    (error.step.startsWith("downloading the yhcode release") &&
       HttpClientError.isHttpClientError(error.cause) &&
       error.cause.response?.status === 404));
 
@@ -586,7 +587,7 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
       const platformKey = cliArchivePlatformKey(input.platform, input.arch);
       if (platformKey === undefined) {
         return yield* new PinnedRuntimeInstallError({
-          step: `selecting a t3 release archive for ${input.platform}-${input.arch}`,
+          step: `selecting a yhcode release archive for ${input.platform}-${input.arch}`,
         });
       }
       yield* publishedArchive(input, platformKey);
@@ -1194,7 +1195,7 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
       Effect.andThen(fs.rename(versionDir, target)),
       Effect.andThen(Effect.sync(() => pruned.add(target))),
       Effect.catch((cause) =>
-        Effect.logWarning("Could not remove an unused t3 runtime.", { version, cause }),
+        Effect.logWarning("Could not remove an unused yhcode runtime.", { version, cause }),
       ),
     );
   }
@@ -1230,7 +1231,7 @@ export const prunePinnedRuntimes = Effect.fn("cloud.pinned_runtime.prune")(funct
         }),
       ),
       Effect.catch((cause) =>
-        Effect.logWarning("Could not remove an unused t3 runtime.", { target, cause }),
+        Effect.logWarning("Could not remove an unused yhcode runtime.", { target, cause }),
       ),
     );
   }

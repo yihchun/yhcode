@@ -2,6 +2,8 @@
 
 Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
 
+> **Not available in YHcode.** Guest links are served through T3 Connect, a T3 Code cloud service that is disabled in YHcode builds. To share a thread, [add a collaborator](./collaborators.md) instead.
+
 ## Prerequisites and sharing
 
 - Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).

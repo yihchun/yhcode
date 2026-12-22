@@ -6,7 +6,7 @@ The three Icon Composer projects are the source of truth for full application ic
 - `nightly/app-icon.icon`
 - `prod/app-icon.icon`
 
-Each project uses `text.svg` for the T3 mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
+Each project draws the YH mark: `text.svg` holds the letters, `brackets.svg` the corner brackets, and `background.svg` the gradient.
 
 Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `apps/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
 
@@ -52,14 +52,19 @@ Do not edit the generated PNG or ICO files directly.
 ## Android launcher artwork
 
 Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be
-used directly: their rounded-square silhouette gets framed again and the wordmark is cropped. The
+used directly: their rounded-square silhouette gets framed again and the mark is cropped. The
 Android artwork is instead rendered from the same Icon Composer SVG sources by
 `vp run icons:export:android`:
 
-- `apps/mobile/assets/android-icon-foreground.png` and `android-icon-mark.png`: the shared
-  transparent wordmark, sized to stay inside the safe zone for both the adaptive foreground and
-  Android's monochrome themed icon
+- `apps/mobile/assets/android-icon-foreground.png`, `-dev.png` and `-nightly.png`: the transparent
+  mark in each variant's own colors, sized to stay inside the safe zone. They differ because the
+  off-white production letters disappear on the cream development background.
+- `apps/mobile/assets/android-icon-mark.png`: the same mark in white, for Android's monochrome
+  themed icon
 - `apps/mobile/assets/android-icon-background-dev.png` and `-nightly.png`: full-bleed variant
-  artwork (blueprint grid and annotations; night sky and clouds). Production uses a solid color.
+  gradients. Production uses a solid color.
+- `apps/mobile/assets/android-notification-icon.png`: the white status bar icon
+- `apps/mobile-nitro/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png`: the Nitro
+  client's adaptive foreground
 
 Rerun the export after changing a layer SVG.

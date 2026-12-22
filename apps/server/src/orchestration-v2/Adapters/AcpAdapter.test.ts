@@ -727,7 +727,7 @@ describe("AcpAdapter", () => {
       assert.equal(t2.terminal.status, "completed");
       assert.deepEqual(promptRuntimes, [1, 2], "the next turn runs on a fresh runtime");
       assert.include(promptTexts[1] ?? "", "<runtime_info>");
-      assert.include(promptTexts[1] ?? "", "T3 Code interaction mode: Default");
+      assert.include(promptTexts[1] ?? "", "YHcode interaction mode: Default");
       assert.equal(watchedSessions.length, 2);
       assert.equal(watchedSessions[0], watchedSessions[1]);
 
@@ -1028,9 +1028,9 @@ describe("AcpAdapter", () => {
 
         const firstDef = yield* runTurn("/src/app.ts crashes on startup.");
         assert.equal(firstDef.textBlockCount, 2);
-        assert.include(firstDef.prompt, "T3 Code interaction mode: Default");
-        assert.notInclude(firstDef.prompt, "## T3 Code browser");
-        assert.include(firstDef.prompt, "T3 Code orchestration");
+        assert.include(firstDef.prompt, "YHcode interaction mode: Default");
+        assert.notInclude(firstDef.prompt, "## YHcode browser");
+        assert.include(firstDef.prompt, "YHcode orchestration");
         assert.include(firstDef.prompt, "<runtime_info>");
         assert.equal(firstDef.configWriteCount, 0);
 
@@ -1041,7 +1041,7 @@ describe("AcpAdapter", () => {
         const firstPlan = yield* runTurn("Plan this change.", {
           runtimePolicy: { interactionMode: "plan" },
         });
-        assert.include(firstPlan.prompt, "T3 Code interaction mode: Plan");
+        assert.include(firstPlan.prompt, "YHcode interaction mode: Plan");
         assert.deepEqual(firstPlan.modeSets, [planModeId]);
         assert.include(
           (yield* runTurn("Continue planning.", { runtimePolicy: { interactionMode: "plan" } }))
@@ -1052,7 +1052,7 @@ describe("AcpAdapter", () => {
         const restored = yield* runTurn("Implement the change.", {
           runtimePolicy: { interactionMode: "default" },
         });
-        assert.include(restored.prompt, "T3 Code interaction mode: Default");
+        assert.include(restored.prompt, "YHcode interaction mode: Default");
         assert.deepEqual(restored.modeSets, [buildModeId]);
 
         const switched = yield* runTurn("Switch models.", {
@@ -1068,9 +1068,9 @@ describe("AcpAdapter", () => {
     request: string,
   ) => {
     const text = blocks[0]?.text ?? "";
-    assert.include(text, "T3 Code interaction mode: Default");
-    assert.include(text, "## T3 Code browser");
-    assert.include(text, "T3 Code orchestration");
+    assert.include(text, "YHcode interaction mode: Default");
+    assert.include(text, "## YHcode browser");
+    assert.include(text, "YHcode orchestration");
     assert.include(text, `<user_request>\n${request}\n</user_request>`);
     assert.include(blocks[1]?.text ?? "", "<runtime_info>");
   };

@@ -1220,7 +1220,7 @@ const make = Effect.gen(function* () {
       if (scope.thread === undefined) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "Only an agent running in a T3 thread can ask to move it.",
+          message: "Only an agent running in a YHcode thread can ask to move it.",
         });
       }
       const threadId = scope.thread.threadId;

@@ -201,7 +201,7 @@ const gitPaths = (cwd: string, command: "diff" | "ls-files", args: ReadonlyArray
   );
 
 // Ignored files that checks read: generated sources, declarations, and env files.
-const generatedInput = /(^|\/)\.(generated|astro)\//;
+const generatedInput = /(^|\/)\.generated\//;
 const declarationInput = /\.d\.ts$/;
 const envInput = /(^|\/)\.env[^/]*$/;
 const checkInput = new RegExp(
@@ -301,8 +301,7 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
   return closest;
 });
 
-// CI's lint and knip also read Astro components' frontmatter.
-const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
+const CODE = /\.[cm]?[jt]sx?$/;
 const TEST = /\.(?:test|spec|story)\.[cm]?[jt]sx?$/;
 // CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github\/scripts\//;
@@ -692,9 +691,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("HTML preview assets", ["run", "html-render:generate", "--check"])]
       : []),
     ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
-    ...(affected.includes("@t3tools/marketing")
-      ? [command("astro check", ["run", "--filter", "@t3tools/marketing", "typecheck"])]
-      : []),
     // From the repo root, the root vite.config.ts hands each file to its package's config.
     ...(vitestTests.length > 0
       ? [

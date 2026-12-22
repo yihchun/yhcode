@@ -148,7 +148,10 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
     const releases = yield* decodeReleaseIndex(body).pipe(
       Effect.mapError(
         (cause) =>
-          new CliUpdateError({ reason: "The t3 release index had an unexpected shape.", cause }),
+          new CliUpdateError({
+            reason: "The yhcode release index had an unexpected shape.",
+            cause,
+          }),
       ),
     );
     const version = newestCliReleaseVersion(releases, channel, {

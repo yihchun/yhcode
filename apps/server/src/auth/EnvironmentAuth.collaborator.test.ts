@@ -314,7 +314,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const issued = yield* auth.issueMcpClientSession({
           principal: approved.principal,
           approvedAtCollaboratorSignOutGeneration: approved.collaboratorSignOutGeneration,
-          label: "T3 Code · Bob's laptop",
+          label: "YHcode · Bob's laptop",
           access: approved.access,
           peerLink: true,
           client: { deviceType: "bot" },

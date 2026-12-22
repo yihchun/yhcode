@@ -822,13 +822,13 @@ export function withMessageSenderNote(
   const note =
     collaboratorSenderNote(message) ??
     (agent && message.linkedSender !== undefined
-      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[YHcode: the agent in YHcode thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[YHcode: the agent in YHcode thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[YHcode: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+            ? "[YHcode: this message came through YHcode's tools, not from the user typing in this chat.]"
             : undefined);
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
@@ -852,18 +852,18 @@ function collaboratorSenderNote(message: {
         : author?.kind === "owner"
           ? "the user sent this message and "
           : "";
-    return `[T3 Code: ${sender}collaborator ${JSON.stringify(editor.name)} ${sender === "" ? "edited this message" : "edited it"}, not the user alone. Collaborators are people the user shared this thread with.]`;
+    return `[YHcode: ${sender}collaborator ${JSON.stringify(editor.name)} ${sender === "" ? "edited this message" : "edited it"}, not the user alone. Collaborators are people the user shared this thread with.]`;
   }
   if (author?.kind !== "collaborator") return undefined;
   const name = JSON.stringify(author.name);
   if (author.via === "client") {
-    return `[T3 Code: collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
+    return `[YHcode: collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
   }
   const origin =
     message.linkedSender === undefined
       ? "an agent"
-      : `the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)}`;
-  return `[T3 Code: ${origin}, acting for collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
+      : `the agent in YHcode thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)}`;
+  return `[YHcode: ${origin}, acting for collaborator ${name}, a person the user shared this thread with, sent this message, not the user.]`;
 }
 
 export type OrchestrationV2GoalCommand =

@@ -17,7 +17,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TriageService from "./TriageService.ts";
 import { pickSourceRef } from "./TriageService.ts";
 
-const MAIN = "a1dc856ee61278d0199c36d4bcdef5fdea4d21fe\trefs/heads/main";
+const MAIN = "a1dc856ee61278d0199c36d4bcdef5fdea4d21fe\trefs/heads/yihchun";
 
 it("clones the server's release tag, peeling annotated tags to their commit", () => {
   assert.deepEqual(pickSourceRef(`${MAIN}\n7027b1f\trefs/tags/v0.1.1\n`, "0.1.1"), {
@@ -178,7 +178,7 @@ it.effect("keeps a clone a later session reused while the prune was checking it"
     const reused = yield* Deferred.make<void>();
     const { triage } = yield* makeTriage((command, input) =>
       command === "ls-remote"
-        ? Effect.succeed(`${mains.shift()}\trefs/heads/main\n`)
+        ? Effect.succeed(`${mains.shift()}\trefs/heads/yihchun\n`)
         : command === "status"
           ? Deferred.succeed(checking, undefined).pipe(
               Effect.andThen(Deferred.await(reused)),

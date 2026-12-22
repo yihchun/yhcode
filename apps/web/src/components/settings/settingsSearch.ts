@@ -1256,7 +1256,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
-      msg("report bug problem t3 team send feedback agents tools automatic when i ask"),
+      msg("report bug problem yhcode team send feedback agents tools automatic when i ask"),
     ],
   },
   {

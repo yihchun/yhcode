@@ -108,7 +108,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
     () => Effect.succeed(true),
     () => Effect.void,
   );
-  if (Option.isNone(installed)) return yield* fail("Could not install the T3 relay client.");
+  if (Option.isNone(installed)) return yield* fail("Could not install the YHcode relay client.");
 
   const record = yield* HostEnrollment.createHostRequest({
     relayUrl: yield* relayUrlConfig,

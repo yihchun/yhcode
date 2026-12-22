@@ -44,14 +44,14 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
 });
 
 it("files a yhcode command under the same t3 command", () => {
-  expect(resolveFeedbackSubject("yhcode thread show", [])).toBe("t3 thread show");
-  expect(resolveFeedbackSubject("yhcode", [])).toBe("t3");
+  expect(resolveFeedbackSubject("t3 thread show", [])).toBe("yhcode thread show");
+  expect(resolveFeedbackSubject("t3", [])).toBe("yhcode");
   expect(resolveFeedbackSubject("yhcodex thread show", [])).toBe("general");
 });
 
 const hidden = (tool: string) =>
   new McpBridge.AcpMcpBridgeError({
-    message: "T3 Code MCP tools/call failed.",
+    message: "YHcode MCP tools/call failed.",
     rpcError: { code: -32602, message: `Tool '${tool}' not found` },
   });
 
