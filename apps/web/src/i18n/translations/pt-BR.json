@@ -10109,7 +10109,6 @@
   "0a390286be34ef82": "Salvando",
   "aa48b4d278b7fae5": "Editando no editor de mensagens",
   "49414ffb9aed57ab": "Remover da fila",
-  "ded43a280aed9f20": "Abrir thread",
   "7635dd64bbbe10ec": "Abrir automação",
   "6f0e108a57a89d78": "Pull requests indisponíveis",
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
@@ -10551,12 +10550,6 @@
   "a0670e2dc3d3c7af": ["Abrir em ", ["label"]],
   "658f0fb266dfb29d": "Não foi possível abrir a thread principal",
   "7e2cba596d81ca14": "A thread principal foi excluída",
-  "d31763024acacb68": [
-    "Delegada de ",
-    ["label"],
-    ". Conecte-se a ele para abrir a thread principal."
-  ],
-  "31c8f30f37ec949b": "Delegada de um ambiente vinculado. Conecte-se a ele para abrir a thread principal.",
   "a11ac76703e592b9": ["Abrir o agente principal em ", ["label"]],
   "2f1833ad03b2c8e2": "Agentes anteriores",
   "a5e8accd9ab1ecdd": "Não foi possível mesclar de volta",
@@ -12514,7 +12507,6 @@
   "9d82ebf35bfb4043": "Nada aconteceu aqui ainda.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Envolvimento",
-  "5bcb1854d06fdb27": [["hidden"], " ocultos"],
   "e339f34bb2e4ad66": "Qualquer",
   "2b234896c0ffea22": [
     [
@@ -13474,7 +13466,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ arquivos"],
   "f192df1431dc553d": ["vistos no ", ["app"]],
   "b220feac2662ad6e": "vistos",
   "5ed25b84783d8069": "Estas marcações ficam aqui, não no host",
@@ -17118,6 +17109,7 @@
   "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
   "bfe8496c33b2169d": "Compactação em segundo plano",
+  "8900b204956b1cc0": "O YHcode gerencia o login nos servidores MCP HTTP. Se você entrou em outro lugar, entre novamente aqui. Assim que o YHcode identifica as ferramentas, o Claude inicia os servidores de comandos no primeiro uso. Para iniciar um servidor em todas as sessões, acesse Configurações → Ferramentas. As alterações entram em vigor quando o agente é reiniciado.",
   "889c35cc22f62748": "Gateway MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "eaa192350a5a77de": "Checkout rápido de worktree",
@@ -20211,7 +20203,6 @@
   "599789f783e8fee1": "Sem login",
   "9eac33b5dfe37339": "Não precisa de login. Todo agente o recebe.",
   "c81395b5770debd2": "Não precisa de login. Todo agente deste projeto o recebe.",
-  "df44fd2648fe2216": "Roda nesta máquina; os agentes o iniciam por conta própria.",
   "87f474254f5564fe": "Desativado nas configurações.",
   "d7bf7c4fdd617190": "Verificando seus servidores MCP…",
   "0b5843cf39b250c2": "Não foi possível verificar seus servidores MCP",
@@ -23874,7 +23865,6 @@
   "755fdd4f9dcdfa9f": "Os agentes também relatam por conta própria os problemas que encontram no YHcode, como uma ferramenta do YHcode que falhou.",
   "82a4527547df986a": "Compartilhamento com colaboradores",
   "12ed34f77da28aca": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta YHcode deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
-  "53555f5434d268d9": "Os agentes acessam servidores MCP HTTP pelo YHcode, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "003398b1408f56eb": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta YHcode home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "6aa996486d10da8d": [
     "Compartilhe threads específicas com colegas que se conectam diretamente. Adicione-os em",
@@ -24336,5 +24326,114 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "'",
+    ["name"],
+    "' excede o limite de anexo de ",
+    ["limit"],
+    " MB pelo T3 Connect. Conecte-se por LAN ou Tailscale para anexar arquivos de até ",
+    ["directLimit"],
+    " GB."
+  ],
+  "41bbc658cf19dbe0": [
+    "'",
+    ["name"],
+    "' excede o limite de anexo de ",
+    ["limit"],
+    " MB nesta conexão. Conecte-se por LAN ou Tailscale para anexar arquivos de até ",
+    ["directLimit"],
+    " GB."
+  ],
+  "dcc0fd24f848fc86": "Desativada",
+  "990b6a78dc878559": "Mínima",
+  "d4c47b2921ebb786": "Completa",
+  "928306326d4ebe04": "Não envia dados de uso, relatórios de erros nem diagnósticos.",
+  "e2975947d89f00fb": "Envia dados básicos de uso, como os provedores e modelos que você usa.",
+  "22f223ff60f70712": "Também envia relatórios de erros, dados de desempenho e nomes de modelos personalizados.",
+  "313cec7fc3a02970": "O YHcode é de código aberto. A telemetria nos mostra quantas pessoas o usam e quais provedores e modelos elas utilizam.",
+  "24d9cbd49d4a3685": "A conexão caiu antes de isto terminar.",
+  "da7eaac788ee189c": ["Fork de ", ["title"]],
+  "9387a8ef7971f6fa": ["Iniciada por ", ["title"]],
+  "b0cfab8608b4fb40": ["Abrir a execução do workflow: ", ["title"]],
+  "06833c1a3d034eac": "Thread de origem",
+  "4c0c891c91aca1dd": "Não foi possível marcar a thread como não lida",
+  "ef739f0494c3851b": ["Abrir a thread ", ["title"]],
+  "d888e308d64709c6": "Abrir o agente principal em um ambiente vinculado",
+  "dd551f89d570c20b": "Abrir a thread original",
+  "c200964be0b383bb": "Interrompido antes de o agente confirmar a leitura. A mensagem pode não ter sido entregue.",
+  "70e007bc58648755": "Cancelado",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "respondida por"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "Esta linha é longa demais para leitores de tela. Desative a quebra de linha para lê-la.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob: ", ["count"], " byte]"],
+        "other": ["[blob: ", ["count"], " bytes]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    ["path"],
+    " mudou no disco enquanto você editava. Abra-o novamente para escolher qual versão manter."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "other": [["hidden"], " ocultos"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Não alterado: ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "+ arquivos"],
+        "other": [["count"], "+ arquivos"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Agendada por",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Privacidade e telemetria",
+  "38b45c3faaa2f21d": ["Bloqueada por ", ["source"]],
+  "7f88501bdc37dd74": "Versão antiga",
+  "91918dfbe73ab070": "Pausada até o shell de login responder",
+  "6cbc054cf15f1091": "Desativar a telemetria?",
+  "c80d8d0fee52ffa6": ["Usar a telemetria ", ["level"], "?"],
+  "f9a8bf7a0e75f97a": ["Aplica-se a: ", ["names"], "."],
+  "688280f8a1e75025": "Desativar",
+  "0ee7299e06421f87": ["Usar ", ["level"]],
+  "2521a9e6a981eb30": "Nível de telemetria",
+  "5fbc215fa4304404": "Enviar mais também de",
+  "16d979b18d797ea4": "Aplicar em todos",
+  "e3dc3aec2178d44a": "Iniciar a cada sessão do Claude",
+  "500ee9f256ddaf2f": "Certificado não confiável",
+  "075b57e509df3d0f": "O YHcode não conseguiu verificar o certificado TLS do servidor MCP ao consultar as opções de login. Se você usa uma autoridade certificadora privada, defina NODE_EXTRA_CA_CERTS com o caminho do arquivo PEM dessa autoridade e reinicie o servidor do YHcode.",
+  "ad480c858a398334": "É executado nesta máquina.",
+  "6cb68f069d92ec24": "Telemetria",
+  "5d54f2709400fd46": "privacidade análise dados de uso rastreamento desativar diagnósticos relatórios de falhas desativada mínima completa"
 }

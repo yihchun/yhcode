@@ -10169,7 +10169,6 @@
   "0a390286be34ef82": "Wird gespeichert",
   "aa48b4d278b7fae5": "Wird im Eingabefeld bearbeitet",
   "49414ffb9aed57ab": "Aus der Warteschlange entfernen",
-  "ded43a280aed9f20": "Thread öffnen",
   "7635dd64bbbe10ec": "Automatisierung öffnen",
   "6f0e108a57a89d78": "Pull Requests nicht verfügbar",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
@@ -10635,12 +10634,6 @@
   "a0670e2dc3d3c7af": ["Auf ", ["label"], " öffnen"],
   "658f0fb266dfb29d": "Der übergeordnete Thread konnte nicht geöffnet werden",
   "7e2cba596d81ca14": "Der übergeordnete Thread wurde gelöscht",
-  "d31763024acacb68": [
-    "Delegiert von ",
-    ["label"],
-    ". Verbinde dich damit, um den übergeordneten Thread zu öffnen."
-  ],
-  "31c8f30f37ec949b": "Delegiert von einer verknüpften Umgebung. Verbinde dich damit, um den übergeordneten Thread zu öffnen.",
   "a11ac76703e592b9": ["Übergeordneten Agenten auf ", ["label"], " öffnen"],
   "2f1833ad03b2c8e2": "Frühere Agenten",
   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
@@ -12596,7 +12589,6 @@
   "9d82ebf35bfb4043": "Hier ist noch nichts passiert.",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Beteiligung",
-  "5bcb1854d06fdb27": [["hidden"], " ausgeblendet"],
   "e339f34bb2e4ad66": "Beliebig",
   "2b234896c0ffea22": [
     [
@@ -13561,7 +13553,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ Dateien"],
   "f192df1431dc553d": ["in ", ["app"], " angesehen"],
   "b220feac2662ad6e": "angesehen",
   "5ed25b84783d8069": "Diese Häkchen werden hier gespeichert, nicht auf dem Host",
@@ -17158,6 +17149,7 @@
   "8c876bf61f962449": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie, auf Mobilgeräten die Leertaste. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
   "bfe8496c33b2169d": "Komprimierung im Hintergrund",
+  "8900b204956b1cc0": "YHcode übernimmt die Anmeldung bei HTTP-MCP-Servern. Wenn du dich anderswo angemeldet hast, melde dich hier erneut an. Sobald YHcode die Tools kennt, startet Claude Befehlsserver bei der ersten Nutzung. Soll ein Server bei jeder Sitzung starten, wähle ihn unter Einstellungen → Tools aus. Änderungen gelten nach dem Neustart des Agenten.",
   "889c35cc22f62748": "MCP-Gateway",
   "a9a30551ce8c448f": "Simlock-Geräte-Hosts",
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
@@ -20254,7 +20246,6 @@
   "599789f783e8fee1": "Keine Anmeldung",
   "9eac33b5dfe37339": "Braucht keine Anmeldung. Jeder Agent erhält ihn.",
   "c81395b5770debd2": "Braucht keine Anmeldung. Jeder Agent in diesem Projekt erhält ihn.",
-  "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
@@ -23935,7 +23926,6 @@
   "755fdd4f9dcdfa9f": "Agenten melden auch selbstständig Probleme mit YHcode, auf die sie stoßen, etwa ein fehlgeschlagenes YHcode-Tool.",
   "82a4527547df986a": "Freigabe für Mitwirkende",
   "12ed34f77da28aca": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des YHcode-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
-  "53555f5434d268d9": "Agenten erreichen HTTP-MCP-Server über YHcode, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "003398b1408f56eb": "Auf einem Mac neue Worktrees aus einem im YHcode-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "6aa996486d10da8d": [
     "Teile einzelne Threads mit Teammitgliedern, die sich direkt verbinden. Füge sie unter",
@@ -24389,5 +24379,115 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "„",
+    ["name"],
+    "“ überschreitet das Anhanglimit von ",
+    ["limit"],
+    " MB über T3 Connect. Verbinde dich über LAN oder Tailscale, um Dateien bis zu ",
+    ["directLimit"],
+    " GB anzuhängen."
+  ],
+  "41bbc658cf19dbe0": [
+    "„",
+    ["name"],
+    "“ überschreitet das Anhanglimit von ",
+    ["limit"],
+    " MB für diese Verbindung. Verbinde dich über LAN oder Tailscale, um Dateien bis zu ",
+    ["directLimit"],
+    " GB anzuhängen."
+  ],
+  "dcc0fd24f848fc86": "Aus",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Vollständig",
+  "928306326d4ebe04": "Sendet keine Nutzungsdaten, Fehlerberichte oder Diagnosedaten.",
+  "e2975947d89f00fb": "Sendet grundlegende Nutzungsdaten, etwa welche Anbieter und Modelle du verwendest.",
+  "22f223ff60f70712": "Sendet zusätzlich Fehlerberichte, Leistungsdaten und die Namen eigener Modelle.",
+  "313cec7fc3a02970": "YHcode ist Open Source. Die Telemetrie zeigt uns, wie viele Menschen es nutzen und welche Anbieter und Modelle sie verwenden.",
+  "24d9cbd49d4a3685": "Die Verbindung brach ab, bevor dies fertig war.",
+  "da7eaac788ee189c": ["Geforkt von ", ["title"]],
+  "9387a8ef7971f6fa": ["Gestartet von ", ["title"]],
+  "b0cfab8608b4fb40": ["Workflow-Ausführung öffnen: ", ["title"]],
+  "06833c1a3d034eac": "Quell-Thread",
+  "4c0c891c91aca1dd": "Thread konnte nicht als ungelesen markiert werden",
+  "ef739f0494c3851b": ["Thread ", ["title"], " öffnen"],
+  "d888e308d64709c6": "Übergeordneten Agenten in einer verknüpften Umgebung öffnen",
+  "dd551f89d570c20b": "Ursprünglichen Thread öffnen",
+  "c200964be0b383bb": "Gestoppt, bevor der Agent das Lesen bestätigt hat. Die Nachricht wurde möglicherweise nicht zugestellt.",
+  "70e007bc58648755": "Abgebrochen",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "beantwortet von"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "Diese Zeile ist zu lang für Screenreader. Deaktiviere den Zeilenumbruch, um sie zu lesen.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[Blob: ", ["count"], " Byte]"],
+        "other": ["[Blob: ", ["count"], " Byte]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    "„",
+    ["path"],
+    "“ wurde auf der Festplatte geändert, während du die Datei bearbeitet hast. Öffne sie erneut, um zu wählen, welche Version bleibt."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "other": [["hidden"], " ausgeblendet"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Nicht geändert: ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "+ Dateien"],
+        "other": [["count"], "+ Dateien"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Geplant von",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Datenschutz & Telemetrie",
+  "38b45c3faaa2f21d": ["Gesperrt durch ", ["source"]],
+  "7f88501bdc37dd74": "Ältere Version",
+  "91918dfbe73ab070": "Pausiert, bis die Login-Shell antwortet",
+  "6cbc054cf15f1091": "Telemetrie ausschalten?",
+  "c80d8d0fee52ffa6": ["Telemetriestufe „", ["level"], "“ verwenden?"],
+  "f9a8bf7a0e75f97a": ["Gilt für: ", ["names"], "."],
+  "688280f8a1e75025": "Ausschalten",
+  "0ee7299e06421f87": ["„", ["level"], "“ verwenden"],
+  "2521a9e6a981eb30": "Telemetriestufe",
+  "5fbc215fa4304404": "Auch mehr senden von",
+  "16d979b18d797ea4": "Überall anwenden",
+  "e3dc3aec2178d44a": "Mit jeder Claude-Sitzung starten",
+  "500ee9f256ddaf2f": "Nicht vertrauenswürdiges Zertifikat",
+  "075b57e509df3d0f": "YHcode konnte das TLS-Zertifikat des MCP-Servers beim Prüfen der Anmeldeoptionen nicht verifizieren. Wenn du eine private Zertifizierungsstelle verwendest, setze NODE_EXTRA_CA_CERTS auf den Pfad zu ihrer PEM-Datei und starte den YHcode-Server neu.",
+  "ad480c858a398334": "Läuft auf diesem Computer.",
+  "6cb68f069d92ec24": "Telemetrie",
+  "5d54f2709400fd46": "datenschutz analyse nutzungsdaten tracking abmelden opt out diagnose absturzberichte aus minimal vollständig"
 }

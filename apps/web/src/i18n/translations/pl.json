@@ -11088,7 +11088,6 @@
   "0a390286be34ef82": "Zapisywanie",
   "aa48b4d278b7fae5": "Edytowanie w kompozytorze",
   "49414ffb9aed57ab": "Usuń z kolejki",
-  "ded43a280aed9f20": "Otwórz wątek",
   "7635dd64bbbe10ec": "Otwórz automatyzację",
   "6f0e108a57a89d78": "Pull requesty niedostępne",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
@@ -11539,12 +11538,6 @@
   "a0670e2dc3d3c7af": ["Otwórz na ", ["label"]],
   "658f0fb266dfb29d": "Nie udało się otworzyć wątku nadrzędnego",
   "7e2cba596d81ca14": "Wątek nadrzędny został usunięty",
-  "d31763024acacb68": [
-    "Oddelegowano z ",
-    ["label"],
-    ". Połącz się z nim, aby otworzyć wątek nadrzędny."
-  ],
-  "31c8f30f37ec949b": "Oddelegowano z powiązanego środowiska. Połącz się z nim, aby otworzyć wątek nadrzędny.",
   "a11ac76703e592b9": ["Otwórz agenta nadrzędnego na ", ["label"]],
   "2f1833ad03b2c8e2": "Poprzedni agenci",
   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
@@ -13585,7 +13578,6 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
-  "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
     [
@@ -14616,7 +14608,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ plików"],
   "f192df1431dc553d": ["przeglągnięto w ", ["app"]],
   "b220feac2662ad6e": "przeglągnięto",
   "5ed25b84783d8069": "Te znaczniki są przechowywane tutaj, a nie na hoście",
@@ -18533,6 +18524,7 @@
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
+  "8900b204956b1cc0": "YHcode obsługuje logowanie do serwerów MCP przez HTTP. Jeśli logujesz się gdzie indziej, zaloguj się ponownie tutaj. Gdy YHcode pozna narzędzia, Claude uruchomi serwery poleceń przy pierwszym użyciu. Aby uruchamiać serwer w każdej sesji, wybierz Ustawienia → Narzędzia. Zmiany zaczną obowiązywać po ponownym uruchomieniu agenta.",
   "889c35cc22f62748": "Brama MCP",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
   "eaa192350a5a77de": "Szybki checkout worktree",
@@ -19175,6 +19167,7 @@
       {
         "few": [["count"], " ukryte"],
         "many": [["count"], " ukrytych"],
+        "one": [["count"], " ukryty"],
         "other": [["count"], " ukrytych"]
       }
     ]
@@ -21719,7 +21712,6 @@
   "599789f783e8fee1": "Bez logowania",
   "9eac33b5dfe37339": "Nie wymaga logowania. Każdy agent go dostaje.",
   "c81395b5770debd2": "Nie wymaga logowania. Każdy agent w tym projekcie go dostaje.",
-  "df44fd2648fe2216": "Działa na tym komputerze; agenci uruchamiają go sami.",
   "87f474254f5564fe": "Wyłączony w ustawieniach.",
   "d7bf7c4fdd617190": "Sprawdzanie serwerów MCP…",
   "0b5843cf39b250c2": "Nie udało się sprawdzić serwerów MCP",
@@ -22039,9 +22031,9 @@
       "sessions",
       "plural",
       {
-        "few": [["sessions"], " sesje"],
+        "few": [["sessions"], " sesji"],
         "many": [["sessions"], " sesji"],
-        "one": [["sessions"], " sesja"],
+        "one": [["sessions"], " sesji"],
         "other": [["sessions"], " sesji"]
       }
     ],
@@ -25577,7 +25569,6 @@
   "755fdd4f9dcdfa9f": "Agenci zgłaszają też samodzielnie napotkane problemy z YHcode, na przykład narzędzie YHcode, które zawiodło.",
   "82a4527547df986a": "Udostępnianie współpracownikom",
   "12ed34f77da28aca": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym YHcode tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
-  "53555f5434d268d9": "Agenci łączą się z serwerami HTTP MCP przez YHcode, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "003398b1408f56eb": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego YHcode, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
   "6aa996486d10da8d": [
     "Udostępniaj pojedyncze wątki członkom zespołu, którzy łączą się bezpośrednio. Dodaj ich w sekcji",
@@ -26034,5 +26025,121 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "'",
+    ["name"],
+    "' przekracza limit załącznika ",
+    ["limit"],
+    " MB przez T3 Connect. Połącz się przez LAN lub Tailscale, aby załączać pliki do ",
+    ["directLimit"],
+    " GB."
+  ],
+  "41bbc658cf19dbe0": [
+    "'",
+    ["name"],
+    "' przekracza limit załącznika ",
+    ["limit"],
+    " MB dla tego połączenia. Połącz się przez LAN lub Tailscale, aby załączać pliki do ",
+    ["directLimit"],
+    " GB."
+  ],
+  "dcc0fd24f848fc86": "Wyłączona",
+  "990b6a78dc878559": "Minimalna",
+  "d4c47b2921ebb786": "Pełna",
+  "928306326d4ebe04": "Nie wysyła danych o użyciu, raportów o błędach ani diagnostyki.",
+  "e2975947d89f00fb": "Wysyła podstawowe dane o użyciu, na przykład o używanych dostawcach i modelach.",
+  "22f223ff60f70712": "Wysyła też raporty o błędach, dane o wydajności i nazwy modeli niestandardowych.",
+  "313cec7fc3a02970": "YHcode to projekt open source. Telemetria pokazuje nam, ile osób z niego korzysta oraz jakich dostawców i modeli używają.",
+  "24d9cbd49d4a3685": "Połączenie zerwało się, zanim to się zakończyło.",
+  "da7eaac788ee189c": ["Sforkowane z: ", ["title"]],
+  "9387a8ef7971f6fa": ["Uruchomione przez: ", ["title"]],
+  "b0cfab8608b4fb40": ["Otwórz uruchomienie przepływu pracy: ", ["title"]],
+  "06833c1a3d034eac": "Wątek źródłowy",
+  "4c0c891c91aca1dd": "Nie udało się oznaczyć wątku jako nieprzeczytanego",
+  "ef739f0494c3851b": ["Otwórz wątek ", ["title"]],
+  "d888e308d64709c6": "Otwórz agenta nadrzędnego w powiązanym środowisku",
+  "dd551f89d570c20b": "Otwórz pierwotny wątek",
+  "c200964be0b383bb": "Zatrzymano, zanim agent potwierdził odczytanie. Wiadomość mogła nie zostać dostarczona.",
+  "70e007bc58648755": "Anulowano",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "odpowiedź z:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "Ten wiersz jest zbyt długi dla czytników ekranu. Wyłącz zawijanie wierszy, aby go przeczytać.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob: ", ["count"], " bajt]"],
+        "few": ["[blob: ", ["count"], " bajty]"],
+        "many": ["[blob: ", ["count"], " bajtów]"],
+        "other": ["[blob: ", ["count"], " bajta]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    ["path"],
+    " zmienił się na dysku podczas edycji. Otwórz go ponownie, aby wybrać wersję do zachowania."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "few": [["hidden"], " ukryte"],
+        "many": [["hidden"], " ukrytych"],
+        "one": [["hidden"], " ukryty"],
+        "other": [["hidden"], " ukrytych"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Bez zmian: ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], "+ pliki"],
+        "many": [["count"], "+ plików"],
+        "one": [["count"], "+ plik"],
+        "other": [["count"], "+ plików"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Zaplanowane przez:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Prywatność i telemetria",
+  "38b45c3faaa2f21d": ["Zablokowana przez ", ["source"]],
+  "7f88501bdc37dd74": "Starsza wersja",
+  "91918dfbe73ab070": "Wstrzymana do odpowiedzi powłoki logowania",
+  "6cbc054cf15f1091": "Wyłączyć telemetrię?",
+  "c80d8d0fee52ffa6": ["Użyć telemetrii na poziomie „", ["level"], "”?"],
+  "f9a8bf7a0e75f97a": ["Dotyczy: ", ["names"], "."],
+  "688280f8a1e75025": "Wyłącz",
+  "0ee7299e06421f87": ["Użyj: ", ["level"]],
+  "2521a9e6a981eb30": "Poziom telemetrii",
+  "5fbc215fa4304404": "Wysyłaj więcej także z",
+  "16d979b18d797ea4": "Zastosuj wszędzie",
+  "e3dc3aec2178d44a": "Uruchamiaj z każdą sesją Claude",
+  "500ee9f256ddaf2f": "Niezaufany certyfikat",
+  "075b57e509df3d0f": "Podczas sprawdzania opcji logowania YHcode nie mógł zweryfikować certyfikatu TLS serwera MCP. Jeśli korzystasz z prywatnego urzędu certyfikacji, ustaw NODE_EXTRA_CA_CERTS na ścieżkę do jego pliku PEM i uruchom ponownie serwer YHcode.",
+  "ad480c858a398334": "Działa na tym komputerze.",
+  "6cb68f069d92ec24": "Telemetria",
+  "5d54f2709400fd46": "prywatność analityka dane o użyciu śledzenie rezygnacja diagnostyka raporty o awariach wyłączona minimalna pełna"
 }

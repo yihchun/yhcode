@@ -1,4 +1,6 @@
+import type { TelemetryTier } from "@t3tools/contracts";
 import { relayClerkTokenOptions } from "@t3tools/shared/relayAuth";
+import { makeConsent } from "@t3tools/shared/relayTracing";
 import * as Schema from "effect/Schema";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
@@ -42,7 +44,26 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
   return DISABLED_CLOUD_PUBLIC_CONFIG;
 }
 
+let clientTelemetryTier: TelemetryTier | null = null;
+
+/** Fork builds never send relay traces. */
+export const relayTracingConsent = makeConsent(() => false);
+
 export function setServerRelayTelemetry(_allowed: boolean | null): void {}
+
+export function setClientTelemetryTier(tier: TelemetryTier | null): void {
+  clientTelemetryTier = tier;
+}
+
+export const getClientTelemetryTier = () => clientTelemetryTier;
+
+// The settings store imports the connection modules, so it registers its reader here instead.
+let readClientLabs: () => ReadonlyArray<string> = () => [];
+export function setClientLabsReader(read: () => ReadonlyArray<string>): void {
+  readClientLabs = read;
+}
+/** Names of the Labs toggles that are on in this browser, sent to hosts at Full only. */
+export const getClientLabs = () => (clientTelemetryTier === "full" ? readClientLabs() : []);
 
 export function relayTelemetryEnabled(): boolean | null {
   return false;

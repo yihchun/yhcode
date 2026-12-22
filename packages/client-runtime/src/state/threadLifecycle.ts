@@ -168,7 +168,7 @@ export function createOptimisticThreadLifecycle<R, E>(
 
   const wrap = <
     Input extends { readonly threadId: ThreadId },
-    A extends { readonly sequence: number },
+    A extends { readonly sequence: number } | null,
     CE,
   >(
     command: AtomCommand<Target<Input>, A, CE>,

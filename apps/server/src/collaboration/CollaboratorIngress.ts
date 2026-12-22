@@ -106,6 +106,7 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
         const {
           linkOrigin: _linkOrigin,
           delegatedFrom: _delegatedFrom,
+          launchedFrom: _launchedFrom,
           workflowRun: _workflowRun,
           importedNativeThread: _importedNativeThread,
           initialMessage: _initialMessage,
@@ -118,6 +119,15 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
       case "thread.fork":
       case "thread.merge_back":
         return dispatch({ ...command, ...CLIENT_PROVENANCE });
+      case "run.interrupt":
+      case "thread.stop": {
+        const { stoppedBy: _stoppedBy, ...rest } = command;
+        return dispatch(rest);
+      }
+      case "runtime-request.respond": {
+        const { answeredBy: _answeredBy, ...rest } = command;
+        return dispatch(rest);
+      }
       default:
         return dispatch(command);
     }

@@ -247,7 +247,7 @@ function LabsSettings() {
           title={m(msg`Beta: ${{ feature: m(msg("MCP gateway")) }}`)}
           footer={m(
             msg(
-              "Agents reach HTTP MCP servers through YHcode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
+              "YHcode handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once YHcode knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.",
             ),
           )}
         >

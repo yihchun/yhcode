@@ -9921,7 +9921,6 @@
   "0a390286be34ef82": "Saving",
   "aa48b4d278b7fae5": "Editing in the composer",
   "49414ffb9aed57ab": "Remove from queue",
-  "ded43a280aed9f20": "Open thread",
   "7635dd64bbbe10ec": "Open automation",
   "6f0e108a57a89d78": "Pull requests unavailable",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
@@ -10364,8 +10363,6 @@
   "a0670e2dc3d3c7af": ["Open on ", ["label"]],
   "658f0fb266dfb29d": "Could not open the parent thread",
   "7e2cba596d81ca14": "The parent thread was deleted",
-  "d31763024acacb68": ["Delegated from ", ["label"], ". Connect to it to open the parent thread."],
-  "31c8f30f37ec949b": "Delegated from a linked environment. Connect to it to open the parent thread.",
   "a11ac76703e592b9": ["Open parent agent on ", ["label"]],
   "2f1833ad03b2c8e2": "Previous agents",
   "a5e8accd9ab1ecdd": "Could not merge back",
@@ -12289,7 +12286,6 @@
   "9d82ebf35bfb4043": "Nothing has happened here yet.",
   "72676bb6ee0259c2": "State",
   "b41dac24853bef0c": "Involvement",
-  "5bcb1854d06fdb27": [["hidden"], " hidden"],
   "e339f34bb2e4ad66": "Any",
   "2b234896c0ffea22": [
     [
@@ -13254,7 +13250,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ files"],
   "f192df1431dc553d": ["viewed in ", ["app"]],
   "b220feac2662ad6e": "viewed",
   "5ed25b84783d8069": "These ticks are kept here, not on the host",
@@ -16892,6 +16887,7 @@
   "8c876bf61f962449": "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "bfe8496c33b2169d": "Background compaction",
+  "8900b204956b1cc0": "YHcode handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once YHcode knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.",
   "889c35cc22f62748": "MCP gateway",
   "a9a30551ce8c448f": "Simlock device hosts",
   "eaa192350a5a77de": "Fast worktree checkout",
@@ -19962,7 +19958,6 @@
   "599789f783e8fee1": "No sign-in",
   "9eac33b5dfe37339": "Needs no sign-in. Every agent gets it.",
   "c81395b5770debd2": "Needs no sign-in. Every agent in this project gets it.",
-  "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "87f474254f5564fe": "Turned off in settings.",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
@@ -23572,7 +23567,6 @@
   "755fdd4f9dcdfa9f": "Agents also report YHcode problems they hit on their own, such as a YHcode tool that failed.",
   "82a4527547df986a": "Collaborator sharing",
   "12ed34f77da28aca": "Run multi-step workflows from files in the workflows folder of this server's YHcode home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
-  "53555f5434d268d9": "Agents reach HTTP MCP servers through YHcode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "003398b1408f56eb": "On a Mac, clone new worktrees from a checkout cached in the YHcode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "6aa996486d10da8d": [
     "Share single threads with teammates who connect directly. Add them in",
@@ -24031,5 +24025,114 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "'",
+    ["name"],
+    "' exceeds the ",
+    ["limit"],
+    " MB attachment limit over T3 Connect. Connect over LAN or Tailscale to attach files up to ",
+    ["directLimit"],
+    " GB."
+  ],
+  "41bbc658cf19dbe0": [
+    "'",
+    ["name"],
+    "' exceeds the ",
+    ["limit"],
+    " MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to ",
+    ["directLimit"],
+    " GB."
+  ],
+  "dcc0fd24f848fc86": "Off",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Full",
+  "928306326d4ebe04": "Sends no usage data, error reports or diagnostics.",
+  "e2975947d89f00fb": "Sends basic usage data, such as the providers and models you use.",
+  "22f223ff60f70712": "Also sends error reports, performance data and custom model names.",
+  "313cec7fc3a02970": "YHcode is open source. Telemetry tells us how many people use it and which providers and models they use.",
+  "24d9cbd49d4a3685": "The connection dropped before this finished.",
+  "da7eaac788ee189c": ["Forked from ", ["title"]],
+  "9387a8ef7971f6fa": ["Started by ", ["title"]],
+  "b0cfab8608b4fb40": ["Open workflow run: ", ["title"]],
+  "06833c1a3d034eac": "Source thread",
+  "4c0c891c91aca1dd": "Could not mark thread unread",
+  "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "d888e308d64709c6": "Open parent agent on a linked environment",
+  "dd551f89d570c20b": "Open original thread",
+  "c200964be0b383bb": "Stopped before the agent confirmed reading this. It may not have been delivered.",
+  "70e007bc58648755": "Cancelled",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "answered by"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "This line is too long for screen readers. Disable line wrapping to read it.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob: ", ["count"], " byte]"],
+        "other": ["[blob: ", ["count"], " bytes]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    ["path"],
+    " changed on disk while you were editing. Open it again to choose which version to keep."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "other": [["hidden"], " hidden"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Not changed: ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "+ files"],
+        "other": [["count"], "+ files"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Scheduled by",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Privacy & telemetry",
+  "38b45c3faaa2f21d": ["Locked by ", ["source"]],
+  "7f88501bdc37dd74": "Older version",
+  "91918dfbe73ab070": "Paused until its login shell answers",
+  "6cbc054cf15f1091": "Turn telemetry off?",
+  "c80d8d0fee52ffa6": ["Use ", ["level"], " telemetry?"],
+  "f9a8bf7a0e75f97a": ["Applies to: ", ["names"], "."],
+  "688280f8a1e75025": "Turn off",
+  "0ee7299e06421f87": ["Use ", ["level"]],
+  "2521a9e6a981eb30": "Telemetry level",
+  "5fbc215fa4304404": "Also send more from",
+  "16d979b18d797ea4": "Apply everywhere",
+  "e3dc3aec2178d44a": "Start with every Claude session",
+  "500ee9f256ddaf2f": "Untrusted certificate",
+  "075b57e509df3d0f": "YHcode couldn't verify the MCP server's TLS certificate when checking for sign-in. If you use a private CA, set NODE_EXTRA_CA_CERTS to its PEM file and restart the YHcode server.",
+  "ad480c858a398334": "Runs on this machine.",
+  "6cb68f069d92ec24": "Telemetry",
+  "5d54f2709400fd46": "privacy analytics usage data tracking opt out diagnostics crash reports off minimal full"
 }

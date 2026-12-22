@@ -375,6 +375,8 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.serverGetResourceTelemetryHistory]: "owner_only",
   [WS_METHODS.serverRetryResourceTelemetry]: "owner_only",
   [WS_METHODS.serverCheckOtlpEndpoint]: "owner_only",
+  [WS_METHODS.serverSetTelemetryTier]: "owner_only",
+  [WS_METHODS.serverReportClientError]: "owner_only",
   [WS_METHODS.serverListTextGeneratorModels]: "owner_only",
   [WS_METHODS.serverPrepareTriage]: "owner_only",
   [WS_METHODS.serverGetUsageSummary]: "owner_only",

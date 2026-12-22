@@ -690,7 +690,7 @@ const launchInExistingTaskFolder = <E>(
       const fixture = makeLaunchFixture({ workspaceRoot: repo });
       yield* Effect.gen(function* () {
         const folders = yield* TaskFolders.TaskFolders;
-        const branch = "t3/aaaa1111";
+        const branch = "yhcode/aaaa1111";
         const plan = yield* folders.plan({ projectId });
         assert(plan !== null);
         const { taskFolder } = yield* folders.create({
@@ -770,6 +770,64 @@ it.live("a thread on one checkout of a task folder renames only that checkout", 
       assert.equal(yield* current(api), "generated-branch");
       assert.equal(yield* current(projectPath), branch);
     }),
+  ),
+);
+
+it.live("a chosen thread or task title names the branch without asking a model", () =>
+  withGitRepo("launch-title-branch-", ({ repo }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const workspace = { type: "worktree", baseRef: "main" } as const;
+      const launch = Effect.fnUntraced(function* (name: string, title: string) {
+        const launched = yield* launches.launch({
+          ...launchInput({
+            command: `command:launch:${name}`,
+            thread: `thread:${name}`,
+            message: "Fix the login redirect",
+            workspace,
+          }),
+          title,
+          titleRenamed: true,
+        });
+        return yield* preparationSettled(launched.threadId);
+      });
+      const parent = yield* launch("first", "Expired sessions");
+      assert.equal(parent.thread.branch, "yhcode/expired-sessions");
+      assert.equal(
+        (yield* launch("second", "Expired sessions")).thread.branch,
+        "yhcode/expired-sessions-1",
+      );
+      // The start of the prompt was not chosen, so the model still names it.
+      assert.equal((yield* launch("prompt", "Fix the login")).thread.branch, "generated-branch");
+
+      const delegate = Effect.fnUntraced(function* (name: string, title?: string) {
+        const run = parent.runs[0]!;
+        const commandId = CommandId.make(`command:delegate:${name}`);
+        const { storedEvents } = yield* threads.dispatch({
+          type: "delegated_task.request",
+          commandId,
+          parentThreadId: parent.thread.id,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          task: "Check how long a session lasts",
+          ...(title === undefined ? {} : { title }),
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          workspaceStrategy: workspace,
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const child = storedEvents.flatMap(({ event }) =>
+          event.type === "run.created" ? [event.payload] : [],
+        )[0]!;
+        yield* launches.prepareRun({ commandId, threadId: child.threadId, runId: child.id });
+        return (yield* preparationSettled(child.threadId)).thread.branch;
+      });
+      assert.equal(yield* delegate("titled", "Session length"), "yhcode/session-length");
+      assert.equal(yield* delegate("untitled"), "generated-branch-1");
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
   ),
 );
 

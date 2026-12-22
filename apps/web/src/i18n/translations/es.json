@@ -10064,7 +10064,6 @@
   "0a390286be34ef82": "Guardando",
   "aa48b4d278b7fae5": "Editando en el cuadro de mensaje",
   "49414ffb9aed57ab": "Quitar de la cola",
-  "ded43a280aed9f20": "Abrir hilo",
   "7635dd64bbbe10ec": "Abrir automatización",
   "6f0e108a57a89d78": "Pull requests no disponibles",
   "9d4dd7d1d3c2c1bf": "Issues no disponibles",
@@ -10507,8 +10506,6 @@
   "a0670e2dc3d3c7af": ["Abrir en ", ["label"]],
   "658f0fb266dfb29d": "No se pudo abrir el hilo principal",
   "7e2cba596d81ca14": "El hilo principal se eliminó",
-  "d31763024acacb68": ["Delegado desde ", ["label"], ". Conéctate para abrir el hilo principal."],
-  "31c8f30f37ec949b": "Delegado desde un entorno vinculado. Conéctate a él para abrir el hilo principal.",
   "a11ac76703e592b9": ["Abrir el agente principal en ", ["label"]],
   "2f1833ad03b2c8e2": "Agentes anteriores",
   "a5e8accd9ab1ecdd": "No se pudo fusionar de vuelta",
@@ -12468,7 +12465,6 @@
   "9d82ebf35bfb4043": "Aquí no ha pasado nada todavía.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Participación",
-  "5bcb1854d06fdb27": [["hidden"], " ocultos"],
   "e339f34bb2e4ad66": "Cualquiera",
   "2b234896c0ffea22": [
     [
@@ -13436,7 +13432,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ archivos"],
   "f192df1431dc553d": ["visto en ", ["app"]],
   "b220feac2662ad6e": "vistos",
   "5ed25b84783d8069": "Estas marcas se guardan aquí, no en el host",
@@ -17082,6 +17077,7 @@
   "8c876bf61f962449": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno, en los proveedores que lo admiten. Tab lo usa en la web y el escritorio, y Espacio en el móvil. Cada uno es una solicitud extra en caché de tu plan. Los hilos abiertos pueden necesitar reiniciarse para aplicar un cambio.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
   "bfe8496c33b2169d": "Compactación en segundo plano",
+  "8900b204956b1cc0": "YHcode gestiona el inicio de sesión en servidores MCP HTTP. Si iniciaste sesión en otro lugar, vuelve a hacerlo aquí. Una vez que YHcode conoce las herramientas, Claude inicia los servidores de comandos al usarlos por primera vez. Para iniciar un servidor en cada sesión, ve a Configuración → Herramientas. Los cambios se aplican al reiniciar el agente.",
   "889c35cc22f62748": "Pasarela MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "eaa192350a5a77de": "Checkout rápido de worktrees",
@@ -20186,7 +20182,6 @@
   "599789f783e8fee1": "Sin inicio de sesión",
   "9eac33b5dfe37339": "No necesita iniciar sesión. Todos los agentes lo reciben.",
   "c81395b5770debd2": "No necesita iniciar sesión. Todos los agentes de este proyecto lo reciben.",
-  "df44fd2648fe2216": "Se ejecuta en esta máquina; los agentes lo inician ellos mismos.",
   "87f474254f5564fe": "Desactivado en la configuración.",
   "d7bf7c4fdd617190": "Comprobando tus servidores MCP…",
   "0b5843cf39b250c2": "No se pudieron comprobar tus servidores MCP",
@@ -23874,7 +23869,6 @@
   "755fdd4f9dcdfa9f": "Los agentes también informan por su cuenta de los problemas que encuentran en YHcode, como una herramienta de YHcode que falla.",
   "82a4527547df986a": "Compartir con colaboradores",
   "12ed34f77da28aca": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio YHcode de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
-  "53555f5434d268d9": "Los agentes acceden a los servidores MCP HTTP a través de YHcode, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "003398b1408f56eb": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de YHcode en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "6aa996486d10da8d": [
     "Comparte hilos concretos con compañeros que se conectan directamente. Añádelos en",
@@ -24335,5 +24329,114 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "'",
+    ["name"],
+    "' supera el límite de adjuntos de ",
+    ["limit"],
+    " MB a través de T3 Connect. Conéctate por LAN o Tailscale para adjuntar archivos de hasta ",
+    ["directLimit"],
+    " GB."
+  ],
+  "41bbc658cf19dbe0": [
+    "'",
+    ["name"],
+    "' supera el límite de adjuntos de ",
+    ["limit"],
+    " MB en esta conexión. Conéctate por LAN o Tailscale para adjuntar archivos de hasta ",
+    ["directLimit"],
+    " GB."
+  ],
+  "dcc0fd24f848fc86": "Desactivada",
+  "990b6a78dc878559": "Mínima",
+  "d4c47b2921ebb786": "Completa",
+  "928306326d4ebe04": "No envía datos de uso, informes de errores ni diagnósticos.",
+  "e2975947d89f00fb": "Envía datos de uso básicos, como los proveedores y modelos que usas.",
+  "22f223ff60f70712": "También envía informes de errores, datos de rendimiento y nombres de modelos personalizados.",
+  "313cec7fc3a02970": "YHcode es de código abierto. La telemetría nos indica cuántas personas lo usan y qué proveedores y modelos utilizan.",
+  "24d9cbd49d4a3685": "La conexión se cortó antes de que esto terminara.",
+  "da7eaac788ee189c": ["Bifurcado de ", ["title"]],
+  "9387a8ef7971f6fa": ["Iniciado por ", ["title"]],
+  "b0cfab8608b4fb40": ["Abrir la ejecución del flujo de trabajo: ", ["title"]],
+  "06833c1a3d034eac": "Hilo de origen",
+  "4c0c891c91aca1dd": "No se pudo marcar el hilo como no leído",
+  "ef739f0494c3851b": ["Abrir el hilo ", ["title"]],
+  "d888e308d64709c6": "Abrir el agente principal en un entorno vinculado",
+  "dd551f89d570c20b": "Abrir el hilo original",
+  "c200964be0b383bb": "Se detuvo antes de que el agente confirmara la lectura. Es posible que el mensaje no se haya entregado.",
+  "70e007bc58648755": "Cancelado",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "respondido por"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "Esta línea es demasiado larga para los lectores de pantalla. Desactiva el ajuste de línea para leerla.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob: ", ["count"], " byte]"],
+        "other": ["[blob: ", ["count"], " bytes]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    ["path"],
+    " cambió en disco mientras lo editabas. Ábrelo de nuevo para elegir qué versión conservar."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "other": [["hidden"], " ocultos"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Sin cambios: ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "+ archivos"],
+        "other": [["count"], "+ archivos"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Programada por",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Privacidad y telemetría",
+  "38b45c3faaa2f21d": ["Bloqueada por ", ["source"]],
+  "7f88501bdc37dd74": "Versión anterior",
+  "91918dfbe73ab070": "En pausa hasta que responda su shell de inicio de sesión",
+  "6cbc054cf15f1091": "¿Desactivar la telemetría?",
+  "c80d8d0fee52ffa6": ["¿Usar la telemetría ", ["level"], "?"],
+  "f9a8bf7a0e75f97a": ["Se aplica a: ", ["names"], "."],
+  "688280f8a1e75025": "Desactivar",
+  "0ee7299e06421f87": ["Usar ", ["level"]],
+  "2521a9e6a981eb30": "Nivel de telemetría",
+  "5fbc215fa4304404": "Enviar más también desde",
+  "16d979b18d797ea4": "Aplicar en todas partes",
+  "e3dc3aec2178d44a": "Iniciar con cada sesión de Claude",
+  "500ee9f256ddaf2f": "Certificado no confiable",
+  "075b57e509df3d0f": "YHcode no pudo verificar el certificado TLS del servidor MCP al comprobar las opciones de inicio de sesión. Si usas una autoridad de certificación privada, asigna la ruta de su archivo PEM a NODE_EXTRA_CA_CERTS y reinicia el servidor de YHcode.",
+  "ad480c858a398334": "Se ejecuta en esta máquina.",
+  "6cb68f069d92ec24": "Telemetría",
+  "5d54f2709400fd46": "privacidad analítica datos de uso seguimiento exclusión diagnósticos informes de fallos desactivada mínima completa"
 }

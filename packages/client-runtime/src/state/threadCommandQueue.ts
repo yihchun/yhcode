@@ -106,7 +106,7 @@ export class ThreadCommandQueue extends Context.Service<
      * keeps it until the environment's shell reaches the command's sequence, or the shell rewinds
      * (a restored backup) past the event log the reply refers to.
      */
-    readonly optimistic: <A extends { readonly sequence: number }, E, R>(
+    readonly optimistic: <A extends { readonly sequence: number } | null, E, R>(
       thread: ScopedThreadRef,
       update: ThreadShellUpdate,
       effect: Effect.Effect<A, E, R>,
@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
   };
 
   const optimistic = Effect.fn("ThreadCommandQueue.optimistic")(function* <
-    A extends { readonly sequence: number },
+    A extends { readonly sequence: number } | null,
     E,
     R,
   >(thread: ScopedThreadRef, update: ThreadShellUpdate, effect: Effect.Effect<A, E, R>) {
@@ -253,7 +253,8 @@ const make = Effect.gen(function* () {
     });
     return yield* sendFollowingShell.pipe(
       Effect.onExit((exit) =>
-        Exit.isSuccess(exit)
+        // Null means nothing was sent, as when a collaborator marks a thread unread.
+        Exit.isSuccess(exit) && exit.value.value !== null
           ? confirm(exit.value.value.sequence, exit.value.dispatched)
           : remove(shown),
       ),

@@ -6,6 +6,8 @@ import {
   type OrchestrationV2ThreadLaunchInput,
   ProjectId,
   ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -102,6 +104,29 @@ it.effect("drops server-only message fields and refuses a held start from a coll
       send({ dispatchMode: { type: "defer_start" } }),
     );
     expect(held._tag).toBe("deny");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("drops a thread a collaborator's client claims stopped or answered for it", () =>
+  Effect.gen(function* () {
+    const target = { commandId: CommandId.make("command:claim"), threadId: contentThread };
+    const claimed = { threadId: ThreadId.make("thread:private"), title: "Not theirs" };
+    const commands: ReadonlyArray<OrchestrationV2Command> = [
+      { type: "thread.stop", ...target, stoppedBy: claimed },
+      { type: "run.interrupt", ...target, runId: RunId.make("run:1"), stoppedBy: claimed },
+      {
+        type: "runtime-request.respond",
+        ...target,
+        requestId: RuntimeRequestId.make("request:1"),
+        decision: "accept",
+        answeredBy: claimed,
+      },
+    ];
+    for (const command of commands) {
+      const decision = yield* prepareClientCommand(asBob, command);
+      expect(decision._tag).toBe("dispatch");
+      expect(JSON.stringify(decision)).not.toContain("thread:private");
+    }
   }).pipe(Effect.provide(layer)),
 );
 

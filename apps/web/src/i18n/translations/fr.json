@@ -10145,7 +10145,6 @@
   "0a390286be34ef82": "Enregistrement",
   "aa48b4d278b7fae5": "Modification dans la zone de saisie",
   "49414ffb9aed57ab": "Retirer de la file d’attente",
-  "ded43a280aed9f20": "Ouvrir le fil",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
   "6f0e108a57a89d78": "Pull requests indisponibles",
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
@@ -10588,12 +10587,6 @@
   "a0670e2dc3d3c7af": ["Ouvrir sur ", ["label"]],
   "658f0fb266dfb29d": "Impossible d’ouvrir le fil parent",
   "7e2cba596d81ca14": "Le fil parent a été supprimé",
-  "d31763024acacb68": [
-    "Délégué depuis ",
-    ["label"],
-    ". Connectez-vous-y pour ouvrir le fil parent."
-  ],
-  "31c8f30f37ec949b": "Délégué depuis un environnement associé. Connectez-vous-y pour ouvrir le fil parent.",
   "a11ac76703e592b9": ["Ouvrir l’agent parent sur ", ["label"]],
   "2f1833ad03b2c8e2": "Agents précédents",
   "a5e8accd9ab1ecdd": "Impossible de fusionner en retour",
@@ -12552,7 +12545,6 @@
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
-  "5bcb1854d06fdb27": [["hidden"], " masqués"],
   "e339f34bb2e4ad66": "Tous",
   "2b234896c0ffea22": [
     [
@@ -13512,7 +13504,6 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ fichiers"],
   "f192df1431dc553d": ["vus dans ", ["app"]],
   "b220feac2662ad6e": "vus",
   "5ed25b84783d8069": "Ces coches sont conservées ici, pas sur l’hôte",
@@ -17171,6 +17162,7 @@
   "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
+  "8900b204956b1cc0": "YHcode gère la connexion aux serveurs MCP HTTP. Si vous vous êtes connecté ailleurs, reconnectez-vous ici. Dès que YHcode connaît les outils, Claude démarre les serveurs de commandes à la première utilisation. Pour démarrer un serveur à chaque session, ouvrez Paramètres → Outils. Les changements prennent effet au redémarrage de l’agent.",
   "889c35cc22f62748": "Passerelle MCP",
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
   "eaa192350a5a77de": "Checkout rapide des worktrees",
@@ -20305,7 +20297,6 @@
   "599789f783e8fee1": "Sans connexion",
   "9eac33b5dfe37339": "Aucune connexion requise. Chaque agent le reçoit.",
   "c81395b5770debd2": "Aucune connexion requise. Chaque agent de ce projet le reçoit.",
-  "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
@@ -23976,7 +23967,6 @@
   "755fdd4f9dcdfa9f": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans YHcode, comme un outil YHcode qui échoue.",
   "82a4527547df986a": "Partage avec des collaborateurs",
   "12ed34f77da28aca": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire YHcode de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
-  "53555f5434d268d9": "Les agents accèdent aux serveurs MCP HTTP via YHcode, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "003398b1408f56eb": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier YHcode home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
   "6aa996486d10da8d": [
     "Partagez des fils précis avec des coéquipiers qui se connectent directement. Ajoutez-les dans",
@@ -24435,5 +24425,114 @@
       "i": 3,
       "v": "v"
     }
-  ]
+  ],
+  "2aabcddd7a2b2a6b": [
+    "« ",
+    ["name"],
+    " » dépasse la limite de ",
+    ["limit"],
+    " Mo par pièce jointe via T3 Connect. Connectez-vous via le réseau local ou Tailscale pour joindre des fichiers jusqu’à ",
+    ["directLimit"],
+    " Go."
+  ],
+  "41bbc658cf19dbe0": [
+    "« ",
+    ["name"],
+    " » dépasse la limite de ",
+    ["limit"],
+    " Mo par pièce jointe sur cette connexion. Connectez-vous via le réseau local ou Tailscale pour joindre des fichiers jusqu’à ",
+    ["directLimit"],
+    " Go."
+  ],
+  "dcc0fd24f848fc86": "Désactivée",
+  "990b6a78dc878559": "Minimale",
+  "d4c47b2921ebb786": "Complète",
+  "928306326d4ebe04": "N’envoie aucune donnée d’utilisation, aucun rapport d’erreur ni diagnostic.",
+  "e2975947d89f00fb": "Envoie des données d’utilisation de base, comme les fournisseurs et les modèles que vous utilisez.",
+  "22f223ff60f70712": "Envoie aussi des rapports d’erreur, des données de performance et les noms des modèles personnalisés.",
+  "313cec7fc3a02970": "YHcode est open source. La télémétrie nous indique combien de personnes l’utilisent et quels fournisseurs et modèles elles utilisent.",
+  "24d9cbd49d4a3685": "La connexion a été interrompue avant la fin.",
+  "da7eaac788ee189c": ["Fork de ", ["title"]],
+  "9387a8ef7971f6fa": ["Démarré par ", ["title"]],
+  "b0cfab8608b4fb40": ["Ouvrir l’exécution du workflow : ", ["title"]],
+  "06833c1a3d034eac": "Fil source",
+  "4c0c891c91aca1dd": "Impossible de marquer le fil comme non lu",
+  "ef739f0494c3851b": ["Ouvrir le fil ", ["title"]],
+  "d888e308d64709c6": "Ouvrir l’agent parent dans un environnement associé",
+  "dd551f89d570c20b": "Ouvrir le fil d’origine",
+  "c200964be0b383bb": "Arrêté avant que l’agent ne confirme la lecture. Le message n’a peut-être pas été remis.",
+  "70e007bc58648755": "Annulé",
+  "0aee0f02b1b40ceb": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "réponse de"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "9e0d01a5e08c6f0a": "Cette ligne est trop longue pour les lecteurs d’écran. Désactivez le retour à la ligne pour la lire.",
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob : ", ["count"], " octet]"],
+        "other": ["[blob : ", ["count"], " octets]"]
+      }
+    ]
+  ],
+  "f05f9e7ce750bfdf": [
+    ["path"],
+    " a changé sur le disque pendant votre modification. Rouvrez-le pour choisir la version à conserver."
+  ],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "other": [["hidden"], " masqués"]
+      }
+    ]
+  ],
+  "da747dbbf25cb77b": ["Non modifié : ", ["names"], "."],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "+ fichiers"],
+        "other": [["count"], "+ fichiers"]
+      }
+    ]
+  ],
+  "95b576909ec269d0": [
+    "Planifiée par",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "63d8ab81051a8bf2": "Confidentialité et télémétrie",
+  "38b45c3faaa2f21d": ["Verrouillée par ", ["source"]],
+  "7f88501bdc37dd74": "Ancienne version",
+  "91918dfbe73ab070": "En pause jusqu’à la réponse de son shell de connexion",
+  "6cbc054cf15f1091": "Désactiver la télémétrie ?",
+  "c80d8d0fee52ffa6": ["Utiliser la télémétrie ", ["level"], " ?"],
+  "f9a8bf7a0e75f97a": ["S’applique à : ", ["names"], "."],
+  "688280f8a1e75025": "Désactiver",
+  "0ee7299e06421f87": ["Utiliser ", ["level"]],
+  "2521a9e6a981eb30": "Niveau de télémétrie",
+  "5fbc215fa4304404": "Envoyer aussi davantage depuis",
+  "16d979b18d797ea4": "Appliquer partout",
+  "e3dc3aec2178d44a": "Démarrer à chaque session Claude",
+  "500ee9f256ddaf2f": "Certificat non approuvé",
+  "075b57e509df3d0f": "YHcode n'a pas pu vérifier le certificat TLS du serveur MCP lors de la vérification des options de connexion. Si vous utilisez une autorité de certification privée, définissez NODE_EXTRA_CA_CERTS sur le chemin de son fichier PEM et redémarrez le serveur YHcode.",
+  "ad480c858a398334": "S’exécute sur cette machine.",
+  "6cb68f069d92ec24": "Télémétrie",
+  "5d54f2709400fd46": "confidentialité analytique données d’utilisation suivi désactivation diagnostics rapports de plantage désactivée minimale complète"
 }

@@ -42,6 +42,8 @@ const runServerCommand = Effect.fnUntraced(function* (
     readonly rejectRunningServer?: boolean;
   },
 ) {
+  // First: a supervisor can also stop the server while it is still starting.
+  yield* markServerRunning;
   // Before config resolution, which claims a port and creates directories.
   const [{ runServer }, DatabaseMaintenance, T3CodeMigration] = yield* Effect.promise(() =>
     Promise.all([
@@ -62,7 +64,6 @@ const runServerCommand = Effect.fnUntraced(function* (
   }
   // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
   yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
-  yield* markServerRunning;
   const run = Effect.raceFirst(
     DatabaseMaintenance.withReclaimOnExit(
       config,
