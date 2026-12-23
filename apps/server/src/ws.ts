@@ -3638,7 +3638,17 @@ export const layerOrchestrationReadWsRpc = (viewerSession: ViewerSession) =>
         [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
           Stream.unwrap(
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-              Effect.as(commandOutputHub.subscribe(input)),
+              Effect.as(
+                viewerCollaboratorId === undefined
+                  ? commandOutputHub.subscribe(input)
+                  : commandOutputHub
+                      .subscribe(input)
+                      .pipe(
+                        Stream.map((frame) =>
+                          frame.savedOutputPath ? { ...frame, savedOutputPath: null } : frame,
+                        ),
+                      ),
+              ),
             ),
           ),
       });
@@ -4725,6 +4735,13 @@ const layerWsRpc = (
             nativeChildWork.getNativeChildWork(input),
           [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
             threadManagement.getTurnItem(input).pipe(
+              Effect.map((result) =>
+                viewerCollaboratorId !== undefined &&
+                result.item?.type === "command_execution" &&
+                result.item.savedOutputPath
+                  ? { item: { ...result.item, savedOutputPath: null } }
+                  : result,
+              ),
               Effect.mapError(
                 (cause) =>
                   new OrchestrationV2GetThreadProjectionError({
