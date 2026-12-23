@@ -40,7 +40,7 @@ See [Install YHcode](./install.md#command-line) for installation on macOS, Linux
 | `yhcode environment` | Name this environment on every device (`yhcode environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--allow-plaintext`, `--from <file>`).                                   |
 | `yhcode auth`        | Manage pairing codes, sessions, device approvals, and offline key recovery (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`, `recover`, and [`collaborator list/create/update/revoke`](./collaborators.md)). |
 | `yhcode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                                                              |
-| `yhcode policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                                                                        |
+| `yhcode policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                                                                          |
 
 ## Diagnostics and maintenance
 

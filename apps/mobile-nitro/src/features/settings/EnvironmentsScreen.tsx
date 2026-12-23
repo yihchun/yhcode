@@ -103,9 +103,7 @@ export function EnvironmentsScreen() {
               color={theme.secondary}
               layout={{ paddingLeft: 4 }}
             >
-              {m(
-                msg({ context: "section heading for pinned environments" })`Pinned`,
-              ).toLocaleUpperCase()}
+              {m(msg({ context: "section heading for pinned environments" })`Pinned`).toUpperCase()}
             </Text>
             {renderCard("pinned-card", pinned)}
           </View>
@@ -151,7 +149,7 @@ export function EnvironmentsScreen() {
               >
                 {m(
                   msg({ context: "section heading for unpinned environments" })`Other environments`,
-                ).toLocaleUpperCase()}
+                ).toUpperCase()}
               </Text>
               {renderCard("local-card", local)}
             </View>

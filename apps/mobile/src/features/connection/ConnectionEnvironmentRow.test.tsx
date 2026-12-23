@@ -191,7 +191,7 @@ it("prefills and saves the saved HTTPS route instead of a higher-priority learne
     expect(container.textContent).not.toContain("192.168.1.42");
 
     const saveButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("Save"),
+      btn.textContent?.includes("SAVE"),
     );
     expect(saveButton).toBeDefined();
     await act(async () => {
@@ -233,7 +233,7 @@ it("prefills and saves the saved HTTPS route instead of a higher-priority learne
     expect(container.querySelector('input[aria-label="URL"]')).toBeNull();
     expect(
       Array.from(container.querySelectorAll("button")).find((btn) =>
-        btn.textContent?.includes("Save"),
+        btn.textContent?.includes("SAVE"),
       ),
     ).toBeUndefined();
     expect(container.textContent).not.toContain("Managed by T3 Connect");

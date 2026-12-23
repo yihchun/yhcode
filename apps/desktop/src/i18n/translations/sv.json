@@ -1,29 +1,15 @@
 {
   "a296e790f9a214aa": ["Byt till ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Vid bytet stängs ",
-    ["runningApp"],
-    ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."
-  ],
+  "0ce4afa127b42905": ["Vid bytet stängs ", ["runningApp"], ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."],
   "ca6445ddae9080f7": ["Byt till ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Det går inte att byta till ", ["requestedApp"]],
   "e596d72661bcd5cc": "Kontrollera att appen fortfarande är installerad och att du har behörighet att öppna den.",
-  "bc6141a0927f0417": [
-    "Efter det här meddelandet stängs ",
-    ["runningApp"],
-    ". Öppna ",
-    ["requestedApp"],
-    " själv för att fortsätta."
-  ],
+  "bc6141a0927f0417": ["Efter det här meddelandet stängs ", ["runningApp"], ". Öppna ", ["requestedApp"], " själv för att fortsätta."],
   "be9c862bf6362cf6": "Ange hela sökvägen till en byggmapp med index.html.",
   "2fcf62b16083c240": "Det gick inte att spara valet av gränssnitt",
   "e65bbe9fcd576a10": "OK",
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
-  "be924a534cb8ecc5": [
-    "Version ",
-    ["version"],
-    " är tillgänglig. Den kan innehålla en korrigering."
-  ],
+  "be924a534cb8ecc5": ["Version ", ["version"], " är tillgänglig. Den kan innehålla en korrigering."],
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
   "6c20f0e321c37953": ["Laddar ner ", ["version"], "."],
   "c94fd55a1205c79a": ["Laddar ner ", ["version"], " (", ["percent"], " %)."],
@@ -83,23 +69,10 @@
   "e821adbeb7085e2f": "Senare",
   "6b1b0f96f8c91702": "Uppdateringen laddas ner",
   "e53efea34895f488": "Uppdatering klar",
-  "0902e59eb3d6a5e2": "En ny version av YHcode är redo att installeras.",
-  "18927cf0737ccbc9": ["YHcode ", ["version"], " är redo att installeras."],
-  "7607e80e73fad30a": "YHcode startar om för att installera den. Uppgifter som körs avbryts.",
   "2a756fa33474e953": "Starta om",
   "ff98238d55935e08": "Sökningen efter uppdateringar misslyckades",
   "fd5639b545281ae6": "Kunde inte söka efter uppdateringar.",
-  "e370358afa225f8f": [
-    "Den här ",
-    ["build"],
-    "-versionen kan inte uppdatera sig själv från spåret ",
-    ["saved"],
-    ". Byt tillbaka uppdateringsspåret till ",
-    ["build"],
-    ", eller använd Granska bredvid Uppdateringsspår för att försöka byta till ",
-    ["saved"],
-    " igen."
-  ],
+  "e370358afa225f8f": ["Den här ", ["build"], "-versionen kan inte uppdatera sig själv från spåret ", ["saved"], ". Byt tillbaka uppdateringsspåret till ", ["build"], ", eller använd Granska bredvid Uppdateringsspår för att försöka byta till ", ["saved"], " igen."],
   "1f5f812f6dfbddce": "Ett okänt fel inträffade. Försök igen senare.",
   "21f3082feec7a4a3": "Uppdateringar är inte tillgängliga",
   "f50c240922fc42a6": "Automatiska uppdateringar är inte tillgängliga just nu.",
@@ -165,16 +138,14 @@
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "9836bb67559ddebc": "Öppna nedladdningssidan",
+  "0902e59eb3d6a5e2": "En ny version av YHcode är redo att installeras.",
+  "18927cf0737ccbc9": ["YHcode ", ["version"], " är redo att installeras."],
+  "7607e80e73fad30a": "YHcode startar om för att installera den. Uppgifter som körs avbryts.",
   "0cf6f82dc50aaae5": "YHcode kunde inte starta",
   "4ecb4f443b64be5a": "Den här YHcode-hemkatalogen är inte tillgänglig",
   "fa0c1aadd23892dd": "Ange rotadressen till en aktiv YHcode-utvecklingsserver på den här enheten, i ditt lokala nätverk eller i ditt tailnet.",
   "384100022b10041e": "Din organisations hanterade policy hindrade YHcode från att starta. Skicka informationen nedan till din IT-administratör.",
-  "f37f376f5187adea": [
-    "Version ",
-    ["version"],
-    ". YHcode försöker igen i bakgrunden. Loggar: ",
-    ["logDir"]
-  ],
+  "f37f376f5187adea": ["Version ", ["version"], ". YHcode försöker igen i bakgrunden. Loggar: ", ["logDir"]],
   "ab3a66ceba2aa2e0": "YHcode kunde inte starta",
   "c55875173aeb5f63": "Den här versionen av YHcode stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
   "a180a8504f59e69d": "YHcode använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
@@ -185,26 +156,8 @@
     ["flag"],
     "` till varje kommando. Öppna sedan YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "861014bedc704d9d": [
-    "YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stoppa den med `",
-    ["command"],
-    "` och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "d75638b785feff19": [
-    "YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stoppa den med `",
-    ["command"],
-    "` och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
+  "861014bedc704d9d": ["YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
+  "d75638b785feff19": ["YHcodes bakgrundstjänst använder den här YHcode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna YHcode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
   "54846dddce44aaac": [
     "En annan YHcode-server (till exempel `yhcode serve` eller en som startats över SSH) använder den här YHcode-hemkatalogen (PID ",
     ["pid"],

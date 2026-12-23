@@ -49,6 +49,7 @@ On the server machine itself, drive threads directly without OAuth:
 ```sh
 id=$(yhcode thread start . "Find why the tests are slow")
 yhcode thread send "$id" "Now fix it" --wait
+yhcode thread send "$id" "Start over: review the diff" --fresh
 yhcode thread show "$id"
 yhcode thread configure "$id" --provider codex --model gpt-5.5
 yhcode thread list
@@ -57,4 +58,5 @@ yhcode thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `yhcode thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
-- `yhcode thread list` shows a thread that asked a question as `needs input`. `yhcode thread send` answers that question instead of queuing a new turn.
+- To start a fresh provider session in the same thread, pass `--fresh` to `yhcode thread send`. The composer's `/clear` does not work here: `yhcode thread send` passes it to the provider as ordinary message text.
+- `yhcode thread list` shows a thread that asked a question as `needs input`. `yhcode thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.

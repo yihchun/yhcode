@@ -1,20 +1,10 @@
 {
   "a296e790f9a214aa": ["Mudar para ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Ao mudar, ",
-    ["runningApp"],
-    " será fechado. Os comandos nos terminais locais vão parar, e os agentes em execução podem ser interrompidos."
-  ],
+  "0ce4afa127b42905": ["Ao mudar, ", ["runningApp"], " será fechado. Os comandos nos terminais locais vão parar, e os agentes em execução podem ser interrompidos."],
   "ca6445ddae9080f7": ["Mudar para ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Não é possível mudar para ", ["requestedApp"]],
   "e596d72661bcd5cc": "Verifique se o aplicativo ainda está instalado e se você tem permissão para abri-lo.",
-  "bc6141a0927f0417": [
-    "Depois desta mensagem, ",
-    ["runningApp"],
-    " será fechado. Abra ",
-    ["requestedApp"],
-    " manualmente para continuar."
-  ],
+  "bc6141a0927f0417": ["Depois desta mensagem, ", ["runningApp"], " será fechado. Abra ", ["requestedApp"], " manualmente para continuar."],
   "be9c862bf6362cf6": "Digite o caminho completo de uma pasta de compilação com index.html.",
   "2fcf62b16083c240": "Não foi possível salvar a preferência da interface",
   "e65bbe9fcd576a10": "OK",
@@ -61,10 +51,7 @@
   "68efd8afc5acda41": "Permitir",
   "b99b41c2bbd45a69": "Bloquear",
   "50f30c68d9047924": [["origin"], " quer saber sua localização"],
-  "d2531b5fc19c58b3": [
-    ["origin"],
-    " quer ver textos e imagens copiados para a área de transferência"
-  ],
+  "d2531b5fc19c58b3": [["origin"], " quer ver textos e imagens copiados para a área de transferência"],
   "3dc72d36f773ee32": "Sair",
   "21da1557b49dac2b": "Permanecer",
   "91e43e48467582a4": "Sair desta página?",
@@ -82,23 +69,10 @@
   "e821adbeb7085e2f": "Depois",
   "6b1b0f96f8c91702": "Baixando atualização",
   "e53efea34895f488": "Atualização pronta",
-  "0902e59eb3d6a5e2": "Uma nova versão do YHcode está pronta para instalar.",
-  "18927cf0737ccbc9": ["O YHcode ", ["version"], " está pronto para instalar."],
-  "7607e80e73fad30a": "O YHcode será reiniciado para instalá-la. As tarefas em execução serão interrompidas.",
   "2a756fa33474e953": "Reiniciar",
   "ff98238d55935e08": "Falha ao verificar atualizações",
   "fd5639b545281ae6": "Não foi possível verificar atualizações.",
-  "e370358afa225f8f": [
-    "Esta build ",
-    ["build"],
-    " não consegue se atualizar sozinha pelo canal ",
-    ["saved"],
-    ". Volte o canal de atualização para ",
-    ["build"],
-    " ou use Revisar ao lado de Canal de atualização para tentar de novo a mudança para ",
-    ["saved"],
-    "."
-  ],
+  "e370358afa225f8f": ["Esta build ", ["build"], " não consegue se atualizar sozinha pelo canal ", ["saved"], ". Volte o canal de atualização para ", ["build"], " ou use Revisar ao lado de Canal de atualização para tentar de novo a mudança para ", ["saved"], "."],
   "1f5f812f6dfbddce": "Ocorreu um erro desconhecido. Tente novamente mais tarde.",
   "21f3082feec7a4a3": "Atualizações indisponíveis",
   "f50c240922fc42a6": "As atualizações automáticas não estão disponíveis no momento.",
@@ -164,16 +138,14 @@
   "c38ec1ad5100c82e": "Atualização manual necessária",
   "50423d47fe8e463f": "Esta cópia não pode instalar atualizações. Execute o AppImage diretamente ou instale o pacote .deb no Ubuntu ou Debian.",
   "9836bb67559ddebc": "Abrir página de downloads",
+  "0902e59eb3d6a5e2": "Uma nova versão do YHcode está pronta para instalar.",
+  "18927cf0737ccbc9": ["O YHcode ", ["version"], " está pronto para instalar."],
+  "7607e80e73fad30a": "O YHcode será reiniciado para instalá-la. As tarefas em execução serão interrompidas.",
   "0cf6f82dc50aaae5": "O YHcode não conseguiu iniciar",
   "4ecb4f443b64be5a": "Este YHcode home não está disponível",
   "fa0c1aadd23892dd": "Digite a URL raiz de um servidor de desenvolvimento do YHcode ativo neste dispositivo, na sua rede local ou na sua tailnet.",
   "384100022b10041e": "A política gerenciada da sua organização impediu o YHcode de iniciar. Envie os detalhes abaixo para o administrador de TI.",
-  "f37f376f5187adea": [
-    "Versão ",
-    ["version"],
-    ". O YHcode tenta novamente em segundo plano. Logs: ",
-    ["logDir"]
-  ],
+  "f37f376f5187adea": ["Versão ", ["version"], ". O YHcode tenta novamente em segundo plano. Logs: ", ["logDir"]],
   "ab3a66ceba2aa2e0": "O YHcode não pôde iniciar",
   "c55875173aeb5f63": "Esta versão do YHcode não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
   "a180a8504f59e69d": "O YHcode vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
@@ -184,26 +156,8 @@
     ["flag"],
     "` em cada comando. Depois, reabra o YHcode. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "861014bedc704d9d": [
-    "O serviço em segundo plano do YHcode está usando este YHcode home (PID ",
-    ["pid"],
-    ", porta ",
-    ["port"],
-    ", versão ",
-    ["version"],
-    "). Pare-o com `",
-    ["command"],
-    "` e reabra o YHcode. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
-  ],
-  "d75638b785feff19": [
-    "O serviço em segundo plano do YHcode está usando este YHcode home (PID ",
-    ["pid"],
-    ", porta ",
-    ["port"],
-    "). Pare-o com `",
-    ["command"],
-    "` e reabra o YHcode. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
-  ],
+  "861014bedc704d9d": ["O serviço em segundo plano do YHcode está usando este YHcode home (PID ", ["pid"], ", porta ", ["port"], ", versão ", ["version"], "). Pare-o com `", ["command"], "` e reabra o YHcode. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
+  "d75638b785feff19": ["O serviço em segundo plano do YHcode está usando este YHcode home (PID ", ["pid"], ", porta ", ["port"], "). Pare-o com `", ["command"], "` e reabra o YHcode. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
   "54846dddce44aaac": [
     "Outro servidor do YHcode (por exemplo, `yhcode serve` ou um iniciado por SSH) está usando este YHcode home (PID ",
     ["pid"],

@@ -119,6 +119,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "pinned_tls_old_server",
   /** The host ended this collaborator's access: they were revoked, or sharing was turned off. */
   "access_ended",
+  "sign_in_missing",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

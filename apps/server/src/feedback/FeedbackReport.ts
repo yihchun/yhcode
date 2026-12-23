@@ -230,6 +230,7 @@ const CLI_COMMANDS: ReadonlyArray<string> = [
   "yhcode policy check",
   "yhcode policy templates",
   "yhcode policy settings",
+  "yhcode policy sign",
   "yhcode triage",
   "yhcode connect",
   "yhcode connect link",

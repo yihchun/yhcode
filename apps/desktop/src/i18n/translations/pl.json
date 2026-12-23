@@ -1,20 +1,10 @@
 {
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Przełączenie zamknie ",
-    ["runningApp"],
-    ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."
-  ],
+  "0ce4afa127b42905": ["Przełączenie zamknie ", ["runningApp"], ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."],
   "ca6445ddae9080f7": ["Przełącz na ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Nie można przełączyć na ", ["requestedApp"]],
   "e596d72661bcd5cc": "Sprawdź, czy aplikacja jest nadal zainstalowana i czy masz uprawnienia do jej otwarcia.",
-  "bc6141a0927f0417": [
-    "Po tym komunikacie nastąpi zamknięcie ",
-    ["runningApp"],
-    ". Aby kontynuować, otwórz ",
-    ["requestedApp"],
-    " samodzielnie."
-  ],
+  "bc6141a0927f0417": ["Po tym komunikacie nastąpi zamknięcie ", ["runningApp"], ". Aby kontynuować, otwórz ", ["requestedApp"], " samodzielnie."],
   "be9c862bf6362cf6": "Podaj pełną ścieżkę do folderu kompilacji z plikiem index.html.",
   "2fcf62b16083c240": "Nie udało się zapisać wyboru interfejsu",
   "e65bbe9fcd576a10": "OK",
@@ -79,23 +69,10 @@
   "e821adbeb7085e2f": "Później",
   "6b1b0f96f8c91702": "Pobieranie aktualizacji",
   "e53efea34895f488": "Aktualizacja gotowa",
-  "0902e59eb3d6a5e2": "Nowa wersja YHcode jest gotowa do instalacji.",
-  "18927cf0737ccbc9": ["YHcode ", ["version"], " jest gotowy do instalacji."],
-  "7607e80e73fad30a": "YHcode uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
   "2a756fa33474e953": "Uruchom ponownie",
   "ff98238d55935e08": "Nie udało się sprawdzić aktualizacji",
   "fd5639b545281ae6": "Nie można sprawdzić aktualizacji.",
-  "e370358afa225f8f": [
-    "Ta kompilacja ",
-    ["build"],
-    " nie może samodzielnie zaktualizować się z kanału ",
-    ["saved"],
-    ". Przełącz kanał aktualizacji z powrotem na ",
-    ["build"],
-    " albo użyj opcji Przejrzyj obok ustawienia Kanał aktualizacji, aby ponowić przełączenie na ",
-    ["saved"],
-    "."
-  ],
+  "e370358afa225f8f": ["Ta kompilacja ", ["build"], " nie może samodzielnie zaktualizować się z kanału ", ["saved"], ". Przełącz kanał aktualizacji z powrotem na ", ["build"], " albo użyj opcji Przejrzyj obok ustawienia Kanał aktualizacji, aby ponowić przełączenie na ", ["saved"], "."],
   "1f5f812f6dfbddce": "Wystąpił nieznany błąd. Spróbuj ponownie później.",
   "21f3082feec7a4a3": "Aktualizacje niedostępne",
   "f50c240922fc42a6": "Automatyczne aktualizacje są obecnie niedostępne.",
@@ -161,16 +138,14 @@
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania",
+  "0902e59eb3d6a5e2": "Nowa wersja YHcode jest gotowa do instalacji.",
+  "18927cf0737ccbc9": ["YHcode ", ["version"], " jest gotowy do instalacji."],
+  "7607e80e73fad30a": "YHcode uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
   "0cf6f82dc50aaae5": "Nie udało się uruchomić YHcode",
   "4ecb4f443b64be5a": "Ten katalog domowy YHcode jest niedostępny",
   "fa0c1aadd23892dd": "Podaj główny adres URL działającego serwera deweloperskiego YHcode na tym urządzeniu, w sieci LAN lub w sieci Tailscale.",
   "384100022b10041e": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie YHcode. Przekaż poniższe szczegóły administratorowi IT.",
-  "f37f376f5187adea": [
-    "Wersja ",
-    ["version"],
-    ". YHcode spróbuje ponownie w tle. Dzienniki: ",
-    ["logDir"]
-  ],
+  "f37f376f5187adea": ["Wersja ", ["version"], ". YHcode spróbuje ponownie w tle. Dzienniki: ", ["logDir"]],
   "ab3a66ceba2aa2e0": "Nie udało się uruchomić YHcode",
   "c55875173aeb5f63": "Ta wersja YHcode nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
   "a180a8504f59e69d": "Przy tym uruchomieniu YHcode użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
@@ -181,26 +156,8 @@
     ["flag"],
     "`. Następnie otwórz YHcode ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "861014bedc704d9d": [
-    "Usługa w tle YHcode korzysta z tego katalogu domowego YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", wersja ",
-    ["version"],
-    "). Zatrzymaj ją poleceniem `",
-    ["command"],
-    "`, a następnie otwórz YHcode ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
-  ],
-  "d75638b785feff19": [
-    "Usługa w tle YHcode korzysta z tego katalogu domowego YHcode (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Zatrzymaj ją poleceniem `",
-    ["command"],
-    "`, a następnie otwórz YHcode ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
-  ],
+  "861014bedc704d9d": ["Usługa w tle YHcode korzysta z tego katalogu domowego YHcode (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz YHcode ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
+  "d75638b785feff19": ["Usługa w tle YHcode korzysta z tego katalogu domowego YHcode (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz YHcode ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
   "54846dddce44aaac": [
     "Inny serwer YHcode (na przykład `yhcode serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego YHcode (PID ",
     ["pid"],

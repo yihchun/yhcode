@@ -129,7 +129,7 @@ const CLIENT_HISTORY_OPT_INS = {
   >
 >;
 // Only collaborator sessions hold a directory version, and only beside a cursor.
-type ShellHttpResumeField = "resumeFrom" | "directoryVersion";
+type ShellHttpResumeField = "resumeFrom" | "eventLogId" | "directoryVersion";
 const CLIENT_SHELL_OPT_INS = {
   omitIdleSubagents: "1",
   omitOlderSettled: "1",
@@ -150,9 +150,12 @@ const CLIENT_THREAD_SUBSCRIPTION = {
   acceptCompactItemBodies: true,
   acceptPrunedOffWindowMessages: true,
   acceptHistoryGap: true,
-} satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
+} satisfies Required<
+  Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence" | "eventLogId">
+>;
 type ShellResumeField =
   | "afterSequence"
+  | "eventLogId"
   | "httpSnapshotFallback"
   | "knownProjectIdentities"
   | "collaboratorDirectoryVersion";
@@ -174,7 +177,7 @@ const clientShellResumeQuery = (resumeFrom: number) =>
     ...CLIENT_SHELL_OPT_INS,
     resumeFrom: String(resumeFrom),
   } satisfies Required<
-    Omit<typeof EnvironmentOrchestrationShellSnapshotQuery.Type, "directoryVersion">
+    Omit<typeof EnvironmentOrchestrationShellSnapshotQuery.Type, "eventLogId" | "directoryVersion">
   >);
 
 const decodeThreadSnapshot = Schema.decodeUnknownEffect(
