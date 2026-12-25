@@ -260,7 +260,7 @@ function createPinnedMcpFetch(
     | { readonly certDerBase64: string; readonly alg: string; readonly pin: string }
     | undefined,
 ): (url: string, init: RequestInit) => Promise<Response> {
-  const parsed = new URL(endpoint);
+  const parsed = new NodeURL.URL(endpoint);
   if (parsed.protocol === "https:") {
     return (url, init) => fetch(url, init);
   }
@@ -367,7 +367,7 @@ function createPinnedMcpFetch(
 
   return (url, init) =>
     new Promise<Response>((resolve, reject) => {
-      const target = new URL(url);
+      const target = new NodeURL.URL(url);
       const body = typeof init.body === "string" ? Buffer.from(init.body, "utf8") : undefined;
       const hdrs = { ...(init.headers as Record<string, string>) };
       if (body !== undefined) hdrs["content-length"] = String(body.byteLength);

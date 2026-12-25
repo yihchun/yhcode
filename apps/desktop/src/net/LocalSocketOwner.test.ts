@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isOwnWindowsConnectionWithApi,
+  makeRetryingWindowsApiLoader,
   parseWindowsTcp4Table,
   parseWindowsTcp6Table,
   type WindowsSocketOwnerApi,
@@ -193,5 +194,29 @@ describe("Windows LocalSocketOwner", () => {
         LISTENER,
       ),
     ).toBe(false);
+  });
+
+  it("clears the cached Windows API loader promise after rejection and caches once resolved", async () => {
+    let attempts = 0;
+    const api: WindowsSocketOwnerApi = {
+      listTcpConnections: () => [],
+      openProcess: () => 0n,
+      closeHandle: () => undefined,
+      isProcessOwnedByCurrentUser: () => false,
+    };
+    const load = makeRetryingWindowsApiLoader(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error("transient native load error");
+      }
+      return api;
+    });
+
+    await expect(load()).rejects.toThrow("transient native load error");
+    expect(attempts).toBe(1);
+
+    await expect(load()).resolves.toBe(api);
+    await expect(load()).resolves.toBe(api);
+    expect(attempts).toBe(2);
   });
 });

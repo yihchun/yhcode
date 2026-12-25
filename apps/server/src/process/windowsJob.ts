@@ -182,6 +182,7 @@ const setKillOnJobClose = (job: bigint) => {
 
 export function windowsKillJob(pid: number): WindowsKillJob | undefined {
   let job = 0n;
+  let assigned = false;
   try {
     job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
@@ -212,6 +213,7 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
       call("CloseHandle", [job], false);
       return undefined;
     }
+    assigned = true;
     const stop = () => {
       if (ended) return;
       ended = true;
@@ -222,7 +224,7 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
     };
     return { add, stop, pids: () => (ended ? [] : jobPids(job)) };
   } catch {
-    if (job !== 0n) {
+    if (job !== 0n && !assigned) {
       try {
         call("CloseHandle", [job], false);
       } catch {}

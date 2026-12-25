@@ -233,17 +233,29 @@ export function isOwnWindowsConnectionWithApi(
   }
 }
 
-let windowsSocketOwnerApiPromise: Promise<WindowsSocketOwnerApi> | undefined;
+export function makeRetryingWindowsApiLoader(
+  loadApi: () => Promise<WindowsSocketOwnerApi>,
+): () => Promise<WindowsSocketOwnerApi> {
+  let cached: Promise<WindowsSocketOwnerApi> | undefined;
+  return () => {
+    if (cached !== undefined) return cached;
+    const wrapped = loadApi().catch((error) => {
+      if (cached === wrapped) {
+        cached = undefined;
+      }
+      throw error;
+    });
+    cached = wrapped;
+    return wrapped;
+  };
+}
 
-function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
+const loadWindowsSocketOwnerApi = makeRetryingWindowsApiLoader(() => {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows FFI pointer width is a constant for the running binary.
   if (process.arch === "ia32") {
     return Promise.reject(new Error("32-bit Windows FFI socket owner lookup is unsupported."));
   }
-  if (windowsSocketOwnerApiPromise !== undefined) {
-    return windowsSocketOwnerApiPromise;
-  }
-  const pending = import("ffi-rs").then(({ DataType, load, open }) => {
+  return import("ffi-rs").then(({ DataType, load, open }) => {
     const iphlpapi = "t3-iphlpapi";
     const kernel32 = "t3-kernel32";
     const advapi32 = "t3-advapi32";
@@ -344,6 +356,9 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
       paramsValue: [],
     }) as bigint;
     const currentUserSid = readTokenUserSidBytes(currentProcessHandle);
+    if (currentUserSid === undefined) {
+      throw new Error("Could not read current Windows process token SID.");
+    }
 
     const listTcpConnections = (
       family: "ipv4" | "ipv6",
@@ -393,20 +408,12 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
         }) as bigint,
       closeHandle,
       isProcessOwnedByCurrentUser: (processHandle) => {
-        if (currentUserSid === undefined) return false;
         const targetSid = readTokenUserSidBytes(processHandle);
         return targetSid !== undefined && targetSid.equals(currentUserSid);
       },
     } satisfies WindowsSocketOwnerApi;
   });
-  windowsSocketOwnerApiPromise = pending.catch((error) => {
-    if (windowsSocketOwnerApiPromise === pending) {
-      windowsSocketOwnerApiPromise = undefined;
-    }
-    throw error;
-  });
-  return windowsSocketOwnerApiPromise;
-}
+});
 
 /**
  * Verifies on Linux, macOS, and Windows that a local TCP peer belongs to the current OS user,

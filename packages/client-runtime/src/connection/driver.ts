@@ -127,13 +127,17 @@ const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")(functi
   pinnedTlsAvailable = false,
 ) {
   const allSavedRoutes = connectionRoutes(entry);
+  const candidateSavedRoutes = allSavedRoutes.filter(
+    (route) =>
+      options?.onlyRouteId === undefined || connectionRouteId(route.target) === options.onlyRouteId,
+  );
   const allRoutes = usableRoutes(entry, { pinnedTlsAvailable }).filter(
     (route) =>
       options?.onlyRouteId === undefined || connectionRouteId(route.target) === options.onlyRouteId,
   );
   if (
     allRoutes.length === 0 &&
-    allSavedRoutes.some((route) => sendsTokenInClear(allSavedRoutes, route))
+    candidateSavedRoutes.some((route) => sendsTokenInClear(allSavedRoutes, route))
   ) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",

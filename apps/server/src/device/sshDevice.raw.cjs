@@ -134,17 +134,22 @@ const healthyTls = (port, route, tlsPin) =>
       });
       ecdhCurve = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
     } catch {}
-    const sock = tls.connect({
-      host: "127.0.0.1",
-      port,
-      ca: [ca],
-      minVersion: "TLSv1.3",
-      maxVersion: "TLSv1.3",
-      ecdhCurve,
-      rejectUnauthorized: true,
-      checkServerIdentity: () => undefined,
-      ALPNProtocols: ["http/1.1"],
-    });
+    let sock;
+    try {
+      sock = tls.connect({
+        host: "127.0.0.1",
+        port,
+        ca: [ca],
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        ecdhCurve,
+        rejectUnauthorized: true,
+        checkServerIdentity: () => undefined,
+        ALPNProtocols: ["http/1.1"],
+      });
+    } catch {
+      return done(false);
+    }
     const timer = setTimeout(() => {
       sock.destroy();
       done(false);

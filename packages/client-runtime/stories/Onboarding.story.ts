@@ -12,7 +12,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       const hostA = Story.Host.define("env-pair-a", {
         label: "Studio Mac",
         httpBaseUrl: "https://studio.example.test",
-        aliasOrigins: ["http://192.168.1.40:3773"],
+        aliasOrigins: ["https://192.168.1.40:3773"],
         dpopEnabled: true,
         capabilities: {
           repositoryIdentity: true,
@@ -39,7 +39,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
 
         // Targeted multi-route pairing adds LAN route.
         Story.Client.pair(hostA, {
-          host: "http://192.168.1.40:3773",
+          host: "https://192.168.1.40:3773",
           pairingCode: "lan-code",
           expectedEnvironmentId: hostA.environmentId,
         }),
@@ -131,7 +131,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       const relayHost = Story.Host.define("env-pair-relay", {
         label: "Relay Studio",
         httpBaseUrl: "https://relay-studio.example.test",
-        aliasOrigins: ["http://192.168.1.44:3773"],
+        aliasOrigins: ["https://192.168.1.44:3773"],
         dpopEnabled: true,
         capabilities: {
           repositoryIdentity: true,
@@ -150,17 +150,17 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
         Story.Client.registerRelay(relayHost),
         Story.Client.awaitConnected(relayHost, { minGeneration: 1 }),
         Connection.pushDiscovery(relayHost, {
-          directEndpoints: [{ httpBaseUrl: "http://192.168.1.44:3773", kind: "lan" }],
+          directEndpoints: [{ httpBaseUrl: "https://192.168.1.44:3773", kind: "lan" }],
         }),
         Story.settle(12),
 
-        Auth.setIdentity(relayHost, "someone-else", { origin: "http://192.168.1.44:3773" }),
+        Auth.setIdentity(relayHost, "someone-else", { origin: "https://192.168.1.44:3773" }),
         Onboarding.pairDirectly(relayHost, {
           expectFailure: true,
           expectRevokedPairingLinks: ["link-1"],
         }),
 
-        Auth.setIdentity(relayHost, null, { origin: "http://192.168.1.44:3773" }),
+        Auth.setIdentity(relayHost, null, { origin: "https://192.168.1.44:3773" }),
         Onboarding.pairDirectly(relayHost),
         Onboarding.expectRoutes(relayHost, { pairedOverConnect: true }),
       );
@@ -273,7 +273,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       });
       const primaryHost = Story.Host.define("env-platform-primary", {
         label: "Local Primary",
-        httpBaseUrl: "http://127.0.0.1:4100",
+        httpBaseUrl: "https://127.0.0.1:4100",
       });
 
       return Story.make({
@@ -326,7 +326,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       const hybridHost = Story.Host.define("env-hybrid", {
         label: "Hybrid Box",
         httpBaseUrl: "https://hybrid-relay.example.test",
-        aliasOrigins: ["http://192.168.1.88:3773", "http://192.168.1.98:3773"],
+        aliasOrigins: ["https://192.168.1.88:3773", "https://192.168.1.98:3773"],
         dpopEnabled: true,
         capabilities: {
           repositoryIdentity: true,
@@ -345,7 +345,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
         Story.Client.registerRelay(hybridHost),
         Story.Client.awaitConnected(hybridHost, { minGeneration: 1 }),
         Connection.pushDiscovery(hybridHost, {
-          directEndpoints: [{ httpBaseUrl: "http://192.168.1.88:3773", kind: "lan" }],
+          directEndpoints: [{ httpBaseUrl: "https://192.168.1.88:3773", kind: "lan" }],
         }),
         Story.settle(12),
 
@@ -369,8 +369,8 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
         }),
         Story.Client.registerBearer(hybridHost, {
           connectionId: `bearer:manual:${hybridHost.environmentId}`,
-          httpBaseUrl: "http://192.168.1.98:3773",
-          wsBaseUrl: "ws://192.168.1.98:3773",
+          httpBaseUrl: "https://192.168.1.98:3773",
+          wsBaseUrl: "wss://192.168.1.98:3773",
           bearerToken: "manual-tok",
           label: "Hybrid Box",
         }),
@@ -386,7 +386,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       const hybridHost = Story.Host.define("env-hybrid", {
         label: "Hybrid Box",
         httpBaseUrl: "https://hybrid-relay.example.test",
-        aliasOrigins: ["http://192.168.1.98:3773"],
+        aliasOrigins: ["https://192.168.1.98:3773"],
         dpopEnabled: true,
         capabilities: {
           repositoryIdentity: true,
@@ -398,7 +398,7 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       const pairedConnectHost = Story.Host.define("env-paired-connect", {
         label: "Paired-Over-Connect",
         httpBaseUrl: "https://paired-connect.example.test",
-        aliasOrigins: ["http://192.168.1.89:3773"],
+        aliasOrigins: ["https://192.168.1.89:3773"],
         dpopEnabled: true,
         capabilities: {
           repositoryIdentity: true,
@@ -420,15 +420,15 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
         Story.Client.registerRelay(hybridHost),
         Story.Client.registerBearer(hybridHost, {
           connectionId: `bearer:manual:${hybridHost.environmentId}`,
-          httpBaseUrl: "http://192.168.1.98:3773",
-          wsBaseUrl: "ws://192.168.1.98:3773",
+          httpBaseUrl: "https://192.168.1.98:3773",
+          wsBaseUrl: "wss://192.168.1.98:3773",
           bearerToken: "manual-tok",
           label: "Hybrid Box",
         }),
         Story.Client.registerRelay(pairedConnectHost),
         Story.Client.awaitConnected(pairedConnectHost, { minGeneration: 1 }),
         Connection.pushDiscovery(pairedConnectHost, {
-          directEndpoints: [{ httpBaseUrl: "http://192.168.1.89:3773", kind: "lan" }],
+          directEndpoints: [{ httpBaseUrl: "https://192.168.1.89:3773", kind: "lan" }],
         }),
         Story.settle(12),
         Onboarding.rememberRelayGeneration(pairedConnectHost, "before-signout"),
@@ -445,8 +445,8 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
         Story.Client.registerRelay(pairedConnectHost),
         Onboarding.expectStaleDirectPairingRejected(pairedConnectHost, {
           rememberedKey: "before-signout",
-          httpBaseUrl: "http://192.168.1.89:3773",
-          wsBaseUrl: "ws://192.168.1.89:3773",
+          httpBaseUrl: "https://192.168.1.89:3773",
+          wsBaseUrl: "wss://192.168.1.89:3773",
         }),
       );
     },

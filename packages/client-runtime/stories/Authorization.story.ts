@@ -282,8 +282,8 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
   );
 
   const lanEndpoint = {
-    httpBaseUrl: "http://192.168.1.77:3773",
-    wsBaseUrl: "ws://192.168.1.77:3773",
+    httpBaseUrl: "https://192.168.1.77:3773",
+    wsBaseUrl: "wss://192.168.1.77:3773",
   };
   const rotatedRelay = "https://deep-relay-v2.example.test";
   const lanBox = Story.Host.define("env-dpop-lan", {
