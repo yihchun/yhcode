@@ -50,7 +50,7 @@ import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "../requestUrl.ts";
 import { isDirectTlsRequest } from "../tlsSniffer.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
@@ -452,6 +452,9 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
               sessions.cookieName,
@@ -507,6 +510,9 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            if (!isEncryptedTransport(request)) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const requestedScopes =
               args.payload.scope === undefined
                 ? undefined

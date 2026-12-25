@@ -60,6 +60,8 @@ export class ServerTlsIdentity extends Context.Service<
     readonly algorithms: ReadonlyArray<TlsIdentityAlgorithm>;
     /** Active certificate pins matching `algorithms`, reported alongside directEndpoints. */
     readonly pins: ReadonlyArray<ServerTlsPinInfo>;
+    /** Active loaded TLS identities matching `algorithms` (highest priority first). */
+    readonly identities: ReadonlyArray<LoadedTlsIdentity>;
     /** Ready-to-use TLS 1.3 options (including ephemeral STEKs) for the connection sniffer. */
     readonly tlsOptions: NodeTls.TlsOptions;
   }
@@ -325,6 +327,7 @@ export const make = Effect.gen(function* () {
   return ServerTlsIdentity.of({
     algorithms,
     pins,
+    identities: activeIdentities,
     tlsOptions,
   });
 });

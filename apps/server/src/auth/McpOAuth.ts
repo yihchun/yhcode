@@ -50,7 +50,7 @@ import {
   deriveAuthClientMetadata,
   timingSafeEqualBase64Url,
 } from "./utils.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, requestUrl } from "../requestUrl.ts";
 import { isDirectTlsRequest } from "../tlsSniffer.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
@@ -564,6 +564,12 @@ const make = Effect.gen(function* () {
     function* ({ request, urls, token }) {
       const fail = (error: AuthMcpTokenError["error"], description: string) =>
         new AuthMcpTokenError({ error, error_description: description });
+      if (!isEncryptedTransport(request)) {
+        return yield* fail(
+          "invalid_request",
+          "Encrypted transport (TLS) is required for token exchange.",
+        );
+      }
       if (token.grant_type !== "authorization_code") {
         return yield* fail("unsupported_grant_type", "Only authorization_code is supported.");
       }

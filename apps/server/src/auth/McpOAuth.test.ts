@@ -1038,7 +1038,7 @@ it.effect(
       });
       const scope = yield* authenticator.authenticate(
         HttpServerRequest.fromWeb(
-          new Request("http://127.0.0.1:39123/mcp", {
+          new Request("https://127.0.0.1:39123/mcp", {
             headers: { authorization: `Bearer ${client.token}` },
           }),
         ),
@@ -1046,6 +1046,15 @@ it.effect(
       expect(scope).toBeDefined();
       const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
       expect(link.startsWith("https://app.t3.codes/")).toBe(false);
+      // Plain HTTP loopback Bearer is rejected.
+      const plainScope = yield* authenticator.authenticate(
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1:39123/mcp", {
+            headers: { authorization: `Bearer ${client.token}` },
+          }),
+        ),
+      );
+      expect(plainScope).toBeUndefined();
     }).pipe(
       Effect.provide(
         McpOAuth.layerMcpClientAuthenticator.pipe(

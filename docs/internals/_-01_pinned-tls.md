@@ -14,10 +14,18 @@ enforcement map.
   (hybrid `X25519MLKEM768` hellos regularly span two TCP segments). Direct-TLS
   socket metadata (`certDer`, `certPin`, `alg`, `sessionReused`) is stored in a
   `WeakMap` on the server’s own TLS socket—no HTTP header can claim it.
-- **Pinned TLS sits below HTTP.** The server never derives an `https://` request
-  URL from a direct TLS socket
+- **Pinned TLS sits below HTTP, and proxy headers require loopback.** The
+  server never derives an `https://` request URL from a direct TLS socket
   ([`requestUrl.ts`](../../apps/server/src/requestUrl.ts)); routes keep their
   `http://` URLs so DPoP proofs, OAuth metadata, and redirects remain unchanged.
+  `X-Forwarded-Proto: https` is trusted only from loopback reverse proxies
+  (never non-loopback peers). The server enforces encrypted transport
+  (`isDirectTlsRequest`, native HTTPS, or loopback `X-Forwarded-Proto: https`)
+  for all `Authorization: Bearer` requests, `/oauth/token`, `/oauth/mcp/token`,
+  `/mcp`, `/mcp/up/*`, `/api/peer-link/*`, and peer thread relay on every
+  interface including loopback, and for all non-loopback `DPoP`, `wsTicket`,
+  browser cookie, `/api/auth/browser-session`, `/api/assets/*`, and
+  `/api/attachments/*` requests.
 - **Dual-certificate server identity.**
   [`ServerTlsIdentity.ts`](../../apps/server/src/auth/ServerTlsIdentity.ts)
   persists non-expiring (`notAfter = 99991231235959Z`) self-signed **ML-DSA-65**
@@ -50,10 +58,9 @@ enforcement map.
   [`PairingGrantStore.ts`](../../apps/server/src/auth/PairingGrantStore.ts)
   issues 20-character (100-bit) codes for TTL ≤ 15 minutes and 28-character
   (140-bit) codes for TTL > 15 minutes (capped at 30 days) only when the server
-  serves TLS, and excludes 12-character (60-bit) codes from `key-pin`. Clients
-  holding a 20- or 28-character code fail closed and never fall back to plain
-  HTTP; 12-character codes require explicit opt-in (`--allow-plaintext` or UI
-  confirmation).
+  serves TLS, and excludes 12-character (60-bit) codes from `key-pin`. Direct
+  `http://` pairing requires a 20- or 28-character code and fails closed with no
+  plaintext opt-in or pre-TLS fallback.
 
 ## Sticky pins, ratchets & key lifecycle
 
@@ -117,19 +124,32 @@ environment.
   certificate rotation on reuse via a single SSH `tls-pins` refresh on mismatch.
   Local CLI clients
   ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts), including
-  `yhcode thread`, `feedback`, and `workflow` MCP sessions via
-  [`thread.ts`](../../apps/server/src/cli/thread.ts)) pin the running server's
-  certificate directly from `ServerSecretStore` using `tlsAlgorithms` from
-  `server-runtime.json`, failing closed whenever `tlsAlgorithms` is present.
+  `yhcode thread`, `feedback`, `workflow`, `usage`, `browser open`, and
+  `mcp-stdio`) pin the running server's certificate directly from
+  `ServerSecretStore`, failing closed on `http://` origins whenever a matching
+  identity is unavailable. Spawned provider `/mcp` and `/mcp/up/*` sessions
+  (ACP, Claude, Codex, Cursor, OpenCode, Muse via the pinned-TLS stdio bridge in
+  [`AcpMcpStdioBridge.ts`](../../apps/server/src/mcp/AcpMcpStdioBridge.ts); Pi
+  via its pinned-TLS extension) receive the server's certificate pin via env
+  vars and dial over pinned PQ TLS 1.3; spawned agents also bind their lifetime
+  to the server via `PR_SET_PDEATHSIG(SIGTERM)` on Linux
+  ([`agentScope.ts`](../../apps/server/src/process/agentScope.ts)) and
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` on Windows
+  ([`windowsJob.ts`](../../apps/server/src/process/windowsJob.ts)). Local and
+  SSH `expo-device-hub` instances wrap their loopback HTTP server in ephemeral
+  pinned PQ TLS 1.3 via
+  [`deviceHubTlsPreload.raw.mjs`](../../apps/server/src/device/deviceHubTlsPreload.raw.mjs)
+  and announce their pin over the child's stdout / SSH channel before any probe
+  or bearer token crosses the socket, eliminating the port-reservation TOCTOU.
   Desktop's loopback forwarders
   ([`PinnedLoopbackForward.ts`](../../apps/desktop/src/tls/PinnedLoopbackForward.ts),
   [`LoopbackTunnel.ts`](../../apps/desktop/src/preview/LoopbackTunnel.ts))
-  enforce local OS-user socket ownership on Linux and macOS
-  ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts))
-  before forwarding traffic. Out of scope on loopback today: local provider-CLI
-  `/mcp` sessions spawned by the server, plain-HTTP Vite dev proxy traffic in
-  dev mode, and Windows local socket-ownership checks (which currently fail
-  open).
+  enforce local OS-user socket ownership on Linux, macOS, and Windows
+  ([`LocalSocketOwner.ts`](../../apps/desktop/src/net/LocalSocketOwner.ts),
+  using a handle-pinned double-checked `GetExtendedTcpTable` + SID check on
+  Windows) before forwarding traffic. Out of scope on loopback today:
+  same-machine loopback browser cookie sessions and plain-HTTP Vite dev proxy
+  traffic in dev mode.
 - **`pinKey` lifecycle.** A session’s 256-bit `pinKey` is derived on demand as
   `HKDF-SHA256(ikm = signingSecret, salt = "t3-pin-key-v1", info = sessionId, len = 32)`
   ([`SessionStore.ts`](../../apps/server/src/auth/SessionStore.ts)) and returned
@@ -328,8 +348,8 @@ the design blocks (or explicitly documents as a boundary):
     monotonic refresh transition rules (`isAlgorithmDowngrade`).
   - _Explicitly omitted behaviors:_ the plaintext renderer → loopback forwarder
     hop (guarded in code by loopback port ownership and `isOwnLocalSocket` on
-    Linux/macOS, which fails open on Windows) and single `(alg, pk)` endorsement
-    in the WSL2 model (the server MACs the full canonical pin list).
+    Linux, macOS, and Windows) and single `(alg, pk)` endorsement in the WSL2
+    model (the server MACs the full canonical pin list).
 - **CRQC & certs:** `Leak_TLS_Key` on `alg = 'p256'` models either a leak or a
   CRQC recovering P-256 keys while `ML-DSA-65` and symmetric secrets hold;
   certificate DER hashes are `h(cert(alg, pk))`; `algorithms` is `'dual'` or

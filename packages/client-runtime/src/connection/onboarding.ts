@@ -73,8 +73,6 @@ export interface PairingConnectionInput {
   readonly host?: string;
   readonly pairingCode?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
-  /** Explicit user confirmation for pairing over unencrypted HTTP (12-char legacy code). */
-  readonly allowPlaintext?: boolean;
 }
 
 export interface SshConnectionInput {
@@ -200,17 +198,14 @@ const preparePairingRegistrationWithClaim = Effect.fn(
   if (pinnedTls.isAvailable && isDirectHttpUrl(target.httpBaseUrl)) {
     const policy = classifyPairingCodePolicy(target.credential);
     if (policy !== "require-pin") {
-      if (input.allowPlaintext !== true) {
-        return yield* new ConnectionBlockedError({
-          reason: "configuration",
-          failureCause: "plaintext_opt_in_required",
-          ...translatableDetail(
-            msg(
-              "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
-            ),
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg(
+            "This server uses an older pairing code and cannot encrypt direct HTTP connections. Upgrade the server or connect over HTTPS.",
           ),
-        });
-      }
+        ),
+      });
     } else {
       const bootstrapped = yield* pinnedTls.bootstrapPairing({
         remoteHttpBaseUrl: target.httpBaseUrl,
@@ -359,6 +354,16 @@ const preparePairingRegistrationWithClaim = Effect.fn(
       }),
       forwardClaim: undefined,
     };
+  }
+  if (isDirectHttpUrl(target.httpBaseUrl)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg(
+          "Encrypted transport (HTTPS or desktop pinned TLS) is required for bearer authentication.",
+        ),
+      ),
+    });
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,

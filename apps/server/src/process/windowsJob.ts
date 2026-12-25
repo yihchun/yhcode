@@ -11,6 +11,12 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const TH32CS_SNAPPROCESS = 0x2;
 // PROCESSENTRY32W on 64-bit Windows: th32ProcessID at 8, th32ParentProcessID at 32.
 const PROCESS_ENTRY_SIZE = 568;
+// JobObjectExtendedLimitInformation = 9; 64-bit JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 144 bytes
+// with BasicLimitInformation.LimitFlags at offset 16.
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9;
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_SIZE = 144;
+const JOB_OBJECT_LIMIT_FLAGS_OFFSET = 16;
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
 
 let ffi: typeof import("ffi-rs") | undefined;
 
@@ -159,10 +165,27 @@ export interface WindowsKillJob {
   readonly pids: () => ReadonlyArray<number>;
 }
 
+const setKillOnJobClose = (job: bigint) => {
+  const { DataType, load } = loadFfi();
+  const info = Buffer.alloc(JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_SIZE);
+  info.writeUInt32LE(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_FLAGS_OFFSET);
+  return (
+    load({
+      library: KERNEL32,
+      funcName: "SetInformationJobObject",
+      retType: DataType.I32,
+      paramsType: [DataType.BigInt, DataType.U32, DataType.U8Array, DataType.U32],
+      paramsValue: [job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS, info, info.length],
+    }) !== 0
+  );
+};
+
 export function windowsKillJob(pid: number): WindowsKillJob | undefined {
   try {
     const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
+    // Terminate every assigned agent if the server crashes or exits unexpectedly.
+    setKillOnJobClose(job);
     let ended = false;
     const add = (root: number) => {
       if (ended) return false;

@@ -325,6 +325,7 @@ it.layer(layerBrowserTraceAuth)("browser trace export", (it) => {
           HttpClientRequest.post("/api/observability/v1/traces", {
             headers: {
               authorization: `Bearer ${session.token}`,
+              "x-forwarded-proto": "https",
               "content-type": "application/json",
               ...(typeof body === "string" ? {} : { "content-encoding": "gzip" }),
             },
@@ -437,6 +438,7 @@ describe("desktop readiness proof", () => {
                 ? Layer.succeed(ServerTlsIdentity.ServerTlsIdentity, {
                     algorithms: tlsPins.map((p) => p.alg),
                     pins: tlsPins,
+                    identities: [],
                     tlsOptions: {},
                   })
                 : Layer.empty,

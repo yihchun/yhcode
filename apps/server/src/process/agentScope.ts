@@ -204,6 +204,17 @@ export const make = Effect.gen(function* () {
   const run = (command: string, args: ReadonlyArray<string>) =>
     runner.run({ command, args, timeout: "5 seconds" }).pipe(Effect.option);
 
+  // Tie spawned agent lifetime to the server process via PR_SET_PDEATHSIG(SIGTERM) when `setpriv`
+  // supports it, so a crashed or SIGKILL'd server does not leave orphaned agents running.
+  let setprivPath: string | undefined;
+  const setprivCandidate = yield* resolve("setpriv", hostEnvironment);
+  if (setprivCandidate !== null) {
+    const probed = yield* run(setprivCandidate, ["--pdeathsig=TERM", "--", "true"]);
+    if (probed._tag === "Some" && probed.value.code === 0) {
+      setprivPath = anchor(setprivCandidate);
+    }
+  }
+
   const readCgroupFile = (controlGroup: string, file: string) =>
     fileSystem
       .readFileString(path.join("/sys/fs/cgroup", controlGroup, file))
@@ -684,8 +695,16 @@ export const make = Effect.gen(function* () {
     }) {
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
+      const pdeathsigCommand = survivesRestart === true ? undefined : setprivPath;
       const scope = yield* systemd;
-      if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
+      if (scope === undefined) {
+        return agentScopeCommand({
+          command: resolved,
+          args,
+          shell,
+          ...(pdeathsigCommand === undefined ? {} : { pdeathsigCommand }),
+        });
+      }
       yield* scope.applyMemoryLimits;
       const unit = unitName(name, "scope");
       // An agent outlives a tool's OOM kill. Terminals and preview browsers have no agent to spare.
@@ -713,8 +732,24 @@ export const make = Effect.gen(function* () {
       return {
         ...agentScopeCommand({
           ...(owned && continuing
-            ? { command: shell, args: ["-c", HOLD_SCRIPT, "t3-agent", anchor(resolved), ...args] }
-            : { command: anchor(resolved), args }),
+            ? {
+                command: shell,
+                args: [
+                  "-c",
+                  HOLD_SCRIPT,
+                  "t3-agent",
+                  ...(pdeathsigCommand !== undefined
+                    ? [pdeathsigCommand, "--pdeathsig=TERM", "--"]
+                    : []),
+                  anchor(resolved),
+                  ...args,
+                ],
+              }
+            : {
+                command: anchor(resolved),
+                args,
+                ...(pdeathsigCommand === undefined ? {} : { pdeathsigCommand }),
+              }),
           scope: systemdScope,
           shell,
         }),

@@ -1,10 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import type {
-  DesktopPinnedTlsEnsureForwardResult,
-  EnvironmentId,
-  ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -196,8 +192,8 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       ),
     );
     // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims
-    // (supporting both Bearer and DPoP tokens). Fail closed on any error other than an explicit
-    // pre-upgrade `pinned_tls_old_server` response; never downgrade once a pin or store error exists.
+    // (supporting both Bearer and DPoP tokens). Always fail closed on any error; never fall back
+    // to unencrypted direct HTTP.
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
@@ -213,49 +209,25 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =
         credential._tag === "DpopConnectionCredential" ? credential.accessToken : credential.token;
-      if (existingPosture !== null) {
-        const forward = yield* pinnedTls.ensureForward({
-          environmentId: target.environmentId,
-          remoteHttpBaseUrl: profile.httpBaseUrl,
-        });
-        httpBaseUrl = forward.localHttpBaseUrl;
-        wsBaseUrl = forward.localWsBaseUrl;
-        effectiveTarget = new PinnedTlsConnectionTarget({
-          environmentId: target.environmentId,
-          label: target.label,
-          connectionId: target.connectionId,
-          ...actorFields(target),
-        });
-      } else {
-        const upgraded = yield* pinnedTls
-          .ensureForward({
-            environmentId: target.environmentId,
-            remoteHttpBaseUrl: profile.httpBaseUrl,
-            bearerToken: sessionToken,
-          })
-          .pipe(
-            Effect.asSome,
-            Effect.catchIf(
-              (error) =>
-                error._tag === "ConnectionBlockedError" &&
-                error.failureCause === "pinned_tls_old_server",
-              () =>
-                assertNotRemoving(target.environmentId).pipe(
-                  Effect.as(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
-                ),
-            ),
-          );
-        if (Option.isSome(upgraded)) {
-          httpBaseUrl = upgraded.value.localHttpBaseUrl;
-          wsBaseUrl = upgraded.value.localWsBaseUrl;
-          effectiveTarget = new PinnedTlsConnectionTarget({
-            environmentId: target.environmentId,
-            label: target.label,
-            connectionId: target.connectionId,
-            ...actorFields(target),
-          });
-        }
-      }
+      const forward =
+        existingPosture !== null
+          ? yield* pinnedTls.ensureForward({
+              environmentId: target.environmentId,
+              remoteHttpBaseUrl: profile.httpBaseUrl,
+            })
+          : yield* pinnedTls.ensureForward({
+              environmentId: target.environmentId,
+              remoteHttpBaseUrl: profile.httpBaseUrl,
+              bearerToken: sessionToken,
+            });
+      httpBaseUrl = forward.localHttpBaseUrl;
+      wsBaseUrl = forward.localWsBaseUrl;
+      effectiveTarget = new PinnedTlsConnectionTarget({
+        environmentId: target.environmentId,
+        label: target.label,
+        connectionId: target.connectionId,
+        ...actorFields(target),
+      });
     }
     yield* assertNotRemoving(target.environmentId);
     const authorized =

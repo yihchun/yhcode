@@ -460,8 +460,7 @@ export function mergeLearnedRoutes(input: {
       url.protocol === "http:" &&
       !isPinnedRoute &&
       sharedCredential !== undefined &&
-      !tailscaleOrigins.has(url.origin) &&
-      !tokenAllowsPlainHttp(saved, sharedCredential)
+      !tailscaleOrigins.has(url.origin)
     ) {
       continue;
     }
@@ -514,30 +513,12 @@ export function mergeLearnedRoutes(input: {
   return signature(saved) === signature(next) ? null : next;
 }
 
-// A paired token goes to a plain HTTP address outside the tailnet only when
-// it was paired that way, so a token paired over HTTPS, pinned TLS, loopback,
-// or the tailnet keeps to the transports it was issued for.
-function tokenAllowsPlainHttp(
-  routes: ReadonlyArray<ConnectionRoute>,
-  credentialId: string,
-): boolean {
-  const credentialRoute = routes.find((route) => connectionRouteId(route.target) === credentialId);
-  return (
-    credentialRoute !== undefined &&
-    credentialRoute.target._tag === "BearerConnectionTarget" &&
-    routeHttpBaseUrl(credentialRoute)?.startsWith("http:") === true &&
-    (connectionRouteKind(credentialRoute) === "lan" ||
-      connectionRouteKind(credentialRoute) === "public")
-  );
-}
-
 /**
  * Whether connecting over `route` would send a paired token over plain HTTP
- * that it wasn't paired over. Checked against the token the route borrows,
- * so a route learned before this rule existed is refused too.
+ * outside the tailnet. Learned plain-HTTP routes are refused without TLS pinning.
  */
 export function sendsTokenInClear(
-  routes: ReadonlyArray<ConnectionRoute>,
+  _routes: ReadonlyArray<ConnectionRoute>,
   route: ConnectionRoute,
   tailscale?: boolean,
 ): boolean {
@@ -549,9 +530,7 @@ export function sendsTokenInClear(
     return false;
   }
   const credentialId = credentialConnectionId(connectionRouteId(route.target));
-  return (
-    credentialId !== connectionRouteId(route.target) && !tokenAllowsPlainHttp(routes, credentialId)
-  );
+  return credentialId !== connectionRouteId(route.target);
 }
 
 /** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */

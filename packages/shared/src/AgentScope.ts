@@ -203,10 +203,19 @@ export function agentScopeCommand(input: {
   readonly args: ReadonlyArray<string>;
   readonly scope?: AgentSystemdScope | undefined;
   readonly shell?: string | undefined;
+  /** Absolute path to `setpriv` when `--pdeathsig=TERM` should tie child lifetime to the server. */
+  readonly pdeathsigCommand?: string | undefined;
 }): AgentScopeCommand {
-  const { command, args, scope, shell = DEFAULT_SHELL } = input;
+  const { command, args, scope, shell = DEFAULT_SHELL, pdeathsigCommand } = input;
+  const wrappedCommand = pdeathsigCommand !== undefined ? pdeathsigCommand : command;
+  const wrappedArgs =
+    pdeathsigCommand !== undefined ? ["--pdeathsig=TERM", "--", command, ...args] : args;
   if (scope === undefined) {
-    return { command: shell, args: ["-c", LAUNCH_SCRIPT, "t3-agent", command, ...args], shell };
+    return {
+      command: shell,
+      args: ["-c", LAUNCH_SCRIPT, "t3-agent", wrappedCommand, ...wrappedArgs],
+      shell,
+    };
   }
   return {
     command: shell,
@@ -225,8 +234,8 @@ export function agentScopeCommand(input: {
       `--unit=${scope.unit}`,
       ...scope.options,
       "--",
-      command,
-      ...args,
+      wrappedCommand,
+      ...wrappedArgs,
     ],
     shell,
   };

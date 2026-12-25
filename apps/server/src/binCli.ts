@@ -14,7 +14,11 @@ import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import packageJson from "../package.json" with { type: "json" };
-import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
+import type {
+  acpMcpBridgeCommand,
+  acpMcpCallCommand,
+  mcpStdioCommand,
+} from "./cli/acpMcpBridge.ts";
 import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
 import type { browserCommand } from "./cli/browser.ts";
@@ -121,6 +125,7 @@ type LoadedCliSubcommand =
   | typeof helpCommand
   | typeof acpMcpBridgeCommand
   | typeof acpMcpCallCommand
+  | typeof mcpStdioCommand
   | typeof startCommand
   | typeof serveCommand
   | typeof appCommand
@@ -214,6 +219,12 @@ function makeSubcommandEntries(
       description:
         "Name this environment, or link other YHcode environments so agents here can work there.",
       load: () => import("./cli/environment.ts").then((m) => m.environmentCommand),
+    },
+    {
+      name: "mcp-stdio",
+      description:
+        "Bridge stdio MCP for local external MCP clients (Claude Desktop, Cursor) over pinned TLS.",
+      load: () => import("./cli/acpMcpBridge.ts").then((m) => m.mcpStdioCommand),
     },
     {
       name: "mcp",

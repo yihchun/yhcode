@@ -151,6 +151,18 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
       host: "127.0.0.1",
       port: 0,
       path: `/${secret}`,
+      // Reject browser-originated cross-site WebSocket requests and any non-loopback peer.
+      verifyClient: ({
+        origin,
+        req,
+      }: {
+        readonly origin: string;
+        readonly req: { readonly socket?: { readonly remoteAddress?: string | undefined } };
+      }) => {
+        if (origin.length > 0) return false;
+        const remote = req.socket?.remoteAddress?.replace(/^::ffff:/i, "");
+        return remote === "127.0.0.1" || remote === "::1";
+      },
     }).pipe(Effect.orDie);
     const queue = yield* Queue.unbounded<string>();
     inbound.set(id, queue);

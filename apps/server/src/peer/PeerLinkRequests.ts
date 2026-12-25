@@ -335,19 +335,14 @@ const make = Effect.gen(function* () {
               ? {}
               : { expectedEnvironmentId: answer.environmentId }),
             ...(answer.label === undefined ? {} : { expectedLabel: answer.label }),
-            ...(answer.allowPlaintext === true ? { allowPlaintext: true } : {}),
           })
           .pipe(
             Effect.map(linkedOutcome),
             Effect.catch((error) =>
-              error.reason === "plaintext_opt_in_required"
-                ? Effect.fail(
-                    new PeerLinkRequestError({ reason: "plaintext_opt_in_required", cause: error }),
-                  )
-                : Effect.succeed<LinkRequestOutcome>({
-                    linkStatus: "failed",
-                    failure: error.message,
-                  }),
+              Effect.succeed<LinkRequestOutcome>({
+                linkStatus: "failed",
+                failure: error.message,
+              }),
             ),
           );
       }

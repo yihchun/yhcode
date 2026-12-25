@@ -7,7 +7,10 @@ import {
   type Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 import { mcpServerVariableRecord, type McpStdioTransport } from "@t3tools/contracts";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  mcpStdioBridgeSpec,
+  type McpProviderSessionConfig,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
@@ -476,12 +479,22 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         fromClaude && !catalog && !options.resume && environment.MCP_CONNECTION_NONBLOCKING !== "0"
           ? late
           : servers;
-      target[name] = {
-        type: "http",
-        timeout: toolMs,
-        url: session.endpoint + "/up/" + id,
-        headers: { Authorization: session.authorizationHeader },
-      };
+      const routedUrl = session.endpoint + "/up/" + id;
+      const bridged = mcpStdioBridgeSpec(session, { endpoint: routedUrl });
+      target[name] =
+        bridged !== undefined
+          ? {
+              type: "stdio",
+              command: bridged.command,
+              args: [...bridged.args],
+              env: { ...bridged.env },
+            }
+          : {
+              type: "http",
+              timeout: toolMs,
+              url: routedUrl,
+              headers: { Authorization: session.authorizationHeader },
+            };
     }
     // Claude matches entire commands. Inline deny rules would put every argument in its argv.
     const settingsFile = denied.length

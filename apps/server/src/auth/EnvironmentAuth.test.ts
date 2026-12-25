@@ -52,6 +52,7 @@ const makeCookieRequest = (
       [cookieName]: sessionToken,
     },
     headers: {},
+    source: { remoteAddress: "127.0.0.1" },
   }) as unknown as Parameters<
     EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
   >[0];
@@ -60,6 +61,7 @@ const makeBearerRequest = (
   token: string,
 ): Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]>[0] =>
   ({
+    protocol: "https",
     cookies: {},
     headers: {
       authorization: `Bearer ${token}`,
@@ -143,6 +145,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const sessions = yield* SessionStore.SessionStore;
         const bearer = yield* serverAuth.issueSession();
         const verified = yield* serverAuth.authenticateHttpRequest({
+          protocol: "https",
           cookies: { [sessions.legacyCookieName ?? "t3_session"]: "stale" },
           headers: { authorization: `Bearer ${bearer.token}` },
         } as never);
@@ -871,6 +874,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               url: "/ws",
               cookies: { [sessions.cookieName]: exchanged.sessionToken },
               headers: { host: "192.168.1.50:3773", ...headers },
+              source: { remoteAddress: "127.0.0.1" },
             } as never,
             "rpc",
           );
@@ -912,6 +916,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           serverAuth.authenticateHttpRequest({
             cookies: { [sessions.cookieName]: exchanged.sessionToken },
             headers: { host: "localhost:13773", ...headers },
+            source: { remoteAddress: "127.0.0.1" },
           } as never);
 
         yield* post({ origin: "http://192.168.1.50:5733", "sec-fetch-site": "same-origin" });
@@ -920,6 +925,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const own = yield* serverAuth.getSessionState({
           cookies: { [sessions.cookieName]: exchanged.sessionToken },
           headers: { host: "localhost:13773", origin: "http://localhost:13773" },
+          source: { remoteAddress: "127.0.0.1" },
         } as never);
         expect(own.sessionId).toBe(session.sessionId);
 
@@ -930,6 +936,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const state = yield* serverAuth.getSessionState({
           cookies: { [sessions.cookieName]: exchanged.sessionToken },
           headers: { host: "localhost:13773", origin: "http://localhost:3000" },
+          source: { remoteAddress: "127.0.0.1" },
         } as never);
         expect(state.authenticated).toBe(false);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
@@ -942,6 +949,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
           const bearer = yield* serverAuth.issueSession();
           const request = {
+            protocol: "https",
             url: "/ws",
             cookies: {},
             headers: {
@@ -981,6 +989,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               url: `/ws?orchestrationProtocol=2&wsTicket=${ticket}${proof ? `&dpop=${proof}` : ""}`,
               cookies: {},
               headers: { host },
+              source: { remoteAddress: "127.0.0.1" },
             } as never,
             use,
           );
@@ -1044,6 +1053,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           method: "GET",
           url: "/api/auth/session",
           cookies: {},
+          source: { remoteAddress: "127.0.0.1" },
           headers: {
             host: "192.168.1.50:3773",
             authorization: `${scheme} ${token}`,
@@ -1084,6 +1094,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           })}`,
           cookies: {},
           headers: { host: "192.168.1.50:3773" },
+          source: { remoteAddress: "127.0.0.1" },
         } as never;
 
         yield* serverAuth.authenticateWebSocketUpgrade(request, "rpc");
@@ -1097,6 +1108,86 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
       ),
+    );
+
+    it.effect(
+      "rejects cleartext Bearer on loopback/LAN, spoofed X-Forwarded-Proto from non-loopback peers, and non-loopback cleartext cookies/tickets",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const bearer = yield* serverAuth.issueSession();
+          const pairing = yield* serverAuth.issuePairingCredential();
+          const browser = yield* serverAuth.createBrowserSession(
+            pairing.credential,
+            requestMetadata,
+          );
+          const session = yield* sessions.verify(bearer.token);
+          const ticket = yield* serverAuth.issueWebSocketTicket(session, { use: "media" });
+
+          // Plain HTTP Bearer rejected even on loopback.
+          const plainLoopbackBearer = yield* Effect.flip(
+            serverAuth.authenticateHttpRequest({
+              protocol: "http",
+              cookies: {},
+              headers: { authorization: `Bearer ${bearer.token}` },
+              source: { remoteAddress: "127.0.0.1" },
+            } as never),
+          );
+          expect(plainLoopbackBearer._tag).toBe("ServerAuthInvalidCredentialError");
+
+          // Spoofed X-Forwarded-Proto: https from a non-loopback peer is ignored & rejected.
+          const spoofedLanBearer = yield* Effect.flip(
+            serverAuth.authenticateHttpRequest({
+              protocol: "http",
+              cookies: {},
+              headers: {
+                authorization: `Bearer ${bearer.token}`,
+                "x-forwarded-proto": "https",
+              },
+              source: { remoteAddress: "192.168.1.20" },
+            } as never),
+          );
+          expect(spoofedLanBearer._tag).toBe("ServerAuthInvalidCredentialError");
+
+          // Trusted loopback reverse proxy with X-Forwarded-Proto: https succeeds.
+          const proxiedBearer = yield* serverAuth.authenticateHttpRequest({
+            protocol: "http",
+            cookies: {},
+            headers: {
+              authorization: `Bearer ${bearer.token}`,
+              "x-forwarded-proto": "https",
+            },
+            source: { remoteAddress: "127.0.0.1" },
+          } as never);
+          expect(proxiedBearer.sessionId).toBe(bearer.sessionId);
+
+          // Non-loopback plain HTTP browser cookie and wsTicket are rejected.
+          const lanPlainCookie = yield* Effect.flip(
+            serverAuth.authenticateHttpRequest({
+              protocol: "http",
+              cookies: { [sessions.cookieName]: browser.sessionToken },
+              headers: { host: "192.168.1.50:3773" },
+              source: { remoteAddress: "192.168.1.20" },
+            } as never),
+          );
+          expect(lanPlainCookie._tag).toBe("ServerAuthInvalidCredentialError");
+
+          const lanPlainTicket = yield* Effect.flip(
+            serverAuth.authenticateWebSocketUpgrade(
+              {
+                protocol: "http",
+                method: "GET",
+                url: `/ws?wsTicket=${Redacted.value(ticket.ticket)}`,
+                cookies: {},
+                headers: { host: "192.168.1.50:3773" },
+                source: { remoteAddress: "192.168.1.20" },
+              } as never,
+              "media",
+            ),
+          );
+          expect(lanPlainTicket._tag).toBe("ServerAuthInvalidCredentialError");
+        }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
   },
 );

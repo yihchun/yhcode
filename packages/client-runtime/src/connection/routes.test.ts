@@ -257,7 +257,7 @@ describe("learned routes", () => {
     expect(profileOf(routes![0]!)).toMatchObject({ authorization: "t3-connect" });
   });
 
-  it("learns plain HTTP LAN addresses over a token paired over plain HTTP", () => {
+  it("never learns unpinned plain HTTP LAN addresses without TLS pinning", () => {
     const entry = entryWithRoutes(relayOnly, [LAN, RELAY]);
     const routes = mergeLearnedRoutes({
       entry,
@@ -265,11 +265,7 @@ describe("learned routes", () => {
       reported: [{ kind: "lan", httpBaseUrl: "http://10.0.0.42:3773/" }],
       allowInsecure: true,
     });
-    expect(ids(routes)).toEqual([
-      "lan",
-      `learned:${ENVIRONMENT_ID}:http://10.0.0.42:3773@lan`,
-      "relay",
-    ]);
+    expect(routes).toBeNull();
   });
 
   it("skips plain HTTP from an HTTPS page and never learns loopback", () => {

@@ -12,6 +12,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { NodeRuntimeUnavailableError } from "@t3tools/shared/nodeRuntime";
+import { createPinnedTlsContext, type PinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
+import type { StoredTlsPin } from "@t3tools/shared/keyPin";
 
 export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("DeviceHostError", {
   hostId: Schema.String,
@@ -65,10 +67,17 @@ export class AgentDeviceStartError extends Schema.TaggedError<AgentDeviceStartEr
   }
 }
 
+export const DeviceHubTlsFactory = Context.Reference<(pin: StoredTlsPin) => PinnedTlsContext>(
+  "@t3tools/server/device/DeviceHubTlsFactory",
+  { defaultValue: () => createPinnedTlsContext },
+);
+
 export interface DeviceHubEndpoint {
   readonly origin: string;
   /** The hub's session token, which the hub requires on every request. */
   readonly token?: string;
+  /** Pinned PQ TLS 1.3 client context for the hub's ephemeral self-signed certificate. */
+  readonly tlsContext?: PinnedTlsContext;
 }
 
 export interface AgentDeviceEndpoint {

@@ -6,7 +6,6 @@ import {
 } from "@t3tools/client-runtime/link-batch";
 import {
   ANOTHER_ADDRESS,
-  isPlaintextOptInRequiredError,
   type LinkPairingInput,
   linkPairing,
   staleLinkChoices,
@@ -525,27 +524,7 @@ export function LinkEnvironmentDialog({
               pairingCode: code,
               access,
             };
-    let result = linkInput === null ? null : await link({ environmentId, input: linkInput });
-    if (
-      linkInput !== null &&
-      result?._tag === "Failure" &&
-      !isAtomCommandInterrupted(result) &&
-      isPlaintextOptInRequiredError(squashAtomCommandFailure(result))
-    ) {
-      const confirmed = await (requestConfirmDialog(
-        gt`This peer uses an older pairing code and cannot encrypt direct HTTP connections. Link over unencrypted HTTP anyway? Your pairing code and link token will be sent in clear.`,
-        { variant: "destructive" },
-      ) ?? Promise.resolve(false));
-      if (!confirmed) {
-        inFlight.current = false;
-        setBusy(false);
-        return;
-      }
-      result = await link({
-        environmentId,
-        input: { ...linkInput, allowPlaintext: true },
-      });
-    }
+    const result = linkInput === null ? null : await link({ environmentId, input: linkInput });
     // The link back is its own link, made on the other machine: it never undoes this one.
     const back =
       result?._tag === "Success" &&

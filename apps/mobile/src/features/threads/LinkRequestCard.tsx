@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   ANOTHER_ADDRESS,
-  isPlaintextOptInRequiredError,
   type LinkableMachine,
   linkDestination,
   type LinkPairing,
@@ -51,7 +50,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { Sheet } from "../../components/ui/Sheet";
 import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
 
@@ -311,35 +309,8 @@ function LinkRequestSheet(props: {
     setBusy(true);
     setError(null);
     const input = await prepareAnswer();
-    let result =
+    const result =
       input === null ? null : await answer({ environmentId: props.environmentId, input });
-    if (
-      input !== null &&
-      input.answer.type === "link" &&
-      result?._tag === "Failure" &&
-      !isAtomCommandInterrupted(result) &&
-      isPlaintextOptInRequiredError(squashAtomCommandFailure(result))
-    ) {
-      const confirmed = await new Promise<boolean>((resolve) => {
-        Dialog.confirm({
-          title: gt`Link over unencrypted HTTP?`,
-          message: gt`This peer uses an older pairing code and cannot encrypt direct HTTP connections. Your pairing code and link token will be sent in clear.`,
-          confirmText: gt`Link unencrypted`,
-          destructive: true,
-          onConfirm: () => resolve(true),
-          onCancel: () => resolve(false),
-        });
-      });
-      if (!confirmed) {
-        inFlight.current = false;
-        setBusy(false);
-        return;
-      }
-      result = await answer({
-        environmentId: props.environmentId,
-        input: { ...input, answer: { ...input.answer, allowPlaintext: true } },
-      });
-    }
     inFlight.current = false;
     setBusy(false);
     if (result === null) return;

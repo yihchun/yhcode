@@ -132,7 +132,7 @@ import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
@@ -449,6 +449,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
+    if (!isEncryptedTransport(request)) {
+      yield* Effect.logWarning("rejected MCP request over unencrypted HTTP");
+      return HttpServerResponse.jsonUnsafe(
+        {
+          error: "tls_required",
+          message: "Encrypted transport (TLS) is required for MCP requests.",
+        },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
+    }
     const authorization = request.headers.authorization;
     const token = parseBearerToken(request) ?? "";
     const invocation =

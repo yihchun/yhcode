@@ -42,7 +42,7 @@ describe("AcpMcpStdioBridge", () => {
     };
     process.env = {
       ...originalEnvironment,
-      T3_ACP_MCP_ENDPOINT: "http://127.0.0.1:1/mcp",
+      T3_ACP_MCP_ENDPOINT: "https://127.0.0.1:1/mcp",
       T3_ACP_MCP_AUTHORIZATION: "Bearer bridge-test",
     };
     const structuredContent = { taskId: "task-1", status: "failed" };
@@ -76,7 +76,7 @@ describe("AcpMcpStdioBridge", () => {
       `${JSON.stringify({ ...result, content: [explanation, image] })}\n`,
     );
     expect(fetch).toHaveBeenLastCalledWith(
-      "http://127.0.0.1:1/mcp",
+      "https://127.0.0.1:1/mcp",
       expect.objectContaining({ method: "DELETE" }),
     );
   });
@@ -90,7 +90,7 @@ describe("AcpMcpStdioBridge", () => {
     };
     process.env = {
       ...originalEnvironment,
-      T3_ACP_MCP_ENDPOINT: "http://127.0.0.1:1/mcp",
+      T3_ACP_MCP_ENDPOINT: "https://127.0.0.1:1/mcp",
       T3_ACP_MCP_AUTHORIZATION: "Bearer bridge-test",
     };
     const calls: Array<unknown> = [];
@@ -137,7 +137,7 @@ describe("AcpMcpStdioBridge", () => {
     };
     process.env = {
       ...originalEnvironment,
-      T3_ACP_MCP_ENDPOINT: "http://127.0.0.1:1/mcp",
+      T3_ACP_MCP_ENDPOINT: "https://127.0.0.1:1/mcp",
       T3_ACP_MCP_AUTHORIZATION: "Bearer bridge-test",
     };
     using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
@@ -168,6 +168,30 @@ describe("AcpMcpStdioBridge", () => {
       expect.stringContaining("Tool 'memory_retain' not found"),
     );
     expect(errors.mock.calls[0]?.[0]).toContain("tools of other MCP servers are not served here");
+  });
+
+  it("refuses cleartext http:// MCP endpoints without a TLS certificate pin", async () => {
+    const originalEnvironment = process.env;
+    const originalExitCode = process.exitCode;
+    using _environment = {
+      [Symbol.dispose]: () => {
+        process.env = originalEnvironment;
+        process.exitCode = originalExitCode;
+      },
+    };
+    process.env = {
+      ...originalEnvironment,
+      T3_ACP_MCP_ENDPOINT: "http://127.0.0.1:1/mcp",
+      T3_ACP_MCP_AUTHORIZATION: "Bearer bridge-test",
+    };
+    using fetch = vi.spyOn(globalThis, "fetch");
+    using errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    await runAcpMcpCliFastPath("acp-mcp-call", ["task_status", "{}"]);
+
+    expect(process.exitCode).toBe(2);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("T3_ACP_MCP_TLS_CERT"));
   });
 
   it.effect("forwards requests and replays the session id and protocol version", () =>

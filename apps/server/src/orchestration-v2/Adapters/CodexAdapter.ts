@@ -1919,22 +1919,53 @@ function codexThreadRuntimeParams(input: {
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
   const { mcpSession, threadId } = input;
+  const t3Bridge =
+    mcpSession === undefined ? undefined : McpProviderSession.mcpStdioBridgeSpec(mcpSession);
+  const t3DirectBridge =
+    mcpSession === undefined
+      ? undefined
+      : McpProviderSession.mcpStdioBridgeSpec(mcpSession, { directTools: true });
   const t3Server =
     mcpSession === undefined
       ? undefined
-      : {
-          url: mcpSession.endpoint,
-          tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-          http_headers: { Authorization: mcpSession.authorizationHeader },
-        };
+      : t3Bridge !== undefined
+        ? {
+            command: t3Bridge.command,
+            args: [...t3Bridge.args],
+            env: { ...t3Bridge.env },
+            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+          }
+        : {
+            url: mcpSession.endpoint,
+            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+            http_headers: { Authorization: mcpSession.authorizationHeader },
+          };
+  const t3DirectServer =
+    mcpSession === undefined
+      ? undefined
+      : t3DirectBridge !== undefined
+        ? {
+            command: t3DirectBridge.command,
+            args: [...t3DirectBridge.args],
+            env: { ...t3DirectBridge.env },
+            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+          }
+        : {
+            url: mcpSession.endpoint,
+            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+            http_headers: {
+              Authorization: mcpSession.authorizationHeader,
+              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+            },
+          };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpServerConfig: Record<string, Schema.Json> =
-    t3Server === undefined
+    t3Server === undefined || t3DirectServer === undefined
       ? {}
       : {
           // Override only T3's servers so launch-argument MCP servers survive;
           // the user's servers go in the same way, one key each.
-          ...codexUserMcpServers(tools.servers, threadId),
+          ...codexUserMcpServers(tools.servers, threadId, mcpSession),
           [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
             ...t3Server,
             disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
@@ -1942,11 +1973,7 @@ function codexThreadRuntimeParams(input: {
           // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
           // keeps polling it. A second, direct-only registration makes it a plain tool call.
           [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-            ...t3Server,
-            http_headers: {
-              ...t3Server.http_headers,
-              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
-            },
+            ...t3DirectServer,
             enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
             omit_tools_from: ["code_mode", "deferred"],
           },
@@ -2022,12 +2049,14 @@ function codexThreadRuntimeParams(input: {
 function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
   threadId: ThreadId | null,
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
 ): Record<string, Schema.Json> {
   return Object.fromEntries(
-    servers.map((server) => [
-      `mcp_servers.${server.name}`,
-      server.transport.type === "stdio"
-        ? {
+    servers.map((server) => {
+      if (server.transport.type === "stdio") {
+        return [
+          `mcp_servers.${server.name}`,
+          {
             command: server.transport.command,
             args: [...server.transport.args],
             env: {
@@ -2044,22 +2073,45 @@ function codexUserMcpServers(
             ...(threadId !== null && isBrowserMcpServer(server.transport)
               ? { startup_timeout_sec: ownStartLimit(threadId) }
               : {}),
-          }
-        : {
-            url: server.transport.url,
-            http_headers: mcpServerVariableRecord(server.transport.headers),
-            ...(server.transport.oauth === undefined
-              ? {}
-              : {
-                  oauth: {
-                    client_id: server.transport.oauth.clientId,
-                    ...(server.transport.oauth.clientSecret?.value
-                      ? { client_secret: server.transport.oauth.clientSecret.value }
-                      : {}),
-                  },
-                }),
           },
-    ]),
+        ];
+      }
+      if (
+        mcpSession !== undefined &&
+        McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint)
+      ) {
+        const bridged = McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
+          endpoint: server.transport.url,
+        });
+        if (bridged !== undefined) {
+          return [
+            `mcp_servers.${server.name}`,
+            {
+              command: bridged.command,
+              args: [...bridged.args],
+              env: { ...bridged.env },
+            },
+          ];
+        }
+      }
+      return [
+        `mcp_servers.${server.name}`,
+        {
+          url: server.transport.url,
+          http_headers: mcpServerVariableRecord(server.transport.headers),
+          ...(server.transport.oauth === undefined
+            ? {}
+            : {
+                oauth: {
+                  client_id: server.transport.oauth.clientId,
+                  ...(server.transport.oauth.clientSecret?.value
+                    ? { client_secret: server.transport.oauth.clientSecret.value }
+                    : {}),
+                },
+              }),
+        },
+      ];
+    }),
   );
 }
 

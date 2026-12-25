@@ -430,12 +430,12 @@ const make = Effect.gen(function* () {
 
   const tryCreatePinnedContext = (pin: StoredTlsPin): PinnedTlsContext | undefined => {
     try {
-      return createPinnedTlsContext(
-        pin,
-        tlsConfig.ecdhCurveOverride !== undefined
+      return createPinnedTlsContext(pin, {
+        lookup: (hostname, options, callback) => peerNames.lookup(hostname, options, callback),
+        ...(tlsConfig.ecdhCurveOverride !== undefined
           ? { ecdhCurveOverride: tlsConfig.ecdhCurveOverride }
-          : undefined,
-      );
+          : {}),
+      });
     } catch {
       return undefined;
     }
@@ -605,11 +605,9 @@ const make = Effect.gen(function* () {
     pinState: RowPinState,
   ): Option.Option<HttpClient.HttpClient> => {
     if (isDirectHttp(url)) {
-      if (pinState._tag === "Invalid") return Option.none();
-      if (pinState._tag === "Pinned") {
-        const ctx = getOrCreatePinnedContext(environmentId, pinState.pin);
-        return ctx === undefined ? Option.none() : Option.some(ctx.httpClient);
-      }
+      if (pinState._tag !== "Pinned") return Option.none();
+      const ctx = getOrCreatePinnedContext(environmentId, pinState.pin);
+      return ctx === undefined ? Option.none() : Option.some(ctx.httpClient);
     }
     return Option.some(peerHttpClient);
   };
@@ -794,13 +792,12 @@ const make = Effect.gen(function* () {
   /**
    * Checks one candidate address during linking according to the pairing-code policy:
    * - `https://` uses standard CA-validated transport.
-   * - Direct `http://` (including loopback / `ssh -L`) with a 20/28-char code MUST pin via `/api/auth/key-pin` (no fallback).
-   * - Direct `http://` with a 12-char/other code requires explicit `allowPlaintext: true`.
+   * - Direct `http://` (including loopback / `ssh -L`) requires a 20/28-char code and MUST pin
+   *   via `/api/auth/key-pin` (no plaintext fallback).
    */
   const checkLinkCandidate = Effect.fn("PeerLinks.checkLinkCandidate")(function* (input: {
     readonly url: string;
     readonly pairingCode: string;
-    readonly allowPlaintext: boolean;
     readonly expectedEnvironmentId?: EnvironmentId;
     readonly expectedLabel?: string;
     readonly rejectOwnLoopback: boolean;
@@ -830,27 +827,13 @@ const make = Effect.gen(function* () {
       return { origin, descriptor, pin: undefined };
     }
 
-    // Direct http:// — the code length decides whether TLS pinning is required.
+    // Direct http:// requires a 20- or 28-character code and pinned TLS; legacy plaintext is refused.
     const policy = classifyPairingCodePolicy(input.pairingCode);
     if (policy !== "require-pin") {
-      if (!input.allowPlaintext) {
-        return yield* new PeerLinkError({
-          reason: "plaintext_opt_in_required",
-          message: `${origin} uses a legacy pairing code and cannot encrypt direct HTTP connections. Pass --allow-plaintext (or confirm in Settings) to allow an unencrypted link, or upgrade the peer.`,
-        });
-      }
-      const descriptor = yield* probe(origin, peerHttpClient);
-      if (
-        input.expectedEnvironmentId !== undefined &&
-        descriptor.environmentId !== input.expectedEnvironmentId
-      ) {
-        return yield* new PeerLinkError({
-          reason: "unreachable",
-          message: `${origin} answered as another environment, ${descriptor.label}.`,
-          answeredAs: descriptor.label,
-        });
-      }
-      return { origin, descriptor, pin: undefined };
+      return yield* new PeerLinkError({
+        reason: "pairing_rejected",
+        message: `${origin} uses a legacy pairing code and cannot encrypt direct HTTP connections. Upgrade the peer or connect over HTTPS.`,
+      });
     }
 
     // 20- or 28-character code: MUST pin via direct TLS 1.3; never fall back to plain HTTP.
@@ -910,18 +893,35 @@ const make = Effect.gen(function* () {
       normalizedCode !== undefined && classifyPairingCodePolicy(input.pairingCode) === "require-pin"
         ? yield* codeHashFor(normalizedCode.normalized)
         : undefined;
-    const allowPlaintext = input.allowPlaintext === true;
 
     let primary: string;
     let peer: CheckedCandidate["descriptor"];
     let origins: ReadonlyArray<string>;
     let chosenPin: StoredTlsPin | undefined;
 
+    if (keepLinked && input.expectedEnvironmentId === undefined) {
+      const candidateOrigin = yield* normalizePeerOrigin(urls[0]!);
+      const now = yield* DateTime.now;
+      const existingRows = yield* readRows;
+      for (const existingRow of existingRows) {
+        if (existingRow.peer_collaborator_id !== null) continue;
+        const existing = yield* toLink(existingRow);
+        if (!DateTime.isGreaterThan(existing.expiresAt, now)) continue;
+        if (!existing.urls.includes(candidateOrigin)) continue;
+        const pinState = rowPinState(existingRow);
+        const transport = transportForUrl(existing.environmentId, candidateOrigin, pinState);
+        if (Option.isNone(transport)) continue;
+        const matched = yield* answersAs(candidateOrigin, existing.environmentId, transport.value);
+        if (Option.isSome(matched)) {
+          return { link: existing, alreadyLinked: true };
+        }
+      }
+    }
+
     if (input.expectedEnvironmentId === undefined) {
       const checkedPrimary = yield* checkLinkCandidate({
         url: urls[0]!,
         pairingCode: input.pairingCode,
-        allowPlaintext,
         rejectOwnLoopback: false,
         ...(codeHash !== undefined ? { codeHash } : {}),
       });
@@ -930,8 +930,7 @@ const make = Effect.gen(function* () {
       chosenPin = checkedPrimary.pin;
 
       // Normalize any alternate URLs and ensure none violate transport policy.
-      // An HTTPS-paired token must never attach unpinned plain-HTTP alternates, and a 20/28-char
-      // code must pin any direct HTTP alternate.
+      // Any direct HTTP alternate MUST pin via direct TLS 1.3; unencrypted HTTP alternates are refused.
       const extraOrigins: string[] = [];
       const codePolicy = classifyPairingCodePolicy(input.pairingCode);
       for (const altUrl of urls.slice(1)) {
@@ -941,7 +940,6 @@ const make = Effect.gen(function* () {
             const checkedAlt = yield* checkLinkCandidate({
               url: altOrigin,
               pairingCode: input.pairingCode,
-              allowPlaintext: false,
               expectedEnvironmentId: peer.environmentId,
               expectedLabel: peer.label,
               rejectOwnLoopback: true,
@@ -964,15 +962,10 @@ const make = Effect.gen(function* () {
             if (checkedAlt.success.pin !== undefined) {
               chosenPin = checkedAlt.success.pin;
             }
-          } else if (primary.startsWith("https:")) {
+          } else {
             return yield* new PeerLinkError({
               reason: "pairing_rejected",
-              message: `${altOrigin} uses unencrypted HTTP and cannot be attached to an HTTPS peer link without TLS pinning.`,
-            });
-          } else if (!allowPlaintext) {
-            return yield* new PeerLinkError({
-              reason: "plaintext_opt_in_required",
-              message: `${altOrigin} uses plain HTTP and requires TLS pinning or --allow-plaintext.`,
+              message: `${altOrigin} uses unencrypted HTTP and requires TLS pinning. Upgrade the peer or connect over HTTPS.`,
             });
           }
         }
@@ -987,7 +980,6 @@ const make = Effect.gen(function* () {
           checkLinkCandidate({
             url,
             pairingCode: input.pairingCode,
-            allowPlaintext,
             expectedEnvironmentId: input.expectedEnvironmentId!,
             expectedLabel: name,
             rejectOwnLoopback: true,
@@ -1491,11 +1483,8 @@ const make = Effect.gen(function* () {
       if (latestState._tag === "Invalid") {
         return { _tag: "Invalid" };
       }
-      // Only fall back to plaintext HTTP for an explicit pre-upgrade legacy peer (`old_server`).
-      // Security, auth, protocol, and transport errors fail closed instead of downgrading.
-      return bootstrapped.failure.reason === "old_server"
-        ? { _tag: "Unpinned" }
-        : { _tag: "Invalid" };
+      // Never fall back to cleartext HTTP on any failure (including legacy pre-TLS peers).
+      return { _tag: "Invalid" };
     }
 
     const pin = bootstrapped.success.pin;
