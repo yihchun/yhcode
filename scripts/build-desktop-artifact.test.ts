@@ -17,6 +17,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
+import { cliArchiveFileName } from "./build-cli-archive.ts";
 import {
   buildDesktopBundles,
   BundleNotSelfContainedError,
@@ -30,6 +31,7 @@ import {
   renderMacEntitlements,
   pruneOnnxBindings,
   renderMacPasskeyEntitlements,
+  requireWslRuntimeArchiveName,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -1184,6 +1186,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       ["yhcode-1.2.3-linux-x64/yhcode", "yhcode-1.2.3-linux-x64/client"],
     );
   });
+  it.effect(
+    "accepts only the WSL runtime archive the CLI build names for this version and arch",
+    () =>
+      Effect.gen(function* () {
+        const version = "1.2.3-nightly.20261225.1";
+        for (const arch of ["x64", "arm64"] as const) {
+          const expectedName = `yhcode-${version}-linux-${arch}.tar.gz`;
+          assert.equal(cliArchiveFileName(version, "linux", arch), expectedName);
+          yield* requireWslRuntimeArchiveName({
+            archivePath: `/wsl-runtime/${expectedName}`,
+            version,
+            arch,
+          });
+
+          const archivePath = `/wsl-runtime/t3-${version}-linux-${arch}.tar.gz`;
+          const error = yield* requireWslRuntimeArchiveName({ archivePath, version, arch }).pipe(
+            Effect.flip,
+          );
+          assert.equal(error._tag, "WslRuntimeArchiveNameError");
+          assert.equal(error.expectedName, expectedName);
+        }
+      }),
+  );
+
   it.effect("stages the Linux CLI archive verbatim with its SHA-256 sidecar", () =>
     Effect.scoped(
       Effect.gen(function* () {

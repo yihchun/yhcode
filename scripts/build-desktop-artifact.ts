@@ -3293,6 +3293,25 @@ export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(functi
 export const wslRuntimeArchiveStem = (arch: typeof BuildArch.Type): string =>
   `yhcode-linux-${arch}`;
 
+// Only the file name carries the archive's version. It matches cliArchiveFileName in
+// build-cli-archive.ts, which imports this module, so importing it here would be a cycle.
+export const requireWslRuntimeArchiveName = Effect.fn("requireWslRuntimeArchiveName")(
+  function* (input: {
+    readonly archivePath: string;
+    readonly version: string;
+    readonly arch: typeof BuildArch.Type;
+  }) {
+    const path = yield* Path.Path;
+    const expectedName = `yhcode-${input.version}-linux-${input.arch}.tar.gz`;
+    if (path.basename(input.archivePath) !== expectedName) {
+      return yield* new WslRuntimeArchiveNameError({
+        archivePath: input.archivePath,
+        expectedName,
+      });
+    }
+  },
+);
+
 export const parseWslRuntimeArchiveMembers = (listing: string): ReadonlyArray<string> =>
   listing
     .split(/\r?\n/)
@@ -4387,14 +4406,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.wslRuntime !== undefined &&
     bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime })
   ) {
-    // Only the file name carries the archive's version.
-    const expectedName = `t3-${appVersion}-linux-${options.arch}.tar.gz`;
-    if (path.basename(options.wslRuntime) !== expectedName) {
-      return yield* new WslRuntimeArchiveNameError({
-        archivePath: options.wslRuntime,
-        expectedName,
-      });
-    }
+    yield* requireWslRuntimeArchiveName({
+      archivePath: options.wslRuntime,
+      version: appVersion,
+      arch: options.arch,
+    });
     yield* stageWslRuntimeArchive({
       sourceArchivePath: options.wslRuntime,
       archivePath: path.join(stageAppDir, WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE.from),

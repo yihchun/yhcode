@@ -497,7 +497,7 @@ export const make = Effect.gen(function* () {
                 url: originUrl !== null && isSshRemoteUrl(originUrl) ? urls.sshUrl : urls.url,
               });
         const localBranch = crossRepository
-          ? `t3code/pr-${pullRequest.id}/${sanitizeBranchFragment(head.displayId)}`
+          ? `yhcode/pr-${pullRequest.id}/${sanitizeBranchFragment(head.displayId)}`
           : head.displayId;
         const remote = { cwd: input.cwd, remoteName, remoteBranch: head.displayId };
         const exists = (yield* git.listLocalBranchNames(input.cwd)).includes(localBranch);
