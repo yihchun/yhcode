@@ -302,9 +302,12 @@ function createPinnedMcpFetch(
     override createConnection(
       options: NodeHttp.ClientRequestArgs,
       cb?: (err: Error | null, socket: NodeTls.TLSSocket) => void,
-    ): NodeTls.TLSSocket {
+    ): NodeTls.TLSSocket | null | undefined {
       const host = String(options.host ?? options.hostname ?? "127.0.0.1").replace(/^\[|\]$/g, "");
       const port = Number(options.port ?? 80);
+      const notifyError = cb as
+        | ((err: Error | null, socket?: NodeTls.TLSSocket) => void)
+        | undefined;
       const sock = NodeTls.connect({
         host,
         port,
@@ -314,13 +317,24 @@ function createPinnedMcpFetch(
         ALPNProtocols: ["http/1.1"],
       });
       let done = false;
+      // oxlint-disable-next-line effecttsgo/global-timers -- Standalone Pi extension runs outside Effect runtime.
+      const timer = setTimeout(() => {
+        fail(new Error("Pinned TLS 1.3 handshake timed out for t3-code MCP endpoint."));
+      }, 10_000);
+      timer.unref?.();
       const fail = (err: Error) => {
         if (done) return;
         done = true;
+        clearTimeout(timer);
         sock.destroy();
-        cb?.(err, sock);
+        notifyError?.(err);
       };
       sock.once("error", fail);
+      sock.once("close", () => {
+        if (!done) {
+          fail(new Error("Pinned TLS 1.3 socket closed before completing verification."));
+        }
+      });
       sock.once("secureConnect", () => {
         if (done) return;
         const eph = sock.getEphemeralKeyInfo();
@@ -344,9 +358,10 @@ function createPinnedMcpFetch(
           return;
         }
         done = true;
+        clearTimeout(timer);
         cb?.(null, sock);
       });
-      return sock;
+      return undefined;
     }
   })({ keepAlive: true, maxSockets: 8 });
 

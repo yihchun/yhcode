@@ -1181,4 +1181,29 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
+
+  it.effect(
+    "skips remote revocation over plain HTTP when unlinking a legacy unpinned peer row",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const b = yield* makePeer(box);
+          const a = yield* makeLaptopWith(Sqlite.layerMemory);
+          yield* linkTo(a.links, b, "auto");
+          // Simulate a pre-pinning DB row: unpinned direct http:// URL.
+          yield* a.sql`
+            UPDATE peer_environment_links
+            SET key_pin_json = NULL, pinned_urls_json = NULL
+            WHERE environment_id = ${box.environmentId}
+          `;
+          yield* Ref.set(b.bearers, []);
+
+          const unlinked = yield* a.links.unlink(box.environmentId);
+          expect(unlinked).toEqual({ removed: true, endedThere: false });
+          expect(yield* a.links.list).toEqual([]);
+          // Never sent the stored bearer token over unpinned plain HTTP during unlink.
+          expect(yield* Ref.get(b.bearers)).toEqual([]);
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
 });

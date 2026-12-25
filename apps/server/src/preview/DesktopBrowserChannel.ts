@@ -156,10 +156,10 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
         origin,
         req,
       }: {
-        readonly origin: string;
+        readonly origin: string | undefined;
         readonly req: { readonly socket?: { readonly remoteAddress?: string | undefined } };
       }) => {
-        if (origin.length > 0) return false;
+        if (origin !== undefined) return false;
         const remote = req.socket?.remoteAddress?.replace(/^::ffff:/i, "");
         return remote === "127.0.0.1" || remote === "::1";
       },

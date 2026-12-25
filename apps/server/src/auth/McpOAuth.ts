@@ -50,7 +50,7 @@ import {
   deriveAuthClientMetadata,
   timingSafeEqualBase64Url,
 } from "./utils.ts";
-import { isEncryptedTransport, requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "../requestUrl.ts";
 import { isDirectTlsRequest } from "../tlsSniffer.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
@@ -487,6 +487,11 @@ const make = Effect.gen(function* () {
   });
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
+    if (!isEncryptedTransport(input.request) && !isLoopbackPeerRequest(input.request)) {
+      return yield* new McpOAuthPageError({
+        description: "Encrypted transport (TLS) is required to approve MCP sign-in.",
+      });
+    }
     if (input.authorization.client.peerLink && linksDisabled !== undefined) {
       return yield* new McpOAuthPageError({ description: linksDisabled });
     }

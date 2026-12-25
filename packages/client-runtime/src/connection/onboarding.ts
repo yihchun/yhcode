@@ -281,6 +281,17 @@ const preparePairingRegistrationWithClaim = Effect.fn(
     }
   }
 
+  if (isDirectHttpUrl(target.httpBaseUrl)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg(
+          "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+        ),
+      ),
+    });
+  }
+
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
@@ -354,16 +365,6 @@ const preparePairingRegistrationWithClaim = Effect.fn(
       }),
       forwardClaim: undefined,
     };
-  }
-  if (isDirectHttpUrl(target.httpBaseUrl)) {
-    return yield* new ConnectionBlockedError({
-      reason: "configuration",
-      ...translatableDetail(
-        msg(
-          "Encrypted transport (HTTPS or desktop pinned TLS) is required for bearer authentication.",
-        ),
-      ),
-    });
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,

@@ -209,16 +209,21 @@ export function isOwnWindowsConnectionWithApi(
   client: ConnectionEnd,
   listener: ConnectionEnd,
 ): boolean {
-  const family: "ipv4" | "ipv6" =
-    client.address.includes(":") || listener.address.includes(":") ? "ipv6" : "ipv4";
-  const pid = findWindowsEstablishedPid(api.listTcpConnections(family), client, listener);
+  const isIpv6 = client.address.includes(":") || listener.address.includes(":");
+  let matchedFamily: "ipv4" | "ipv6" = isIpv6 ? "ipv6" : "ipv4";
+  let pid = findWindowsEstablishedPid(api.listTcpConnections(matchedFamily), client, listener);
+  // Dual-stack IPv6 listeners record IPv4-mapped peers in AF_INET6 (`formatIpv6Bytes` strips `::ffff:`).
+  if (pid === undefined && !isIpv6) {
+    matchedFamily = "ipv6";
+    pid = findWindowsEstablishedPid(api.listTcpConnections("ipv6"), client, listener);
+  }
   if (pid === undefined || pid === 0) return false;
   const processHandle = api.openProcess(pid);
   if (processHandle === 0n) return false;
   try {
     if (!api.isProcessOwnedByCurrentUser(processHandle)) return false;
     const confirmedPid = findWindowsEstablishedPid(
-      api.listTcpConnections(family),
+      api.listTcpConnections(matchedFamily),
       client,
       listener,
     );
@@ -231,7 +236,14 @@ export function isOwnWindowsConnectionWithApi(
 let windowsSocketOwnerApiPromise: Promise<WindowsSocketOwnerApi> | undefined;
 
 function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
-  windowsSocketOwnerApiPromise ??= import("ffi-rs").then(({ DataType, load, open }) => {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows FFI pointer width is a constant for the running binary.
+  if (process.arch === "ia32") {
+    return Promise.reject(new Error("32-bit Windows FFI socket owner lookup is unsupported."));
+  }
+  if (windowsSocketOwnerApiPromise !== undefined) {
+    return windowsSocketOwnerApiPromise;
+  }
+  const pending = import("ffi-rs").then(({ DataType, load, open }) => {
     const iphlpapi = "t3-iphlpapi";
     const kernel32 = "t3-kernel32";
     const advapi32 = "t3-advapi32";
@@ -244,35 +256,34 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
       load({
         library: kernel32,
         funcName: "CloseHandle",
-        retType: DataType.Boolean,
+        retType: DataType.I32,
         paramsType: [DataType.BigInt],
         paramsValue: [handle],
       });
     };
 
-    const readHandlePointer = (buf: Buffer): bigint =>
-      // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows FFI pointer width is a constant for the running binary.
-      process.arch === "ia32" ? BigInt(buf.readUInt32LE(0)) : buf.readBigUInt64LE(0);
+    const readHandlePointer = (buf: Buffer): bigint => buf.readBigUInt64LE(0);
 
     const readTokenUserSidBytes = (processHandle: bigint): Buffer | undefined => {
       const tokenOut = Buffer.alloc(8);
-      const opened = load({
-        library: advapi32,
-        funcName: "OpenProcessToken",
-        retType: DataType.Boolean,
-        paramsType: [DataType.BigInt, DataType.U32, DataType.U8Array],
-        paramsValue: [processHandle, WIN_TOKEN_QUERY, tokenOut],
-      });
+      const opened =
+        (load({
+          library: advapi32,
+          funcName: "OpenProcessToken",
+          retType: DataType.I32,
+          paramsType: [DataType.BigInt, DataType.U32, DataType.U8Array],
+          paramsValue: [processHandle, WIN_TOKEN_QUERY, tokenOut],
+        }) as number) !== 0;
       if (!opened) return undefined;
       const tokenHandle = readHandlePointer(tokenOut);
       if (tokenHandle === 0n) return undefined;
       try {
         const retLen = Buffer.alloc(4);
-        // Probe required size first (returns FALSE with ERROR_INSUFFICIENT_BUFFER).
+        // Probe required size first (returns 0 with ERROR_INSUFFICIENT_BUFFER).
         load({
           library: advapi32,
           funcName: "GetTokenInformation",
-          retType: DataType.Boolean,
+          retType: DataType.I32,
           paramsType: [
             DataType.BigInt,
             DataType.U32,
@@ -285,19 +296,20 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
         const needed = retLen.readUInt32LE(0);
         if (needed < 8 || needed > 65_536) return undefined;
         const tokenUserBuf = Buffer.alloc(needed);
-        const ok = load({
-          library: advapi32,
-          funcName: "GetTokenInformation",
-          retType: DataType.Boolean,
-          paramsType: [
-            DataType.BigInt,
-            DataType.U32,
-            DataType.U8Array,
-            DataType.U32,
-            DataType.U8Array,
-          ],
-          paramsValue: [tokenHandle, WIN_TOKEN_USER, tokenUserBuf, needed, retLen],
-        });
+        const ok =
+          (load({
+            library: advapi32,
+            funcName: "GetTokenInformation",
+            retType: DataType.I32,
+            paramsType: [
+              DataType.BigInt,
+              DataType.U32,
+              DataType.U8Array,
+              DataType.U32,
+              DataType.U8Array,
+            ],
+            paramsValue: [tokenHandle, WIN_TOKEN_USER, tokenUserBuf, needed, retLen],
+          }) as number) !== 0;
         if (!ok) return undefined;
         const sidPtr = readHandlePointer(tokenUserBuf);
         if (sidPtr === 0n) return undefined;
@@ -310,13 +322,14 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
         }) as number;
         if (sidLength === 0 || sidLength > WIN_MAX_SID_SIZE) return undefined;
         const sidCopy = Buffer.alloc(sidLength);
-        const copied = load({
-          library: advapi32,
-          funcName: "CopySid",
-          retType: DataType.Boolean,
-          paramsType: [DataType.U32, DataType.U8Array, DataType.BigInt],
-          paramsValue: [sidLength, sidCopy, sidPtr],
-        });
+        const copied =
+          (load({
+            library: advapi32,
+            funcName: "CopySid",
+            retType: DataType.I32,
+            paramsType: [DataType.U32, DataType.U8Array, DataType.BigInt],
+            paramsValue: [sidLength, sidCopy, sidPtr],
+          }) as number) !== 0;
         return copied ? sidCopy : undefined;
       } finally {
         closeHandle(tokenHandle);
@@ -348,12 +361,12 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
           paramsType: [
             DataType.U8Array,
             DataType.U8Array,
-            DataType.Boolean,
+            DataType.I32,
             DataType.U32,
             DataType.U32,
             DataType.U32,
           ],
-          paramsValue: [tableBuf, sizeBuf, false, af, WIN_TCP_TABLE_OWNER_PID_CONNECTIONS, 0],
+          paramsValue: [tableBuf, sizeBuf, 0, af, WIN_TCP_TABLE_OWNER_PID_CONNECTIONS, 0],
         }) as number;
         if (status === 0) {
           return family === "ipv6"
@@ -375,8 +388,8 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
           library: kernel32,
           funcName: "OpenProcess",
           retType: DataType.BigInt,
-          paramsType: [DataType.U32, DataType.Boolean, DataType.U32],
-          paramsValue: [WIN_PROCESS_QUERY_LIMITED_INFORMATION, false, pid],
+          paramsType: [DataType.U32, DataType.I32, DataType.U32],
+          paramsValue: [WIN_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid],
         }) as bigint,
       closeHandle,
       isProcessOwnedByCurrentUser: (processHandle) => {
@@ -385,6 +398,12 @@ function loadWindowsSocketOwnerApi(): Promise<WindowsSocketOwnerApi> {
         return targetSid !== undefined && targetSid.equals(currentUserSid);
       },
     } satisfies WindowsSocketOwnerApi;
+  });
+  windowsSocketOwnerApiPromise = pending.catch((error) => {
+    if (windowsSocketOwnerApiPromise === pending) {
+      windowsSocketOwnerApiPromise = undefined;
+    }
+    throw error;
   });
   return windowsSocketOwnerApiPromise;
 }

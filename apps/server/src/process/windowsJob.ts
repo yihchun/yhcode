@@ -181,11 +181,15 @@ const setKillOnJobClose = (job: bigint) => {
 };
 
 export function windowsKillJob(pid: number): WindowsKillJob | undefined {
+  let job = 0n;
   try {
-    const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
+    job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
     // Terminate every assigned agent if the server crashes or exits unexpectedly.
-    setKillOnJobClose(job);
+    if (!setKillOnJobClose(job)) {
+      call("CloseHandle", [job], false);
+      return undefined;
+    }
     let ended = false;
     const add = (root: number) => {
       if (ended) return false;
@@ -218,6 +222,11 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
     };
     return { add, stop, pids: () => (ended ? [] : jobPids(job)) };
   } catch {
+    if (job !== 0n) {
+      try {
+        call("CloseHandle", [job], false);
+      } catch {}
+    }
     return undefined;
   }
 }

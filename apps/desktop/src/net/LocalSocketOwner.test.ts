@@ -121,6 +121,23 @@ describe("Windows LocalSocketOwner", () => {
     expect(closed).toEqual([100n]);
   });
 
+  it("falls back to AF_INET6 for dual-stack IPv4-mapped IPv6 sockets and re-checks the matched family", () => {
+    const queriedFamilies: Array<"ipv4" | "ipv6"> = [];
+    const closed: bigint[] = [];
+    const api: WindowsSocketOwnerApi = {
+      listTcpConnections: (family) => {
+        queriedFamilies.push(family);
+        return family === "ipv6" ? [ESTAB_ROW] : [];
+      },
+      openProcess: (pid) => (pid === 4242 ? 105n : 0n),
+      closeHandle: (h) => void closed.push(h),
+      isProcessOwnedByCurrentUser: (h) => h === 105n,
+    };
+    expect(isOwnWindowsConnectionWithApi(api, CLIENT, LISTENER)).toBe(true);
+    expect(queriedFamilies).toEqual(["ipv4", "ipv6", "ipv6"]);
+    expect(closed).toEqual([105n]);
+  });
+
   it("rejects PID-reuse TOCTOU when the 4-tuple disappears or changes PID before re-check", () => {
     let calls = 0;
     const closed: bigint[] = [];

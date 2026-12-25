@@ -3247,6 +3247,7 @@ export function claudeMcpQueryOverrides(input: {
               command: t3Bridge.command,
               args: [...t3Bridge.args],
               env: { ...t3Bridge.env },
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
             }
           : {
               type: "http",

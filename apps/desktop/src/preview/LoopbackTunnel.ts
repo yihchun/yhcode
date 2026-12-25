@@ -311,9 +311,9 @@ const make = Effect.gen(function* () {
 
   const checkLocalSocketOwner = yield* makeLocalSocketOwnerCheck;
 
-  // Neither Chromium's SOCKS client nor a plain forwarded port can authenticate, so on Linux and
-  // macOS a listener serves only clients of this OS user, and a connection whose owner cannot be
-  // read is refused. Windows and other platforms have no owner check.
+  // Neither Chromium's SOCKS client nor a plain forwarded port can authenticate, so on Linux,
+  // macOS, and Windows a listener serves only clients of this OS user, and a connection whose
+  // owner cannot be read is refused.
   const isOwnConnection = Effect.fn("LoopbackTunnel.isOwnConnection")(function* () {
     const connection = yield* Effect.serviceOption(NodeSocket.NetSocket);
     if (Option.isNone(connection)) return false;

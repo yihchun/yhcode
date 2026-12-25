@@ -485,6 +485,7 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         bridged !== undefined
           ? {
               type: "stdio",
+              timeout: toolMs,
               command: bridged.command,
               args: [...bridged.args],
               env: { ...bridged.env },

@@ -1268,9 +1268,7 @@ const make = Effect.gen(function* () {
         pinState._tag === "Pinned" ? tryCreatePinnedContext(pinState.pin) : undefined;
       const usableUrls = urls.filter((url) => {
         if (!isDirectHttp(url)) return true;
-        if (pinState._tag === "Invalid") return false;
-        if (pinState._tag === "Pinned") return tempContext !== undefined;
-        return true;
+        return pinState._tag === "Pinned" && tempContext !== undefined;
       });
       if (usableUrls.length === 0) {
         tempContext?.destroy();

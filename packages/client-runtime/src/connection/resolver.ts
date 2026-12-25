@@ -175,11 +175,46 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         actual: profile.environmentId,
       });
     }
+    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
+    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
+    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
     if (profile.authorization === "t3-connect") {
+      let directHttpBaseUrl = profile.httpBaseUrl;
+      let directWsBaseUrl = profile.wsBaseUrl;
+      if (isDirectHttpUrl(profile.httpBaseUrl) && !isDesktopManagedLocalBackend) {
+        if (!pinnedTls.isAvailable) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg(
+                "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+              ),
+            ),
+          });
+        }
+        const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+        if (existingPosture === null) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg(
+                "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+              ),
+            ),
+          });
+        }
+        yield* assertNotRemoving(target.environmentId);
+        const forward = yield* pinnedTls.ensureForward({
+          environmentId: target.environmentId,
+          remoteHttpBaseUrl: profile.httpBaseUrl,
+        });
+        directHttpBaseUrl = forward.localHttpBaseUrl;
+        directWsBaseUrl = forward.localWsBaseUrl;
+      }
       yield* assertNotRemoving(target.environmentId);
       const authorized = yield* remote.authorizeDpop({
         expectedEnvironmentId: target.environmentId,
-        directEndpoint: { httpBaseUrl: profile.httpBaseUrl, wsBaseUrl: profile.wsBaseUrl },
+        directEndpoint: { httpBaseUrl: directHttpBaseUrl, wsBaseUrl: directWsBaseUrl },
       });
       return { ...authorized, target } satisfies PreparedConnection;
     }
@@ -197,14 +232,17 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
-    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
-    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
-    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
-    if (
-      pinnedTls.isAvailable &&
-      !isDesktopManagedLocalBackend &&
-      isDirectHttpUrl(profile.httpBaseUrl)
-    ) {
+    if (!isDesktopManagedLocalBackend && isDirectHttpUrl(profile.httpBaseUrl)) {
+      if (!pinnedTls.isAvailable) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg(
+              "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+            ),
+          ),
+        });
+      }
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =

@@ -124,12 +124,23 @@ const healthyTls = (port, route, tlsPin) =>
       settled = true;
       resolve(ok);
     };
+    const hybridPqKems = new Set(["X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768"]);
+    let ecdhCurve = "X25519MLKEM768";
+    try {
+      tls.createSecureContext({
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        ecdhCurve: "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768",
+      });
+      ecdhCurve = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
+    } catch {}
     const sock = tls.connect({
       host: "127.0.0.1",
       port,
       ca: [ca],
       minVersion: "TLSv1.3",
       maxVersion: "TLSv1.3",
+      ecdhCurve,
       rejectUnauthorized: true,
       checkServerIdentity: () => undefined,
       ALPNProtocols: ["http/1.1"],
@@ -143,12 +154,20 @@ const healthyTls = (port, route, tlsPin) =>
       done(false);
     });
     sock.once("secureConnect", () => {
+      const eph = sock.getEphemeralKeyInfo();
+      const kem = eph && typeof eph === "object" && typeof eph.name === "string" ? eph.name : null;
       const peer = sock.getPeerCertificate(true);
       const pin =
         peer && Buffer.isBuffer(peer.raw)
           ? "sha256:" + crypto.createHash("sha256").update(peer.raw).digest("base64url")
           : null;
-      if (!sock.authorized || pin !== tlsPin.pin) {
+      if (
+        !sock.authorized ||
+        sock.getProtocol() !== "TLSv1.3" ||
+        !kem ||
+        !hybridPqKems.has(kem) ||
+        pin !== tlsPin.pin
+      ) {
         clearTimeout(timer);
         sock.destroy();
         return done(false);

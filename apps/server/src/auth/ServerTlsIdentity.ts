@@ -36,13 +36,16 @@ const decodeStoredMaterial = Schema.decodeUnknownOption(
   Schema.fromJsonString(StoredTlsIdentityMaterial),
 );
 
-export interface LoadedTlsIdentity {
+export interface PublicTlsIdentity {
   readonly alg: TlsIdentityAlgorithm;
-  readonly privateKeyDer: Uint8Array;
-  readonly privateKeyPem: string;
   readonly certDer: Uint8Array;
   readonly certPem: string;
   readonly pin: string;
+}
+
+export interface LoadedTlsIdentity extends PublicTlsIdentity {
+  readonly privateKeyDer: Uint8Array;
+  readonly privateKeyPem: string;
 }
 
 export class ServerTlsIdentityLoadError extends Schema.TaggedError<ServerTlsIdentityLoadError>()(
@@ -60,8 +63,8 @@ export class ServerTlsIdentity extends Context.Service<
     readonly algorithms: ReadonlyArray<TlsIdentityAlgorithm>;
     /** Active certificate pins matching `algorithms`, reported alongside directEndpoints. */
     readonly pins: ReadonlyArray<ServerTlsPinInfo>;
-    /** Active loaded TLS identities matching `algorithms` (highest priority first). */
-    readonly identities: ReadonlyArray<LoadedTlsIdentity>;
+    /** Active public TLS identities matching `algorithms` (highest priority first, no private keys). */
+    readonly identities: ReadonlyArray<PublicTlsIdentity>;
     /** Ready-to-use TLS 1.3 options (including ephemeral STEKs) for the connection sniffer. */
     readonly tlsOptions: NodeTls.TlsOptions;
   }
@@ -322,12 +325,15 @@ export const make = Effect.gen(function* () {
     alg: identity.alg,
     pin: identity.pin,
   }));
+  const identities: ReadonlyArray<PublicTlsIdentity> = activeIdentities.map(
+    ({ alg, certDer, certPem, pin }) => ({ alg, certDer, certPem, pin }),
+  );
   const tlsOptions = buildServerTlsOptions(activeIdentities, capabilities.ecdhCurve);
 
   return ServerTlsIdentity.of({
     algorithms,
     pins,
-    identities: activeIdentities,
+    identities,
     tlsOptions,
   });
 });
