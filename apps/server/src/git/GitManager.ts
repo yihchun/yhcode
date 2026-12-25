@@ -471,7 +471,7 @@ function resolveHeadRepositoryNameWithOwner(pullRequest: PullRequestHeadRemoteIn
 
 // Both names `resolvePullRequestWorktreeLocalBranchName` gives a fork pull request's branch.
 function isPullRequestWorktreeLocalBranchName(branch: string): boolean {
-  return /^t3code[/-]pr-\d+[/-]/u.test(branch);
+  return /^(?:yhcode|t3code)[/-]pr-\d+[/-]/u.test(branch);
 }
 
 const isCommitSha = (value: string) => /^[0-9a-f]{7,64}$/i.test(value);
