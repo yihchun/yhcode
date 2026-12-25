@@ -110,6 +110,96 @@ const healthy = async (port, route) => {
     return false;
   }
 };
+const healthyTls = (port, route, tlsPin) =>
+  new Promise((resolve) => {
+    if (!tlsPin || !tlsPin.certDerBase64 || !tlsPin.pin) return resolve(false);
+    const crypto = require("node:crypto");
+    const http = require("node:http");
+    const tls = require("node:tls");
+    const lines = tlsPin.certDerBase64.match(/.{1,64}/g) || [];
+    const ca = "-----BEGIN CERTIFICATE-----\n" + lines.join("\n") + "\n-----END CERTIFICATE-----\n";
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    const hybridPqKems = new Set(["X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768"]);
+    let ecdhCurve = "X25519MLKEM768";
+    try {
+      tls.createSecureContext({
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        ecdhCurve: "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768",
+      });
+      ecdhCurve = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
+    } catch {}
+    let sock;
+    try {
+      sock = tls.connect({
+        host: "127.0.0.1",
+        port,
+        ca: [ca],
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+        ecdhCurve,
+        rejectUnauthorized: true,
+        checkServerIdentity: () => undefined,
+        ALPNProtocols: ["http/1.1"],
+      });
+    } catch {
+      return done(false);
+    }
+    const timer = setTimeout(() => {
+      sock.destroy();
+      done(false);
+    }, 2000);
+    sock.once("error", () => {
+      clearTimeout(timer);
+      done(false);
+    });
+    sock.once("secureConnect", () => {
+      const eph = sock.getEphemeralKeyInfo();
+      const kem = eph && typeof eph === "object" && typeof eph.name === "string" ? eph.name : null;
+      const peer = sock.getPeerCertificate(true);
+      const pin =
+        peer && Buffer.isBuffer(peer.raw)
+          ? "sha256:" + crypto.createHash("sha256").update(peer.raw).digest("base64url")
+          : null;
+      if (
+        !sock.authorized ||
+        sock.getProtocol() !== "TLSv1.3" ||
+        !kem ||
+        !hybridPqKems.has(kem) ||
+        pin !== tlsPin.pin
+      ) {
+        clearTimeout(timer);
+        sock.destroy();
+        return done(false);
+      }
+      const req = http.request(
+        {
+          protocol: "http:",
+          hostname: "127.0.0.1",
+          port,
+          path: route,
+          method: "GET",
+          createConnection: () => sock,
+          headers: { connection: "close" },
+        },
+        (res) => {
+          res.resume();
+          clearTimeout(timer);
+          done(res.statusCode >= 200 && res.statusCode < 300);
+        },
+      );
+      req.once("error", () => {
+        clearTimeout(timer);
+        done(false);
+      });
+      req.end();
+    });
+  });
 const port = () =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -322,33 +412,43 @@ async function install(name, version, entry) {
       .filter(Boolean)
       .join(" ");
     let hub = read(hubFile);
-    // A hub recorded without a token predates --require-token and is replaced.
+    // A hub recorded without a token or TLS pin predates pinned TLS and is replaced.
     if (
       !hub ||
       hub.owner !== owner ||
       !hub.token ||
+      !hub.tlsPin ||
       hub.entryPath !== hubEntry ||
       hub.platform !== hubPlatform ||
       hub.emulatorExtraArgs !== emulatorExtraArgs ||
-      !(await healthy(hub.port, "/readyz"))
+      !(await healthyTls(hub.port, "/readyz", hub.tlsPin))
     ) {
       await stopHub(hub);
       for (let attempt = 0; attempt < 5; attempt++) {
         const hubPort = await port();
-        // The hub prints the session token it generates, so its log is private and read from here on.
+        // The hub prints its session token and ephemeral TLS pin; its log is private (0600).
         // It also records the token in its state folder, kept in this host's private folder.
         const logFile = path.join(state, "hub.log");
         const log = fs.openSync(logFile, "a", 0o600);
         fs.fchmodSync(log, 0o600);
         const logStart = fs.fstatSync(log).size;
+        const readNewLog = () => fs.readFileSync(logFile).subarray(logStart).toString("utf8");
         // logStart is a byte offset, so cut the log before decoding any multibyte text in it.
-        const announcedToken = () =>
-          /\btoken=([\w.~-]+)/.exec(
-            fs.readFileSync(logFile).subarray(logStart).toString("utf8"),
-          )?.[1];
+        const announcedToken = () => /\btoken=([\w.~-]+)/.exec(readNewLog())?.[1];
+        const announcedTlsPin = () => {
+          const match = /^YHCODE_HUB_TLS_PIN=(.+)$/m.exec(readNewLog());
+          if (!match) return undefined;
+          try {
+            const parsed = JSON.parse(match[1]);
+            if (parsed && parsed.alg && parsed.pin && parsed.certDerBase64) return parsed;
+          } catch {}
+          return undefined;
+        };
         const child = spawn(
           process.execPath,
           [
+            "--import",
+            "data:text/javascript," + encodeURIComponent(hubTlsPreload),
             hubEntry,
             "--port",
             String(hubPort),
@@ -393,7 +493,13 @@ async function install(name, version, entry) {
         const deadline = Date.now() + 30000;
         let listening = false;
         while (child.exitCode === null && child.signalCode === null) {
-          if ((await healthy(hub.port, "/readyz")) && (hub.token = announcedToken())) {
+          const tlsPin = announcedTlsPin();
+          if (
+            tlsPin &&
+            (await healthyTls(hub.port, "/readyz", tlsPin)) &&
+            (hub.token = announcedToken())
+          ) {
+            hub.tlsPin = tlsPin;
             write(hubFile, hub);
             listening = true;
             break;
@@ -470,6 +576,7 @@ async function install(name, version, entry) {
         tools: versions(),
         hubPort: hub.port,
         hubToken: hub.token,
+        hubTlsPin: hub.tlsPin,
         ...agentResult,
         helpers: {
           serveSimAxSettings: optional(path.join(vendor, "simax/serve-sim-ax-settings")),

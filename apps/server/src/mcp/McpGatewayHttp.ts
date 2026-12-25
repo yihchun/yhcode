@@ -16,7 +16,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -113,6 +113,9 @@ const makeHandler = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
+    if (!isEncryptedTransport(request)) {
+      return refuse(403, "tls_required", "Encrypted transport (TLS) is required for MCP requests.");
+    }
     const url = requestUrl(request);
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
     const name = url.value.pathname.slice(McpGateway.MCP_GATEWAY_PATH_PREFIX.length);

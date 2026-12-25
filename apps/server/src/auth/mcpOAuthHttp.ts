@@ -4,6 +4,7 @@ import {
   AuthMcpClientAccess,
   AuthMcpClientRegistration,
   AuthMcpRegistrationError,
+  AuthMcpTokenError,
   mcpClientScopes,
 } from "@t3tools/contracts/auth";
 import {
@@ -26,6 +27,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { isEncryptedTransport } from "../requestUrl.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
@@ -221,9 +223,15 @@ export const layerWithLinkState = <E = never>(
             return yield* oauth.exchangeCode({ request, urls: yield* requestUrls, token: payload });
           }),
         )
-        .handle("revoke", ({ payload }) =>
+        .handle("revoke", ({ payload, request }) =>
           Effect.gen(function* () {
             yield* noStore;
+            if (!isEncryptedTransport(request)) {
+              return yield* new AuthMcpTokenError({
+                error: "invalid_request",
+                error_description: "Encrypted transport (TLS) is required.",
+              });
+            }
             // RFC 7009 §2.2: an unknown or already revoked token gets the same 200 as a revoked one.
             if (payload.token === undefined) return;
             yield* environmentAuth

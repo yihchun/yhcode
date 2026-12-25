@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeVM from "node:vm";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
@@ -70,6 +71,7 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly inputSchema?: Record<string, unknown>;
+    readonly endpoint?: string;
   } = {},
 ) {
   const handlers = new Map<string, AgentStartHook>();
@@ -105,7 +107,7 @@ export async function loadMcpBridge(
     process: {
       env: {
         T3_MCP_BROWSER_TOOLS: options.browserToolsAvailable ? "1" : "0",
-        T3_MCP_URL: "http://fixture.invalid/mcp",
+        T3_MCP_URL: options.endpoint ?? "https://fixture.invalid/mcp",
         T3_MCP_BEARER_TOKEN: "fixture-token",
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
@@ -114,6 +116,7 @@ export async function loadMcpBridge(
     AbortSignal,
     NodeCrypto,
     NodePath,
+    NodeURL,
     Type: { Unsafe: (schema: unknown) => schema },
     fetch: async (
       url: string,

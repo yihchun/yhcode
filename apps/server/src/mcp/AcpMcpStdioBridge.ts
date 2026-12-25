@@ -9,8 +9,11 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { discardResponseBody, responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
+import { createPinnedTlsContext, type PinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
+import type { TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
 
 import {
+  MCP_DIRECT_TOOLS_HEADER,
   MCP_TOOL_EXPOSURE_HEADER,
   type McpToolExposureMode,
   parseMcpToolExposureMode,
@@ -58,6 +61,7 @@ export interface AcpMcpStdioBridgeOptions {
   readonly endpoint: string;
   readonly authorization: string;
   readonly toolExposure?: McpToolExposureMode | undefined;
+  readonly directTools?: boolean | undefined;
   readonly input: NodeJS.ReadableStream;
   readonly output: { write(chunk: string): unknown };
   readonly fetchImplementation?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -245,6 +249,7 @@ function callAcpMcpTool(options: {
   readonly authorization: string;
   readonly tool: string;
   readonly arguments: Readonly<Record<string, unknown>>;
+  readonly fetchImplementation?: (url: string, init?: RequestInit) => Promise<Response>;
 }): Effect.Effect<unknown, AcpMcpBridgeError> {
   return mcpToolSession({ ...options, clientName: "t3-code-acp-cli" }).pipe(
     Effect.flatMap((session) => session.call(options.tool, options.arguments)),
@@ -313,6 +318,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
                 ...(options.toolExposure === undefined
                   ? {}
                   : { [MCP_TOOL_EXPOSURE_HEADER]: options.toolExposure }),
+                ...(options.directTools === true ? { [MCP_DIRECT_TOOLS_HEADER]: "1" } : {}),
                 ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
                 ...(requestProtocolVersion === null
                   ? {}
@@ -449,6 +455,43 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function parseTlsAlgorithm(value: string | undefined): TlsIdentityAlgorithm | undefined {
+  const trimmed = value?.trim();
+  return trimmed === "ml-dsa-65" || trimmed === "p256" ? trimmed : undefined;
+}
+
+function resolveFastPathPinnedContext(
+  command: string,
+  endpoint: string,
+): { readonly ok: true; readonly context: PinnedTlsContext | undefined } | { readonly ok: false } {
+  const parsed = URL.parse(endpoint);
+  if (parsed?.protocol === "https:") {
+    return { ok: true, context: undefined };
+  }
+  const certDerBase64 = process.env.T3_ACP_MCP_TLS_CERT?.trim();
+  const alg = parseTlsAlgorithm(process.env.T3_ACP_MCP_TLS_ALG);
+  const pin = process.env.T3_ACP_MCP_TLS_PIN?.trim();
+  if (!certDerBase64 || alg === undefined || !pin) {
+    process.stderr.write(
+      `${command} requires T3_ACP_MCP_TLS_CERT, T3_ACP_MCP_TLS_ALG, and T3_ACP_MCP_TLS_PIN for http:// endpoints.\n`,
+    );
+    process.exitCode = 2;
+    return { ok: false };
+  }
+  try {
+    return {
+      ok: true,
+      context: createPinnedTlsContext({ certDerBase64, alg, pin }),
+    };
+  } catch (error) {
+    process.stderr.write(
+      `${command} invalid TLS pin: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 2;
+    return { ok: false };
+  }
+}
+
 /** Avoid heavy imports on the ACP first-message path. */
 export async function runAcpMcpCliFastPath(
   command: "acp-mcp-bridge" | "acp-mcp-call",
@@ -461,90 +504,102 @@ export async function runAcpMcpCliFastPath(
     process.exitCode = 2;
     return;
   }
-  if (command === "acp-mcp-bridge") {
-    const toolExposure = parseMcpToolExposureMode(process.env.T3_ACP_MCP_TOOL_EXPOSURE);
-    await Effect.runPromise(
-      runAcpMcpStdioBridge({
-        endpoint,
-        authorization,
-        ...(toolExposure === undefined ? {} : { toolExposure }),
-        input: process.stdin,
-        output: process.stdout,
-      }),
-    );
-    return;
-  }
-  const [tool, argumentsArg] = args;
-  if (tool === undefined || argumentsArg === undefined) {
-    process.stderr.write(
-      "acp-mcp-call requires <tool> and <arguments-json>, or - to read it from stdin.\n",
-    );
-    process.exitCode = 2;
-    return;
-  }
-  // Windows PowerShell 5.1 strips the quotes from JSON passed as an argument; stdin keeps them.
-  const argumentsJson = argumentsArg === "-" ? await readStdin() : argumentsArg;
-  let parsed: unknown;
+  const resolvedTls = resolveFastPathPinnedContext(command, endpoint);
+  if (!resolvedTls.ok) return;
+  const pinnedContext = resolvedTls.context;
+  const fetchImplementation = pinnedContext?.fetch;
   try {
-    parsed = JSON.parse(argumentsJson);
-  } catch {
-    process.stderr.write("acp-mcp-call arguments must be valid JSON.\n");
-    process.exitCode = 2;
-    return;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    process.stderr.write("acp-mcp-call arguments must be a JSON object.\n");
-    process.exitCode = 2;
-    return;
-  }
-  const outcome = await Effect.runPromise(
-    Effect.result(
-      callAcpMcpTool({
-        endpoint,
-        authorization,
-        tool,
-        arguments: parsed as Record<string, unknown>,
-      }),
-    ),
-  );
-  // Agents often pipe or truncate terminal output, so a failure is one line, never a stack.
-  if (Result.isFailure(outcome)) {
-    const { rpcError, message } = outcome.failure;
-    // Effect's MCP server words an unknown or hidden tool exactly this way.
-    const missing = rpcError?.code === -32602 && rpcError.message === `Tool '${tool}' not found`;
-    process.stderr.write(
-      missing
-        ? `acp-mcp-call: Tool '${tool}' not found. This command reaches only YHcode's own tools; tools of other MCP servers are not served here.\n`
-        : `acp-mcp-call ${tool} failed: ${message.replaceAll(/\s*\n\s*/g, " ")}\n`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-  let result = outcome.success;
-  // Terminal callers see both fields, unlike native MCP clients that choose one.
-  if (
-    typeof result === "object" &&
-    result !== null &&
-    "structuredContent" in result &&
-    result.structuredContent !== undefined &&
-    "content" in result &&
-    Array.isArray(result.content)
-  ) {
-    const encoded = JSON.stringify(result.structuredContent);
-    result = {
-      ...result,
-      content: result.content.filter(
-        (part: unknown) =>
-          !(
-            typeof part === "object" &&
-            part !== null &&
-            "type" in part &&
-            part.type === "text" &&
-            "text" in part &&
-            part.text === encoded
-          ),
+    if (command === "acp-mcp-bridge") {
+      const toolExposure = parseMcpToolExposureMode(process.env.T3_ACP_MCP_TOOL_EXPOSURE);
+      const directTools = process.env.T3_ACP_MCP_DIRECT_TOOLS === "1";
+      await Effect.runPromise(
+        runAcpMcpStdioBridge({
+          endpoint,
+          authorization,
+          ...(toolExposure === undefined ? {} : { toolExposure }),
+          ...(directTools ? { directTools: true } : {}),
+          ...(fetchImplementation === undefined ? {} : { fetchImplementation }),
+          input: process.stdin,
+          output: process.stdout,
+        }),
+      );
+      return;
+    }
+    const [tool, argumentsArg] = args;
+    if (tool === undefined || argumentsArg === undefined) {
+      process.stderr.write(
+        "acp-mcp-call requires <tool> and <arguments-json>, or - to read it from stdin.\n",
+      );
+      process.exitCode = 2;
+      return;
+    }
+    // Windows PowerShell 5.1 strips the quotes from JSON passed as an argument; stdin keeps them.
+    const argumentsJson = argumentsArg === "-" ? await readStdin() : argumentsArg;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(argumentsJson);
+    } catch {
+      process.stderr.write("acp-mcp-call arguments must be valid JSON.\n");
+      process.exitCode = 2;
+      return;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      process.stderr.write("acp-mcp-call arguments must be a JSON object.\n");
+      process.exitCode = 2;
+      return;
+    }
+    const outcome = await Effect.runPromise(
+      Effect.result(
+        callAcpMcpTool({
+          endpoint,
+          authorization,
+          tool,
+          arguments: parsed as Record<string, unknown>,
+          ...(fetchImplementation === undefined ? {} : { fetchImplementation }),
+        }),
       ),
-    };
+    );
+    // Agents often pipe or truncate terminal output, so a failure is one line, never a stack.
+    if (Result.isFailure(outcome)) {
+      const { rpcError, message } = outcome.failure;
+      // Effect's MCP server words an unknown or hidden tool exactly this way.
+      const missing = rpcError?.code === -32602 && rpcError.message === `Tool '${tool}' not found`;
+      process.stderr.write(
+        missing
+          ? `acp-mcp-call: Tool '${tool}' not found. This command reaches only YHcode's own tools; tools of other MCP servers are not served here.\n`
+          : `acp-mcp-call ${tool} failed: ${message.replaceAll(/\s*\n\s*/g, " ")}\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    let result = outcome.success;
+    // Terminal callers see both fields, unlike native MCP clients that choose one.
+    if (
+      typeof result === "object" &&
+      result !== null &&
+      "structuredContent" in result &&
+      result.structuredContent !== undefined &&
+      "content" in result &&
+      Array.isArray(result.content)
+    ) {
+      const encoded = JSON.stringify(result.structuredContent);
+      result = {
+        ...result,
+        content: result.content.filter(
+          (part: unknown) =>
+            !(
+              typeof part === "object" &&
+              part !== null &&
+              "type" in part &&
+              part.type === "text" &&
+              "text" in part &&
+              part.text === encoded
+            ),
+        ),
+      };
+    }
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+  } finally {
+    pinnedContext?.destroy();
   }
-  process.stdout.write(`${JSON.stringify(result)}\n`);
 }

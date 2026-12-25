@@ -90,6 +90,11 @@ const Started = Schema.Struct({
   ...Probe.fields,
   hubPort: Schema.Int,
   hubToken: Schema.String,
+  hubTlsPin: Schema.Struct({
+    alg: Schema.Literals(["ml-dsa-65", "p256"]),
+    pin: Schema.String,
+    certDerBase64: Schema.String,
+  }),
   daemonPort: Schema.optionalKey(Schema.Int),
   token: Schema.optionalKey(Schema.String),
   entryPath: Schema.optionalKey(Schema.String),
@@ -269,6 +274,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
   const server = yield* ServerConfig.ServerConfig;
   const net = yield* NetService.NetService;
   const http = yield* HttpClient.HttpClient;
+  const makePinnedTlsContext = yield* DeviceHost.DeviceHubTlsFactory;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const digest = yield* Digest.Digest;
   const parentScope = yield* Scope.Scope;
@@ -482,15 +488,27 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         cause: new Error(stderr || "SSH exited and released its forwarded ports."),
       });
     const hubOrigin = `http://127.0.0.1:${hubPort}`;
+    const hubTlsContext = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () => makePinnedTlsContext(remote.hubTlsPin),
+        catch: (cause) =>
+          new DeviceHost.DeviceHostError({
+            hostId: config.id,
+            step: "initializing pinned TLS for the SSH device hub",
+            cause,
+          }),
+      }),
+      (ctx) => Effect.sync(() => ctx.destroy()),
+    ).pipe(Effect.provideService(Scope.Scope, scope));
     const next = {
       nodePath: remote.nodePath,
-      // The forward and the remote hub both require the hub's token.
-      hub: { origin: hubOrigin, token: remote.hubToken },
+      // The forward and the remote hub both require the hub's token over pinned TLS 1.3.
+      hub: { origin: hubOrigin, token: remote.hubToken, tlsContext: hubTlsContext },
       devices: makeDeviceHubOperations({
         hostId: config.id,
         origin: hubOrigin,
         token: remote.hubToken,
-        http,
+        http: hubTlsContext.httpClient,
         run,
         // Keep probing negative reports so tooling installed after connecting is still found.
         platformAvailable: (platform) =>
@@ -516,13 +534,14 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       helpers: remote.helpers,
       run,
     };
-    for (const [baseUrl, route] of [
-      [next.hub.origin, "/readyz"],
-      ...(next.agentDevice ? [[next.agentDevice.baseUrl, "/health"]] : []),
-    ]) {
+    const readinessChecks: ReadonlyArray<readonly [string, string, HttpClient.HttpClient]> = [
+      [next.hub.origin, "/readyz", hubTlsContext.httpClient],
+      ...(next.agentDevice ? [[next.agentDevice.baseUrl, "/health", http] as const] : []),
+    ];
+    for (const [baseUrl, route, client] of readinessChecks) {
       yield* waitForHttpReady({
-        baseUrl: baseUrl!,
-        path: route!,
+        baseUrl,
+        path: route,
         timeoutMs: 15000,
         makeError: () =>
           new DeviceHost.DeviceHostError({
@@ -531,7 +550,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             cause: new Error(stderr || "Forwarded endpoint did not answer."),
           }),
       }).pipe(
-        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.provideService(HttpClient.HttpClient, client),
         Effect.raceFirst(
           child.exitCode.pipe(Effect.ignore, Effect.andThen(Effect.fail(forwardLost()))),
         ),
@@ -555,7 +574,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       let misses = 0;
       while (true) {
         yield* Effect.sleep("10 seconds");
-        const alive = yield* http.get(`${next.hub.origin}/readyz`).pipe(
+        const alive = yield* hubTlsContext.httpClient.get(`${next.hub.origin}/readyz`).pipe(
           Effect.timeout("5 seconds"),
           Effect.map((r) => r.status === 200),
           Effect.orElseSucceed(() => false),

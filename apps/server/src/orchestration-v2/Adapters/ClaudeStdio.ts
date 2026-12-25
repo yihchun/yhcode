@@ -7,7 +7,10 @@ import {
   type Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  mcpStdioBridgeSpec,
+  type McpProviderSessionConfig,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -257,12 +260,23 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         startupMs,
       });
       owned.set(id, route);
-      servers[name] = {
-        type: "http",
-        timeout: toolMs,
-        url: session.endpoint + "/up/" + id,
-        headers: { Authorization: session.authorizationHeader },
-      };
+      const routedUrl = session.endpoint + "/up/" + id;
+      const bridged = mcpStdioBridgeSpec(session, { endpoint: routedUrl });
+      servers[name] =
+        bridged !== undefined
+          ? {
+              type: "stdio",
+              timeout: toolMs,
+              command: bridged.command,
+              args: [...bridged.args],
+              env: { ...bridged.env },
+            }
+          : {
+              type: "http",
+              timeout: toolMs,
+              url: routedUrl,
+              headers: { Authorization: session.authorizationHeader },
+            };
     }
     for (const [id, route] of owned) routes.set(id, route);
     const close = () => {

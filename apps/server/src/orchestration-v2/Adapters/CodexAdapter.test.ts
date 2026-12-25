@@ -2049,6 +2049,65 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("bridges routed servers only where Codex can merge a command under that name", () =>
+    Effect.gen(function* () {
+      const scenario = "bridged-mcp-servers";
+      const endpoint = "http://127.0.0.1:43123/mcp";
+      const routed = (name: string) => ({
+        name,
+        transport: { type: "http" as const, url: `${endpoint}/up/${name}`, headers: [] },
+      });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-bridge"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint,
+        authorizationHeader: "Bearer secret-codex-token",
+        stdioBridge: { command: "yhcode", args: ["acp-mcp-bridge"] },
+        browserToolsAvailable: true,
+        tools: {
+          servers: [routed("fresh"), routed("command"), routed("address")],
+          disabledSkills: [],
+          fingerprint: "a",
+        },
+      });
+      const { controller } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "config/read"
+              ? Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      command: { command: "node" },
+                      address: { url: "https://example.com/mcp" },
+                    },
+                  },
+                  origins: {},
+                })
+              : fallback(),
+        },
+      });
+      const startParams = controller.requests().find((request) => request.method === "thread/start")
+        ?.params as { readonly config?: Record<string, unknown> } | undefined;
+      const config = startParams?.config ?? {};
+      for (const name of ["fresh", "command"]) {
+        assert.deepEqual(config[`mcp_servers.${name}`], {
+          command: "yhcode",
+          args: ["acp-mcp-bridge"],
+          env: {
+            ELECTRON_RUN_AS_NODE: "1",
+            T3_ACP_MCP_ENDPOINT: `${endpoint}/up/${name}`,
+            T3_ACP_MCP_AUTHORIZATION: "Bearer secret-codex-token",
+          },
+        });
+      }
+      // A command under a name Codex has a URL for would fail the thread.
+      assert.notProperty(config, "mcp_servers.address");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>
     Effect.gen(function* () {
       const { controller } = yield* openCodexHarness({ scenario: "mcp-tool-list-changed" });

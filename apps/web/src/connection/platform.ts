@@ -235,7 +235,7 @@ function pinnedTlsGatewayError(cause: unknown): ConnectionAttemptError {
         failureCause: "plaintext_opt_in_required",
         ...translatableDetail(
           msg(
-            "This server uses an older pairing code and cannot encrypt direct HTTP connections. Confirm to continue over unencrypted HTTP, or upgrade the server.",
+            "This server uses an older pairing code and cannot encrypt direct HTTP connections. Upgrade the server or connect over HTTPS.",
           ),
         ),
       });

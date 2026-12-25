@@ -1,9 +1,10 @@
 import { CopilotClient } from "@microsoft/copilot-sdk";
 import { assert, describe, it, vi } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ProviderContinuationRequests } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
@@ -29,6 +30,7 @@ const CWD = "/work/project";
 const MODEL = { instanceId: ProviderInstanceId.make("copilot-test"), model: "auto" };
 
 const open = (options: {
+  readonly threadId?: ThreadId;
   readonly runtimeMode?: RuntimeMode;
   readonly onSend?: (session: FakeCopilotSession, message: CopilotMessageOptions) => void;
 }) =>
@@ -38,6 +40,7 @@ const open = (options: {
     const harness = yield* AdapterHarness.open(yield* makeFakeCopilotAdapter(copilot), {
       cwd: CWD,
       model: "auto",
+      ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
       ...(options.runtimeMode === undefined ? {} : { runtimeMode: options.runtimeMode }),
     });
     return { copilot, harness, thread: yield* harness.ensureThread() };
@@ -662,6 +665,60 @@ describe("CopilotAdapter", () => {
           session.tasks = [];
           yield* thread.rollback();
           assert.isEmpty(session.history);
+        }),
+      ),
+    );
+
+    it.effect("never gives Copilot a YHcode bearer to send over cleartext HTTP", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const threadId = ThreadId.make("copilot-mcp");
+          const endpoint = "http://127.0.0.1:43123/mcp";
+          const authorization = "Bearer thread-token";
+          const headers = [{ name: "Authorization", value: authorization, sensitive: true }];
+          yield* (yield* McpProviderSessions.McpProviderSessions).set({
+            environmentId: EnvironmentId.make("copilot-mcp"),
+            threadId,
+            providerSessionId: "copilot-mcp",
+            providerInstanceId: MODEL.instanceId,
+            endpoint,
+            authorizationHeader: authorization,
+            tlsPin: { certDerBase64: "cert", alg: "p256", pin: "pin" },
+            stdioBridge: { command: "yhcode", args: ["acp-mcp-bridge"] },
+            browserToolsAvailable: false,
+            tools: {
+              servers: [
+                { name: "routed", transport: { type: "http", url: `${endpoint}/up/x`, headers } },
+                {
+                  name: "own",
+                  transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+                },
+              ],
+              disabledSkills: [],
+              fingerprint: "a",
+            },
+          });
+          const { copilot, thread } = yield* open({ threadId });
+          yield* thread.turn("Hello");
+          const bridge = (url: string) => ({
+            type: "stdio",
+            command: "yhcode",
+            args: ["acp-mcp-bridge"],
+            env: {
+              ELECTRON_RUN_AS_NODE: "1",
+              T3_ACP_MCP_ENDPOINT: url,
+              T3_ACP_MCP_AUTHORIZATION: authorization,
+              T3_ACP_MCP_TLS_CERT: "cert",
+              T3_ACP_MCP_TLS_ALG: "p256",
+              T3_ACP_MCP_TLS_PIN: "pin",
+            },
+            tools: ["*"],
+          });
+          assert.deepEqual(copilot.session.options.mcp?.servers as unknown, {
+            routed: bridge(`${endpoint}/up/x`),
+            own: { type: "http", url: "https://example.com/mcp", headers: {}, tools: ["*"] },
+            "t3-code": bridge(endpoint),
+          });
         }),
       ),
     );

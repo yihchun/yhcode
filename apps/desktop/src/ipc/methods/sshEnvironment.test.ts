@@ -1057,7 +1057,7 @@ describe("SSH environment IPC", () => {
             );
             expect(squatter.requests).toEqual([]);
 
-            // 5. Legacy non-TLS server (pins: [], no stored pin, 12-char legacy code) stays compatible.
+            // 5. Legacy non-TLS server (pins: [], 12-char legacy code) also fails closed without pinned TLS.
             currentBootstrap = () => ({
               target,
               httpBaseUrl: squatter.httpBaseUrl,
@@ -1066,15 +1066,14 @@ describe("SSH environment IPC", () => {
               environmentId: legacyEnvId,
               tlsPins: [],
             });
-            const legacyBootstrap = yield* ensureSshEnvironment
-              .handler({
+            yield* expectEnsureFailureReason(
+              {
                 target,
                 options: { issuePairingToken: true },
-              })
-              .pipe(Effect.flatMap(decodeEnsureResult));
-            assert(!("type" in legacyBootstrap));
-            expect(legacyBootstrap.pinnedTls).toBeUndefined();
-            expect(legacyBootstrap.httpBaseUrl).toBe(squatter.httpBaseUrl);
+              },
+              "certificate_rejected",
+            );
+            expect(squatter.requests).toEqual([]);
           }).pipe(Effect.provide(ipcLayer));
         }),
       ),

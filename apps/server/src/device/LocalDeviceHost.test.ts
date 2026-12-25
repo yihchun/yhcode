@@ -11,10 +11,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
+import * as DeviceHost from "./DeviceHost.ts";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { createPinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
+import { deviceHubNodeArgs } from "./deviceHubNodeArgs.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as NetService from "@t3tools/shared/Net";
@@ -91,7 +95,10 @@ const agentFixture = Effect.fn("agentFixture")(function* (
               stdout: Stream.empty,
               stderr: Stream.empty,
               all: Stream.encodeText(
-                Stream.make("  Local:   http://localhost:1/?token=hub-token\n"),
+                Stream.make(
+                  `YHCODE_HUB_TLS_PIN=${JSON.stringify({ alg: "p256", pin: "sha256:test", certDerBase64: "AAAA" })}\n`,
+                  "  Local:   http://localhost:1/?token=hub-token\n",
+                ),
               ),
               exitCode: Effect.never,
               exitStatus: Effect.never,
@@ -116,6 +123,25 @@ const agentFixture = Effect.fn("agentFixture")(function* (
             : Effect.succeed(processOutput(0));
       },
     }),
+    Effect.provideService(DeviceHost.DeviceHubTlsFactory, (pin) => ({
+      pin,
+      agent: {} as never,
+      httpClient: HttpClient.make((request) =>
+        Ref.get(daemonHealthy).pipe(
+          Effect.map((healthy) =>
+            HttpClientResponse.fromWeb(
+              request,
+              new Response("ok", {
+                status: request.url.endsWith("/health") && !healthy ? 503 : 200,
+              }),
+            ),
+          ),
+        ),
+      ),
+      fetch: globalThis.fetch,
+      openSocket: () => Promise.reject(new Error("unused")),
+      destroy: () => undefined,
+    })),
     Effect.provideService(
       HttpClient.HttpClient,
       HttpClient.make((request) =>
@@ -519,4 +545,71 @@ it.effect(
       yield* host.stop;
       expect(yield* fs.exists(`${baseDir}/tools`)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "deviceHubNodeArgs wraps a plain node:http server in pinned TLS 1.3 and rejects cleartext HTTP",
+  () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const fs = yield* FileSystem.FileSystem;
+      const hostPlatform = yield* HostProcess.Platform;
+      const plainHttp = yield* HttpClient.HttpClient;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hub-tls-preload-" });
+      const scriptPath = `${dir}/hub.mjs`;
+      yield* fs.writeFileString(
+        scriptPath,
+        [
+          'import * as http from "node:http";',
+          'const server = http.createServer((_req, res) => { res.writeHead(200); res.end("ok"); });',
+          'server.listen(0, "127.0.0.1", () => { console.log("PORT=" + server.address().port); });',
+        ].join("\n"),
+      );
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, deviceHubNodeArgs(scriptPath, hostPlatform)),
+      );
+      const pinDeferred = yield* Deferred.make<Parameters<typeof createPinnedTlsContext>[0]>();
+      const portDeferred = yield* Deferred.make<number>();
+      yield* Effect.forkScoped(
+        child.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.runForEach((line) =>
+            Effect.gen(function* () {
+              const pinIdx = line.indexOf("YHCODE_HUB_TLS_PIN=");
+              if (pinIdx !== -1) {
+                const parsed = JSON.parse(
+                  line.slice(pinIdx + "YHCODE_HUB_TLS_PIN=".length).trim(),
+                ) as Parameters<typeof createPinnedTlsContext>[0];
+                yield* Deferred.succeed(pinDeferred, parsed);
+              }
+              const portMatch = /^PORT=(\d+)$/.exec(line.trim());
+              if (portMatch?.[1]) {
+                yield* Deferred.succeed(portDeferred, Number(portMatch[1]));
+              }
+            }),
+          ),
+        ),
+      );
+      const [pin, port] = yield* Effect.all([
+        Deferred.await(pinDeferred),
+        Deferred.await(portDeferred),
+      ]);
+      const ctx = yield* Effect.acquireRelease(
+        Effect.sync(() => createPinnedTlsContext(pin)),
+        (c) => Effect.sync(() => c.destroy()),
+      );
+      const pinnedRes = yield* Effect.promise(() => ctx.fetch(`http://127.0.0.1:${port}/readyz`));
+      expect(pinnedRes.status).toBe(200);
+      expect(yield* Effect.promise(() => pinnedRes.text())).toBe("ok");
+
+      // Plain cleartext HTTP to the same socket must fail (TLS-only listener).
+      const plainResult = yield* plainHttp
+        .get(`http://127.0.0.1:${port}/readyz`)
+        .pipe(Effect.result);
+      expect(plainResult._tag).toBe("Failure");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
+    ),
 );

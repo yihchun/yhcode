@@ -1,15 +1,21 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { resolveSelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
+import { highestMutualTlsAlgorithm } from "@t3tools/shared/keyPin";
+import { detectNodeTlsCapabilities } from "@t3tools/shared/pinnedTlsClient";
+import * as Base64 from "effect/encoding/Base64";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -102,6 +108,44 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
+  const tlsIdentityService = yield* Effect.serviceOption(ServerTlsIdentity.ServerTlsIdentity);
+  const tlsPin: McpProviderSession.McpProviderSessionTlsPin | undefined = Option.match(
+    tlsIdentityService,
+    {
+      onNone: () => undefined,
+      onSome: (service) => {
+        const preferred = highestMutualTlsAlgorithm(
+          detectNodeTlsCapabilities().supportedAlgorithms,
+          service.algorithms,
+        );
+        const identity =
+          (preferred === undefined
+            ? undefined
+            : service.identities.find((entry) => entry.alg === preferred)) ?? service.identities[0];
+        return identity === undefined
+          ? undefined
+          : {
+              certDerBase64: Base64.encode(identity.certDer),
+              alg: identity.alg,
+              pin: identity.pin,
+            };
+      },
+    },
+  );
+  const selfInvocation = yield* resolveSelfInvocation().pipe(
+    Effect.option,
+    Effect.orElseSucceed(() => Option.none()),
+  );
+  const stdioBridge: McpProviderSession.McpStdioBridgeLauncher | undefined = Option.match(
+    selfInvocation,
+    {
+      onNone: () => undefined,
+      onSome: (self) => ({
+        command: self.command,
+        args: selfInvocationArgs(self, ["acp-mcp-bridge"]),
+      }),
+    },
+  );
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const { now } = options;
   const currentAliveMark: Effect.Effect<AliveMark> = now
@@ -164,6 +208,8 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: scope.thread.providerInstanceId,
           endpoint,
           authorizationHeader: `Bearer ${rawToken}`,
+          ...(tlsPin === undefined ? {} : { tlsPin }),
+          ...(stdioBridge === undefined ? {} : { stdioBridge }),
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
         },

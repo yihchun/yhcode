@@ -54,6 +54,7 @@ import {
 } from "@t3tools/shared/model";
 import { looksLikeInterimNarration } from "@t3tools/shared/orchestrationV2Timeline";
 import { isSubstantiveReply } from "@t3tools/shared/turnFoldReplies";
+import { createPinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
 import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
@@ -1140,6 +1141,7 @@ interface AcpMcpContext {
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly endpoint?: string;
   readonly authorization?: string;
+  readonly tlsPin?: McpProviderSession.McpProviderSessionTlsPin;
   /** Only proxy mode reaches the stdio and MCP-over-ACP bridges; Copilot lists every tool there. */
   readonly bridgeToolExposure?: McpProviderSession.McpToolExposureMode;
 }
@@ -1218,6 +1220,18 @@ function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: strin
   return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
 }
 
+function acpMcpTlsEnvEntries(
+  tlsPin: McpProviderSession.McpProviderSessionTlsPin | undefined,
+): ReadonlyArray<{ readonly name: string; readonly value: string }> {
+  return tlsPin === undefined
+    ? []
+    : [
+        { name: "T3_ACP_MCP_TLS_CERT", value: tlsPin.certDerBase64 },
+        { name: "T3_ACP_MCP_TLS_ALG", value: tlsPin.alg },
+        { name: "T3_ACP_MCP_TLS_PIN", value: tlsPin.pin },
+      ];
+}
+
 function acpMcpProcessEnvironment(
   session: McpProviderSession.McpProviderSessionConfig,
   self: SelfInvocation,
@@ -1231,6 +1245,13 @@ function acpMcpProcessEnvironment(
     T3CODE_THREAD_ID: session.threadId,
     T3_ACP_MCP_ENDPOINT: session.endpoint,
     T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
+    ...(session.tlsPin === undefined
+      ? {}
+      : {
+          T3_ACP_MCP_TLS_CERT: session.tlsPin.certDerBase64,
+          T3_ACP_MCP_TLS_ALG: session.tlsPin.alg,
+          T3_ACP_MCP_TLS_PIN: session.tlsPin.pin,
+        }),
     T3_ACP_MCP_NODE: self.command,
     ...(self.entrypoint === undefined ? {} : { T3_ACP_MCP_ENTRYPOINT: self.entrypoint }),
     ...(callLauncher === undefined ? {} : { T3_ACP_MCP_CALL: callLauncher }),
@@ -1250,11 +1271,13 @@ export function acpMcpContext(
   }
   const exposure = mcpToolExposureMode(deferMcpTools);
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
+  const tlsEnv = acpMcpTlsEnvEntries(session.tlsPin);
   // Both lists carry them: an agent that takes T3's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
   const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
   // The MCP gateway serves servers T3 signed in to at `<endpoint>/up/<name>`, with the session's
-  // own bearer. Agents without HTTP MCP drop those, so they reach them through the stdio bridge.
+  // own bearer. Agents reach them through the pinned-TLS stdio bridge so credentials never cross
+  // cleartext loopback HTTP.
   const sourceServers = session.tools?.servers ?? [];
   const isRouted = (server: ResolvedMcpServer) =>
     isGatewayRoutedHttpMcpServer(server, session.endpoint);
@@ -1274,47 +1297,52 @@ export function acpMcpContext(
           value: server.transport.type === "http" ? server.transport.url : "",
         },
         { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+        ...tlsEnv,
       ],
     })),
   ];
-  // codex-acp 1.2.0 and pi-acp drop injected HTTP servers, so HTTP is opt-in per flavor.
+  const stdioServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
+    {
+      name: "t3-code",
+      command: self.command,
+      args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+      env: [
+        { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+        { name: "T3_ACP_MCP_ENDPOINT", value: session.endpoint },
+        { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+        ...tlsEnv,
+        ...(bridgeToolExposure === undefined
+          ? []
+          : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
+      ],
+    },
+    ...bridgedUserServers,
+  ];
+  // Never advertise cleartext http:// for YHcode's /mcp when TLS pinning is active; use the
+  // pinned-TLS stdio bridge instead.
+  const allowDirectHttp = mcpOverHttp === true && session.tlsPin === undefined;
   return {
-    servers: [
-      {
-        name: "t3-code",
-        command: self.command,
-        args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
-        env: [
-          { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-          { name: "T3_ACP_MCP_ENDPOINT", value: session.endpoint },
-          { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
-          ...(bridgeToolExposure === undefined
-            ? []
-            : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
-        ],
-      },
-      ...bridgedUserServers,
-    ],
+    servers: stdioServers,
     acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...bridgedUserServers],
-    httpServers:
-      mcpOverHttp === true
-        ? [
-            {
-              type: "http",
-              name: "t3-code",
-              url: session.endpoint,
-              headers: [
-                { name: "Authorization", value: session.authorizationHeader },
-                ...(exposure === undefined
-                  ? []
-                  : [{ name: McpProviderSession.MCP_TOOL_EXPOSURE_HEADER, value: exposure }]),
-              ],
-            },
-            ...userServers,
-          ]
-        : [],
+    httpServers: allowDirectHttp
+      ? [
+          {
+            type: "http",
+            name: "t3-code",
+            url: session.endpoint,
+            headers: [
+              { name: "Authorization", value: session.authorizationHeader },
+              ...(exposure === undefined
+                ? []
+                : [{ name: McpProviderSession.MCP_TOOL_EXPOSURE_HEADER, value: exposure }]),
+            ],
+          },
+          ...userServers,
+        ]
+      : [],
     endpoint: session.endpoint,
     authorization: session.authorizationHeader,
+    ...(session.tlsPin === undefined ? {} : { tlsPin: session.tlsPin }),
     ...(bridgeToolExposure === undefined ? {} : { bridgeToolExposure }),
     processEnvironment: acpMcpProcessEnvironment(session, self, callLauncher),
   };
@@ -9631,11 +9659,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (mcpContext.endpoint === undefined || mcpContext.authorization === undefined) {
             return undefined;
           }
+          const pinnedContext =
+            mcpContext.tlsPin === undefined ? undefined : createPinnedTlsContext(mcpContext.tlsPin);
+          if (pinnedContext !== undefined) {
+            yield* Scope.addFinalizer(
+              scope,
+              Effect.sync(() => pinnedContext.destroy()),
+            );
+          }
           const mcpBridge = yield* makeAcpMcpOverAcpBridge({
             endpoint: mcpContext.endpoint,
             authorization: mcpContext.authorization,
             toolExposure: mcpContext.bridgeToolExposure,
             allocateConnectionId: random.uuidV4(),
+            ...(pinnedContext === undefined ? {} : { fetchImplementation: pinnedContext.fetch }),
           });
           yield* Scope.addFinalizer(scope, mcpBridge.dispose);
           return mcpBridge;

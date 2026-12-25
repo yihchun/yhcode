@@ -49,7 +49,7 @@ import * as SessionStore from "./SessionStore.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "../requestUrl.ts";
 import { type CollaboratorId, threadAccessAtLeast } from "@t3tools/contracts/collaborator";
 import { withCollaborationServices } from "../collaboration/collaboratorHttp.ts";
 import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
@@ -454,6 +454,9 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
               sessions.cookieName,
@@ -509,6 +512,9 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            if (!isEncryptedTransport(request)) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const requestedScopes =
               args.payload.scope === undefined
                 ? undefined

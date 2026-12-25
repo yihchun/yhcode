@@ -25,6 +25,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { isEncryptedTransport, isLoopbackPeerRequest } from "../requestUrl.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechAligner from "./SpeechAligner.ts";
@@ -429,6 +430,9 @@ export const speechSynthesisAudioRouteLayer = Layer.unwrap(
       SPEECH_SYNTHESIS_AUDIO_PATH,
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
+        if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+          return HttpServerResponse.text("Encrypted transport (TLS) is required.", { status: 403 });
+        }
         const url = HttpServerRequest.toURL(request);
         const token = Option.flatMapNullishOr(url, (value) => value.searchParams.get("token"));
         // `at`, in seconds, starts the audio there for players that cannot seek it.

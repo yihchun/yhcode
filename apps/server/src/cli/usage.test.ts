@@ -1,8 +1,14 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test binds a real node:http server with attachTlsSniffer.
+import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { AuthDiagnosticsReadScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as ServerConfigService from "../config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
@@ -177,26 +183,37 @@ const setupServer = Effect.fn(function* (streamConfig: boolean | "empty" | "fail
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const baseDir = yield* fs.makeTempDirectoryScoped();
+  const tlsIdentity = yield* ServerTlsIdentity.make.pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(ServerConfigService.layerTest(baseDir, baseDir)),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  );
   const requests: Array<typeof requestSchema.Type> = [];
   const sessions: Array<ReturnType<typeof decodeClaims>> = [];
-  const server = yield* Effect.acquireRelease(
+  const { httpServer, wsServer: server } = yield* Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<NodeWS.WebSocketServer>((resolve) => {
-          const server: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
-            { port: 0, host: "127.0.0.1" },
-            () => {
-              resolve(server);
-            },
-          );
+        new Promise<{
+          readonly httpServer: NodeHttp.Server;
+          readonly wsServer: NodeWS.WebSocketServer;
+        }>((resolve) => {
+          const httpServer = NodeHttp.createServer();
+          attachTlsSniffer(httpServer, tlsIdentity.tlsOptions);
+          const wsServer = new NodeWS.WebSocketServer({ server: httpServer });
+          httpServer.listen(0, "127.0.0.1", () => {
+            resolve({ httpServer, wsServer });
+          });
         }),
     ),
-    (server) =>
+    ({ httpServer, wsServer }) =>
       Effect.promise(
         () =>
           new Promise<void>((resolve) => {
-            for (const client of server.clients) client.terminate();
-            server.close(() => resolve());
+            for (const client of wsServer.clients) client.terminate();
+            wsServer.close(() => httpServer.close(() => resolve()));
           }),
       ),
   );
@@ -280,7 +297,7 @@ const setupServer = Effect.fn(function* (streamConfig: boolean | "empty" | "fail
       }
     });
   });
-  const address = server.address();
+  const address = httpServer.address();
   if (!address || typeof address === "string") throw new Error("Expected TCP address");
   const stateDir = path.join(baseDir, "userdata");
   yield* fs.makeDirectory(stateDir, { recursive: true });
@@ -292,6 +309,7 @@ const setupServer = Effect.fn(function* (streamConfig: boolean | "empty" | "fail
       port: address.port,
       origin: `http://127.0.0.1:${address.port}`,
       startedAt: summary.readAt,
+      tlsAlgorithms: tlsIdentity.algorithms,
     }),
   );
   return { baseDir, requests, sessions };

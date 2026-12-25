@@ -337,14 +337,14 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             ),
           );
 
-          // 12-char legacy code without allowPlaintext is refused before touching the wire.
+          // 12-char legacy code is refused outright before touching the wire (no plaintext opt-in).
           const legacyNoOptIn = yield* a.links
             .link({ url: plainServer, pairingCode: "23456789ABCD", access: "auto" })
             .pipe(Effect.flip);
-          expect(legacyNoOptIn.reason).toBe("plaintext_opt_in_required");
+          expect(legacyNoOptIn.reason).toBe("pairing_rejected");
           expect(yield* Ref.get(plainHits)).toBe(0);
 
-          // 20-char code NEVER falls back to plain HTTP even if allowPlaintext: true is passed.
+          // 20-char code NEVER falls back to plain HTTP.
           const newCode = yield* b1.auth.issuePairingCredential({
             access: "auto",
             purpose: "peer-link",
@@ -354,24 +354,11 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
               url: plainServer,
               pairingCode: newCode.credential,
               access: "auto",
-              allowPlaintext: true,
             })
             .pipe(Effect.flip);
           expect(noFallback.reason).toBe("unreachable");
           expect(noFallback.message).toContain("Nothing was sent in clear");
           expect(yield* Ref.get(plainHits)).toBe(0);
-
-          // Explicit allowPlaintext: true on a 12-char code DOES proceed over plain HTTP.
-          const withOptIn = yield* a.links
-            .link({
-              url: plainServer,
-              pairingCode: "23456789ABCD",
-              access: "auto",
-              allowPlaintext: true,
-            })
-            .pipe(Effect.flip);
-          expect(withOptIn.reason).toBe("not_a_t3_environment");
-          expect(yield* Ref.get(plainHits)).toBeGreaterThan(0);
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
@@ -532,6 +519,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             Layer.succeed(ServerTlsIdentity.ServerTlsIdentity, {
               algorithms: ["p256"],
               pins: [{ alg: "p256", pin: computeCertPin(activeP256.certDer) }],
+              identities: [],
               tlsOptions: {
                 minVersion: "TLSv1.3",
                 maxVersion: "TLSv1.3",
@@ -894,7 +882,7 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
           expect(yield* Ref.get(keyPin401Hits)).toBeGreaterThanOrEqual(1);
           expect(yield* Ref.get(plainReqs)).toEqual([]);
 
-          // 4. Genuine pre-upgrade plain-HTTP legacy peer (`old_server`) still resolves.
+          // 4. Unpinned plain-HTTP legacy peer fails closed (no plaintext fallback).
           const oldPeerEnv = descriptorOf("environment-old-plain", "OldPlainBox", {
             linkThreadStream: true,
           });
@@ -915,9 +903,10 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
               'auto', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
             )
           `;
-          const oldResolved = yield* laptopClient.links.resolve(oldPeerEnv.environmentId);
-          expect(oldResolved.url).toBe(oldPlainUrl);
-          expect(oldResolved.link.transport).toEqual({ mode: "plaintext" });
+          const oldErr = yield* laptopClient.links
+            .resolve(oldPeerEnv.environmentId)
+            .pipe(Effect.flip);
+          expect(oldErr.reason).toBe("unreachable");
 
           // 5. Definitive 401 on p256 -> ml-dsa-65 upgrade stops repeating /api/auth/key-pin on later resolves.
           const upgradeDenyEnv = descriptorOf("environment-upgrade-deny", "UpgradeDenyBox", {
@@ -1188,6 +1177,31 @@ describe("Step 2 peer links: pinned PQC TLS adversarial invariants", () => {
             alg: "ml-dsa-65",
             pqKem: true,
           });
+        }),
+      ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect(
+    "skips remote revocation over plain HTTP when unlinking a legacy unpinned peer row",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const b = yield* makePeer(box);
+          const a = yield* makeLaptopWith(Sqlite.layerMemory);
+          yield* linkTo(a.links, b, "auto");
+          // Simulate a pre-pinning DB row: unpinned direct http:// URL.
+          yield* a.sql`
+            UPDATE peer_environment_links
+            SET key_pin_json = NULL, pinned_urls_json = NULL
+            WHERE environment_id = ${box.environmentId}
+          `;
+          yield* Ref.set(b.bearers, []);
+
+          const unlinked = yield* a.links.unlink(box.environmentId);
+          expect(unlinked).toEqual({ removed: true, endedThere: false });
+          expect(yield* a.links.list).toEqual([]);
+          // Never sent the stored bearer token over unpinned plain HTTP during unlink.
+          expect(yield* Ref.get(b.bearers)).toEqual([]);
         }),
       ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

@@ -1,3 +1,4 @@
+import { DEVICE_HUB_TLS_PRELOAD } from "./deviceHubNodeArgs.ts";
 import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
 import { rawAsset } from "../rawAsset.ts";
@@ -31,6 +32,7 @@ const owner = ${JSON.stringify(owner)};
 const mode = ${JSON.stringify(mode)};
 const hubVersion = ${JSON.stringify(DEVICE_HUB_VERSION)};
 const agentVersion = ${JSON.stringify(AGENT_DEVICE_VERSION)};
+const hubTlsPreload = ${JSON.stringify(DEVICE_HUB_TLS_PRELOAD)};
 ` +
   deviceToolMaintenanceScript +
   sshDeviceSource;

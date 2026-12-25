@@ -121,11 +121,11 @@ const ORIGIN_HOST = Host.define("environment-1", {
 });
 const LOCAL_HOST = Host.define("local-environment", {
   label: "Local",
-  httpBaseUrl: "http://localhost:3773",
+  httpBaseUrl: "https://localhost:3773",
 });
 const LOCAL_ORIGIN_HOST = Host.define("local-origin", {
   label: "Local origin",
-  httpBaseUrl: "http://localhost:3774",
+  httpBaseUrl: "https://localhost:3774",
 });
 
 const ACTION_REFERENCE: PullRequestRef = {

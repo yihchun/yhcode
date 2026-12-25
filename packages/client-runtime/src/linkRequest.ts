@@ -514,7 +514,6 @@ export function linkRequestAnswerInput(
           | { readonly url: string };
         readonly access: AuthMcpClientAccess;
         readonly pairingCode: string;
-        readonly allowPlaintext?: boolean;
       }
     | { readonly type: "use-existing"; readonly environmentId: EnvironmentId }
     | { readonly type: "decline" },
@@ -523,14 +522,13 @@ export function linkRequestAnswerInput(
   if (answer.type !== "link") return { ...base, answer };
   const pairingCode = answer.pairingCode.trim();
   if (pairingCode.length === 0) return null;
-  const allowPlaintext = answer.allowPlaintext === true ? { allowPlaintext: true } : {};
   const { target } = answer;
   if ("url" in target) {
     const url = target.url.trim();
     if (url.length === 0) return null;
     return {
       ...base,
-      answer: { type: "link", urls: [url], access: answer.access, pairingCode, ...allowPlaintext },
+      answer: { type: "link", urls: [url], access: answer.access, pairingCode },
     };
   }
   const [first, ...rest] = target.urls;
@@ -544,7 +542,6 @@ export function linkRequestAnswerInput(
       urls: [first, ...rest],
       access: answer.access,
       pairingCode,
-      ...allowPlaintext,
     },
   };
 }

@@ -1,7 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
-import type { DesktopPinnedTlsEnsureForwardResult } from "@t3tools/contracts/ipc";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Context from "effect/Context";
@@ -177,11 +176,46 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         actual: profile.environmentId,
       });
     }
+    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
+    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
+    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
     if (profile.authorization === "t3-connect") {
+      let directHttpBaseUrl = profile.httpBaseUrl;
+      let directWsBaseUrl = profile.wsBaseUrl;
+      if (isDirectHttpUrl(profile.httpBaseUrl) && !isDesktopManagedLocalBackend) {
+        if (!pinnedTls.isAvailable) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg(
+                "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+              ),
+            ),
+          });
+        }
+        const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
+        if (existingPosture === null) {
+          return yield* new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg(
+                "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+              ),
+            ),
+          });
+        }
+        yield* assertNotRemoving(target.environmentId);
+        const forward = yield* pinnedTls.ensureForward({
+          environmentId: target.environmentId,
+          remoteHttpBaseUrl: profile.httpBaseUrl,
+        });
+        directHttpBaseUrl = forward.localHttpBaseUrl;
+        directWsBaseUrl = forward.localWsBaseUrl;
+      }
       yield* assertNotRemoving(target.environmentId);
       const authorized = yield* remote.authorizeDpop({
         expectedEnvironmentId: target.environmentId,
-        directEndpoint: { httpBaseUrl: profile.httpBaseUrl, wsBaseUrl: profile.wsBaseUrl },
+        directEndpoint: { httpBaseUrl: directHttpBaseUrl, wsBaseUrl: directWsBaseUrl },
       });
       return { ...authorized, target } satisfies PreparedConnection;
     }
@@ -194,66 +228,45 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       ),
     );
     // Upgrade legacy unpinned direct HTTP pairings opportunistically on Desktop via token claims
-    // (supporting both Bearer and DPoP tokens). Fail closed on any error other than an explicit
-    // pre-upgrade `pinned_tls_old_server` response; never downgrade once a pin or store error exists.
+    // (supporting both Bearer and DPoP tokens). Always fail closed on any error; never fall back
+    // to unencrypted direct HTTP.
     let httpBaseUrl = profile.httpBaseUrl;
     let wsBaseUrl = profile.wsBaseUrl;
     let effectiveTarget: BearerConnectionTarget | PinnedTlsConnectionTarget = target;
-    // Desktop-managed local/WSL backends (`local:*`) already terminate on an ephemeral pinned TLS
-    // forward owned by DesktopBackendPool; never double-wrap or persist them in DesktopPinnedTlsStore.
-    const isDesktopManagedLocalBackend = target.connectionId.startsWith("local:");
-    if (
-      pinnedTls.isAvailable &&
-      !isDesktopManagedLocalBackend &&
-      isDirectHttpUrl(profile.httpBaseUrl)
-    ) {
+    if (!isDesktopManagedLocalBackend && isDirectHttpUrl(profile.httpBaseUrl)) {
+      if (!pinnedTls.isAvailable) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg(
+              "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+            ),
+          ),
+        });
+      }
       const existingPosture = yield* pinnedTls.getPosture(target.environmentId);
       yield* assertNotRemoving(target.environmentId);
       const sessionToken =
         credential._tag === "DpopConnectionCredential" ? credential.accessToken : credential.token;
-      if (existingPosture !== null) {
-        const forward = yield* pinnedTls.ensureForward({
-          environmentId: target.environmentId,
-          remoteHttpBaseUrl: profile.httpBaseUrl,
-        });
-        httpBaseUrl = forward.localHttpBaseUrl;
-        wsBaseUrl = forward.localWsBaseUrl;
-        effectiveTarget = new PinnedTlsConnectionTarget({
-          environmentId: target.environmentId,
-          label: target.label,
-          connectionId: target.connectionId,
-          ...actorFields(target),
-        });
-      } else {
-        const upgraded = yield* pinnedTls
-          .ensureForward({
-            environmentId: target.environmentId,
-            remoteHttpBaseUrl: profile.httpBaseUrl,
-            bearerToken: sessionToken,
-          })
-          .pipe(
-            Effect.asSome,
-            Effect.catchIf(
-              (error) =>
-                error._tag === "ConnectionBlockedError" &&
-                error.failureCause === "pinned_tls_old_server",
-              () =>
-                assertNotRemoving(target.environmentId).pipe(
-                  Effect.as(Option.none<DesktopPinnedTlsEnsureForwardResult>()),
-                ),
-            ),
-          );
-        if (Option.isSome(upgraded)) {
-          httpBaseUrl = upgraded.value.localHttpBaseUrl;
-          wsBaseUrl = upgraded.value.localWsBaseUrl;
-          effectiveTarget = new PinnedTlsConnectionTarget({
-            environmentId: target.environmentId,
-            label: target.label,
-            connectionId: target.connectionId,
-            ...actorFields(target),
-          });
-        }
-      }
+      const forward =
+        existingPosture !== null
+          ? yield* pinnedTls.ensureForward({
+              environmentId: target.environmentId,
+              remoteHttpBaseUrl: profile.httpBaseUrl,
+            })
+          : yield* pinnedTls.ensureForward({
+              environmentId: target.environmentId,
+              remoteHttpBaseUrl: profile.httpBaseUrl,
+              bearerToken: sessionToken,
+            });
+      httpBaseUrl = forward.localHttpBaseUrl;
+      wsBaseUrl = forward.localWsBaseUrl;
+      effectiveTarget = new PinnedTlsConnectionTarget({
+        environmentId: target.environmentId,
+        label: target.label,
+        connectionId: target.connectionId,
+        ...actorFields(target),
+      });
     }
     yield* assertNotRemoving(target.environmentId);
     const authorized =

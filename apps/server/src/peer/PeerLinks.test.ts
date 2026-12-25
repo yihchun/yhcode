@@ -182,7 +182,7 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       const legacyRefused = yield* a.links
         .link({ url: b.url, pairingCode: "222222222222", access: "auto" })
         .pipe(Effect.flip);
-      expect(legacyRefused.reason).toBe("plaintext_opt_in_required");
+      expect(legacyRefused.reason).toBe("pairing_rejected");
       expect(yield* linkedSessions(b)).toEqual([]);
 
       const pairing = yield* b.auth.issuePairingCredential({
@@ -487,10 +487,11 @@ const underName = (peer: ServedPeer, host: string) => peer.url.replace("127.0.0.
 /** One more link, listed under `label`, to an environment whose only address is `url`. */
 const linkAlso = (a: Effect.Success<ReturnType<typeof makeA>>, url: string, label: string) => a.sql`
   INSERT INTO peer_environment_links (
-    environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
-    last_reached_at, last_error, fenced
+    environment_id, secret_name, label, urls_json, pinned_urls_json, key_pin_json, access,
+    linked_at, expires_at, last_reached_at, last_error, fenced
   )
-  SELECT ${`environment-${label}`}, secret_name, ${label}, ${JSON.stringify([url])}, access,
+  SELECT ${`environment-${label}`}, secret_name, ${label}, ${JSON.stringify([url])},
+    ${JSON.stringify([url])}, key_pin_json, access,
     linked_at, expires_at, last_reached_at, last_error, fenced
   FROM peer_environment_links WHERE environment_id = ${box.environmentId}
 `;
@@ -517,7 +518,9 @@ it.effect("reaches a peer saved under a host name while other peers' names do no
       const pairing = yield* b.auth.issuePairingCredential();
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* a.sql`
-        UPDATE peer_environment_links SET urls_json = ${JSON.stringify([byHostName(b)])}
+        UPDATE peer_environment_links
+        SET urls_json = ${JSON.stringify([byHostName(b)])},
+          pinned_urls_json = ${JSON.stringify([byHostName(b)])}
       `;
       // Eight more links, listed before Box, whose names the resolver does not answer.
       for (const [index, host] of slow.entries()) {
@@ -564,11 +567,10 @@ it.effect("reaches a peer by host name while unseen slow names are held and more
       const pairing = yield* b.auth.issuePairingCredential();
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       // More names than may be looked up at once, all of them Box's. Its session uses the first.
-      // Unpinned, as a link from before TLS pins: a pinned link never sends plain HTTP to them.
       yield* a.sql`
         UPDATE peer_environment_links
         SET urls_json = ${JSON.stringify([byHostName(b), ...aliases.map((host) => underName(b, host))])},
-          key_pin_json = NULL, pinned_urls_json = NULL
+          pinned_urls_json = ${JSON.stringify([byHostName(b), ...aliases.map((host) => underName(b, host))])}
       `;
       for (const [index, host] of sleepers.entries()) {
         yield* linkAlso(a, underName(b, host), `A sleeper ${index}`);
@@ -904,7 +906,7 @@ it.effect(
             access: "auto",
           })
           .pipe(Effect.flip);
-        expect(lan.reason).toBe("plaintext_opt_in_required");
+        expect(lan.reason).toBe("pairing_rejected");
         // A 20-char code against a plain-HTTP non-TLS listener fails without falling back to clear.
         const plainOnly = yield* serveRaw(() =>
           Effect.succeed(HttpServerResponse.empty({ status: 404 })),
@@ -1002,7 +1004,7 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
       expect(yield* a.links.list).toEqual([]);
       expect(yield* linkedSessions(impostor)).toEqual([]);
 
-      // Legacy 12-char code without plaintext opt-in refuses non-loopback http cleanly.
+      // Legacy 12-char code refuses direct http cleanly without plaintext fallback.
       const refused = yield* a.links
         .link({
           url: "http://192.168.1.20:3773",
@@ -1012,7 +1014,7 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
           expectedLabel: "Box",
         })
         .pipe(Effect.flip);
-      expect(refused.reason).toBe("plaintext_opt_in_required");
+      expect(refused.reason).toBe("pairing_rejected");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -1037,12 +1039,11 @@ it.live("linking an address with nothing listening says so, unlike one that is n
         (yield* a.links
           .link({
             url: notT3,
-            pairingCode: "unused",
-            allowPlaintext: true,
+            pairingCode: "22222222222222222222",
             access: "auto",
           })
           .pipe(Effect.flip)).message,
-      ).toBe(`${notT3} answered, but not as a YHcode environment this version understands.`);
+      ).toContain(notT3);
       expect(yield* a.links.list).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

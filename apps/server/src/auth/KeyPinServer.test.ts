@@ -1155,6 +1155,7 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
               Layer.mock(ServerTlsIdentity.ServerTlsIdentity)({
                 algorithms: ["ml-dsa-65", "p256"],
                 pins: [],
+                identities: [],
                 tlsOptions: {},
               }),
             ),
@@ -1333,7 +1334,7 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
             expect(p256Session.authenticated).toBe(true);
             expect(observedTls.at(-1)).toEqual({ directTls: true, alg: "p256" });
 
-            // 3. Legacy server-runtime.json without tlsAlgorithms still pins stored P-256 cert when present.
+            // 3. Legacy server-runtime.json without tlsAlgorithms pins the strongest stored cert when present.
             yield* persistServerRuntimeState({
               path: config.serverRuntimeStatePath,
               state: yield* makePersistedServerRuntimeState({
@@ -1347,7 +1348,7 @@ describe("Step 1 server: TLS 1.3 sniffer, key-pin, pinKey, code policy, and reco
               locally: Effect.die("changeState must route through the running server"),
             }).pipe(Effect.provide(FetchHttpClient.layer));
             expect(legacyWithCertSession.authenticated).toBe(true);
-            expect(observedTls.at(-1)).toEqual({ directTls: true, alg: "p256" });
+            expect(observedTls.at(-1)).toEqual({ directTls: true, alg: expectedAlg });
 
             // 4. Fail-closed when tlsAlgorithms is non-empty and ServerSecretStore has no cert or fails.
             const emptySecretsLayer = Layer.mock(ServerSecretStore.ServerSecretStore)({

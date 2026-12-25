@@ -22,6 +22,9 @@ import * as TestConsole from "effect/testing/TestConsole";
 import * as Command from "effect/cli/Command";
 import { vi } from "vite-plus/test";
 
+import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
@@ -40,21 +43,37 @@ import {
 const provideToolSession = (call: McpToolSession["call"]) =>
   Effect.provideService(ThreadToolSessionConnector, () => Effect.succeed({ call }));
 
+const seedRuntimeState = Effect.fn("threadTest.seedRuntimeState")(function* (
+  baseDir: string,
+  port = 3_773,
+) {
+  const path = yield* Path.Path;
+  const tlsIdentity = yield* ServerTlsIdentity.make.pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  );
+  yield* persistServerRuntimeState({
+    path: path.join(baseDir, "userdata", "server-runtime.json"),
+    state: yield* makePersistedServerRuntimeState({
+      config: { host: "127.0.0.1", devUrl: undefined },
+      port,
+      tlsAlgorithms: tlsIdentity.algorithms,
+    }),
+  });
+});
+
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
 it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
     const projectId = ProjectId.make("project-1");
     const item = (id: string) => ({
       threadId: id,
@@ -141,15 +160,8 @@ it.effect("list includes delegated threads across pages and still leaves out sub
 it.effect("list --json lists every pull request linked to a thread, not the 5-entry preview", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-prs-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
     const projectId = ProjectId.make("project-1");
     const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
     const entry = (number: number) => ({
@@ -251,15 +263,8 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
 it.effect("list shows that a thread is waiting for an answer, not only that it is running", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
     const projectId = ProjectId.make("project-1");
     const asking = {
       threadId: "asking",
@@ -334,15 +339,8 @@ it.effect("list shows that a thread is waiting for an answer, not only that it i
 it.effect("send answers the question a thread waits on instead of queuing behind it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-send-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
     const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
     let requestIds = ["request-1"];
     let questions: ReadonlyArray<Record<string, unknown>> = [];
@@ -482,13 +480,7 @@ it.effect("list resolves external tracked folders without overriding registered 
     yield* fs.makeDirectory(primary);
     yield* fs.makeDirectory(cwd, { recursive: true });
     yield* fs.makeDirectory(unrelated);
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
 
     const first = {
       id: ProjectId.make("primary-project"),
@@ -614,13 +606,7 @@ it.effect(
         },
         { id: ProjectId.make("~/literal-id"), title: "Exact id", workspaceRoot: cwd },
       ];
-      yield* persistServerRuntimeState({
-        path: path.join(baseDir, "userdata", "server-runtime.json"),
-        state: yield* makePersistedServerRuntimeState({
-          config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3_773,
-        }),
-      });
+      yield* seedRuntimeState(baseDir, 3_773);
       const withSession = provideToolSession((tool, args) => {
         switch (tool) {
           case "t3_project_list":
@@ -897,15 +883,8 @@ it.effect("start sends each --option as a typed model option", () =>
 it.effect("configure sets the model, then prints what the thread now uses", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-configure-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir, 3_773);
     const calls: Array<unknown> = [];
     let modelSelection: unknown = { instanceId: "codex", model: "gpt-5.4" };
     yield* Command.runWith(threadCommand, { version: "0.0.0" })([
@@ -967,15 +946,8 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
 it.effect("settle and unsettle organize the named thread and report its new state", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-settle-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
+    yield* seedRuntimeState(baseDir);
     const calls: Array<unknown> = [];
     const run = Command.runWith(threadCommand, { version: "0.0.0" });
     const toolSession = provideToolSession((tool, args) => {

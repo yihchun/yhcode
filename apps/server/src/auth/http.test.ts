@@ -101,7 +101,7 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           );
           expect(devResponse.status).toBe(200);
           const retiredScopeResponse = await environmentA.handler(
-            new Request("http://127.0.0.1/oauth/token", {
+            new Request("https://127.0.0.1/oauth/token", {
               method: "POST",
               body: new URLSearchParams({
                 grant_type: AuthTokenExchangeGrantType,
@@ -115,6 +115,19 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           );
           expect(retiredScopeResponse.status).toBe(400);
           expect(await retiredScopeResponse.json()).toMatchObject({ reason: "invalid_scope" });
+          const cleartextTokenResponse = await environmentA.handler(
+            new Request("http://127.0.0.1/oauth/token", {
+              method: "POST",
+              body: new URLSearchParams({
+                grant_type: AuthTokenExchangeGrantType,
+                subject_token: DEV_TOKEN,
+                subject_token_type: AuthEnvironmentBootstrapTokenType,
+                requested_token_type: AuthAccessTokenType,
+              }),
+            }),
+            requestContext,
+          );
+          expect(cleartextTokenResponse.status).toBe(401);
 
           const devCookies = devResponse.headers.getSetCookie();
           const devCookie = devCookies.find((cookie) => cookie.startsWith("t3_dev_session_"));
@@ -205,7 +218,7 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
     const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
       Context.add(ServerSecretStore.ServerSecretStore, recordingSecretStore),
     );
-    const url = "http://127.0.0.1/oauth/token";
+    const url = "https://127.0.0.1/oauth/token";
     const key = makeDpopKey();
     const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
     const tokenRequest = (subjectToken: string, proof: string) =>
@@ -273,18 +286,29 @@ it.effect("reports expired and revoked sessions on 401 without revealing unverif
     const revoked = yield* serverAuth.issueSession();
     yield* serverAuth.revokeSession(revoked.sessionId);
 
-    const ticket = (authorization: string) =>
-      client
-        .execute(
-          HttpClientRequest.post("/api/auth/websocket-ticket/rpc").pipe(
-            HttpClientRequest.setHeader("authorization", authorization),
-          ),
-        )
+    const ticket = (authorization: string, forwardedHttps = true) => {
+      let request = HttpClientRequest.post("/api/auth/websocket-ticket/rpc").pipe(
+        HttpClientRequest.setHeader("authorization", authorization),
+      );
+      if (forwardedHttps) {
+        request = HttpClientRequest.setHeader(request, "x-forwarded-proto", "https");
+      }
+      return client
+        .execute(request)
         .pipe(
           Effect.flatMap((response) =>
             response.json.pipe(Effect.map((body) => ({ status: response.status, body }))),
           ),
         );
+    };
+
+    const plaintextReply = yield* ticket(`Bearer ${expired.token}`, false);
+    expect(plaintextReply.status).toBe(401);
+    expect(plaintextReply.body).toMatchObject({
+      code: "auth_invalid",
+      reason: "invalid_credential",
+    });
+    expect(plaintextReply.body).not.toHaveProperty("credentialFailureReason");
 
     const revokedReply = yield* ticket(`Bearer ${revoked.token}`);
     expect(revokedReply.status).toBe(401);

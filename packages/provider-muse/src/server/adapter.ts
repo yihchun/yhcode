@@ -1895,16 +1895,29 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             return yield* protocolError(
               "Update Muse Code to a version that supports session MCP servers",
             );
+          const t3Bridge =
+            mcpSession === undefined
+              ? undefined
+              : McpProviderSession.mcpStdioBridgeSpec(mcpSession);
           const config = mcpSession
             ? {
                 mcpServers: {
                   // Muse's required default fails runs if T3 tools are unreachable; make them optional.
-                  "t3-code": {
-                    transport: "streamableHttp",
-                    mode: "optional",
-                    url: mcpSession.endpoint,
-                    headers: { Authorization: mcpSession.authorizationHeader },
-                  },
+                  "t3-code":
+                    t3Bridge !== undefined
+                      ? {
+                          transport: "stdio",
+                          mode: "optional",
+                          command: t3Bridge.command,
+                          args: [...t3Bridge.args],
+                          env: { ...t3Bridge.env },
+                        }
+                      : {
+                          transport: "streamableHttp",
+                          mode: "optional",
+                          url: mcpSession.endpoint,
+                          headers: { Authorization: mcpSession.authorizationHeader },
+                        },
                 },
               }
             : undefined;

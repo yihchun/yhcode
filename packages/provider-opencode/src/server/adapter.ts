@@ -67,8 +67,8 @@ import * as Stream from "effect/Stream";
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
   structuralProtocolMethod,
@@ -1341,15 +1341,23 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           mcpSession?.capabilities?.has("preview") === true,
         );
         if (hasT3Mcp) {
+          const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(mcpSession);
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
               name: "t3-code",
-              config: {
-                type: "remote",
-                url: mcpSession.endpoint,
-                headers: { Authorization: mcpSession.authorizationHeader },
-                oauth: false,
-              },
+              config:
+                t3Bridge !== undefined
+                  ? {
+                      type: "local",
+                      command: [t3Bridge.command, ...t3Bridge.args],
+                      environment: { ...t3Bridge.env },
+                    }
+                  : {
+                      type: "remote",
+                      url: mcpSession.endpoint,
+                      headers: { Authorization: mcpSession.authorizationHeader },
+                      oauth: false,
+                    },
             }),
           );
         }
@@ -1366,8 +1374,15 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 environment,
               }))?.tools?.servers ?? []),
           (server) =>
-            OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
-              client.mcp.add({
+            OpenCodeRuntime.runOpenCodeSdk("mcp.add", () => {
+              const bridged =
+                mcpSession !== undefined &&
+                McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint)
+                  ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
+                      endpoint: server.transport.type === "http" ? server.transport.url : "",
+                    })
+                  : undefined;
+              return client.mcp.add({
                 name: server.name,
                 config:
                   server.transport.type === "stdio"
@@ -1376,13 +1391,19 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                         command: [server.transport.command, ...server.transport.args],
                         environment: mcpServerVariableRecord(server.transport.env),
                       }
-                    : {
-                        type: "remote",
-                        url: server.transport.url,
-                        headers: mcpServerVariableRecord(server.transport.headers),
-                      },
-              }),
-            ).pipe(
+                    : bridged !== undefined
+                      ? {
+                          type: "local",
+                          command: [bridged.command, ...bridged.args],
+                          environment: { ...bridged.env },
+                        }
+                      : {
+                          type: "remote",
+                          url: server.transport.url,
+                          headers: mcpServerVariableRecord(server.transport.headers),
+                        },
+              });
+            }).pipe(
               Effect.flatMap((response) => {
                 const status = response.data?.[server.name]?.status;
                 return status === undefined || status === "connected"

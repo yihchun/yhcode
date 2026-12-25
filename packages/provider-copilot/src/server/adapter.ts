@@ -444,33 +444,43 @@ const callFailure = (cause: unknown) =>
 type McpServers = NonNullable<NonNullable<CopilotSessionOptions["mcp"]>["servers"]>;
 
 function mcpServers(session: McpProviderSession.McpProviderSessionConfig): McpServers {
+  // YHcode's own endpoints refuse a bearer over cleartext HTTP, so they go through the pinned-TLS bridge.
+  const hosted = (url: string, headers: Record<string, string>): McpServers[string] => {
+    const bridge = McpProviderSession.mcpStdioBridgeSpec(session, { endpoint: url });
+    return bridge === undefined
+      ? { type: "http", url, headers, tools: ["*"] }
+      : {
+          type: "stdio",
+          command: bridge.command,
+          args: [...bridge.args],
+          env: { ...bridge.env },
+          tools: ["*"],
+        };
+  };
   return Object.fromEntries([
-    ...(session.tools?.servers ?? []).map((server): [string, McpServers[string]] => [
-      server.name,
-      server.transport.type === "stdio"
-        ? {
+    ...(session.tools?.servers ?? []).map((server): [string, McpServers[string]] => {
+      const { name, transport } = server;
+      if (transport.type === "stdio") {
+        return [
+          name,
+          {
             type: "stdio",
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-            tools: ["*"],
-          }
-        : {
-            type: "http",
-            url: server.transport.url,
-            headers: mcpServerVariableRecord(server.transport.headers),
+            command: transport.command,
+            args: [...transport.args],
+            env: mcpServerVariableRecord(transport.env),
             tools: ["*"],
           },
-    ]),
-    [
-      T3_MCP_SERVER,
-      {
-        type: "http",
-        url: session.endpoint,
-        headers: { Authorization: session.authorizationHeader },
-        tools: ["*"],
-      },
-    ],
+        ];
+      }
+      const headers = mcpServerVariableRecord(transport.headers);
+      return [
+        name,
+        McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)
+          ? hosted(transport.url, headers)
+          : { type: "http", url: transport.url, headers, tools: ["*"] },
+      ];
+    }),
+    [T3_MCP_SERVER, hosted(session.endpoint, { Authorization: session.authorizationHeader })],
   ]);
 }
 

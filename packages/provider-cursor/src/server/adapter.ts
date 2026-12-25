@@ -135,31 +135,62 @@ export function cursorMcpServers(
     return undefined;
   }
   const servers = session.tools?.servers ?? [];
+  const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(session);
   return {
     ...Object.fromEntries(
-      servers.map((server): [string, McpServerConfig] => [
-        server.name,
-        server.transport.type === "stdio"
-          ? {
+      servers.map((server): [string, McpServerConfig] => {
+        if (server.transport.type === "stdio") {
+          return [
+            server.name,
+            {
               type: "stdio",
               command: server.transport.command,
               args: [...server.transport.args],
               env: mcpServerVariableRecord(server.transport.env),
-            }
-          : {
-              type: "http",
-              url: server.transport.url,
-              headers: mcpServerVariableRecord(server.transport.headers),
             },
-      ]),
+          ];
+        }
+        if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
+          const bridged = McpProviderSession.mcpStdioBridgeSpec(session, {
+            endpoint: server.transport.url,
+          });
+          if (bridged !== undefined) {
+            return [
+              server.name,
+              {
+                type: "stdio",
+                command: bridged.command,
+                args: [...bridged.args],
+                env: { ...bridged.env },
+              },
+            ];
+          }
+        }
+        return [
+          server.name,
+          {
+            type: "http",
+            url: server.transport.url,
+            headers: mcpServerVariableRecord(server.transport.headers),
+          },
+        ];
+      }),
     ),
-    [T3_MCP_SERVER]: {
-      type: "http",
-      url: session.endpoint,
-      headers: {
-        Authorization: session.authorizationHeader,
-      },
-    },
+    [T3_MCP_SERVER]:
+      t3Bridge !== undefined
+        ? {
+            type: "stdio",
+            command: t3Bridge.command,
+            args: [...t3Bridge.args],
+            env: { ...t3Bridge.env },
+          }
+        : {
+            type: "http",
+            url: session.endpoint,
+            headers: {
+              Authorization: session.authorizationHeader,
+            },
+          },
   };
 }
 

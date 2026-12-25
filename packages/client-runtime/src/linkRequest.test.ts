@@ -445,30 +445,24 @@ describe("linkRequestFailureMessage", () => {
 });
 
 describe("plaintext opt-in and transport posture helpers", () => {
-  it("forwards allowPlaintext only when explicitly opted in", () => {
+  it("never attaches allowPlaintext to link request answers", () => {
     expect(
       linkRequestAnswerInput(item, {
         type: "link",
         target: { url: "http://192.168.1.20:3773" },
         access: "read-only",
         pairingCode: "ABCD-EFGH-JKLM",
-        allowPlaintext: true,
       }),
-    ).toMatchObject({
+    ).toEqual({
+      threadId: item.threadId,
+      turnItemId: item.id,
       answer: {
         type: "link",
         urls: ["http://192.168.1.20:3773"],
-        allowPlaintext: true,
-      },
-    });
-    expect(
-      linkRequestAnswerInput(item, {
-        type: "link",
-        target: { url: "http://192.168.1.20:3773" },
         access: "read-only",
         pairingCode: "ABCD-EFGH-JKLM",
-      }),
-    ).not.toMatchObject({ answer: { allowPlaintext: true } });
+      },
+    });
   });
 
   it("detects plaintext_opt_in_required on both PeerLinkError and PeerLinkRequestError", () => {

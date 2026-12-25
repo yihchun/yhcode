@@ -19,6 +19,19 @@ import * as DeviceHost from "./DeviceHost.ts";
 import * as SshDeviceHost from "./SshDeviceHost.ts";
 
 // What the tunnel's remote command prints once ssh holds every forwarded port.
+const TEST_HUB_TLS_PIN = { alg: "p256" as const, pin: "sha256:test", certDerBase64: "AAAA" };
+
+const fakeHubTlsFactory =
+  (http: HttpClient.HttpClient): Effect.Success<typeof DeviceHost.DeviceHubTlsFactory> =>
+  (pin) => ({
+    pin,
+    agent: {} as never,
+    httpClient: http,
+    fetch: globalThis.fetch,
+    openSocket: () => Promise.reject(new Error("unused")),
+    destroy: () => undefined,
+  });
+
 const FORWARDS_HELD = "t3-device-forwards-held\n";
 
 it.effect("preserves installed status after probes and cleans failed agent activation", () =>
@@ -83,6 +96,7 @@ it.effect("preserves installed status after probes and cleans failed agent activ
             platforms: [{ platform: "ios", available: true }],
             hubPort: 1234,
             hubToken: "hub-token",
+            hubTlsPin: TEST_HUB_TLS_PIN,
             helpers: { serveSimAxSettings: null, serveSimCli: null },
             ...(mode === "agent-start"
               ? { daemonPort: 1235, token: "fixture", entryPath: "/agent.mjs" }
@@ -113,6 +127,14 @@ it.effect("preserves installed status after probes and cleans failed agent activ
         });
       }),
     );
+    const mockHttp = HttpClient.make((request) =>
+      Effect.sync(() => {
+        if (!request.url.endsWith("/rpc"))
+          return HttpClientResponse.fromWeb(request, new Response("ok"));
+        releases.push(request.headers.authorization);
+        return HttpClientResponse.fromWeb(request, Response.json({ result: { ok: true } }));
+      }),
+    );
     const host = yield* SshDeviceHost.make(
       { kind: "ssh", id: "test", label: "Test", target: "test.example" },
       () =>
@@ -128,17 +150,8 @@ it.effect("preserves installed status after probes and cleans failed agent activ
     ).pipe(
       Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          Effect.sync(() => {
-            if (!request.url.endsWith("/rpc"))
-              return HttpClientResponse.fromWeb(request, new Response("ok"));
-            releases.push(request.headers.authorization);
-            return HttpClientResponse.fromWeb(request, Response.json({ result: { ok: true } }));
-          }),
-        ),
-      ),
+      Effect.provideService(DeviceHost.DeviceHubTlsFactory, fakeHubTlsFactory(mockHttp)),
+      Effect.provideService(HttpClient.HttpClient, mockHttp),
     );
     yield* host.ensureReady(() => Effect.void);
     yield* SshDeviceHost.probe({
@@ -228,6 +241,7 @@ it.effect("sends nothing to a forwarded port until ssh reports it holds the port
               platforms: [{ platform: "ios", available: true }],
               hubPort: 1234,
               hubToken: "hub-token",
+              hubTlsPin: TEST_HUB_TLS_PIN,
               helpers: { serveSimAxSettings: null, serveSimCli: null },
             });
         return ChildProcessSpawner.makeHandle({
@@ -258,6 +272,17 @@ it.effect("sends nothing to a forwarded port until ssh reports it holds the port
     }).pipe(
       Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(
+        DeviceHost.DeviceHubTlsFactory,
+        fakeHubTlsFactory(
+          HttpClient.make((request) =>
+            Effect.sync(() => {
+              requests.push(request.url);
+              return HttpClientResponse.fromWeb(request, new Response("ok"));
+            }),
+          ),
+        ),
+      ),
       Effect.provideService(
         HttpClient.HttpClient,
         // The other account's listener answers every request.
@@ -291,6 +316,7 @@ it.effect("does not go ready on a forward whose ssh exited after confirming it",
               platforms: [{ platform: "ios", available: true }],
               hubPort: 1234,
               hubToken: "hub-token",
+              hubTlsPin: TEST_HUB_TLS_PIN,
               helpers: { serveSimAxSettings: null, serveSimCli: null },
             });
         return ChildProcessSpawner.makeHandle({
@@ -323,6 +349,14 @@ it.effect("does not go ready on a forward whose ssh exited after confirming it",
     ).pipe(
       Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(
+        DeviceHost.DeviceHubTlsFactory,
+        fakeHubTlsFactory(
+          HttpClient.make((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response("ok"))),
+          ),
+        ),
+      ),
       Effect.provideService(
         HttpClient.HttpClient,
         // Whoever took the freed port answers the readiness probe.
@@ -374,6 +408,7 @@ it.effect("lists Android devices without probing the host again once it reports 
                   ],
                   hubPort: 1234,
                   hubToken: "hub-token",
+                  hubTlsPin: TEST_HUB_TLS_PIN,
                   helpers: { serveSimAxSettings: null, serveSimCli: null },
                 });
         }
@@ -403,6 +438,23 @@ it.effect("lists Android devices without probing the host again once it reports 
     }).pipe(
       Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(
+        DeviceHost.DeviceHubTlsFactory,
+        fakeHubTlsFactory(
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(
+                  request.url.endsWith("/api/devices")
+                    ? JSON.stringify({ simulators: [], emulators: [] })
+                    : "ok",
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       Effect.provideService(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
@@ -478,6 +530,7 @@ it.effect(
                 platforms: [{ platform: "ios", available: true }],
                 hubPort: 1234,
                 hubToken: "hub-token",
+                hubTlsPin: TEST_HUB_TLS_PIN,
                 helpers: { serveSimAxSettings: null, serveSimCli: null },
               });
           return ChildProcessSpawner.makeHandle({
@@ -506,6 +559,16 @@ it.effect(
       }).pipe(
         Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(
+          DeviceHost.DeviceHubTlsFactory,
+          fakeHubTlsFactory(
+            HttpClient.make((request) =>
+              hubAnswers
+                ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response("ok")))
+                : Effect.never,
+            ),
+          ),
+        ),
         Effect.provideService(
           HttpClient.HttpClient,
           HttpClient.make((request) =>

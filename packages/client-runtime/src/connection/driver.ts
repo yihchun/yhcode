@@ -35,6 +35,7 @@ import {
 } from "./routes.ts";
 import { issueRemoteWebSocketTicket } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { fetchCookieSessionState } from "../authorization/remote.ts";
@@ -123,11 +124,30 @@ const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")(functi
   ) => Effect.Effect<RouteConnection, ConnectionAttemptError, R | Scope.Scope>,
   routeOrder: RouteOrder = "responsive",
   options?: ConnectionConnectOptions,
+  pinnedTlsAvailable = false,
 ) {
-  const allRoutes = usableRoutes(entry).filter(
+  const allSavedRoutes = connectionRoutes(entry);
+  const candidateSavedRoutes = allSavedRoutes.filter(
     (route) =>
       options?.onlyRouteId === undefined || connectionRouteId(route.target) === options.onlyRouteId,
   );
+  const allRoutes = usableRoutes(entry, { pinnedTlsAvailable }).filter(
+    (route) =>
+      options?.onlyRouteId === undefined || connectionRouteId(route.target) === options.onlyRouteId,
+  );
+  if (
+    allRoutes.length === 0 &&
+    candidateSavedRoutes.some((route) => sendsTokenInClear(allSavedRoutes, route))
+  ) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg(
+          "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+        ),
+      ),
+    });
+  }
   const attemptScope = yield* Scope.Scope;
   let transient: ConnectionAttemptError | undefined;
   // Kept when `transient` is set aside below, so a relay refusal never ends retries.
@@ -374,6 +394,7 @@ export const make = Effect.gen(function* () {
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
   const routeOrder = yield* ConnectionRouteOrder;
   const httpClient = yield* HttpClient.HttpClient;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
 
   // The descriptor is public, so this sends no credential to whatever
   // answers at a saved LAN address on a different network.
@@ -401,8 +422,12 @@ export const make = Effect.gen(function* () {
     );
 
   const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
-    // Pinned TLS routes talk strictly through main's loopback forward, never direct plain HTTP.
-    if (route.target._tag === "PinnedTlsConnectionTarget") {
+    // Pinned TLS routes (and legacy HTTP routes upgraded via pinned TLS on Desktop) talk strictly
+    // through main's loopback forward, never direct plain HTTP.
+    if (
+      route.target._tag === "PinnedTlsConnectionTarget" ||
+      (pinnedTls.isAvailable && sendsTokenInClear(connectionRoutes(entry), route))
+    ) {
       return Effect.succeed<RouteCheck>("unchecked");
     }
     const httpBaseUrl = routeHttpBaseUrl(route);
@@ -554,6 +579,7 @@ export const make = Effect.gen(function* () {
       }),
       routeOrder,
       options,
+      pinnedTls.isAvailable,
     );
   });
 

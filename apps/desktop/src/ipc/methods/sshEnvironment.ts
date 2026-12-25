@@ -5,11 +5,7 @@ import {
   type RemoteEnvironmentAuthError,
 } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
-import {
-  AuthAccessTokenResult,
-  AuthSessionState,
-  classifyPairingCodePolicy,
-} from "@t3tools/contracts/auth";
+import { AuthAccessTokenResult, AuthSessionState } from "@t3tools/contracts/auth";
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 import {
@@ -151,7 +147,6 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
     event,
   ) {
     const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
-    const pinnedTls = yield* DesktopPinnedTlsForward.DesktopPinnedTlsForward;
     const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
     const document =
       options?.claimTunnel === true && renderer !== undefined
@@ -176,50 +171,15 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
           if (bootstrap.pinnedTls === true) {
             return bootstrap;
           }
-          if (bootstrap.tlsPins !== undefined && bootstrap.tlsPins.length > 0) {
-            return yield* Effect.fail(
-              encodeIpcPinnedTlsError(
-                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-                  reason: "certificate_rejected",
-                  message:
-                    "The remote SSH server reported TLS certificate pins, but no pinned TLS forward was established.",
-                }),
-              ),
-            );
-          }
-          if (options?.expectedEnvironmentId !== undefined) {
-            // Read-only fail-closed check: never downgrade an already-pinned environment to
-            // unencrypted SSH loopback HTTP and never write SSH state into DesktopPinnedTlsStore.
-            const existingPosture = yield* pinnedTls
-              .getPosture(options.expectedEnvironmentId)
-              .pipe(Effect.mapError(encodeIpcPinnedTlsError));
-            if (existingPosture !== null) {
-              return yield* Effect.fail(
-                encodeIpcPinnedTlsError(
-                  new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-                    reason: "certificate_rejected",
-                    message:
-                      "This environment is pinned to TLS and cannot connect over unencrypted SSH loopback HTTP.",
-                  }),
-                ),
-              );
-            }
-          }
-          if (
-            bootstrap.pairingToken !== null &&
-            classifyPairingCodePolicy(bootstrap.pairingToken) === "require-pin"
-          ) {
-            return yield* Effect.fail(
-              encodeIpcPinnedTlsError(
-                new DesktopPinnedTlsForward.DesktopPinnedTlsError({
-                  reason: "certificate_rejected",
-                  message:
-                    "The remote SSH server issued a pinned-TLS pairing code, but did not provide a pinned TLS connection over SSH.",
-                }),
-              ),
-            );
-          }
-          return bootstrap;
+          return yield* Effect.fail(
+            encodeIpcPinnedTlsError(
+              new DesktopPinnedTlsForward.DesktopPinnedTlsError({
+                reason: "certificate_rejected",
+                message:
+                  "The remote SSH server did not provide a pinned TLS connection over SSH. Upgrade the remote YHcode server.",
+              }),
+            ),
+          );
         }).pipe(
           Effect.onExit((exit) =>
             Exit.isFailure(exit) && bootstrap.tunnelClaim !== undefined

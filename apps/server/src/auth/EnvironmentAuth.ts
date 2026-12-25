@@ -65,7 +65,7 @@ import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "../requestUrl.ts";
 import { CLIENT_CAPABILITIES_QUERY_PARAM } from "@t3tools/contracts/environment";
 import {
   COLLABORATOR_ACCESS_CAPABILITY,
@@ -1202,6 +1202,21 @@ export const make = Effect.gen(function* () {
     if (!credential?.token) {
       return Effect.fail(new ServerAuthMissingCredentialError({}));
     }
+    if (credential.source === "bearer") {
+      if (!isEncryptedTransport(request)) {
+        return Effect.fail(
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "Bearer tokens require encrypted transport (TLS).",
+          }),
+        );
+      }
+    } else if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+      return Effect.fail(
+        new ServerAuthInvalidCredentialError({
+          diagnostic: "Encrypted transport (TLS) is required for non-loopback credentials.",
+        }),
+      );
+    }
     if (
       isBrowserCookieCredential(credential.source) &&
       !isBrowserOriginAllowed(request, trustedBrowserOrigins)
@@ -2040,6 +2055,11 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.orDie);
       const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
       if (websocketTicket && websocketTicket.trim().length > 0) {
+        if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+          return yield* new ServerAuthInvalidCredentialError({
+            diagnostic: "Encrypted transport (TLS) is required for non-loopback WebSocket tickets.",
+          });
+        }
         const session = yield* sessions
           .verifyWebSocketToken(websocketTicket)
           .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
@@ -2130,6 +2150,13 @@ export const make = Effect.gen(function* () {
   const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
+    if (!isEncryptedTransport(request)) {
+      return Effect.fail(
+        new ServerAuthInvalidCredentialError({
+          diagnostic: "MCP bearer tokens require encrypted transport (TLS).",
+        }),
+      );
+    }
     return sessions.verify(token).pipe(
       mapSessionVerificationErrors,
       Effect.flatMap(

@@ -15,6 +15,9 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Socket from "effect/socket/Socket";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import * as NodeWS from "@effect/platform-node/NodeWS";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Type-only import for NodeWS custom TLS agent typing.
+import type * as NodeHttp from "node:http";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -96,11 +99,32 @@ export const upstreamWebSocketConstructor = Layer.effect(
   }),
 ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
 
+const pinnedWebSocketConstructor = (agent: NodeHttp.Agent) =>
+  Layer.succeed(Socket.WebSocketConstructor)((url, options) => {
+    const protocols =
+      options === undefined
+        ? undefined
+        : typeof options === "string" || Array.isArray(options)
+          ? options
+          : options.protocols;
+    const headers =
+      options !== undefined && typeof options !== "string" && !Array.isArray(options)
+        ? options.headers
+        : undefined;
+    const socket = new NodeWS.WebSocket(url, protocols, {
+      ...(headers !== undefined ? { headers } : {}),
+      agent,
+    });
+    socket.addEventListener("error", () => undefined);
+    return socket;
+  });
+
 const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   request: HttpServerRequest.HttpServerRequest,
   upstreamUrl: string,
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
+  pinnedAgent?: NodeHttp.Agent,
 ) {
   const transport = NodeHttpServerRequest.toIncomingMessage(request).socket;
   const client = yield* request.upgrade;
@@ -108,7 +132,13 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
     openTimeout: "10 seconds",
     ...(protocols.length > 0 ? { protocols: [...protocols] } : {}),
     ...(Object.keys(headers).length > 0 ? { headers: { ...headers } } : {}),
-  }).pipe(Effect.provide(upstreamWebSocketConstructor));
+  }).pipe(
+    Effect.provide(
+      pinnedAgent !== undefined
+        ? pinnedWebSocketConstructor(pinnedAgent)
+        : upstreamWebSocketConstructor,
+    ),
+  );
   yield* Effect.scoped(
     Effect.gen(function* () {
       const writeToClient = yield* client.writer;
@@ -139,8 +169,9 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   upstreamUrl: string,
   invalidated: Effect.Effect<void>,
   extraHeaders: Readonly<Record<string, string>> = {},
+  pinnedHttpClient?: HttpClient.HttpClient,
 ) {
-  const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
+  const httpClient = HttpClient.withScope(pinnedHttpClient ?? (yield* HttpClient.HttpClient));
   const method = request.method;
   if (!HttpMethod.isHttpMethod(method)) {
     return HttpServerResponse.text("Method Not Allowed", { status: 405 });
@@ -258,6 +289,7 @@ const handler = Effect.gen(function* () {
   const upstreamHeaders =
     routed?.headers ??
     (ready.hub.token === undefined ? undefined : { authorization: `Bearer ${ready.hub.token}` });
+  const hubTls = routed === undefined ? ready.hub.tlsContext : undefined;
   if (upgrade) {
     return yield* Effect.raceFirst(
       proxyWebSocket(
@@ -265,11 +297,12 @@ const handler = Effect.gen(function* () {
         upstreamUrl.replace(/^http/, "ws"),
         routed?.protocols,
         upstreamHeaders,
+        hubTls?.agent,
       ),
       invalidated.pipe(Effect.as(HttpServerResponse.empty())),
     );
   }
-  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders, hubTls?.httpClient);
 });
 
 export const layer = HttpRouter.add("*", `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`, handler);

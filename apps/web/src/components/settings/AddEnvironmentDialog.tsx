@@ -15,7 +15,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 
-import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
 import { Input } from "../ui/input";
@@ -259,26 +258,7 @@ export function AddEnvironmentDialog({
       ...remotePairingInput,
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
     };
-    let result = await connectPairing(pairingPayload);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      if (
-        typeof failure === "object" &&
-        failure !== null &&
-        "failureCause" in failure &&
-        failure.failureCause === "plaintext_opt_in_required"
-      ) {
-        const confirmed = await (requestConfirmDialog(
-          gt`This server uses an older pairing code and cannot encrypt direct HTTP connections. Connect over unencrypted HTTP anyway? Your pairing code and access token will be sent in clear.`,
-          { variant: "destructive" },
-        ) ?? Promise.resolve(false));
-        if (!confirmed) {
-          setIsAddingSavedBackend(false);
-          return;
-        }
-        result = await connectPairing({ ...pairingPayload, allowPlaintext: true });
-      }
-    }
+    const result = await connectPairing(pairingPayload);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);

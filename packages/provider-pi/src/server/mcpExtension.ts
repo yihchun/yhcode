@@ -8,8 +8,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTls from "node:tls";
 import * as NodeURL from "node:url";
 import { Type } from "typebox";
 import { piMcpConfig } from "./mcpExtensionSource.ts";
@@ -250,7 +252,169 @@ function isMcpToolError(result: unknown): boolean {
   );
 }
 
-function createMcpClient(endpoint: string, token: string) {
+const HYBRID_PQ_KEMS = new Set(["X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768"]);
+
+function createPinnedMcpFetch(
+  endpoint: string,
+  tlsPin:
+    | { readonly certDerBase64: string; readonly alg: string; readonly pin: string }
+    | undefined,
+): (url: string, init: RequestInit) => Promise<Response> {
+  const parsed = new NodeURL.URL(endpoint);
+  if (parsed.protocol === "https:") {
+    return (url, init) => fetch(url, init);
+  }
+  if (tlsPin === undefined) {
+    return async () => {
+      throw new Error(
+        "t3-code MCP refused unencrypted http:// request: T3_MCP_TLS_CERT/T3_MCP_TLS_PIN missing.",
+      );
+    };
+  }
+  const certDer = Buffer.from(tlsPin.certDerBase64, "base64");
+  const expectedPin = `sha256:${NodeCrypto.createHash("sha256").update(certDer).digest("base64url")}`;
+  if (certDer.byteLength === 0 || expectedPin !== tlsPin.pin) {
+    return async () => {
+      throw new Error("t3-code MCP TLS pin did not match certificate DER.");
+    };
+  }
+  const pemBody = certDer
+    .toString("base64")
+    .match(/.{1,64}/g)
+    ?.join("\n");
+  const certPem = `-----BEGIN CERTIFICATE-----\n${pemBody}\n-----END CERTIFICATE-----\n`;
+  let ecdhCurve = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
+  try {
+    NodeTls.createSecureContext({ minVersion: "TLSv1.3", maxVersion: "TLSv1.3", ecdhCurve });
+  } catch {
+    ecdhCurve = "X25519MLKEM768";
+  }
+  const sigalgs = tlsPin.alg === "ml-dsa-65" ? "mldsa65" : "ecdsa_secp256r1_sha256";
+  const secureContext = NodeTls.createSecureContext({
+    minVersion: "TLSv1.3",
+    maxVersion: "TLSv1.3",
+    ca: [certPem],
+    ecdhCurve,
+    ciphers: "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256",
+    sigalgs,
+  });
+  const agent = new (class extends NodeHttp.Agent {
+    override createConnection(
+      options: NodeHttp.ClientRequestArgs,
+      cb?: (err: Error | null, socket: NodeTls.TLSSocket) => void,
+    ): NodeTls.TLSSocket | null | undefined {
+      const host = String(options.host ?? options.hostname ?? "127.0.0.1").replace(/^\[|\]$/g, "");
+      const port = Number(options.port ?? 80);
+      const notifyError = cb as
+        | ((err: Error | null, socket?: NodeTls.TLSSocket) => void)
+        | undefined;
+      const sock = NodeTls.connect({
+        host,
+        port,
+        secureContext,
+        rejectUnauthorized: true,
+        checkServerIdentity: () => undefined,
+        ALPNProtocols: ["http/1.1"],
+      });
+      let done = false;
+      // oxlint-disable-next-line effecttsgo/global-timers -- Standalone Pi extension runs outside Effect runtime.
+      const timer = setTimeout(() => {
+        fail(new Error("Pinned TLS 1.3 handshake timed out for t3-code MCP endpoint."));
+      }, 10_000);
+      timer.unref?.();
+      const fail = (err: Error) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        sock.destroy();
+        notifyError?.(err);
+      };
+      sock.once("error", fail);
+      sock.once("close", () => {
+        if (!done) {
+          fail(new Error("Pinned TLS 1.3 socket closed before completing verification."));
+        }
+      });
+      sock.once("secureConnect", () => {
+        if (done) return;
+        const eph = sock.getEphemeralKeyInfo();
+        const kem =
+          eph !== null && typeof eph === "object" && "name" in eph && typeof eph.name === "string"
+            ? eph.name
+            : undefined;
+        const peer = sock.getPeerCertificate(true);
+        const leafPin =
+          peer && Buffer.isBuffer(peer.raw)
+            ? `sha256:${NodeCrypto.createHash("sha256").update(peer.raw).digest("base64url")}`
+            : undefined;
+        if (
+          !sock.authorized ||
+          sock.getProtocol() !== "TLSv1.3" ||
+          kem === undefined ||
+          !HYBRID_PQ_KEMS.has(kem) ||
+          leafPin !== tlsPin.pin
+        ) {
+          fail(new Error("Pinned TLS 1.3 verification failed for t3-code MCP endpoint."));
+          return;
+        }
+        done = true;
+        clearTimeout(timer);
+        cb?.(null, sock);
+      });
+      return undefined;
+    }
+  })({ keepAlive: true, maxSockets: 8 });
+
+  return (url, init) =>
+    new Promise<Response>((resolve, reject) => {
+      const target = new NodeURL.URL(url);
+      const body = typeof init.body === "string" ? Buffer.from(init.body, "utf8") : undefined;
+      const hdrs = { ...(init.headers as Record<string, string>) };
+      if (body !== undefined) hdrs["content-length"] = String(body.byteLength);
+      const reqOptions: NodeHttp.RequestOptions = {
+        protocol: "http:",
+        hostname: target.hostname.replace(/^\[|\]$/g, ""),
+        port: target.port.length > 0 ? Number(target.port) : 80,
+        path: `${target.pathname}${target.search}`,
+        method: init.method ?? "POST",
+        headers: hdrs,
+        agent,
+        ...(init.signal ? { signal: init.signal } : {}),
+      };
+      const req = NodeHttp.request(reqOptions, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          const outHeaders = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (v === undefined) continue;
+            if (Array.isArray(v)) for (const item of v) outHeaders.append(k, item);
+            else outHeaders.set(k, v);
+          }
+          const status = res.statusCode ?? 500;
+          const payload = Buffer.concat(chunks);
+          resolve(
+            new Response(status === 204 || status === 205 || status === 304 ? null : payload, {
+              status,
+              headers: outHeaders,
+            }),
+          );
+        });
+        res.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
+}
+
+function createMcpClient(
+  endpoint: string,
+  token: string,
+  tlsPin:
+    | { readonly certDerBase64: string; readonly alg: string; readonly pin: string }
+    | undefined,
+) {
+  const mcpFetch = createPinnedMcpFetch(endpoint, tlsPin);
   let nextId = 1;
   let sessionId: string | undefined;
 
@@ -270,7 +434,7 @@ function createMcpClient(endpoint: string, token: string) {
 
   const request = async (method: string, params?: unknown, signal?: AbortSignal) => {
     const id = nextId++;
-    const response = await fetch(endpoint, {
+    const response = await mcpFetch(endpoint, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
@@ -291,7 +455,7 @@ function createMcpClient(endpoint: string, token: string) {
   };
 
   const notify = async (method: string, params?: unknown, signal?: AbortSignal) => {
-    await fetch(endpoint, {
+    await mcpFetch(endpoint, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ jsonrpc: "2.0", method, params }),
@@ -673,7 +837,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     (isDeferred(name) || active.includes("mcp__t3-code__" + name));
   let catalog: ReadonlyArray<McpTool> = [];
 
-  const client = createMcpClient(endpoint, token);
+  const tlsCert = env(piMcpConfig.TLS_CERT_ENV);
+  const tlsAlg = env(piMcpConfig.TLS_ALG_ENV);
+  const tlsPinValue = env(piMcpConfig.TLS_PIN_ENV);
+  const tlsPin =
+    tlsCert !== undefined && tlsAlg !== undefined && tlsPinValue !== undefined
+      ? { certDerBase64: tlsCert, alg: tlsAlg, pin: tlsPinValue }
+      : undefined;
+  const client = createMcpClient(endpoint, token, tlsPin);
   let started: Promise<void> | undefined;
 
   const registerTools = () => {

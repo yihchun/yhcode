@@ -1,5 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test binds a real node:http server with attachTlsSniffer.
+import * as NodeHttp from "node:http";
+import * as Base64 from "effect/encoding/Base64";
+import { computeCertPin } from "@t3tools/shared/keyPin";
+import {
+  createPinnedTlsContext,
+  OPENSSL_HYBRID_PQ_ECDH_CURVE,
+  PREFERRED_TLS13_CIPHERS,
+} from "@t3tools/shared/pinnedTlsClient";
+import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -83,6 +94,51 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+
+const layerTlsHttpServerTest = Layer.unwrap(
+  Effect.sync(() => {
+    const identity = generateSelfSignedTlsIdentity("p256");
+    const pin = {
+      certDerBase64: Base64.encode(identity.certDer),
+      alg: identity.alg,
+      pin: computeCertPin(identity.certDer),
+    };
+    const serverLayer = NodeHttpServer.layer(
+      () => {
+        const server = NodeHttp.createServer();
+        attachTlsSniffer(server, {
+          minVersion: "TLSv1.3",
+          maxVersion: "TLSv1.3",
+          ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+          ciphers: PREFERRED_TLS13_CIPHERS,
+          cert: identity.certPem,
+          key: identity.privateKeyPem,
+        });
+        return server;
+      },
+      { host: "127.0.0.1", port: 0, gracefulShutdownTimeout: 50 },
+    );
+    const clientLayer = Layer.effect(
+      HttpClient.HttpClient,
+      Effect.gen(function* () {
+        const httpServer = yield* HttpServer.HttpServer;
+        if (!NetAddress.isInetAddress(httpServer.address)) {
+          throw new Error("Expected TCP address");
+        }
+        const ctx = yield* Effect.acquireRelease(
+          Effect.sync(() => createPinnedTlsContext(pin)),
+          (c) => Effect.sync(() => c.destroy()),
+        );
+        return ctx.httpClient.pipe(
+          HttpClient.mapRequest(
+            HttpClientRequest.prependUrl(`http://127.0.0.1:${httpServer.address.port}`),
+          ),
+        );
+      }),
+    ).pipe(Layer.provide(serverLayer));
+    return Layer.mergeAll(serverLayer, clientLayer);
+  }),
+);
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");
@@ -861,7 +917,7 @@ it.effect(
         });
         expect(runs).toBe(6);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback", () =>
@@ -996,7 +1052,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
       };
       expect(initialized.result.protocolVersion).toBe("2025-06-18");
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("admits provider and OAuth client credentials and points only clients at OAuth", () =>
@@ -1165,7 +1221,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       expect((yield* foreignOrigin("POST", undefined)).status).toBe(403);
       expect((yield* foreignOrigin("OPTIONS", undefined)).status).toBe(403);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected credentials", () => {
@@ -1258,7 +1314,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
   ).pipe(
     Effect.provide(
       layerAuth.pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(layerTlsHttpServerTest),
         Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false })),
       ),
     ),
@@ -1359,7 +1415,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const proxied = yield* prepareUpload({ "x-forwarded-proto": "https" });
       expect(new URL(proxied.uploadUrl).protocol).toBe("https:");
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("offers agent feedback tools only while the setting is on, to every client", () =>
@@ -1489,7 +1545,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
         });
       }
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("keeps thread groups from a collaborator's link and a fenced thread's agent", () =>
@@ -1614,7 +1670,7 @@ it.effect("keeps thread groups from a collaborator's link and a fenced thread's 
       }
       expect(seen).toEqual([true, true, false, false]);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect(
@@ -1714,7 +1770,7 @@ it.effect(
           noForgeTools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
         ).toEqual([]);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 // Claude retries an MCP request after 5 seconds and gives up on the server after 30.
@@ -1811,7 +1867,7 @@ it.effect("waits on a thread's unanswered forge lookup once, not once per MCP re
       expect(yield* listTools).not.toContain("pull_request_read");
       expect(lookups).toBe(2);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect(
@@ -1952,7 +2008,7 @@ it.effect(
         expect(yield* start("auto/default/extra")).toBe(400);
         expect(yield* start("root/default")).toBe(400);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
 
 it.effect("tool_search for pull_request finds the tools that create and merge one", () =>
@@ -2321,5 +2377,5 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "small_budget_tool",
       ]);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide(layerTlsHttpServerTest)),
 );
