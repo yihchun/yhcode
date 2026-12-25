@@ -12,34 +12,44 @@ numbered docs (`00_`–`17_`+).
 
 - **Pinned post-quantum TLS for direct `http://` connections.** Upgraded
   desktop (including its managed local/WSL2 backends and SSH forwards), local
-  CLI (including `yhcode thread`, `feedback`, and `workflow` MCP sessions), and
-  server-to-server peer-link clients automatically wrap direct `http://`
-  routes—including loopback—in TLS 1.3 with hybrid post-quantum key exchange
-  (`X25519MLKEM768` preferred), self-signed server identity certificates
-  (`ML-DSA-65` + `P-256` on OpenSSL 3.5+, `P-256` on Electron/BoringSSL), and
-  `POST /api/auth/key-pin` MAC authentication. Desktop's managed local and WSL2
-  backends learn active TLS pins through their authenticated startup channels
-  (`serverReady` on `fd5` for native backends; HMAC-authenticated
-  `/.well-known/t3/desktop-readiness?tls=1` for WSL2) and own an ephemeral,
-  store-free pinned TLS forwarder per backend instance before any bootstrap
-  secret or bearer token crosses the socket (never writing into
-  `DesktopPinnedTlsStore`). Desktop SSH similarly learns the remote server's TLS
-  pins over the host-key-authenticated SSH exec channel and owns an ephemeral,
-  store-free pinned TLS forwarder per SSH tunnel before any credentialed HTTP
-  request crosses the loopback tunnel. Local CLI pinning fails closed whenever
-  `server-runtime.json` advertises `tlsAlgorithms`. Desktop's loopback
-  forwarders enforce local OS-user socket ownership on Linux and macOS (Windows
-  fails open). See
+  CLI (including `yhcode thread`, `feedback`, `workflow`, `usage`, `browser open`,
+  and `mcp-stdio`), spawned provider `/mcp` and `/mcp/up/*` sessions (via the
+  pinned-TLS stdio bridge and Pi's pinned-TLS extension), local/SSH
+  `expo-device-hub` proxies, and server-to-server peer-link clients
+  automatically wrap direct `http://` routes—including loopback—in TLS 1.3 with
+  hybrid post-quantum key exchange (`X25519MLKEM768` preferred), self-signed
+  server identity certificates (`ML-DSA-65` + `P-256` on OpenSSL 3.5+, `P-256` on
+  Electron/BoringSSL), and `POST /api/auth/key-pin` MAC authentication.
+  Desktop's managed local and WSL2 backends learn active TLS pins through their
+  authenticated startup channels (`serverReady` on `fd5` for native backends;
+  HMAC-authenticated `/.well-known/t3/desktop-readiness?tls=1` for WSL2) and
+  own an ephemeral, store-free pinned TLS forwarder per backend instance before
+  any bootstrap secret or bearer token crosses the socket (never writing into
+  `DesktopPinnedTlsStore`). Desktop SSH similarly learns the remote server's
+  TLS pins over the host-key-authenticated SSH exec channel and owns an
+  ephemeral, store-free pinned TLS forwarder per SSH tunnel before any
+  credentialed HTTP request crosses the loopback tunnel, failing closed if the
+  remote server does not establish pinned TLS. Local CLI pinning fails closed
+  on `http://` origins whenever `ServerSecretStore` lacks a matching stored
+  identity. Desktop's loopback forwarders enforce local OS-user socket
+  ownership on Linux, macOS, and Windows (handle-pinned double-checked
+  `GetExtendedTcpTable` + SID check). See
   [Pinned TLS for direct connections](./docs/internals/_-01_pinned-tls.md) and
   its Tamarin proofs in
   [`docs/internals/_-01_pinned-tls/`](./docs/internals/_-01_pinned-tls/).
-- **Plain HTTP boundary (replaces the plain-HTTP bullet in `SECURITY.md`).**
-  Plain HTTP on a LAN or tailnet is accepted only when a client cannot pin TLS
-  (browsers, and mobile until native pinning lands), for pre-upgrade unpinned
-  pairings until they upgrade, or when a user explicitly opts into a legacy
-  12-character peer (`--allow-plaintext`). Once a client pairs with a 20- or
-  28-character code or pins an environment, credentials never travel over plain
-  HTTP to direct routes.
+- **Encrypted-transport boundary (replaces the plain-HTTP bullet in
+  `SECURITY.md`).** The server trusts `X-Forwarded-Proto: https` only from
+  loopback reverse proxies (never non-loopback peers), rejects **all**
+  cleartext `Authorization: Bearer` traffic and token exchanges
+  (`/oauth/token`, `/oauth/mcp/token`, `/mcp`, `/mcp/up/*`, `/api/peer-link/*`,
+  peer thread relay) on every interface including loopback, and rejects all
+  non-loopback cleartext credentials (`DPoP`, `wsTicket`, browser cookies,
+  `/api/auth/browser-session`, signed `/api/assets/*`, `/api/attachments/*`).
+  Legacy 12-character plaintext opt-ins (`--allow-plaintext`), pre-TLS
+  fallbacks, and cross-origin plain-HTTP bearer pairing are removed. Plain HTTP
+  is limited to same-machine loopback browser cookie sessions (including
+  dev-mode Vite proxy). Mobile clients connect over HTTPS (e.g. Tailscale
+  Serve) until native mobile TLS pinning lands.
 - **T3 Connect disabled.** T3 Connect, Clerk cloud authentication, hosted relay
   tunnels, and Connect-backed guest links are disabled across the server, CLI,
   web, desktop, and mobile apps
@@ -101,10 +111,13 @@ for a collaborator are checked again on every use, unlike the owner's.
 In addition to the boundaries in [SECURITY.md](./SECURITY.md#a-real-finding-crosses-one-of-these),
 a real finding in YHcode crosses one of these:
 
-1. **Pin or downgrade escape.** Sending credentials or a 20-/28-character
-   pairing code in clear over a direct route; silently downgrading an
-   `ml-dsa-65` pin back to `p256`; accepting classical-only ECDHE instead of
-   mandatory hybrid post-quantum key exchange; or answering
+1. **Pin, encrypted-transport, or downgrade escape.** Sending credentials or a
+   pairing code in clear over a direct route; accepting `Authorization: Bearer`,
+   `/oauth/token`, `/oauth/mcp/token`, `/mcp`, or `/mcp/up/*` over unencrypted
+   HTTP on any interface; accepting non-loopback cleartext credentials or
+   trusting `X-Forwarded-Proto: https` from a non-loopback peer; silently
+   downgrading an `ml-dsa-65` pin back to `p256`; accepting classical-only
+   ECDHE instead of mandatory hybrid post-quantum key exchange; or answering
    `POST /api/auth/key-pin` on a non-direct or resumed TLS socket.
 2. **Pin-key or TLS ticket isolation failure.** Returning `pinKey` outside a
    direct TLS pairing response; keeping `pinKey` across a trusted `https://`
@@ -122,17 +135,15 @@ a real finding in YHcode crosses one of these:
 
 ## Intended, not vulnerabilities (fork-specific)
 
-- **Clients and routes that cannot pin.** Browsers on plain `http://` (including
-  opening a startup pairing URL or QR code in a browser), mobile clients until
-  native TLS pinning lands, 12-character legacy codes with explicit user opt-in
-  (`--allow-plaintext`), pre-upgrade unpinned pairings until their first
-  upgrade, and any code that crossed plain HTTP before reaching the client.
-- **Remaining local-host paths outside pinned TLS.** Local provider-CLI `/mcp`
-  sessions spawned by the server, plain-HTTP Vite dev proxy traffic in
-  development mode, and local socket-ownership checks on Windows
-  ([`LocalSocketOwner.ts`](./apps/desktop/src/net/LocalSocketOwner.ts) enforces
-  OS-user socket ownership on Linux and macOS and fails open on Windows) are
-  currently out of scope for loopback TLS pinning / socket-owner enforcement.
+- **Remaining local-host paths outside pinned TLS.** Same-machine loopback
+  browser cookie sessions on `http://127.0.0.1` / `localhost` (browsers cannot
+  pin self-signed TLS certificates without CA warnings), plain-HTTP Vite dev
+  proxy traffic in development mode, and the ephemeral single-connection
+  loopback Playwright CDP relay in
+  [`DesktopBrowserChannel.ts`](./apps/server/src/preview/DesktopBrowserChannel.ts)
+  (guarded by a 192-bit per-tab path secret, loopback peer check, and Origin
+  rejection). Mobile clients require HTTPS (e.g. Tailscale Serve) until native
+  mobile TLS pinning lands.
 - **Runtime algorithm tiers and monotonicity.** Standalone Node servers
   (`OpenSSL 3.5+`) serve `ML-DSA-65` + `P-256`; Electron’s BoringSSL runtime
   currently negotiates `P-256` identity certificates (with `X25519MLKEM768`
@@ -194,9 +205,31 @@ a real finding in YHcode crosses one of these:
   [`apps/server/src/cli/sshHelper.ts`](./apps/server/src/cli/sshHelper.ts),
   [`apps/desktop/src/net/LocalSocketOwner.ts`](./apps/desktop/src/net/LocalSocketOwner.ts),
   [`apps/desktop/src/tls/DesktopPinnedTlsStore.ts`](./apps/desktop/src/tls/DesktopPinnedTlsStore.ts)
-- Local CLI pinned transport (HTTP API and MCP commands):
+- Local CLI pinned transport (HTTP API, WebSocket, and MCP commands) and
+  pinned-TLS stdio MCP bridge:
   [`apps/server/src/cli/runningServer.ts`](./apps/server/src/cli/runningServer.ts),
-  [`apps/server/src/cli/thread.ts`](./apps/server/src/cli/thread.ts)
+  [`apps/server/src/cli/thread.ts`](./apps/server/src/cli/thread.ts),
+  [`apps/server/src/cli/usage.ts`](./apps/server/src/cli/usage.ts),
+  [`apps/server/src/cli/browser.ts`](./apps/server/src/cli/browser.ts),
+  [`apps/server/src/cli/acpMcpBridge.ts`](./apps/server/src/cli/acpMcpBridge.ts),
+  [`apps/server/src/mcp/AcpMcpStdioBridge.ts`](./apps/server/src/mcp/AcpMcpStdioBridge.ts),
+  [`apps/server/src/mcp/McpSessionRegistry.ts`](./apps/server/src/mcp/McpSessionRegistry.ts),
+  [`apps/server/src/mcp/McpHttpServer.ts`](./apps/server/src/mcp/McpHttpServer.ts),
+  [`apps/server/src/mcp/McpGatewayHttp.ts`](./apps/server/src/mcp/McpGatewayHttp.ts)
+- Pinned ephemeral TLS for local and SSH device hubs:
+  [`apps/server/src/device/deviceHubTlsPreload.raw.mjs`](./apps/server/src/device/deviceHubTlsPreload.raw.mjs),
+  [`apps/server/src/device/LocalDeviceHost.ts`](./apps/server/src/device/LocalDeviceHost.ts),
+  [`apps/server/src/device/SshDeviceHost.ts`](./apps/server/src/device/SshDeviceHost.ts),
+  [`apps/server/src/device/DeviceHubProxy.ts`](./apps/server/src/device/DeviceHubProxy.ts)
+- Server-side encrypted-transport and proxy-trust enforcement:
+  [`apps/server/src/requestUrl.ts`](./apps/server/src/requestUrl.ts),
+  [`apps/server/src/auth/EnvironmentAuth.ts`](./apps/server/src/auth/EnvironmentAuth.ts),
+  [`apps/server/src/auth/http.ts`](./apps/server/src/auth/http.ts),
+  [`apps/server/src/auth/McpOAuth.ts`](./apps/server/src/auth/McpOAuth.ts),
+  [`apps/server/src/http.ts`](./apps/server/src/http.ts)
+- Spawned agent parent-death cleanup:
+  [`apps/server/src/process/agentScope.ts`](./apps/server/src/process/agentScope.ts),
+  [`apps/server/src/process/windowsJob.ts`](./apps/server/src/process/windowsJob.ts)
 - Client route policy and learned-pin sync:
   [`packages/client-runtime/src/connection/onboarding.ts`](./packages/client-runtime/src/connection/onboarding.ts),
   [`packages/client-runtime/src/connection/routes.ts`](./packages/client-runtime/src/connection/routes.ts),

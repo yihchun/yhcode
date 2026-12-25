@@ -417,7 +417,7 @@ export function mergeLearnedRoutes(input: {
       continue;
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") continue;
-    if (url.protocol === "http:" && !input.allowInsecure && !usePinnedTlsForHttp) continue;
+    if (url.protocol === "http:" && !usePinnedTlsForHttp) continue;
     // A loopback address names whichever device opens it, never the server.
     if (isLocalLoopbackHost(url.hostname)) continue;
     reported.set(url.origin, url);
@@ -456,13 +456,7 @@ export function mergeLearnedRoutes(input: {
   for (const url of reported.values()) {
     if (known.has(url.origin)) continue;
     const isPinnedRoute = url.protocol === "http:" && usePinnedTlsForHttp;
-    if (
-      url.protocol === "http:" &&
-      !isPinnedRoute &&
-      sharedCredential !== undefined &&
-      !tailscaleOrigins.has(url.origin) &&
-      !tokenAllowsPlainHttp(saved, sharedCredential)
-    ) {
+    if (url.protocol === "http:" && !isPinnedRoute) {
       continue;
     }
     const httpBaseUrl = `${url.origin}/`;
@@ -514,50 +508,44 @@ export function mergeLearnedRoutes(input: {
   return signature(saved) === signature(next) ? null : next;
 }
 
-// A paired token goes to a plain HTTP address outside the tailnet only when
-// it was paired that way, so a token paired over HTTPS, pinned TLS, loopback,
-// or the tailnet keeps to the transports it was issued for.
-function tokenAllowsPlainHttp(
-  routes: ReadonlyArray<ConnectionRoute>,
-  credentialId: string,
-): boolean {
-  const credentialRoute = routes.find((route) => connectionRouteId(route.target) === credentialId);
-  return (
-    credentialRoute !== undefined &&
-    credentialRoute.target._tag === "BearerConnectionTarget" &&
-    routeHttpBaseUrl(credentialRoute)?.startsWith("http:") === true &&
-    (connectionRouteKind(credentialRoute) === "lan" ||
-      connectionRouteKind(credentialRoute) === "public")
-  );
-}
-
 /**
- * Whether connecting over `route` would send a paired token over plain HTTP
- * that it wasn't paired over. Checked against the token the route borrows,
- * so a route learned before this rule existed is refused too.
+ * Whether connecting over `route` would send credentials over unpinned plain HTTP.
+ * Desktop-managed `local:*` routes terminate on an ephemeral pinned TLS forward.
  */
 export function sendsTokenInClear(
-  routes: ReadonlyArray<ConnectionRoute>,
+  _routes: ReadonlyArray<ConnectionRoute>,
   route: ConnectionRoute,
-  tailscale?: boolean,
+  _tailscale?: boolean,
 ): boolean {
   const profile = Option.getOrNull(route.profile);
-  if (profile?._tag !== "BearerConnectionProfile" || profile.authorization === "t3-connect") {
+  if (profile?._tag !== "BearerConnectionProfile") {
     return false;
   }
-  if ((tailscale ?? profile.network === "tailscale") || !profile.httpBaseUrl.startsWith("http:")) {
+  if (connectionRouteId(route.target).startsWith("local:")) {
     return false;
   }
-  const credentialId = credentialConnectionId(connectionRouteId(route.target));
-  return (
-    credentialId !== connectionRouteId(route.target) && !tokenAllowsPlainHttp(routes, credentialId)
-  );
+  return profile.httpBaseUrl.startsWith("http:");
 }
 
-/** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
-export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
+/** Routes a connect may use: none sends credentials over unpinned plain HTTP. */
+export function usableRoutes(
+  entry: ConnectionCatalogEntry,
+  options?: { readonly pinnedTlsAvailable?: boolean },
+): ReadonlyArray<ConnectionRoute> {
   const routes = connectionRoutes(entry);
-  return routes.filter((route) => !sendsTokenInClear(routes, route));
+  return routes.filter((route) => {
+    if (!sendsTokenInClear(routes, route)) return true;
+    // Desktop can opportunistically upgrade a saved primary HTTP pairing via `pinnedTls.ensureForward`.
+    if (options?.pinnedTlsAvailable === true) {
+      const profile = Option.getOrNull(route.profile);
+      return (
+        profile?._tag === "BearerConnectionProfile" &&
+        profile.learned !== true &&
+        profile.authorization !== "t3-connect"
+      );
+    }
+    return false;
+  });
 }
 
 export interface ReportedEndpoint {

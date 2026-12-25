@@ -106,7 +106,7 @@ import {
 } from "./httpCors.ts";
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
-import { requestUrl } from "./requestUrl.ts";
+import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -884,6 +884,9 @@ export const layerAssetRoute = HttpRouter.add(
   `${ASSET_ROUTE_PREFIX}/*`,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+      return HttpServerResponse.text("Encrypted transport (TLS) is required.", { status: 403 });
+    }
     const url = requestUrl(request);
     if (Option.isNone(url)) {
       return HttpServerResponse.text("Bad Request", { status: 400 });
@@ -994,6 +997,9 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
   `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+      return HttpServerResponse.text("Encrypted transport (TLS) is required.", { status: 403 });
+    }
     const url = requestUrl(request);
     if (Option.isNone(url)) {
       return HttpServerResponse.text("Bad Request", { status: 400 });

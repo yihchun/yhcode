@@ -2,7 +2,6 @@ import { pipe } from "effect/Function";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ANOTHER_ADDRESS,
-  isPlaintextOptInRequiredError,
   type LinkableMachine,
   linkRequestAnswerInput,
   linkRequestDefaultAccess,
@@ -33,7 +32,6 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, LinkIcon, MinusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { requestConfirmDialog } from "~/confirmDialog";
 import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
@@ -322,29 +320,8 @@ function LinkRequestDialog(props: {
     setBusy(true);
     setError(null);
     const input = await prepareAnswer();
-    let result =
+    const result =
       input === null ? null : await answer({ environmentId: props.environmentId, input });
-    if (
-      input !== null &&
-      input.answer.type === "link" &&
-      result?._tag === "Failure" &&
-      !isAtomCommandInterrupted(result) &&
-      isPlaintextOptInRequiredError(squashAtomCommandFailure(result))
-    ) {
-      const confirmed = await (requestConfirmDialog(
-        gt`This peer uses an older pairing code and cannot encrypt direct HTTP connections. Link over unencrypted HTTP anyway? Your pairing code and link token will be sent in clear.`,
-        { variant: "destructive" },
-      ) ?? Promise.resolve(false));
-      if (!confirmed) {
-        inFlight.current = false;
-        setBusy(false);
-        return;
-      }
-      result = await answer({
-        environmentId: props.environmentId,
-        input: { ...input, answer: { ...input.answer, allowPlaintext: true } },
-      });
-    }
     inFlight.current = false;
     setBusy(false);
     if (result === null) return;

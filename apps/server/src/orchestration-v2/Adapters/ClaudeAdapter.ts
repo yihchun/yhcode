@@ -3235,18 +3235,28 @@ export function claudeMcpQueryOverrides(input: {
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
+  const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(session);
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
-      [CLAUDE_T3_MCP_SERVER]: {
-        type: "http",
-        url: session.endpoint,
-        headers: {
-          Authorization: session.authorizationHeader,
-        },
-        timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-      },
+      ...claudeUserMcpServers(tools.servers, session),
+      [CLAUDE_T3_MCP_SERVER]:
+        t3Bridge !== undefined
+          ? {
+              type: "stdio",
+              command: t3Bridge.command,
+              args: [...t3Bridge.args],
+              env: { ...t3Bridge.env },
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            }
+          : {
+              type: "http",
+              url: session.endpoint,
+              headers: {
+                Authorization: session.authorizationHeader,
+              },
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            },
     },
     ...claudeToolSwitchSettings(tools),
   };
@@ -3278,19 +3288,39 @@ function claudeToolSwitchSettings(tools: McpProviderSession.McpProviderSessionTo
 
 function claudeUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
+  session: McpProviderSession.McpProviderSessionConfig,
 ): NonNullable<ClaudeQueryOptions["mcpServers"]> {
   return Object.fromEntries(
-    servers.map((server) => [
-      server.name,
-      server.transport.type === "stdio"
-        ? {
+    servers.map((server) => {
+      if (server.transport.type === "stdio") {
+        return [
+          server.name,
+          {
             type: "stdio" as const,
             command: server.transport.command,
             args: [...server.transport.args],
             env: mcpServerVariableRecord(server.transport.env),
-          }
-        : claudeHttpMcpServer(server.transport),
-    ]),
+          },
+        ];
+      }
+      if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
+        const bridged = McpProviderSession.mcpStdioBridgeSpec(session, {
+          endpoint: server.transport.url,
+        });
+        if (bridged !== undefined) {
+          return [
+            server.name,
+            {
+              type: "stdio" as const,
+              command: bridged.command,
+              args: [...bridged.args],
+              env: { ...bridged.env },
+            },
+          ];
+        }
+      }
+      return [server.name, claudeHttpMcpServer(server.transport)];
+    }),
   );
 }
 

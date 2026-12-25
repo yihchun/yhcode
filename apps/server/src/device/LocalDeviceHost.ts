@@ -9,6 +9,8 @@ import {
   LOCAL_DEVICE_HOST_ID,
   LOCAL_DEVICE_HOST_LABEL,
 } from "@t3tools/contracts";
+import type { PinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
+import type { StoredTlsPin } from "@t3tools/shared/keyPin";
 import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -57,6 +59,13 @@ import {
 
 const HUB_READY_TIMEOUT_MS = 30_000;
 const HUB_TOKEN_PATTERN = /\btoken=([\w.~-]+)/;
+const HUB_TLS_PIN_PREFIX = "YHCODE_HUB_TLS_PIN=";
+const HubTlsPinSchema = Schema.Struct({
+  alg: Schema.Literals(["ml-dsa-65", "p256"]),
+  pin: Schema.String,
+  certDerBase64: Schema.String,
+});
+const decodeHubTlsPin = Schema.decodeUnknownOption(Schema.fromJsonString(HubTlsPinSchema));
 const DAEMON_READY_TIMEOUT_MS = 30_000;
 const DAEMON_POLL_MS = 100;
 const HUB_RESTART_STABLE_UPTIME_MS = 60_000;
@@ -99,6 +108,7 @@ interface HubProcess {
   readonly scope: Scope.Closeable;
   readonly origin: string;
   readonly token: string;
+  readonly tlsContext: PinnedTlsContext;
   readonly startedAtMillis: number;
   readonly emulatorExtraArgs: string | undefined;
   readonly emulatorStamp: string | undefined;
@@ -275,6 +285,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const net = yield* NetService.NetService;
   const runner = yield* ProcessRunner.ProcessRunner;
   const httpClient = yield* HttpClient.HttpClient;
+  const makePinnedTlsContext = yield* DeviceHost.DeviceHubTlsFactory;
   const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const hostPlatform = yield* HostProcess.Platform;
@@ -508,7 +519,33 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
         );
       const startedAtMillis = yield* Clock.currentTimeMillis;
       const announcedToken = yield* Deferred.make<string>();
-      yield* Effect.forkIn(observeHubOutput(child, announcedToken), scope);
+      const announcedTlsPin = yield* Deferred.make<StoredTlsPin>();
+      yield* Effect.forkIn(observeHubOutput(child, announcedToken, announcedTlsPin), scope);
+      const tlsPin = yield* Deferred.await(announcedTlsPin).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(HUB_READY_TIMEOUT_MS),
+          orElse: () =>
+            Effect.fail(
+              new DeviceHost.DeviceHostError({
+                hostId,
+                step: "reading the device hub's TLS certificate pin",
+                cause: new Error("The device hub did not print a TLS certificate pin."),
+              }),
+            ),
+        }),
+      );
+      const tlsContext = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () => makePinnedTlsContext(tlsPin),
+          catch: (cause) =>
+            new DeviceHost.DeviceHostError({
+              hostId,
+              step: "initializing pinned TLS for the device hub",
+              cause,
+            }),
+        }),
+        (ctx) => Effect.sync(() => ctx.destroy()),
+      ).pipe(Effect.provideService(Scope.Scope, scope));
       yield* waitForHttpReady({
         baseUrl: origin,
         path: "/readyz",
@@ -519,7 +556,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
             step: "waiting for the device hub to answer",
             cause: info.cause,
           }),
-      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+      }).pipe(Effect.provideService(HttpClient.HttpClient, tlsContext.httpClient));
       const token = yield* Deferred.await(announcedToken).pipe(
         Effect.timeoutOrElse({
           duration: Duration.millis(HUB_READY_TIMEOUT_MS),
@@ -538,6 +575,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
         scope,
         origin,
         token,
+        tlsContext,
         startedAtMillis,
         nodePath,
         emulatorExtraArgs: env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS,
@@ -549,10 +587,11 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)));
   });
 
-  // The hub generates its session token and prints it in its startup link; keep it out of logs.
+  // The hub generates its session token and ephemeral TLS pin on stdout; keep them out of logs.
   const observeHubOutput = (
     child: ChildProcessSpawner.ChildProcessHandle,
     announcedToken: Deferred.Deferred<string>,
+    announcedTlsPin: Deferred.Deferred<StoredTlsPin>,
   ) =>
     child.all.pipe(
       Stream.decodeText(),
@@ -560,6 +599,12 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       Stream.map((line) => line.trim()),
       Stream.filter((line) => line.length > 0),
       Stream.runForEach((line) => {
+        if (line.startsWith(HUB_TLS_PIN_PREFIX)) {
+          const decoded = decodeHubTlsPin(line.slice(HUB_TLS_PIN_PREFIX.length));
+          return Option.isSome(decoded)
+            ? Deferred.succeed(announcedTlsPin, decoded.value).pipe(Effect.asVoid)
+            : Effect.void;
+        }
         const token = HUB_TOKEN_PATTERN.exec(line)?.[1];
         return (token === undefined ? Effect.void : Deferred.succeed(announcedToken, token)).pipe(
           Effect.andThen(
@@ -973,12 +1018,13 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     hub: {
       origin: running.hub.origin,
       token: running.hub.token,
+      tlsContext: running.hub.tlsContext,
     } satisfies DeviceHost.DeviceHubEndpoint,
     devices: makeDeviceHubOperations({
       hostId,
       origin: running.hub.origin,
       token: running.hub.token,
-      http: httpClient,
+      http: running.hub.tlsContext.httpClient,
       run,
       platformAvailable: (platform) =>
         platformAvailability(platform).pipe(Effect.map((availability) => availability.available)),

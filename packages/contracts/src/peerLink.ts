@@ -72,8 +72,6 @@ export const PeerLinkCreateInput = Schema.Struct({
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** What the user calls that environment, to name it when it cannot be reached. */
   expectedLabel: Schema.optionalKey(TrimmedNonEmptyString),
-  /** Explicit user opt-in for linking an older peer (12-char code) over plain HTTP. */
-  allowPlaintext: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
@@ -284,8 +282,6 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
       access: AuthMcpClientAccess,
       pairingCode: TrimmedNonEmptyString,
-      /** Explicit user opt-in for linking an older peer (12-char code) over plain HTTP. */
-      allowPlaintext: Schema.optionalKey(Schema.Boolean),
     }),
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),

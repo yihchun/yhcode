@@ -33,6 +33,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "./model.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
@@ -388,6 +389,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   // The primary environment served this client or runs beside it on loopback,
   // so the device reporting offline (often wrongly) never parks it. The report
   // still probes its live session, like any other network change.
@@ -774,10 +776,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const activeId = connectionRouteId(lease.prepared.target);
     const checkNow = yield* Clock.monotonicTimeNanos;
     const cooldowns = yield* Ref.get(routeCooldowns);
-    const alternates = usableRoutes(latest).filter((route) => {
-      const id = connectionRouteId(route.target);
-      return id !== activeId && (cooldowns.get(id) ?? 0n) <= checkNow;
-    });
+    const alternates = usableRoutes(latest, { pinnedTlsAvailable: pinnedTls.isAvailable }).filter(
+      (route) => {
+        const id = connectionRouteId(route.target);
+        return id !== activeId && (cooldowns.get(id) ?? 0n) <= checkNow;
+      },
+    );
     if (alternates.length === 0) return;
     const results = yield* Effect.forEach(
       alternates,
@@ -790,7 +794,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Ref.get(currentEntry).pipe(
         Effect.map((entry) => {
           const usableIds = new Set(
-            usableRoutes(entry).map((route) => connectionRouteId(route.target)),
+            usableRoutes(entry, { pinnedTlsAvailable: pinnedTls.isAvailable }).map((route) =>
+              connectionRouteId(route.target),
+            ),
           );
           const candidate = alternates.find(
             (route, position) =>
@@ -1215,9 +1221,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
     if (next._tag === "BetterRouteAvailable") {
       if (!upgradeConnected()) return undefined;
-      const stillUsable = usableRoutes(yield* Ref.get(currentEntry)).some(
-        (route) => connectionRouteId(route.target) === next.routeId,
-      );
+      const stillUsable = usableRoutes(yield* Ref.get(currentEntry), {
+        pinnedTlsAvailable: pinnedTls.isAvailable,
+      }).some((route) => connectionRouteId(route.target) === next.routeId);
       if (!stillUsable) {
         yield* dropReplacement;
         return undefined;

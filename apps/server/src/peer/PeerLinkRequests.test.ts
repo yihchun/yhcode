@@ -1,4 +1,12 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Slow-peer test binds a real node:http server with attachTlsSniffer.
+import * as NodeHttp from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
+import {
+  OPENSSL_HYBRID_PQ_ECDH_CURVE,
+  PREFERRED_TLS13_CIPHERS,
+} from "@t3tools/shared/pinnedTlsClient";
+import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -779,10 +787,29 @@ it.live("a slow machine holds up only its own card's answer", () =>
   withBoth((a, b) =>
     Effect.scoped(
       Effect.gen(function* () {
-        // A machine that takes the descriptor request and answers when the test says.
+        // A machine that takes the key-pin request over TLS and answers when the test says.
         const reached = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const slow = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
+        const slowIdentity = generateSelfSignedTlsIdentity("p256");
+        const slow = yield* Layer.build(
+          Layer.fresh(
+            NodeHttpServer.layer(
+              () => {
+                const httpServer = NodeHttp.createServer();
+                attachTlsSniffer(httpServer, {
+                  minVersion: "TLSv1.3",
+                  maxVersion: "TLSv1.3",
+                  ecdhCurve: OPENSSL_HYBRID_PQ_ECDH_CURVE,
+                  ciphers: PREFERRED_TLS13_CIPHERS,
+                  cert: slowIdentity.certPem,
+                  key: slowIdentity.privateKeyPem,
+                });
+                return httpServer;
+              },
+              { host: "127.0.0.1", port: 0, gracefulShutdownTimeout: 50 },
+            ),
+          ),
+        );
         const server = Context.get(slow, HttpServer.HttpServer);
         yield* server.serve(
           Deferred.succeed(reached, undefined).pipe(
@@ -820,8 +847,7 @@ it.live("a slow machine holds up only its own card's answer", () =>
               type: "link",
               urls: [slowUrl],
               access: "auto",
-              pairingCode: "code",
-              allowPlaintext: true,
+              pairingCode: "22222222222222222222",
             },
           })
           .pipe(Effect.forkChild);
@@ -1468,29 +1494,23 @@ it.live("a card a newer link ended links nothing when answered after", () =>
   }),
 );
 
-it.live(
-  "a 12-char legacy pairing code requires plaintext opt-in and leaves the card pending until confirmed",
-  () =>
-    withBoth((a, b) =>
-      Effect.gen(function* () {
-        yield* seedThread(a);
-        const card = yield* ask(a, { url: b.url, requestedAccess: "read-only" });
-        const legacyCode = "ABCD-EFGH-JKLM";
-        const err = yield* a.requests
-          .answer({
-            threadId,
-            turnItemId: card.id,
-            answer: {
-              type: "link",
-              urls: [b.url],
-              access: "read-only",
-              pairingCode: legacyCode,
-            },
-          })
-          .pipe(Effect.flip);
-        expect(err.reason).toBe("plaintext_opt_in_required");
-        // Card stays pending so the client can ask the user to confirm plain HTTP and retry.
-        expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
-      }),
-    ),
+it.live("a 12-char legacy pairing code is refused without plaintext fallback", () =>
+  withBoth((a, b) =>
+    Effect.gen(function* () {
+      yield* seedThread(a);
+      const card = yield* ask(a, { url: b.url, requestedAccess: "read-only" });
+      const legacyCode = "ABCD-EFGH-JKLM";
+      yield* a.requests.answer({
+        threadId,
+        turnItemId: card.id,
+        answer: {
+          type: "link",
+          urls: [b.url],
+          access: "read-only",
+          pairingCode: legacyCode,
+        },
+      });
+      expect(yield* cardOf(a)).toMatchObject({ status: "failed", linkStatus: "failed" });
+    }),
+  ),
 );

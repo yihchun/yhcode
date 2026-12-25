@@ -20,6 +20,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
@@ -363,7 +364,13 @@ const openInThread = Effect.fn("cli.browser.openInThread")(function* (
     return yield* new ThreadServerNotRunningError({ baseDir: config.baseDir });
   }
   return yield* Effect.gen(function* () {
-    const client = yield* serverClient(runtimeState.value.origin, [AuthPreviewOperateScope]);
+    const client = yield* serverClient(
+      runtimeState.value.origin,
+      [AuthPreviewOperateScope],
+      runtimeState.value.tlsAlgorithms !== undefined
+        ? { tlsAlgorithms: runtimeState.value.tlsAlgorithms }
+        : undefined,
+    );
     const { target } = yield* client.preview.open({ headers: {}, payload: { threadId, url } });
     return target;
   }).pipe(
@@ -371,7 +378,7 @@ const openInThread = Effect.fn("cli.browser.openInThread")(function* (
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, "Error"),
     Effect.provide(
-      EnvironmentAuth.layerRuntime.pipe(
+      Layer.mergeAll(EnvironmentAuth.layerRuntime, ServerSecretStore.layer).pipe(
         Layer.provide(ServerConfig.layer(config)),
         Layer.provide(Layer.succeed(References.MinimumLogLevel, "Error")),
       ),

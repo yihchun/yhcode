@@ -1038,7 +1038,7 @@ it.effect(
       });
       const scope = yield* authenticator.authenticate(
         HttpServerRequest.fromWeb(
-          new Request("http://127.0.0.1:39123/mcp", {
+          new Request("https://127.0.0.1:39123/mcp", {
             headers: { authorization: `Bearer ${client.token}` },
           }),
         ),
@@ -1046,6 +1046,15 @@ it.effect(
       expect(scope).toBeDefined();
       const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
       expect(link.startsWith("https://app.t3.codes/")).toBe(false);
+      // Plain HTTP loopback Bearer is rejected.
+      const plainScope = yield* authenticator.authenticate(
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1:39123/mcp", {
+            headers: { authorization: `Bearer ${client.token}` },
+          }),
+        ),
+      );
+      expect(plainScope).toBeUndefined();
     }).pipe(
       Effect.provide(
         McpOAuth.layerMcpClientAuthenticator.pipe(
@@ -1063,4 +1072,74 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect(
+  "rejects /oauth/mcp/revoke over plain HTTP and /oauth/mcp/decision over non-loopback plain HTTP",
+  () =>
+    withRoutes((handler, auth) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const params = authorizeParams(clientId);
+        const pairing = yield* auth.issuePairingCredential();
+
+        // Non-loopback plain HTTP decision is rejected without consuming the pairing code.
+        const plainLanDecision = yield* handler(
+          new Request("http://192.168.1.50:3773/oauth/mcp/decision", {
+            method: "POST",
+            headers: {
+              host: "192.168.1.50:3773",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              authorization: { ...params, resource: "http://192.168.1.50:3773/mcp" },
+              decision: { _tag: "pairing-code", access: "auto", code: pairing.credential },
+            }),
+          }),
+        );
+        expect(plainLanDecision.status).toBe(400);
+        expect(yield* json<{ message: string }>(plainLanDecision)).toMatchObject({
+          message: expect.stringContaining("Encrypted transport"),
+        });
+
+        // The pairing code is still valid over HTTPS.
+        const approved = yield* decide(handler, params, {
+          _tag: "pairing-code",
+          access: "auto",
+          code: pairing.credential,
+        });
+        expect(approved.status).toBe(200);
+        const code = new URL(approved.redirectTo!).searchParams.get("code")!;
+        const tokenResponse = yield* handler(
+          at(
+            "/oauth/mcp/token",
+            form({
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: params.redirect_uri,
+              client_id: clientId,
+              code_verifier: verifier,
+            }),
+          ),
+        );
+        const issued = yield* json<{ access_token: string }>(tokenResponse);
+
+        // Plain HTTP /oauth/mcp/revoke is rejected even on loopback.
+        const plainRevoke = yield* handler(
+          new Request("http://127.0.0.1:3773/oauth/mcp/revoke", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token: issued.access_token }).toString(),
+          }),
+        );
+        expect(plainRevoke.status).toBe(400);
+        expect(yield* json<unknown>(plainRevoke)).toMatchObject({ error: "invalid_request" });
+
+        // HTTPS /oauth/mcp/revoke succeeds.
+        const tlsRevoke = yield* handler(
+          at("/oauth/mcp/revoke", form({ token: issued.access_token })),
+        );
+        expect(tlsRevoke.status).toBe(200);
+      }),
+    ),
 );

@@ -15,12 +15,14 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Socket from "effect/socket/Socket";
 
 import { resolveDirectBearerWebSocketConnection } from "../authorization/remote.ts";
-import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
-import { PrimaryConnectionTarget } from "./model.ts";
-import { updateOutdatedHost } from "./outdatedHostUpdate.ts";
+import { BearerConnectionTarget, PrimaryConnectionTarget } from "./model.ts";
+import { describeOutdatedHost, updateOutdatedHost } from "./outdatedHostUpdate.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import * as ConnectionResolver from "./resolver.ts";
+import { routeHttpBaseUrl } from "./routes.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -343,5 +345,147 @@ describe("updateOutdatedHost", () => {
       expect(result.targetVersion).toBe("0.0.46");
       expect(calls).toEqual(["compatibility:clear"]);
     }),
+  );
+
+  it.effect("attempts a legacy http:// outdated host when desktop pinned TLS is available", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-legacy-http");
+      const legacyTarget = new BearerConnectionTarget({
+        environmentId,
+        label: "Legacy LAN Box",
+        connectionId: "bearer:legacy-http",
+      });
+      const legacyProfile = new BearerConnectionProfile({
+        connectionId: legacyTarget.connectionId,
+        environmentId,
+        label: legacyTarget.label,
+        httpBaseUrl: "http://192.168.1.42:3773",
+        wsBaseUrl: "ws://192.168.1.42:3773",
+      });
+      const served = descriptor(undefined, "0.0.45");
+      const entries = yield* SubscriptionRef.make<
+        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+      >(
+        new Map([
+          [
+            legacyTarget.environmentId,
+            {
+              target: legacyTarget,
+              profile: Option.some(legacyProfile),
+              enabled: true,
+              unsupportedReason: "Update required",
+              serverUpdateRequired: true,
+            },
+          ],
+        ]),
+      );
+      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+        entries,
+      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+      const preparedUrls: Array<string> = [];
+      const resolver = ConnectionResolver.ConnectionResolver.of({
+        prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
+        prepareForUpdate: (entry) =>
+          Effect.sync(() => {
+            const url = routeHttpBaseUrl({ target: entry.target, profile: entry.profile });
+            if (url !== null) {
+              preparedUrls.push(url);
+            }
+            return {
+              descriptor: served,
+              prepared: {
+                environmentId: legacyTarget.environmentId,
+                label: legacyTarget.label,
+                httpBaseUrl: "http://127.0.0.1:41234",
+                socketUrl: "ws://127.0.0.1:41234/ws?wsTicket=ticket",
+                httpAuthorization: null,
+                target: legacyTarget,
+              },
+            };
+          }),
+      });
+
+      const found = yield* describeOutdatedHost(legacyTarget.environmentId).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+            Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+            Layer.succeed(ClientCapabilities.PinnedTlsEnvironmentGateway, {
+              ...ClientCapabilities.PinnedTlsEnvironmentGateway.defaultValue(),
+              isAvailable: true,
+            }),
+          ),
+        ),
+      );
+
+      expect(found.serverVersion).toBe("0.0.45");
+      expect(preparedUrls).toEqual(["http://192.168.1.42:3773"]);
+    }),
+  );
+
+  it.effect(
+    "returns a typed ConnectionBlockedError for a single-route legacy http:// host without pinned TLS",
+    () =>
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("environment-legacy-http-blocked");
+        const legacyTarget = new BearerConnectionTarget({
+          environmentId,
+          label: "Legacy LAN Box",
+          connectionId: "bearer:legacy-http-blocked",
+        });
+        const legacyProfile = new BearerConnectionProfile({
+          connectionId: legacyTarget.connectionId,
+          environmentId,
+          label: legacyTarget.label,
+          httpBaseUrl: "http://192.168.1.42:3773",
+          wsBaseUrl: "ws://192.168.1.42:3773",
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [
+              legacyTarget.environmentId,
+              {
+                target: legacyTarget,
+                profile: Option.some(legacyProfile),
+                enabled: true,
+                unsupportedReason: "Update required",
+                serverUpdateRequired: true,
+              },
+            ],
+          ]),
+        );
+        const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+          entries,
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        let prepareCalled = false;
+        const resolver = ConnectionResolver.ConnectionResolver.of({
+          prepare: () => Effect.die(new Error("unexpected prepare")),
+          prepareForUpdate: () =>
+            Effect.sync(() => {
+              prepareCalled = true;
+            }).pipe(Effect.andThen(Effect.die(new Error("should not call prepareForUpdate")))),
+        });
+
+        const result = yield* describeOutdatedHost(legacyTarget.environmentId).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+              Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+            ),
+          ),
+          Effect.result,
+        );
+
+        expect(prepareCalled).toBe(false);
+        expect(result._tag).toBe("Failure");
+        if (result._tag === "Failure") {
+          expect(result.failure._tag).toBe("ConnectionBlockedError");
+          if (result.failure._tag === "ConnectionBlockedError") {
+            expect(result.failure.reason).toBe("configuration");
+          }
+        }
+      }),
   );
 });

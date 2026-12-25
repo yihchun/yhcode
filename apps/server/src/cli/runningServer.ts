@@ -65,81 +65,93 @@ export type ServerClient = HttpApiClient.ForApi<typeof EnvironmentHttpApi>;
 const SESSION_TTL = Duration.minutes(2);
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
-const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedContext")(function* (
-  origin: string,
-  options?: {
-    readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
-  },
-) {
-  if (URL.parse(origin)?.protocol !== "http:") {
-    return Option.none<PinnedTlsContext>();
-  }
-  const advertised = options?.tlsAlgorithms;
-  const requiresTls = advertised !== undefined;
-  const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
-  if (Option.isNone(secretStore)) {
-    if (requiresTls) {
+export const resolveLocalPinnedContext = Effect.fn("RunningServer.resolveLocalPinnedContext")(
+  function* (
+    origin: string,
+    options?: {
+      readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
+    },
+  ) {
+    if (URL.parse(origin)?.protocol !== "http:") {
+      return Option.none<PinnedTlsContext>();
+    }
+    const advertised = options?.tlsAlgorithms;
+    const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+    if (Option.isNone(secretStore)) {
       return yield* new RunningServerTlsPinError({
         origin,
-        detail: "ServerSecretStore is unavailable while the running server advertises TLS.",
+        detail: "ServerSecretStore is unavailable for pinned local TLS.",
       });
     }
-    return Option.none<PinnedTlsContext>();
-  }
-  const readIdentity = (alg: TlsIdentityAlgorithm) =>
-    ServerTlsIdentity.readStoredTlsIdentity(alg).pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
-      Effect.mapError(
-        (cause) =>
+    const readIdentity = (alg: TlsIdentityAlgorithm) =>
+      ServerTlsIdentity.readStoredTlsIdentity(alg).pipe(
+        Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
+        Effect.mapError(
+          (cause) =>
+            new RunningServerTlsPinError({
+              origin,
+              detail: `Failed to read the stored ${alg} TLS identity.`,
+              cause,
+            }),
+        ),
+      );
+    const supported = detectNodeTlsCapabilities().supportedAlgorithms;
+    let identity: ServerTlsIdentity.LoadedTlsIdentity | undefined;
+    if (advertised !== undefined) {
+      const preferred = highestMutualTlsAlgorithm(supported, advertised);
+      if (preferred === undefined) {
+        return yield* new RunningServerTlsPinError({
+          origin,
+          detail:
+            advertised.length > 0
+              ? `Server advertises TLS algorithms [${advertised.join(", ")}], none of which are supported by this runtime.`
+              : "Server advertises TLS algorithms that are not supported by this runtime.",
+        });
+      }
+      const stored = yield* readIdentity(preferred);
+      if (Option.isNone(stored)) {
+        return yield* new RunningServerTlsPinError({
+          origin,
+          detail: `Stored ${preferred} TLS identity is missing while the running server advertises TLS.`,
+        });
+      }
+      identity = stored.value;
+    } else {
+      for (const alg of supported) {
+        const stored = yield* readIdentity(alg);
+        if (Option.isSome(stored)) {
+          identity = stored.value;
+          break;
+        }
+      }
+      if (identity === undefined) {
+        return yield* new RunningServerTlsPinError({
+          origin,
+          detail: "No stored TLS identity is available; cleartext local HTTP is not allowed.",
+        });
+      }
+    }
+    const resolvedIdentity = identity;
+    const pinnedContext = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          createPinnedTlsContext({
+            certDerBase64: Base64.encode(resolvedIdentity.certDer),
+            alg: resolvedIdentity.alg,
+            pin: resolvedIdentity.pin,
+          }),
+        catch: (cause) =>
           new RunningServerTlsPinError({
             origin,
-            detail: `Failed to read the stored ${alg} TLS identity.`,
+            detail: `Stored ${resolvedIdentity.alg} TLS identity is invalid.`,
             cause,
           }),
-      ),
+      }),
+      (ctx) => Effect.sync(() => ctx.destroy()),
     );
-  const preferred = requiresTls
-    ? highestMutualTlsAlgorithm(detectNodeTlsCapabilities().supportedAlgorithms, advertised)
-    : ("p256" as const);
-  if (preferred === undefined) {
-    return yield* new RunningServerTlsPinError({
-      origin,
-      detail:
-        advertised !== undefined && advertised.length > 0
-          ? `Server advertises TLS algorithms [${advertised.join(", ")}], none of which are supported by this runtime.`
-          : "Server advertises TLS algorithms that are not supported by this runtime.",
-    });
-  }
-  const stored = yield* readIdentity(preferred);
-  if (Option.isNone(stored)) {
-    if (requiresTls) {
-      return yield* new RunningServerTlsPinError({
-        origin,
-        detail: `Stored ${preferred} TLS identity is missing while the running server advertises TLS.`,
-      });
-    }
-    return Option.none<PinnedTlsContext>();
-  }
-  const identity = stored.value;
-  const pinnedContext = yield* Effect.acquireRelease(
-    Effect.try({
-      try: () =>
-        createPinnedTlsContext({
-          certDerBase64: Base64.encode(identity.certDer),
-          alg: identity.alg,
-          pin: identity.pin,
-        }),
-      catch: (cause) =>
-        new RunningServerTlsPinError({
-          origin,
-          detail: `Stored ${identity.alg} TLS identity is invalid.`,
-          cause,
-        }),
-    }),
-    (ctx) => Effect.sync(() => ctx.destroy()),
-  );
-  return Option.some(pinnedContext);
-});
+    return Option.some(pinnedContext);
+  },
+);
 
 /** A pinned `fetch` implementation for local CLI connections to the running server at `origin`. */
 export const resolveLocalPinnedFetch = Effect.fn("RunningServer.resolveLocalPinnedFetch")(

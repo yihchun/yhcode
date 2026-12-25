@@ -4950,6 +4950,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (mcp.start === undefined || mcp.start.fiber.pollUnsafe() !== undefined) {
             // OpenCode adds one server of a directory at a time and connects it before the next, so
             // one that hangs would hold up all others. Added disabled, each connects on its own.
+            const bridged =
+              mcpSession !== undefined &&
+              McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint)
+                ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
+                    endpoint: server.transport.type === "http" ? server.transport.url : "",
+                  })
+                : undefined;
             const config =
               server.transport.type === "stdio"
                 ? new Mcp.LocalConfig({
@@ -4958,12 +4965,19 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                     environment: mcpServerVariableRecord(server.transport.env),
                     disabled: true,
                   })
-                : new Mcp.RemoteConfig({
-                    type: "remote",
-                    url: server.transport.url,
-                    headers: mcpServerVariableRecord(server.transport.headers),
-                    disabled: true,
-                  });
+                : bridged !== undefined
+                  ? new Mcp.LocalConfig({
+                      type: "local",
+                      command: [bridged.command, ...bridged.args],
+                      environment: { ...bridged.env },
+                      disabled: true,
+                    })
+                  : new Mcp.RemoteConfig({
+                      type: "remote",
+                      url: server.transport.url,
+                      headers: mcpServerVariableRecord(server.transport.headers),
+                      disabled: true,
+                    });
             const target = { server: mcp.name, location: { directory } };
             const fiber = yield* client.mcp.add({ ...target, config }).pipe(
               Effect.andThen(client.mcp.list({ location: { directory } })),
@@ -5036,16 +5050,24 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       let mcpAvailable = false;
       if (wanted !== undefined) {
         const fresh = state.mcp === undefined;
+        const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(mcpSession!);
         mcpAvailable = yield* client.mcp
           .add({
             server: name,
             location: { directory },
-            config: new Mcp.RemoteConfig({
-              type: "remote",
-              url: mcpSession!.endpoint,
-              headers: { Authorization: wanted.credential },
-              oauth: false,
-            }),
+            config:
+              t3Bridge !== undefined
+                ? new Mcp.LocalConfig({
+                    type: "local",
+                    command: [t3Bridge.command, ...t3Bridge.args],
+                    environment: { ...t3Bridge.env },
+                  })
+                : new Mcp.RemoteConfig({
+                    type: "remote",
+                    url: mcpSession!.endpoint,
+                    headers: { Authorization: wanted.credential },
+                    oauth: false,
+                  }),
           })
           .pipe(
             Effect.timeout(INVENTORY_TIMEOUT),

@@ -66,7 +66,7 @@ it.effect("links a file of environments, reports each line, and fails when one d
       const link = (from: string) =>
         runCli(["environment", "link", "--from", from, "--access", "auto", "--base-dir", baseDir]);
 
-      const plaintextConflict = yield* runCli([
+      const plaintextFlag = yield* runCli([
         "environment",
         "link",
         "--from",
@@ -77,11 +77,7 @@ it.effect("links a file of environments, reports each line, and fails when one d
         "--base-dir",
         baseDir,
       ]).pipe(Effect.flip);
-      expect(plaintextConflict).toMatchObject({
-        _tag: "EnvironmentLinkUsageError",
-        detail:
-          "--allow-plaintext cannot be combined with --from; unattended batch linking requires encrypted links.",
-      });
+      expect(plaintextFlag).toMatchObject({ _tag: "ShowHelp" });
 
       const conflict = yield* runCli([
         "environment",
@@ -154,7 +150,7 @@ it.effect("links a file of environments, reports each line, and fails when one d
       yield* link(secrets).pipe(Effect.flip);
       const redacted = (yield* reports).at(-1) ?? "";
       expect(redacted).toContain(`${new URL(one.url).origin}: already linked as VM 1`);
-      expect(redacted).toContain("http://192.168.1.20:3773: failed: ");
+      expect(redacted).toContain("http://192.168.1.20:3773: code refused: ");
       expect(redacted).toContain("line 3: unreachable: ");
       expect(redacted).not.toMatch(/alice|hunter2|s3cret/);
     }),

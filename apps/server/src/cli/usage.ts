@@ -36,9 +36,11 @@ import { FetchHttpClient } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag, resolveCliAuthConfig, type CliAuthLocationFlags } from "./config.ts";
+import { resolveLocalPinnedContext } from "./runningServer.ts";
 
 class UsageCommandError extends Schema.TaggedError<UsageCommandError>()("UsageCommandError", {
   message: Schema.String,
@@ -182,6 +184,38 @@ const runUsage = Effect.fn("cli.usage")(
 
     const report = yield* Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const pinnedContext = yield* resolveLocalPinnedContext(
+        state.value.origin,
+        state.value.tlsAlgorithms !== undefined
+          ? { tlsAlgorithms: state.value.tlsAlgorithms }
+          : undefined,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new UsageCommandError({
+              cause,
+              message: cause.message,
+            }),
+        ),
+      );
+      const wsConstructorLayer = Option.isSome(pinnedContext)
+        ? Layer.succeed(Socket.WebSocketConstructor)((wsUrl, options) => {
+            const protocols =
+              options === undefined
+                ? undefined
+                : typeof options === "string" || Array.isArray(options)
+                  ? options
+                  : options.protocols;
+            const headers =
+              options !== undefined && typeof options !== "string" && !Array.isArray(options)
+                ? options.headers
+                : undefined;
+            return new NodeWS.WebSocket(wsUrl, protocols, {
+              ...(headers !== undefined ? { headers } : {}),
+              agent: pinnedContext.value.agent,
+            });
+          })
+        : NodeWS.layerWebSocketConstructor;
       return yield* Effect.acquireUseRelease(
         auth.issueSession({
           scopes: [name === "limits" ? AuthOrchestrationReadScope : AuthDiagnosticsReadScope],
@@ -195,7 +229,7 @@ const runUsage = Effect.fn("cli.usage")(
               Layer.provide(
                 Socket.layerWebSocket(url.toString(), {
                   headers: { authorization: `Bearer ${session.token}` },
-                }).pipe(Layer.provide(NodeWS.layerWebSocketConstructor)),
+                }).pipe(Layer.provide(wsConstructorLayer)),
               ),
               Layer.provide(RpcSerialization.layerJson),
             );
@@ -264,8 +298,9 @@ const runUsage = Effect.fn("cli.usage")(
         (session) => auth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
       );
     }).pipe(
+      Effect.scoped,
       Effect.provide(
-        EnvironmentAuth.layerRuntime.pipe(
+        Layer.mergeAll(EnvironmentAuth.layerRuntime, ServerSecretStore.layer).pipe(
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(ServerConfig.layer(config)),
         ),

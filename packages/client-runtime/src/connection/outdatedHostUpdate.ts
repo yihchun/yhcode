@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { MarkedText, translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, translatableDetail, translatableMessage } from "../errors/translatable.ts";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type EnvironmentId,
@@ -29,7 +29,9 @@ import {
   localizeServerSelfUpdateError,
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
+import { ConnectionBlockedError } from "./model.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import {
@@ -37,6 +39,7 @@ import {
   hasRelayRoute,
   routeEntry,
   routeHttpBaseUrl,
+  sendsTokenInClear,
   usableRoutes,
 } from "./routes.ts";
 
@@ -60,12 +63,31 @@ const reachOutdatedHost = Effect.fn("clientRuntime.connection.reachOutdatedHost"
 ) {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const resolver = yield* ConnectionResolver.ConnectionResolver;
+  const pinnedTls = yield* ClientCapabilities.PinnedTlsEnvironmentGateway;
   const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
   if (entry === undefined) {
     return yield* new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId });
   }
+  const allRoutes = connectionRoutes(entry);
+  const routes = usableRoutes(entry, { pinnedTlsAvailable: pinnedTls.isAvailable });
+  if (routes.length === 0) {
+    if (allRoutes.some((route) => sendsTokenInClear(allRoutes, route))) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg(
+            "Encrypted transport (HTTPS or desktop pinned TLS) is required for direct connections. Re-pair over HTTPS or use the desktop app.",
+          ),
+        ),
+      });
+    }
+    return yield* new OutdatedHostUpdateError({
+      environmentId,
+      message: `No usable routes are available to update ${entry.target.label}.`,
+    });
+  }
   const { prepared, descriptor } = yield* Effect.firstSuccessOf(
-    usableRoutes(entry).map((route) => resolver.prepareForUpdate(routeEntry(entry, route))),
+    routes.map((route) => resolver.prepareForUpdate(routeEntry(entry, route))),
   );
   return { entry, prepared, descriptor };
 });

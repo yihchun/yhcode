@@ -424,7 +424,7 @@ describe("Pi MCP tool exposure", () => {
       const result = await tool!.execute("call-1", { depth: 2 }, controller.signal);
       assert.equal(result.content[0]?.text, "browser snapshot");
       assert.strictEqual(bridge.transports.at(-1)?.signal, controller.signal);
-      assert.equal(bridge.transports.at(-1)?.url, "http://fixture.invalid/mcp");
+      assert.equal(bridge.transports.at(-1)?.url, "https://fixture.invalid/mcp");
       assert.equal(bridge.transports.at(-1)?.authorization, "Bearer fixture-token");
       assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))), {
         jsonrpc: "2.0",
@@ -436,6 +436,12 @@ describe("Pi MCP tool exposure", () => {
       assert.isUndefined(tool?.promptGuidelines);
     },
   );
+
+  it("refuses unpinned http:// MCP endpoints without leaking credentials to fetch", async () => {
+    const bridge = await loadMcpBridge({ endpoint: "http://fixture.invalid/mcp" });
+    assert.equal(bridge.tools.length, 0);
+    assert.equal(bridge.transports.length, 0);
+  });
 });
 
 describe("Pi MCP tool schemas", () => {

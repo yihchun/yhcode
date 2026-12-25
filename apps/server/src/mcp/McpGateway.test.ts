@@ -432,7 +432,7 @@ const call = (
 ) =>
   Effect.promise(() =>
     handler(
-      new Request(`http://t3.local${path}`, {
+      new Request(`https://t3.local${path}`, {
         method: "POST",
         body: init.body ?? rpc("initialize"),
         // A streamed body has no Content-Length, which is what the size cap must not rely on.

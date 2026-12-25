@@ -1,21 +1,43 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthAccessTokenResult,
+  EnvironmentId,
+  ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { mSource } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
+import * as ManagedRelay from "../relay/managedRelay.ts";
+import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
+  BearerConnectionCredential,
   BearerConnectionProfile,
+  DpopConnectionCredential,
   PinnedTlsConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
-import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
 import {
   BearerConnectionTarget,
+  ConnectionBlockedError,
   PinnedTlsConnectionTarget,
   RelayConnectionTarget,
 } from "./model.ts";
+import * as ConnectionOnboarding from "./onboarding.ts";
+import * as ConnectionProfileStore from "./profileStore.ts";
+import * as EnvironmentRegistry from "./registry.ts";
+import * as ConnectionResolver from "./resolver.ts";
+import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -146,14 +168,29 @@ describe("learned routes", () => {
     routes?.map((route) => connectionRouteId(route.target)) ?? null;
   const profileOf = (route: ConnectionRoute) => Option.getOrThrow(route.profile);
 
-  it("learns a LAN address over T3 Connect, ahead of it, using the T3 Connect credential", () => {
+  it("learns a LAN address over T3 Connect as pinned TLS when pinnedTls is enabled, and skips plain HTTP otherwise", () => {
+    // Without pinnedTls, plain HTTP LAN/tailnet routes are never learned even over T3 Connect.
+    expect(
+      mergeLearnedRoutes({
+        entry: relayOnly,
+        activeRoute: RELAY,
+        reported: [
+          { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+          { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+        ],
+        allowInsecure: true,
+      }),
+    ).toBeNull();
+
     const routes = mergeLearnedRoutes({
       entry: relayOnly,
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     });
     expect(ids(routes)).toEqual([`learned:${ENVIRONMENT_ID}:http://192.168.1.10:3773`, "relay"]);
+    expect(routes![0]!.target._tag).toBe("PinnedTlsConnectionTarget");
     expect(profileOf(routes![0]!)).toMatchObject({
       learned: true,
       authorization: "t3-connect",
@@ -167,6 +204,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     const entry: ConnectionCatalogEntry = {
       ...relayOnly,
@@ -179,6 +217,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://10.0.0.42:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     });
     expect(ids(moved)).toEqual([`learned:${ENVIRONMENT_ID}:http://10.0.0.42:3773`, "relay"]);
   });
@@ -196,6 +235,7 @@ describe("learned routes", () => {
         activeRoute: RELAY,
         reported: [{ httpBaseUrl: "http://192.168.1.10:3773" }],
         allowInsecure: true,
+        pinnedTls: true,
       }),
     ).toBeNull();
     expect(
@@ -220,7 +260,7 @@ describe("learned routes", () => {
     expect(credentialConnectionId(connectionRouteId(learned.target))).toBe("lan");
   });
 
-  it("keeps a token paired over HTTPS off plain HTTP addresses outside the tailnet", () => {
+  it("keeps a token paired over HTTPS off all plain HTTP addresses including tailnet HTTP", () => {
     const entry = entryWithRoutes(relayOnly, [PUBLIC, RELAY]);
     const routes = mergeLearnedRoutes({
       entry,
@@ -233,31 +273,70 @@ describe("learned routes", () => {
       allowInsecure: true,
     });
     expect(ids(routes)).toEqual([
-      `learned:${ENVIRONMENT_ID}:http://100.101.102.103:3773@public`,
       `learned:${ENVIRONMENT_ID}:https://desk.tail1234.ts.net@public`,
       "public",
       "relay",
     ]);
   });
 
-  it("drops a stale plain HTTP route borrowing an HTTPS-paired token while another route is active", () => {
+  it("excludes primary, tailnet, and t3-connect plain HTTP routes while preserving local:* and desktop primary upgrades", () => {
     const lanOrigin = "http://10.0.0.42:3773";
     const stale = learned(`learned:${ENVIRONMENT_ID}:${lanOrigin}@public`, `${lanOrigin}/`);
-    const entry = entryWithRoutes(relayOnly, [stale, PUBLIC, RELAY]);
+    const tailnetHttp = direct("ts-http", "http://100.101.102.103:3773/");
+    const localDesktop = direct("local:env-1", "http://127.0.0.1:41234/");
+    const t3ConnectHttp: ConnectionRoute = {
+      target: new BearerConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId: `learned:${ENVIRONMENT_ID}:${lanOrigin}`,
+      }),
+      profile: Option.some(
+        new BearerConnectionProfile({
+          connectionId: `learned:${ENVIRONMENT_ID}:${lanOrigin}`,
+          environmentId: ENVIRONMENT_ID,
+          label: "Desk",
+          httpBaseUrl: `${lanOrigin}/`,
+          wsBaseUrl: "ws://10.0.0.42:3773/",
+          learned: true,
+          authorization: "t3-connect",
+        }),
+      ),
+    };
+    const entry = entryWithRoutes(relayOnly, [
+      stale,
+      LAN,
+      tailnetHttp,
+      t3ConnectHttp,
+      PUBLIC,
+      RELAY,
+    ]);
     expect(sendsTokenInClear([stale, PUBLIC, RELAY], stale)).toBe(true);
+    expect(sendsTokenInClear([LAN], LAN)).toBe(true);
+    expect(sendsTokenInClear([tailnetHttp], tailnetHttp, true)).toBe(true);
+    expect(sendsTokenInClear([t3ConnectHttp], t3ConnectHttp)).toBe(true);
+    expect(sendsTokenInClear([localDesktop], localDesktop)).toBe(false);
     expect(ids(usableRoutes(entry))).toEqual(["public", "relay"]);
+    // Desktop can opportunistically upgrade saved primary non-t3-connect HTTP routes.
+    expect(ids(usableRoutes(entry, { pinnedTlsAvailable: true }))).toEqual([
+      "lan",
+      "ts-http",
+      "public",
+      "relay",
+    ]);
     const routes = mergeLearnedRoutes({
-      entry,
+      entry: entryWithRoutes(relayOnly, [stale, PUBLIC, RELAY]),
       activeRoute: RELAY,
       reported: [{ kind: "lan", httpBaseUrl: `${lanOrigin}/` }],
       allowInsecure: true,
+      pinnedTls: true,
     });
-    // The stale route is gone; the address is learned again with T3 Connect's credential.
+    // The stale route is gone; the address is learned again as pinned TLS with T3 Connect's credential.
     expect(ids(routes)).toEqual([`learned:${ENVIRONMENT_ID}:${lanOrigin}`, "public", "relay"]);
+    expect(routes![0]!.target._tag).toBe("PinnedTlsConnectionTarget");
     expect(profileOf(routes![0]!)).toMatchObject({ authorization: "t3-connect" });
   });
 
-  it("learns plain HTTP LAN addresses over a token paired over plain HTTP", () => {
+  it("never learns unpinned plain HTTP LAN addresses without TLS pinning", () => {
     const entry = entryWithRoutes(relayOnly, [LAN, RELAY]);
     const routes = mergeLearnedRoutes({
       entry,
@@ -265,11 +344,7 @@ describe("learned routes", () => {
       reported: [{ kind: "lan", httpBaseUrl: "http://10.0.0.42:3773/" }],
       allowInsecure: true,
     });
-    expect(ids(routes)).toEqual([
-      "lan",
-      `learned:${ENVIRONMENT_ID}:http://10.0.0.42:3773@lan`,
-      "relay",
-    ]);
+    expect(routes).toBeNull();
   });
 
   it("skips plain HTTP from an HTTPS page and never learns loopback", () => {
@@ -292,6 +367,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     expect(routesAfterRemoving(overRelay, "relay")).toEqual([]);
 
@@ -317,6 +393,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     const withLearned: ConnectionCatalogEntry = {
       ...relayOnly,
@@ -335,6 +412,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     const learnedLan = first[0]!;
     const entry: ConnectionCatalogEntry = {
@@ -351,6 +429,7 @@ describe("learned routes", () => {
         { httpBaseUrl: "https://desk.tail1234.ts.net/" },
       ],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     for (const route of next.filter((candidate) => connectionRouteKind(candidate) !== "relay")) {
       expect(profileOf(route)).toMatchObject({ authorization: "t3-connect" });
@@ -364,6 +443,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "http://desk.local:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     })!;
     const entry: ConnectionCatalogEntry = {
       ...relayOnly,
@@ -376,6 +456,7 @@ describe("learned routes", () => {
       activeRoute: RELAY,
       reported: [{ httpBaseUrl: "https://desk.local:3773/" }],
       allowInsecure: true,
+      pinnedTls: true,
     });
     expect(moved).not.toBeNull();
     expect(profileOf(moved![0]!)).toMatchObject({ httpBaseUrl: "https://desk.local:3773/" });
@@ -446,4 +527,299 @@ describe("learned routes", () => {
     // Old learned plaintext route was replaced by the pinned route.
     expect(upgraded!.some((r) => r.target._tag === "BearerConnectionTarget")).toBe(false);
   });
+});
+
+describe("direct HTTP fail-closed onboarding & resolver", () => {
+  const testDescriptor: ExecutionEnvironmentDescriptor = {
+    environmentId: ENVIRONMENT_ID,
+    label: "Desk",
+    platform: { os: "linux", arch: "x64" },
+    serverVersion: "0.1.0",
+    orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+    capabilities: { repositoryIdentity: true, accessTokenRenewal: true },
+  };
+
+  const makeInMemoryCredentialStore = (
+    initial: ReadonlyArray<
+      readonly [string, BearerConnectionCredential | DpopConnectionCredential]
+    > = [],
+  ) => {
+    const map = new Map<string, BearerConnectionCredential | DpopConnectionCredential>(initial);
+    return Layer.succeed(
+      ConnectionCredentialStore.ConnectionCredentialStore,
+      ConnectionCredentialStore.make({
+        get: (id) => Effect.succeed(Option.fromNullishOr(map.get(id))),
+        put: (id, credential) =>
+          Effect.sync(() => {
+            map.set(id, credential as BearerConnectionCredential | DpopConnectionCredential);
+          }),
+        remove: (id) =>
+          Effect.sync(() => {
+            map.delete(id);
+          }),
+      }),
+    );
+  };
+
+  const makeInMemoryProfileStore = () =>
+    Layer.succeed(
+      ConnectionProfileStore.ConnectionProfileStore,
+      ConnectionProfileStore.make({
+        get: () => Effect.succeedNone,
+        put: () => Effect.void,
+        remove: () => Effect.void,
+      }),
+    );
+
+  const sshUnsupported = new ConnectionBlockedError({
+    reason: "unsupported",
+    detail: "SSH environments are unavailable on this platform.",
+  });
+
+  const unsupportedSshGateway = Layer.succeed(
+    ClientCapabilities.SshEnvironmentGateway,
+    ClientCapabilities.SshEnvironmentGateway.of({
+      provision: () => Effect.fail(sshUnsupported),
+      prepare: () => Effect.fail(sshUnsupported),
+      disconnect: () => Effect.void,
+    }),
+  );
+
+  const emptyPrimaryAuth = Layer.succeed(
+    ClientCapabilities.PrimaryEnvironmentAuth,
+    ClientCapabilities.PrimaryEnvironmentAuth.of({
+      bearerToken: Effect.succeedNone,
+    }),
+  );
+
+  const mobilePresentation = Layer.succeed(ClientCapabilities.ClientPresentation, {
+    metadata: { deviceType: "mobile" },
+    collaboratorAccess: false,
+  });
+
+  it.effect(
+    "rejects direct http:// DPoP pairing before any network or /oauth/token request when pinned TLS is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const requests: string[] = [];
+        const mockHttp = HttpClient.make((req) =>
+          Effect.sync(() => {
+            requests.push(req.url);
+            return HttpClientResponse.fromWeb(
+              req,
+              new Response(
+                JSON.stringify(
+                  req.url.includes("/oauth/token")
+                    ? ({
+                        access_token: "tok",
+                        issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+                        token_type: "DPoP",
+                        expires_in: 3600,
+                        scope: "orchestration:read",
+                      } satisfies AuthAccessTokenResult)
+                    : testDescriptor,
+                ),
+                { status: 200, headers: { "content-type": "application/json" } },
+              ),
+            );
+          }),
+        );
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const networkStatus = yield* SubscriptionRef.make<"online" | "offline" | "unknown">(
+          "online",
+        );
+        const emptyRegistry = Layer.succeed(
+          EnvironmentRegistry.EnvironmentRegistry,
+          EnvironmentRegistry.EnvironmentRegistry.of({
+            entries,
+            networkStatus,
+            start: Effect.void,
+            register: () => Effect.succeed(true),
+            relayGeneration: Effect.succeed(0),
+            assertKnownAddress: () => Effect.void,
+            reconcilePlatform: () => Effect.void,
+            remove: () => Effect.void,
+            removeRoute: () => Effect.void,
+            reorderRoutes: () => Effect.void,
+            followServerLabel: () => Effect.succeedNone,
+            removeRelayEnvironments: () => Effect.void,
+            retryNow: () => Effect.void,
+            setEnabled: () => Effect.void,
+            setPinned: () => Effect.void,
+            setCompatibility: () => Effect.void,
+            state: (environmentId) =>
+              Effect.fail(new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId })),
+            stateChanges: (environmentId) =>
+              Stream.fail(new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId })),
+            run: (environmentId) =>
+              Effect.fail(new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId })),
+            runStream: (environmentId) =>
+              Stream.fail(new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId })),
+            followStream: () => Stream.empty,
+          }),
+        );
+        const onboardingLayer = ConnectionOnboarding.layer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, mockHttp)),
+          Layer.provide(mobilePresentation),
+          Layer.provide(unsupportedSshGateway),
+          Layer.provide(makeInMemoryCredentialStore()),
+          Layer.provide(emptyRegistry),
+        );
+        const onboarding = yield* ConnectionOnboarding.ConnectionOnboarding.pipe(
+          Effect.provide(onboardingLayer),
+        );
+        const err = yield* onboarding
+          .registerPairing({
+            pairingUrl: "http://192.168.1.10:3773/pair#token=22222222222222222222",
+          })
+          .pipe(
+            Effect.provideService(ManagedRelay.ManagedRelayDpopSigner, {
+              thumbprint: Effect.succeed("thumb"),
+              createProof: () => Effect.succeed("proof"),
+            }),
+            Effect.flip,
+          );
+        expect(err._tag).toBe("ConnectionBlockedError");
+        if (err._tag === "ConnectionBlockedError") {
+          expect(err.reason).toBe("configuration");
+        }
+        expect(requests).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "fails closed in ConnectionResolver for saved direct http:// bearer, DPoP, and t3-connect profiles when pinned TLS is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const authorizeCalls: string[] = [];
+        const dpopUnsupported = new ConnectionBlockedError({
+          reason: "unsupported",
+          detail: "DPoP HTTP authorization is unavailable in this test.",
+        });
+        const credentialStore = makeInMemoryCredentialStore([
+          ["lan-bearer", new BearerConnectionCredential({ token: "secret-bearer" })],
+          [
+            "lan-dpop",
+            new DpopConnectionCredential({
+              accessToken: "secret-dpop",
+              expiresAtEpochMs: 9e12,
+            }),
+          ],
+          ["local:env-1", new BearerConnectionCredential({ token: "local-token" })],
+        ]);
+        const remoteAuthLayer = Layer.succeed(
+          RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+          RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
+            authorizeBearer: (input) =>
+              Effect.sync(() => {
+                authorizeCalls.push(`bearer:${input.httpBaseUrl}`);
+                return {
+                  environmentId: input.expectedEnvironmentId,
+                  label: "Desk",
+                  httpBaseUrl: input.httpBaseUrl,
+                  socketUrl: `${input.wsBaseUrl}ws`,
+                  httpAuthorization: { _tag: "Bearer", token: input.bearerToken },
+                  descriptor: testDescriptor,
+                };
+              }),
+            authorizeDirectDpop: (input) =>
+              Effect.sync(() => {
+                authorizeCalls.push(`directDpop:${input.httpBaseUrl}`);
+                return {
+                  environmentId: input.expectedEnvironmentId,
+                  label: "Desk",
+                  httpBaseUrl: input.httpBaseUrl,
+                  socketUrl: `${input.wsBaseUrl}ws`,
+                  httpAuthorization: { _tag: "Bearer", token: "unused-dpop" },
+                  descriptor: testDescriptor,
+                };
+              }),
+            authorizeDpop: (input) =>
+              Effect.sync(() => {
+                authorizeCalls.push(`dpop:${input.directEndpoint?.httpBaseUrl ?? "relay"}`);
+                return {
+                  environmentId: input.expectedEnvironmentId,
+                  label: "Desk",
+                  httpBaseUrl: input.directEndpoint?.httpBaseUrl ?? "https://relay.example/",
+                  socketUrl: input.directEndpoint?.wsBaseUrl ?? "wss://relay.example/ws",
+                  httpAuthorization: { _tag: "Bearer", token: "unused-dpop" },
+                  descriptor: testDescriptor,
+                };
+              }),
+            authorizeDirectDpopHttp: () => Effect.fail(dpopUnsupported),
+            authorizeDpopHttp: () => Effect.fail(dpopUnsupported),
+            rememberCheckedDescriptor: () => Effect.void,
+            renewDpopBeforeExpiry: () => Effect.void,
+          }),
+        );
+        const resolverLayer = ConnectionResolver.layer.pipe(
+          Layer.provide(mobilePresentation),
+          Layer.provide(
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make((req) =>
+                Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    req,
+                    new Response(JSON.stringify(testDescriptor), {
+                      status: 200,
+                      headers: { "content-type": "application/json" },
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Layer.provide(makeInMemoryProfileStore()),
+          Layer.provide(emptyPrimaryAuth),
+          Layer.provide(unsupportedSshGateway),
+          Layer.provide(credentialStore),
+          Layer.provide(remoteAuthLayer),
+        );
+
+        const resolver = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(resolverLayer),
+        );
+
+        const makeEntry = (
+          connectionId: string,
+          httpBaseUrl: string,
+          authorization?: "t3-connect",
+        ): ConnectionCatalogEntry => ({
+          target: new BearerConnectionTarget({
+            environmentId: ENVIRONMENT_ID,
+            label: "Desk",
+            connectionId,
+          }),
+          profile: Option.some(
+            new BearerConnectionProfile({
+              connectionId,
+              environmentId: ENVIRONMENT_ID,
+              label: "Desk",
+              httpBaseUrl,
+              wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+              ...(authorization === undefined ? {} : { authorization }),
+            }),
+          ),
+          enabled: true,
+        });
+
+        for (const entry of [
+          makeEntry("lan-bearer", "http://192.168.1.10:3773/"),
+          makeEntry("lan-dpop", "http://100.101.102.103:3773/"),
+          makeEntry("lan-connect", "http://192.168.1.10:3773/", "t3-connect"),
+        ]) {
+          const failed = yield* resolver.prepare(entry).pipe(Effect.flip);
+          expect(failed._tag).toBe("ConnectionBlockedError");
+          expect(failed.reason).toBe("configuration");
+        }
+        expect(authorizeCalls).toEqual([]);
+
+        // Desktop-managed local:* backend still resolves (its URL is an ephemeral pinned forward).
+        yield* resolver.prepare(makeEntry("local:env-1", "http://127.0.0.1:41234/"));
+        expect(authorizeCalls).toEqual(["bearer:http://127.0.0.1:41234/"]);
+      }),
+  );
 });

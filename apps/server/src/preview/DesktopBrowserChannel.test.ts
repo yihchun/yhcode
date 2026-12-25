@@ -1,3 +1,4 @@
+import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -45,4 +46,59 @@ it.effect("protects unknown desktop visibility until an explicit hidden report a
       ),
     );
   }),
+);
+
+it.live("endpoint accepts loopback clients without Origin and rejects cross-origin upgrades", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const input = yield* Queue.unbounded<Uint8Array>();
+      yield* Effect.gen(function* () {
+        const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+        const key = { threadId: "thread-1", tabId: "tab-origin" };
+        yield* Queue.offer(
+          input,
+          new TextEncoder().encode(`${JSON.stringify({ type: "attached", ...key })}\n`),
+        );
+        yield* channel.awaitAttached(key, "5 seconds");
+
+        const url = yield* channel.endpoint(key);
+
+        // Browser-originated WebSocket with an Origin header is rejected.
+        const rejected = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const ws = new NodeWS.WebSocket(url, {
+                headers: { origin: "https://evil.example" },
+              });
+              ws.once("open", () => {
+                ws.close();
+                resolve(false);
+              });
+              ws.once("error", () => resolve(true));
+              ws.once("unexpected-response", () => resolve(true));
+            }),
+        );
+        expect(rejected).toBe(true);
+
+        // Playwright connectOverCDP sends no Origin header and must succeed without crashing.
+        const accepted = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const ws = new NodeWS.WebSocket(url);
+              ws.once("open", () => {
+                ws.close();
+                resolve(true);
+              });
+              ws.once("error", () => resolve(false));
+            }),
+        );
+        expect(accepted).toBe(true);
+      }).pipe(
+        Effect.provideServiceEffect(
+          DesktopBrowserChannel.DesktopBrowserChannel,
+          DesktopBrowserChannel.makeFromInput(Stream.fromQueue(input), () => Effect.void),
+        ),
+      );
+    }),
+  ),
 );

@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 
@@ -946,6 +947,7 @@ export const fetchAndVerifyLearnedPin = Effect.fn("PinnedTlsClient.fetchAndVerif
 export interface PinnedTlsContextOptions {
   readonly ecdhCurveOverride?: string;
   readonly timeoutMs?: number;
+  readonly lookup?: NodeNet.LookupFunction;
   readonly onHandshake?: (info: { readonly resumed: boolean; readonly kemGroup: string }) => void;
 }
 
@@ -1329,6 +1331,7 @@ export function createPinnedTlsContext(
           rejectUnauthorized: true,
           checkServerIdentity: () => undefined,
           ALPNProtocols: ["http/1.1"],
+          ...(options?.lookup !== undefined ? { lookup: options.lookup } : {}),
           ...(offeredTicket !== undefined ? { session: offeredTicket } : {}),
         });
       } catch (error) {

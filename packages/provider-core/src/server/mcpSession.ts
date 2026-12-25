@@ -5,6 +5,7 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
+  TlsIdentityAlgorithm,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
@@ -56,6 +57,17 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   fingerprint: "",
 };
 
+export interface McpProviderSessionTlsPin {
+  readonly certDerBase64: string;
+  readonly alg: TlsIdentityAlgorithm;
+  readonly pin: string;
+}
+
+export interface McpStdioBridgeLauncher {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+}
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -64,6 +76,10 @@ export interface McpProviderSessionConfig {
   readonly providerInstanceId: ProviderInstanceId;
   readonly endpoint: string;
   readonly authorizationHeader: string;
+  /** Pinned PQ TLS 1.3 identity of the local server serving `endpoint`. */
+  readonly tlsPin?: McpProviderSessionTlsPin;
+  /** Stdio MCP bridge command (`yhcode acp-mcp-bridge`) for spawning pinned-TLS stdio servers. */
+  readonly stdioBridge?: McpStdioBridgeLauncher;
   /** Omit preview_* instructions when the user withholds agent browser access. */
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
@@ -84,6 +100,61 @@ export interface McpProviderSessionConfig {
    * Only then should Settings offer sign-in for a failed startup.
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
+}
+
+export function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: string): boolean {
+  return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
+}
+
+export interface McpStdioBridgeSpec {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+}
+
+function mcpStdioBridgeEnv(
+  session: Pick<McpProviderSessionConfig, "endpoint" | "authorizationHeader" | "tlsPin">,
+  options?: {
+    readonly endpoint?: string;
+    readonly toolExposure?: McpToolExposureMode | undefined;
+    readonly directTools?: boolean;
+  },
+): Readonly<Record<string, string>> {
+  return {
+    ELECTRON_RUN_AS_NODE: "1",
+    T3_ACP_MCP_ENDPOINT: options?.endpoint ?? session.endpoint,
+    T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
+    ...(session.tlsPin === undefined
+      ? {}
+      : {
+          T3_ACP_MCP_TLS_CERT: session.tlsPin.certDerBase64,
+          T3_ACP_MCP_TLS_ALG: session.tlsPin.alg,
+          T3_ACP_MCP_TLS_PIN: session.tlsPin.pin,
+        }),
+    ...(options?.toolExposure === undefined
+      ? {}
+      : { T3_ACP_MCP_TOOL_EXPOSURE: options.toolExposure }),
+    ...(options?.directTools === true ? { T3_ACP_MCP_DIRECT_TOOLS: "1" } : {}),
+  };
+}
+
+export function mcpStdioBridgeSpec(
+  session: Pick<
+    McpProviderSessionConfig,
+    "endpoint" | "authorizationHeader" | "tlsPin" | "stdioBridge"
+  >,
+  options?: {
+    readonly endpoint?: string;
+    readonly toolExposure?: McpToolExposureMode | undefined;
+    readonly directTools?: boolean;
+  },
+): McpStdioBridgeSpec | undefined {
+  if (session.stdioBridge === undefined) return undefined;
+  return {
+    command: session.stdioBridge.command,
+    args: [...session.stdioBridge.args],
+    env: mcpStdioBridgeEnv(session, options),
+  };
 }
 
 export function withAgentDeviceEnvironment(

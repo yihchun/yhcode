@@ -278,7 +278,7 @@ describe("Spec: Pull Requests Routing, Mutations, Optimistic State, Persistence,
       () => {
         const unsupported = Story.Host.define("unsupported-environment", {
           label: "Unsupported",
-          httpBaseUrl: "http://localhost:3775",
+          httpBaseUrl: "https://localhost:3775",
           orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION + 1,
         });
         const failure = new PullRequestOperationError({

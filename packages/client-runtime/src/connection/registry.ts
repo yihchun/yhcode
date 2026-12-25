@@ -486,6 +486,7 @@ export const make = Effect.gen(function* () {
             Effect.provideService(Connectivity.Connectivity, connectivity),
             Effect.provideService(ConnectionDriver.ConnectionDriver, driver),
             Effect.provideService(ConnectionWakeups.ConnectionWakeups, wakeups),
+            Effect.provideService(ClientCapabilities.PinnedTlsEnvironmentGateway, pinnedTls),
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
