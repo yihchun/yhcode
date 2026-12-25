@@ -32,7 +32,7 @@ import {
   signsInThroughConnect,
 } from "@t3tools/client-runtime/connection";
 import { peerLinkTransportLabel } from "@t3tools/client-runtime/link-request";
-import type { DesktopPinnedTlsPosture } from "@t3tools/contracts";
+import type { DesktopPinnedTlsPosture } from "@t3tools/contracts/ipc";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {

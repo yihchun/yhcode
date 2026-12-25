@@ -5,24 +5,23 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  ChatAttachmentId,
-  CollaboratorId,
   CommandId,
   EventId,
   GuestMessageId,
   GuestShareId,
   MessageId,
-  ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+  ProjectId,
   TurnItemId,
-  type OrchestrationV2Command,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2StoredEvent,
-  type UserInputAttachments,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -36,16 +35,12 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
-import {
-  OrchestratorCommandPreviouslyRejectedError,
-  OrchestratorDispatchError,
-} from "./Orchestrator.ts";
-import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
-import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import * as EventSink from "./EventSink.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorCommandPreviouslyRejectedError,
+} from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import {
@@ -57,6 +52,13 @@ import {
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
+import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
+import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 
 const dispatchCommand = (command: OrchestrationV2Command, sender = { managesProviders: true }) =>
   ThreadMessageIntake.dispatchCommand(command, sender);

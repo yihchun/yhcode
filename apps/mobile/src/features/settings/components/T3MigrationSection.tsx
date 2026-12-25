@@ -3,12 +3,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthEnvironmentMaintainScope,
-  AuthOrchestrationReadScope,
-  type EnvironmentId,
-  type T3ExportResult,
-} from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { T3ExportResult } from "@t3tools/contracts/t3Migration";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";

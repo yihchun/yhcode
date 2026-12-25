@@ -22,20 +22,23 @@ import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import {
   AuthAccessTokenResult,
   AuthAccessTokenType,
-  AuthSessionId,
   AuthSessionState,
   AuthStandardClientScopes,
+  type ServerTlsPinInfo,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   DesktopSshEnvironmentEnsureResultSchema,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentEnsureOptions,
   type DesktopSshEnvironmentTarget,
-  EnvironmentId,
+  parseDesktopPinnedTlsIpcError,
+} from "@t3tools/contracts/ipc";
+import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
-  parseDesktopPinnedTlsIpcError,
-  type ServerTlsPinInfo,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 import { computeCertPin } from "@t3tools/shared/keyPin";
 import * as NetService from "@t3tools/shared/Net";
 import { PREFERRED_TLS13_CIPHERS } from "@t3tools/shared/pinnedTlsClient";
@@ -51,11 +54,14 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";

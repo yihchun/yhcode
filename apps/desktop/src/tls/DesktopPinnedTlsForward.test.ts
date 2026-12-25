@@ -7,13 +7,9 @@ import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 import { assert, describe, expect, it } from "@effect/vitest";
-import {
-  AUTH_KEY_PIN_PATH,
-  AuthSessionId,
-  EnvironmentId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+import { AUTH_KEY_PIN_PATH, type TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import {
   computeCertPin,
   computeKeyPinCodeId,

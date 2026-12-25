@@ -3,13 +3,12 @@ import {
   AUTH_KEY_PIN_PATH,
   AuthKeyPinRequest,
   AuthKeyPinResponse,
-  type AuthSessionId,
-  type EnvironmentId,
   LEGACY_PAIRING_CODE_LENGTH,
   normalizePairingCode,
   type ServerTlsPinInfo,
   type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

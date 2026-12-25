@@ -1,19 +1,8 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- The HTTPS test server needs certificate bytes.
-import * as NodeFS from "node:fs";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Alternate peer addresses share the peer TLS sniffer.
-import * as NodeHttp from "node:http";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- A peer with a certificate this machine does not trust.
-import * as NodeHttps from "node:https";
-import type * as NodeTls from "node:tls";
-import { NodeHttpServer } from "@effect/platform-node";
-import {
-  CollaboratorId,
-  type ExecutionEnvironmentDescriptor,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -23,17 +12,15 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { Tool, Toolkit } from "effect/ai";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -41,7 +28,6 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { attachTlsSniffer } from "../tlsSniffer.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
@@ -50,7 +36,17 @@ import {
 } from "./PeerLinks.testkit.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
-
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The HTTPS test server needs certificate bytes.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Alternate peer addresses share the peer TLS sniffer.
+import * as NodeHttp from "node:http";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A peer with a certificate this machine does not trust.
+import * as NodeHttps from "node:https";
+import type * as NodeTls from "node:tls";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import * as DateTime from "effect/DateTime";
+import * as HttpRouter from "effect/http/HttpRouter";
+import { attachTlsSniffer } from "../tlsSniffer.ts";
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 
 /** What B's probe saw: the calling client and the modes it may start work with. */

@@ -1,24 +1,24 @@
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  type AgentFeedbackMode,
-  type AuthMcpClientAccess,
-  type CollaboratorId,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type OrchestrationV2ThreadReference,
-  type RuntimeMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",

@@ -9,11 +9,13 @@ import {
   type CollaboratorUpdateInput,
   deriveCollaboratorInitials,
   type ThreadCollaborationState,
-  type ThreadId,
   type ThreadMcpFence,
+} from "@t3tools/contracts/collaborator";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   type ServerSettings as ServerSettingsValue,
   ServerSettingsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

@@ -4,12 +4,12 @@ import {
   visibleParticipantsForViewer,
 } from "@t3tools/client-runtime/collaboration";
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
-  ScopedThreadRef,
   ThreadCollaborationKind,
   ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
 
 import { part, plural, useGT, useMessages } from "gt-react";
 

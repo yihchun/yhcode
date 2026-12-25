@@ -20,6 +20,12 @@ Install the `yhcode` CLI first ([Command line](./install.md#command-line)), then
 - Pairing codes are never written to logs; run `yhcode pair` or `yhcode up` on the host to connect a device.
 - `yhcode update` asks before restarting (pass `--yes` in scripts). Pin a version with `yhcode update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
+## Use the desktop app on the same computer
+
+Only one server can use a YHcode home at a time. If the service is already running when you open the desktop app, choose **Turn off and open**. This turns off **Settings → Environments → Local environment** and leaves the service running.
+
+If your projects don't appear, run `yhcode pair` and add the link in **Settings → Environments**. To go back to the app's own server, run `yhcode service uninstall`, then turn **Local environment** back on.
+
 ## Local network access
 
 To pair devices over your LAN or tailnet, run `yhcode up --lan` (sets `T3CODE_LAN=true` in `service.env`), or `yhcode up --no-lan` to stop. `T3CODE_HOST` overrides `T3CODE_LAN`; set `T3CODE_HOST=127.0.0.1` to accept connections from this machine only.
@@ -97,7 +103,7 @@ Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats 
 
 With or without it, very long tool input and output is shortened when it is saved.
 
-Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
+YHcode returns freed space to the disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. To get it back at once, use **Reclaim** in **Settings → Maintenance** on any client. YHcode on that machine goes offline for a few minutes, and running agents stop. Databases from older versions never shrink on their own until you do this once.
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

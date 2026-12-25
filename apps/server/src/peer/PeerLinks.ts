@@ -2,46 +2,32 @@ import {
   AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
-  classifyPairingCodePolicy,
-  EnvironmentHttpApi,
-  EnvironmentId,
-  type ExecutionEnvironmentCapabilities,
-  managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
+  classifyPairingCodePolicy,
   normalizePairingCode,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import {
   type PeerLink,
   type PeerLinkCreateInput,
-  PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
+  PeerLinkError,
   type PeerLinkTransportPosture,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import {
-  isAlgorithmUpgrade,
-  KEY_PIN_CODE_DEADLINE_MS,
-  sessionIdFromToken,
-  StoredTlsPin,
-} from "@t3tools/shared/keyPin";
+} from "@t3tools/contracts/peerLink";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import {
-  bootstrapKeyPin,
-  createPinnedTlsContext,
-  detectNodeTlsCapabilities,
-  type PinnedTlsContext,
-  PinnedTlsError,
-} from "@t3tools/shared/pinnedTlsClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -57,12 +43,28 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
+import {
+  isAlgorithmUpgrade,
+  KEY_PIN_CODE_DEADLINE_MS,
+  sessionIdFromToken,
+  StoredTlsPin,
+} from "@t3tools/shared/keyPin";
+import {
+  bootstrapKeyPin,
+  createPinnedTlsContext,
+  detectNodeTlsCapabilities,
+  type PinnedTlsContext,
+  PinnedTlsError,
+} from "@t3tools/shared/pinnedTlsClient";
+import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.metadata)

@@ -1,6 +1,7 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import { ShownThreadContext } from "./shownThread";
 import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
-import type { EnvironmentId, UserInputAttachments } from "@t3tools/contracts";
 import { Image } from "expo-image";
 import { use } from "react";
 import { Pressable, View } from "react-native";

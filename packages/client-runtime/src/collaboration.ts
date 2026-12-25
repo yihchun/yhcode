@@ -9,11 +9,11 @@ import {
   canManageThreadLifecycle,
   canWriteThreadContent,
   effectiveThreadAccess,
-  EnvironmentAuthorizationError,
   type MessageAuthorAttribution,
   type ThreadAccess,
   type ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M, type Msg } from "gt-i18n";

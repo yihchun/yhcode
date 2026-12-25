@@ -1,9 +1,11 @@
-import { AUTH_KEY_PIN_PATH } from "@t3tools/contracts";
+import { AUTH_KEY_PIN_PATH } from "@t3tools/contracts/auth";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { getDirectTlsSocketInfo } from "../tlsSniffer.ts";
 import * as KeyPinService from "./KeyPinService.ts";

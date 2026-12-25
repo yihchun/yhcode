@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type MessageAuthorLabel, messageAuthorLabel } from "@t3tools/client-runtime/collaboration";
-import type { EnvironmentId, MessageAuthorAttribution } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MessageAuthorAttribution } from "@t3tools/contracts/collaborator";
 import { useGT } from "gt-react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

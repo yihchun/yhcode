@@ -1,4 +1,5 @@
-import type { CollaboratorId, EnvironmentId } from "@t3tools/contracts";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { EnvironmentCacheStore } from "../platform/persistence.ts";
 import type { ConnectionTarget } from "./model.ts";

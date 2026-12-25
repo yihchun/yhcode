@@ -1,18 +1,18 @@
-import {
-  type AuthClientPresentationMetadata,
-  type DesktopPinnedTlsBootstrapPairingInput,
-  type DesktopPinnedTlsBootstrapPairingResult,
-  type DesktopPinnedTlsDisconnectInput,
-  type DesktopPinnedTlsEnsureForwardInput,
-  type DesktopPinnedTlsEnsureForwardResult,
-  type DesktopPinnedTlsPosture,
-  type DesktopPinnedTlsRedeemPairingInput,
-  type DesktopPinnedTlsRedeemPairingResult,
-  type DesktopPinnedTlsSyncReportedPinsInput,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentTarget,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { AuthClientPresentationMetadata } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DesktopSshEnvironmentBootstrap,
+  DesktopSshEnvironmentTarget,
+  DesktopPinnedTlsBootstrapPairingInput,
+  DesktopPinnedTlsBootstrapPairingResult,
+  DesktopPinnedTlsDisconnectInput,
+  DesktopPinnedTlsEnsureForwardInput,
+  DesktopPinnedTlsEnsureForwardResult,
+  DesktopPinnedTlsPosture,
+  DesktopPinnedTlsRedeemPairingInput,
+  DesktopPinnedTlsRedeemPairingResult,
+  DesktopPinnedTlsSyncReportedPinsInput,
+} from "@t3tools/contracts/ipc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

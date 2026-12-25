@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type ServerConfig, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 import { mSource, msg } from "gt-react-native";

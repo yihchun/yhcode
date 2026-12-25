@@ -1,4 +1,5 @@
-import { CollaboratorId, EnvironmentId } from "@t3tools/contracts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

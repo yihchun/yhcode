@@ -1,20 +1,21 @@
 import {
   AuthAccessWriteScope,
   AuthRevokePairingLinkInput,
-  AuthSessionId,
   AuthStandardClientScopes,
-} from "@t3tools/contracts";
-import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as ServerRecovery from "../auth/ServerRecovery.ts";
 
 import {
   formatConnectDeviceList,
@@ -31,8 +32,10 @@ import {
   DurationFromString,
   resolveCliAuthConfig,
 } from "./config.ts";
-import { collaboratorCommand } from "./collaborator.ts";
 import * as RunningServer from "./runningServer.ts";
+import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
+import * as ServerRecovery from "../auth/ServerRecovery.ts";
+import { collaboratorCommand } from "./collaborator.ts";
 
 const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function* <A, E, R>(
   flags: CliAuthLocationFlags,

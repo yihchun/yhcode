@@ -1,5 +1,5 @@
-import type { TelemetryTier } from "@t3tools/contracts";
 import { relayClerkTokenOptions } from "@t3tools/shared/relayAuth";
+import type { TelemetryTier } from "@t3tools/contracts/settings";
 import { makeConsent } from "@t3tools/shared/relayTracing";
 import * as Schema from "effect/Schema";
 

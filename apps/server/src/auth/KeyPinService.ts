@@ -1,4 +1,5 @@
-import { type AuthKeyPinRequest, type AuthKeyPinResponse, AuthSessionId } from "@t3tools/contracts";
+import type { AuthKeyPinRequest, AuthKeyPinResponse } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   computeKeyPinCodeId,
   computeKeyPinMac,

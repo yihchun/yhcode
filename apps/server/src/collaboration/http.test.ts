@@ -1,4 +1,4 @@
-import { CollaboratorError } from "@t3tools/contracts";
+import { CollaboratorError } from "@t3tools/contracts/collaborator";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

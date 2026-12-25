@@ -1,5 +1,5 @@
-import type { AssetResource } from "@t3tools/contracts";
 import {
+  type AssetResource,
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
   AssetPreviewTypeValidationError,
@@ -14,13 +14,10 @@ import {
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
   SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
-  AuthSessionId,
-  CollaboratorId,
   NativeAppIconReference,
-  TurnItemId,
-  EnvironmentThemeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import { ThreadId, TurnItemId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentThemeId } from "@t3tools/contracts/server";
 import {
   hostPreviewMimeTypeFromExtension,
   isWorkspaceAudioPreviewPath,
@@ -73,6 +70,7 @@ import {
 } from "./MediaFile.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 
 export const ASSET_ROUTE_PREFIX = "/api/assets";
 

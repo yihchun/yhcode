@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { threadLifecycleAllowed } from "../collaboration.ts";
 import { threadRuntimeCanArchive } from "./models.ts";

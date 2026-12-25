@@ -4,11 +4,11 @@ import {
   collaboratorAccessLabel,
   visibleParticipantsForViewer,
 } from "@t3tools/client-runtime/collaboration";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ThreadCollaborationKind,
   ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

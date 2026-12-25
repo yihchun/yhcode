@@ -1,11 +1,7 @@
-import {
-  type CollaboratorAccessLevel,
-  CollaboratorId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type CollaboratorAccessLevel, CollaboratorId } from "@t3tools/contracts/collaborator";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

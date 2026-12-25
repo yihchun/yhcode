@@ -5,13 +5,9 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ChatAttachmentId,
-  CollaboratorId,
-  ProjectId,
-  ThreadId,
-  type ChatAttachment,
-} from "@t3tools/contracts";
+import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

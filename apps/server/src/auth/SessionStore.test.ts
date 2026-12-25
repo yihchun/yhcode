@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CollaboratorId, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -615,6 +616,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         principal: SessionStore.OWNER_PRINCIPAL,
         subject: "one-time-token",
         scopes: ["orchestration:read"],
+        method: "dpop-access-token",
+        proofKeyThumbprint: "iphone-key",
         client: {
           label: "Julius iPhone",
           deviceType: "mobile",
@@ -635,6 +638,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       );
 
       expect(beforeRevoke).toHaveLength(2);
+      expect(
+        beforeRevoke.map((entry) => [entry.sessionId, entry.proofKeyThumbprint]).toSorted(),
+      ).toEqual(
+        [
+          [administrative.sessionId, undefined],
+          [client.sessionId, "iphone-key"],
+        ].toSorted(),
+      );
       expect(beforeRevoke.find((entry) => entry.sessionId === client.sessionId)?.connected).toBe(
         true,
       );

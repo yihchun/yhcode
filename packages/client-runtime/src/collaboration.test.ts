@@ -1,9 +1,9 @@
 import {
   CollaboratorId,
-  EnvironmentAuthorizationError,
   type MessageAuthorAttribution,
   type ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

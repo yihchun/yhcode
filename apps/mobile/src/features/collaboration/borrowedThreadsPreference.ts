@@ -1,5 +1,5 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { hideBorrowedThreadsAtom } from "../../state/collaborators";

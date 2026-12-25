@@ -1,4 +1,4 @@
-import type { ServerTlsPinInfo, TlsIdentityAlgorithm } from "@t3tools/contracts";
+import type { ServerTlsPinInfo, TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
 import { canonicalizeTlsAlgorithms, highestMutualTlsAlgorithm } from "@t3tools/shared/keyPin";
 import {
   createPinnedTlsContext,

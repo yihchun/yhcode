@@ -4,16 +4,11 @@ import {
   type Collaborator,
   type CollaboratorAccessLevel,
   CollaboratorId,
-  CommandId,
-  EventId,
-  MessageId,
-  type OrchestrationV2Command,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type ThreadCollaborationState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { CommandId, EventId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
 import {
   makeMcpAppHost,

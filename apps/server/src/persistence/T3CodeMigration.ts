@@ -14,7 +14,7 @@ import {
   type T3ImportResult,
   type T3ImportStatus,
   T3MigrationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/t3Migration";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -31,7 +31,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -1736,7 +1736,7 @@ const checkpointTargetAndInspect = Effect.fn("T3CodeMigration.checkpointTargetAn
       Effect.mapError((cause) =>
         isMigrationError(cause)
           ? cause
-          : isSqlError(cause) && cause.reason._tag === "LockTimeoutError"
+          : SqlError.isSqlError(cause) && cause.reason._tag === "LockTimeoutError"
             ? new T3MigrationError({
                 reason:
                   "Stop the YHcode server and desktop app before running this migration on its database.",

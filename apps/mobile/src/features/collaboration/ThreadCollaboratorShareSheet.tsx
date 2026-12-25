@@ -16,9 +16,8 @@ import type {
   Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MenuAction } from "@react-native-menu/menu";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

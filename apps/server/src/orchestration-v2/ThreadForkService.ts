@@ -1,7 +1,5 @@
+import { ContextTransferId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type CollaboratorId,
-  ContextTransferId,
-  isRuntimeModeAbove,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
   OrchestrationV2ContextSourcePoint,
@@ -11,17 +9,16 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  type RuntimeMode,
   sideChatContextThreadId,
   ThreadGroup,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { borrowedBy, ownerForkCollaboration } from "./ThreadCollaboration.ts";
 
 export interface ThreadForkPlanV2 {

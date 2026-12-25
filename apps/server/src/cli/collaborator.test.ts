@@ -6,12 +6,9 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  AuthSettingsWriteScope,
-  type Collaborator,
-  CollaboratorId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type Collaborator, CollaboratorId } from "@t3tools/contracts/collaborator";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NetService from "@t3tools/shared/Net";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, it } from "@effect/vitest";

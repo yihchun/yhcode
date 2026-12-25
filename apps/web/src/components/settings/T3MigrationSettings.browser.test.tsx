@@ -1,11 +1,12 @@
 import { RegistryContext, RegistryProvider } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type T3ExportResult,
-  type T3ImportResult,
-  type T3ImportStatus,
-} from "@t3tools/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  T3ExportResult,
+  T3ImportResult,
+  T3ImportStatus,
+} from "@t3tools/contracts/t3Migration";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -39,7 +40,7 @@ vi.mock(import("../../state/environments"), async (original) => {
   const actual = await original();
   const { useAtomValue } = await import("@effect/atom-react");
   const { Atom } = await import("effect/reactivity");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const connectedIds = Atom.make<ReadonlyArray<EnvironmentId>>([EnvironmentId.make(state.envId)]);
   state.connectedIds = connectedIds;
   return {
@@ -52,7 +53,7 @@ vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   const Effect = await import("effect/Effect");
   const { Atom: At } = await import("effect/reactivity");
-  const { T3MigrationError } = await import("@t3tools/contracts");
+  const { T3MigrationError } = await import("@t3tools/contracts/t3Migration");
   const statusAtom = At.make(
     Effect.suspend(() => {
       state.statusReads += 1;

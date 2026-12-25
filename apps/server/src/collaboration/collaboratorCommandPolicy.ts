@@ -1,10 +1,9 @@
+import type { CollaboratorAccessLevel } from "@t3tools/contracts/collaborator";
 import type {
-  CollaboratorAccessLevel,
   OrchestrationV2Command,
   OrchestrationV2ServerCommand,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 /**
  * What a collaborator's client needs to dispatch each command. Ingress applies it once to the

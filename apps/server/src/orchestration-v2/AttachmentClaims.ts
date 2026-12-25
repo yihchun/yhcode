@@ -3,12 +3,9 @@ import {
   ChatAttachmentId,
   getProviderAttachmentLimitError,
   type ChatAttachment,
-} from "@t3tools/contracts";
-import * as Context from "effect/Context";
+} from "@t3tools/contracts/chatAttachment";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { CollaboratorId, ProjectId } from "@t3tools/contracts";
 import { isSvgAttachment } from "@t3tools/shared/image";
 
 import { attachmentStoragePaths, extractedTextPath } from "../attachmentPaths.ts";
@@ -18,10 +15,14 @@ import {
   planAttachmentClaim,
   resolveAttachmentPath,
 } from "../attachmentStore.ts";
-import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
 import * as ServerConfig from "../config.ts";
-import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { CommandAccessActor } from "../collaboration/CommandAccessActor.ts";
+import { AttachmentUploadRepository } from "../persistence/AttachmentUploads.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
   "AttachmentClaimError",

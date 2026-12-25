@@ -4,9 +4,13 @@ import {
   exchangeRemoteDpopAccessToken,
 } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
+import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type AuthSessionId,
   classifyPairingCodePolicy,
+  normalizePairingCode,
+  type TlsIdentityAlgorithm,
+} from "@t3tools/contracts/auth";
+import {
   type DesktopPinnedTlsBootstrapPairingInput,
   type DesktopPinnedTlsBootstrapPairingResult,
   type DesktopPinnedTlsDisconnectInput,
@@ -18,10 +22,7 @@ import {
   type DesktopPinnedTlsRedeemPairingInput,
   type DesktopPinnedTlsRedeemPairingResult,
   type DesktopPinnedTlsSyncReportedPinsInput,
-  type EnvironmentId,
-  normalizePairingCode,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import {
   canonicalizeTlsAlgorithms,
   highestMutualTlsAlgorithm,

@@ -1,13 +1,12 @@
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import type { CollaboratorError } from "@t3tools/contracts/collaborator";
+import { CommandId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthAccessReadScope,
-  type CollaboratorError,
-  AuthAccessWriteScope,
-  CommandId,
   EnvironmentHttpApi,
-  EnvironmentHttpBadRequestError,
   type EnvironmentInternalError,
-  requiredScopesForServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { EnvironmentHttpBadRequestError } from "@t3tools/contracts/environmentConnectHttp";
+import { requiredScopesForServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";

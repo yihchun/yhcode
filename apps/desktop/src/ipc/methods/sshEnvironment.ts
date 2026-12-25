@@ -1,4 +1,3 @@
-import { clientCapabilities } from "@t3tools/client-runtime/connection";
 import {
   bootstrapRemoteBearerSession,
   fetchRemoteSessionState,
@@ -7,8 +6,19 @@ import {
 } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import {
+  AuthAccessTokenResult,
+  AuthSessionState,
   classifyPairingCodePolicy,
+} from "@t3tools/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
+import {
   EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentRequestInvalidError,
+} from "@t3tools/contracts/environmentHttp";
+import {
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
   DesktopSshBearerRequestInputSchema,
@@ -18,19 +28,11 @@ import {
   DesktopSshHttpBaseUrlInputSchema,
   DesktopSshPasswordPromptCancelledType,
   DesktopSshPasswordPromptResolutionInputSchema,
-  ExecutionEnvironmentDescriptor,
-  EnvironmentInternalError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
   formatDesktopPinnedTlsIpcError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { SshHttpBridgeError } from "@t3tools/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@t3tools/ssh/tunnel";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
@@ -39,6 +41,8 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "../../ssh/DesktopSshPasswordPrompts.ts";
+import { clientCapabilities } from "@t3tools/client-runtime/connection";
+import * as Exit from "effect/Exit";
 import * as DesktopPinnedTlsForward from "../../tls/DesktopPinnedTlsForward.ts";
 
 const DesktopSshEnvironmentRequestOperation = Schema.Literals([

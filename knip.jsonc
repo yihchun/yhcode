@@ -199,7 +199,9 @@
       "includeEntryExports": true,
       "ignoreIssues": { "src/{relayClient,relayTracing}.ts": ["exports", "nsExports"] },
       // The HTML render generator bundles these entries by path.
-      "entry": ["src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage}.js!"],
+      "entry": [
+        "src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage,selection}.js!",
+      ],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

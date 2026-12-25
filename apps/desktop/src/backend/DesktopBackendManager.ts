@@ -15,9 +15,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import { msg } from "gt-i18n";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
@@ -25,12 +26,13 @@ import {
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
+} from "@t3tools/contracts/desktopBootstrap";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import {
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
-  type DatabaseMigrationProgress,
-  type ServerTlsPinInfo,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
   isRunningDatabaseMigrations,
@@ -44,6 +46,7 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
+import type { ServerTlsPinInfo } from "@t3tools/contracts/auth";
 import * as DesktopLocalBackendTlsForwarder from "./DesktopLocalBackendTlsForwarder.ts";
 
 const INITIAL_RESTART_DELAY = Duration.millis(500);
@@ -328,7 +331,7 @@ interface BackendManagerState {
   readonly clientHttpBaseUrl: Option.Option<URL>;
   readonly active: Option.Option<ActiveBackendRun>;
   readonly restartAttempt: number;
-  readonly preflightFailureAttempt: number;
+  readonly preflightFailureAttempt: number | "fallback";
   readonly restartFiber: Option.Option<Fiber.Fiber<void, never>>;
   readonly nextRunId: number;
 }
@@ -1027,17 +1030,12 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             .exists(config.value.entryPath)
             .pipe(Effect.orElseSucceed(() => false));
 
-          const resetFatalPreflightCounter =
-            !current.desiredRunning && current.preflightFailureAttempt > 0;
           yield* cancelRestart;
           yield* SubscriptionRef.update(state, (latest) => ({
             ...latest,
             desiredRunning: true,
             ready: false,
             config: Option.some(config.value),
-            preflightFailureAttempt: resetFatalPreflightCounter
-              ? 0
-              : latest.preflightFailureAttempt,
           }));
 
           const preflightFailure = config.value.preflightFailure;
@@ -1052,15 +1050,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               yield* scheduleRestart(reason);
               return;
             }
-            const attemptLimit = retryLimit ?? MAX_PREFLIGHT_FAILURE_ATTEMPTS;
-            const attempt = yield* SubscriptionRef.modify(state, (latest) => {
-              const next = latest.preflightFailureAttempt + 1;
-              return [next, { ...latest, preflightFailureAttempt: next }] as const;
-            });
-            if (attempt > attemptLimit) {
+            // The limit can shrink between attempts without a fallback having run.
+            const previous = current.desiredRunning ? current.preflightFailureAttempt : 0;
+            if (previous === "fallback") {
               yield* logInstanceError("backend preflight still failing after fallback; stopping", {
                 reason,
-                attempt,
               });
               yield* SubscriptionRef.update(state, (latest) => ({
                 ...latest,
@@ -1069,7 +1063,13 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               }));
               return;
             }
-            if (attempt === attemptLimit) {
+            const attempt = previous + 1;
+            const exhausted = attempt >= (retryLimit ?? MAX_PREFLIGHT_FAILURE_ATTEMPTS);
+            yield* SubscriptionRef.update(state, (latest) => ({
+              ...latest,
+              preflightFailureAttempt: exhausted ? ("fallback" as const) : attempt,
+            }));
+            if (exhausted) {
               yield* logInstanceError(
                 "backend preflight failed repeatedly; surfacing and falling back",
                 { reason, attempt },

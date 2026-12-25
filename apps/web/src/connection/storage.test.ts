@@ -2,11 +2,11 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ConnectionCatalogDocument,
-  markConnectionRemovingInCatalog,
   Persistence,
+  markConnectionRemovingInCatalog,
   setConnectionPinnedInCatalog,
 } from "@t3tools/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";

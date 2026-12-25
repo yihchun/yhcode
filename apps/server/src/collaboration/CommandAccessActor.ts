@@ -1,4 +1,5 @@
-import type { CollaboratorId, ThreadId } from "@t3tools/contracts";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 
 /** Who a command or read acts for, as the access rules see it. */

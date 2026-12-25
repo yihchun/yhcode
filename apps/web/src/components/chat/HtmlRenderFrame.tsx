@@ -1,8 +1,11 @@
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { attachmentAssetResource } from "@t3tools/client-runtime/state/assets";
-import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
   type HtmlRenderReference,
@@ -25,9 +28,10 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
-function fullscreenSrc(url: string) {
+function previewSrc(url: string, fullscreen: boolean) {
   const src = new URL(url, window.location.href);
-  src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  src.searchParams.set(HTML_RENDER_SELECTION_PARAM, "");
+  if (fullscreen) src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
   return src.href;
 }
 
@@ -43,7 +47,7 @@ function ExpandedHtmlRender(
   const [page, setPage] = useState({ src: props.src, reconnects });
   const [completeSrc, setCompleteSrc] = useState<string | null>(null);
   if (page.reconnects !== reconnects && page.src !== completeSrc && assetUrl._tag === "Success") {
-    setPage({ src: fullscreenSrc(assetUrl.url), reconnects });
+    setPage({ src: previewSrc(assetUrl.url, true), reconnects });
   }
   return (
     <HtmlRenderDialog {...dialog} src={page.src} onComplete={() => setCompleteSrc(page.src)} />
@@ -51,6 +55,8 @@ function ExpandedHtmlRender(
 }
 
 export function HtmlRenderFrame(props: {
+  readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
+  readonly onCite?: ((text: string) => boolean) | undefined;
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
@@ -67,11 +73,9 @@ export function HtmlRenderFrame(props: {
   };
   const [contentHeight, setContentHeight] = useState<number>();
   const [remembered] = useState(readRenderHeights);
-  const height = htmlRenderFitHeight(
-    props.htmlRender,
-    width,
-    contentHeight ?? remembered.get(renderHeightKey(props.environmentId, attachmentId, width)),
-  );
+  const knownHeight =
+    contentHeight ?? remembered.get(renderHeightKey(props.environmentId, attachmentId, width));
+  const height = htmlRenderFitHeight(props.htmlRender, width, knownHeight);
   const fileName = htmlRenderFileName(title);
   const resource = attachmentAssetResource(props.threadRef?.threadId ?? null, {
     attachmentId,
@@ -105,11 +109,14 @@ export function HtmlRenderFrame(props: {
       {src !== null ? (
         <>
           <HtmlRenderDocument
-            src={src}
+            src={previewSrc(src, false)}
             title={title}
             threadRef={props.threadRef}
+            onAskInSideChat={props.onAskInSideChat}
+            onCite={props.onCite}
             className="block size-full"
             containScroll
+            awaitingHeight={knownHeight === undefined}
             onContentHeight={(displayHeight, measured) => {
               // Older published pages only send a height.
               rememberRenderHeight(
@@ -133,7 +140,7 @@ export function HtmlRenderFrame(props: {
                         ? src
                         : await refresh().catch(() => null);
                     if (url !== null) {
-                      setExpandedSrc(fullscreenSrc(url));
+                      setExpandedSrc(previewSrc(url, true));
                     } else
                       toastManager.add({
                         type: "error",
@@ -160,6 +167,8 @@ export function HtmlRenderFrame(props: {
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
+              onAskInSideChat={props.onAskInSideChat}
+              onCite={props.onCite}
               onClose={() => setExpandedSrc(null)}
             />
           ) : null}

@@ -1,15 +1,16 @@
+import type {
+  AuthBrowserSessionResult,
+  AuthCreatePairingCredentialInput,
+  AuthSessionState,
+} from "@t3tools/contracts/auth";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { clientCapabilities } from "@t3tools/client-runtime/connection";
-import {
-  EnvironmentAuthInvalidError,
-  type AuthBrowserSessionResult,
-  type AuthCreatePairingCredentialInput,
-  type AuthSessionState,
-  type DesktopBridge,
-} from "@t3tools/contracts";
 import { createBrowserHistory } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { HttpClientError, HttpClientRequest } from "effect/http";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { installEnvironmentHttpTest } from "../test/environmentHttpTest";
@@ -148,6 +149,7 @@ describe("resolveInitialServerAuthGateState", () => {
 
     const testWindow = installTestBrowser("http://localhost/");
     testWindow.desktopBridge = {
+      getLocalEnvironmentBearerToken: async () => null,
       getLocalEnvironmentBootstraps: () => [
         {
           id: "primary",
@@ -210,6 +212,7 @@ describe("resolveInitialServerAuthGateState", () => {
 
     const testWindow = installTestBrowser("http://localhost/");
     testWindow.desktopBridge = {
+      getLocalEnvironmentBearerToken: async () => null,
       getLocalEnvironmentBootstraps: () => [
         {
           id: "primary",

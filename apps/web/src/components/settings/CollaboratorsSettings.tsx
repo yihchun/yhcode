@@ -10,15 +10,17 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthMcpClientAccess,
-  COLLABORATOR_ACCESS_LEVELS,
   type AuthPairingCredentialResult,
+  type CollaboratorPairingProfile,
+} from "@t3tools/contracts/auth";
+import {
+  COLLABORATOR_ACCESS_LEVELS,
   type Collaborator,
   type CollaboratorAccessLevel,
-  type CollaboratorPairingProfile,
   deriveCollaboratorInitials,
-  type EnvironmentId,
-  RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CopyIcon, PlusIcon, ShieldAlertIcon } from "lucide-react";
 import type * as Cause from "effect/Cause";

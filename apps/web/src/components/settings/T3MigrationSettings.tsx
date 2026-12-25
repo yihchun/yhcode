@@ -4,8 +4,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, T3ExportResult, T3ImportStatus } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { T3ExportResult, T3ImportStatus } from "@t3tools/contracts/t3Migration";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 

@@ -13,7 +13,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as RcMap from "effect/RcMap";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -964,6 +964,9 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         yield* writeTextFile(cwd, "src/foo{bar}.ts");
         yield* writeTextFile(cwd, "src/main.ts");
         yield* writeTextFile(cwd, "src/notes.md");
+        // Windows does not allow "?" in a file name.
+        const platform = yield* HostProcess.Platform;
+        if (platform !== "win32") yield* writeTextFile(cwd, "docs/What is new?.md");
 
         const search = (query: string) =>
           searchWorkspaceEntries({ cwd, query, limit: 10 }).pipe(
@@ -974,6 +977,11 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           expect(yield* search(query)).toContain("src/app/game/[id]/index.tsx");
         }
         expect(yield* search("foo{bar}.ts")).toContain("src/foo{bar}.ts");
+        if (platform !== "win32") {
+          expect(yield* search("what is new?")).toEqual(["docs/What is new?.md"]);
+        }
+        expect(yield* search("src/ma?n.ts")).toEqual(["src/main.ts"]);
+        expect(yield* search("src/main.ts?")).toEqual([]);
         expect((yield* search("*.{ts,tsx}")).toSorted()).toEqual([
           "src/app/game/[id]/index.tsx",
           "src/foo{bar}.ts",

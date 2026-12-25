@@ -1,14 +1,14 @@
+import { COLLABORATOR_ACCESS_CAPABILITY } from "@t3tools/contracts/collaborator";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
-  COLLABORATOR_ACCESS_CAPABILITY,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 
 import { ConnectionBlockedError } from "./model.ts";
 

@@ -4,11 +4,13 @@ import {
   COLLABORATOR_ACCESS_CAPABILITY,
   type CollaboratorError,
   CollaboratorId,
+} from "@t3tools/contracts/collaborator";
+import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ServerSettingsValue,
   ServerSettingsError,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

@@ -1,4 +1,8 @@
-import { EnvironmentAuthInvalidError, EnvironmentScopeRequiredError } from "@t3tools/contracts";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
+import {
+  EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+} from "@t3tools/contracts/environmentHttp";
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,
@@ -6,7 +10,6 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "./diagnosis.ts";
-import { presentConnectionState } from "./presentation.ts";
 import {
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
@@ -14,12 +17,13 @@ import {
 } from "./errors.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
-  ConnectionBlockedError,
-  ConnectionTransientError,
   type ConnectionAttemptError,
   type SupervisorConnectionState,
+  ConnectionBlockedError,
+  ConnectionTransientError,
 } from "./model.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
+import { presentConnectionState } from "./presentation.ts";
 import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 
 const backoff = (lastFailure: ConnectionAttemptError): SupervisorConnectionState => ({
@@ -81,6 +85,20 @@ describe("presentConnectionDiagnosis", () => {
     expect(diagnosis?.headline).toBe("This device can't reach Mac mini's tunnel");
     expect(diagnosis?.hops).toHaveLength(4);
     expect(diagnosis?.steps.join(" ")).not.toContain("On Mac mini");
+  });
+
+  it("says the host returned an error when it answered with an internal error", () => {
+    const failure = mapRemoteDpopEnvironmentError(
+      new EnvironmentInternalError({
+        code: "internal_error",
+        reason: "internal_error",
+        traceId: "trace-500",
+      }),
+      "direct",
+    );
+    const diagnosis = diagnose(backoff(failure), "direct");
+    expect(diagnosis?.headline).toBe("YHcode on Mac mini returned an error");
+    expect(diagnosis?.facts).toContainEqual(["HTTP status", "500"]);
   });
 
   it("stops at T3 Connect when this device cannot reach the relay", () => {

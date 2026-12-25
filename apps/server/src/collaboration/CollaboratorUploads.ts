@@ -1,9 +1,6 @@
-import type {
-  AttachmentCreateUploadUrlRequest,
-  AuthSessionId,
-  CollaboratorId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AttachmentCreateUploadUrlRequest } from "@t3tools/contracts/assets";
+import type { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

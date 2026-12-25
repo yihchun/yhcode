@@ -1,16 +1,15 @@
 import { errorDisplayMessage } from "./errors/translatable.ts";
-import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type OrchestrationV2TurnItem,
-  type PeerLinkRequestAnswerInput,
-  type PeerLinkName,
-  type PeerLinkSummary,
-  type PeerLinkTransportPosture,
-  resolveEnvironmentMachineKind,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  PeerLinkRequestAnswerInput,
+  PeerLinkName,
+  PeerLinkSummary,
+  PeerLinkTransportPosture,
+} from "@t3tools/contracts/peerLink";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@t3tools/contracts/server";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 

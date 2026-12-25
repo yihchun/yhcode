@@ -1,4 +1,5 @@
-import { AuthSessionId, CollaboratorId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { AuthSessionId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import * as Option from "effect/Option";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

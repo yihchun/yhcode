@@ -1,4 +1,6 @@
-import type { AssetResource, AuthSessionId, CollaboratorId, ThreadId } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

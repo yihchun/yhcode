@@ -27,7 +27,6 @@ import {
   AuthAccessTokenResult,
   AuthBrowserSessionRequest,
   AuthBrowserSessionResult,
-  AuthCreateCollaboratorPairingCredentialInput,
   AuthCreatePairingCredentialInput,
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
@@ -56,16 +55,17 @@ import {
   AuthWebSocketTicketParams,
   AuthWebSocketTicketResult,
   ServerAuthSessionMethod,
+  AuthCreateCollaboratorPairingCredentialInput,
 } from "./auth.ts";
 import {
   EnvironmentConnectHealthEndpoint,
   EnvironmentConnectMintCredentialEndpoint,
-  EnvironmentHttpBadRequestError,
   EnvironmentHttpCloudErrors,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
   EnvironmentScopeRequiredError,
+  EnvironmentHttpBadRequestError,
 } from "./environmentConnectHttp.ts";
 import {
   ExecutionEnvironmentDescriptor,
@@ -103,18 +103,6 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
-import {
-  CollaboratorCreateHttpInput,
-  CollaboratorCreateHttpResult,
-  type CollaboratorId,
-  CollaboratorMutationResult,
-  CollaboratorRevokeInput,
-  CollaboratorsListResult,
-  CollaboratorUpdateInput,
-  ThreadShareRemoveInput,
-  ThreadShareSetInput,
-  ThreadSharesResult,
-} from "./collaborator.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -137,6 +125,18 @@ import {
   RelayEnvironmentLinkProof,
   RelayLinkProofRequest,
 } from "./relay.ts";
+import {
+  CollaboratorCreateHttpInput,
+  CollaboratorCreateHttpResult,
+  type CollaboratorId,
+  CollaboratorMutationResult,
+  CollaboratorRevokeInput,
+  CollaboratorsListResult,
+  CollaboratorUpdateInput,
+  ThreadShareRemoveInput,
+  ThreadShareSetInput,
+  ThreadSharesResult,
+} from "./collaborator.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -487,6 +487,7 @@ const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-yhcode-does-not-answer",
+  "yhcode-on-the-host-returned-an-error",
   "the-t3-connect-address-does-not-resolve-or-answer",
   "this-device-cant-reach-t3-connect",
   "sign-in-account-or-link-problems",

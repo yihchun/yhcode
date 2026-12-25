@@ -1,12 +1,14 @@
-import {
-  type CollaboratorAccessLevel,
-  type CollaboratorId,
-  type MessageAuthorAttribution,
-  type MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type ThreadCollaborationState,
-} from "@t3tools/contracts";
+import type {
+  CollaboratorAccessLevel,
+  CollaboratorId,
+  MessageAuthorAttribution,
+  ThreadCollaborationState,
+} from "@t3tools/contracts/collaborator";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 type Collaboration = ThreadCollaborationState | undefined;

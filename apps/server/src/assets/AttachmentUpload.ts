@@ -3,14 +3,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
-  type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
-  AuthSessionId,
-  CollaboratorId,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+  type AttachmentCreateUploadUrlInput,
+} from "@t3tools/contracts/assets";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -37,6 +33,8 @@ import * as AssetSigner from "./AssetSigner.ts";
 import * as ServerConfig from "../config.ts";
 import { inferImageExtension } from "../imageMime.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import { AuthSessionId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 
 export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
 

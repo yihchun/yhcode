@@ -2,12 +2,7 @@ import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
   type ServerNpmRelease,
-} from "@t3tools/contracts";
-import {
-  cliReleaseByTagUrl,
-  cliReleaseIndexPageUrl,
-  newestCliReleaseVersion,
-} from "@t3tools/shared/cliRelease";
+} from "@t3tools/contracts/server";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -16,7 +11,14 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+
+import {
+  cliReleaseByTagUrl,
+  cliReleaseIndexPageUrl,
+  newestCliReleaseVersion,
+} from "@t3tools/shared/cliRelease";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const ReleaseIndex = Schema.Array(
   Schema.Struct({ tag_name: Schema.String, draft: Schema.optional(Schema.Boolean) }),

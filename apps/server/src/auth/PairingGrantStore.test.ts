@@ -1,4 +1,5 @@
-import { AuthStandardClientScopes, CollaboratorId } from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";

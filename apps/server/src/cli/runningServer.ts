@@ -1,8 +1,5 @@
-import {
-  type AuthEnvironmentScope,
-  EnvironmentHttpApi,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+import type { AuthEnvironmentScope, TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { highestMutualTlsAlgorithm } from "@t3tools/shared/keyPin";
 import {
   createPinnedTlsContext,
@@ -21,7 +18,6 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerTlsIdentity from "../auth/ServerTlsIdentity.ts";
 import * as ServerConfig from "../config.ts";
@@ -162,7 +158,9 @@ export const serverClient = Effect.fn("RunningServer.serverClient")(function* (
     readonly tlsAlgorithms?: ReadonlyArray<TlsIdentityAlgorithm>;
   },
 ) {
-  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  // Loads the database code, which the help of thread commands never needs.
+  const { EnvironmentAuth } = yield* Effect.promise(() => import("../auth/EnvironmentAuth.ts"));
+  const environmentAuth = yield* EnvironmentAuth;
   const pinnedContext = yield* resolveLocalPinnedContext(origin, options);
   const session = yield* Effect.acquireRelease(
     environmentAuth.issueSession({ scopes, subject: "cli", label: "yhcode cli", ttl: SESSION_TTL }),

@@ -1,29 +1,24 @@
 import {
-  AuthSessionId,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
+  AuthWebSocketTicketUse,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthEnvironmentScope,
-  AuthWebSocketTicketUse,
-  CollaboratorId,
-  RuntimeMode,
   type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
-import { deriveSessionPinKey, encodePinKey } from "@t3tools/shared/keyPin";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
@@ -47,6 +42,11 @@ import {
   resolveLegacySessionCookieName,
   resolveSessionCookieName,
 } from "./utils.ts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { deriveSessionPinKey, encodePinKey } from "@t3tools/shared/keyPin";
+import * as Deferred from "effect/Deferred";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 
 /**
  * Who a session acts as. Every issuance names one, so no path can mint a collaborator's
@@ -797,6 +797,9 @@ export const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...(row.value.proofKeyThumbprint
+          ? { proofKeyThumbprint: row.value.proofKeyThumbprint }
+          : {}),
         ...collaboratorField(row.value),
       }),
     );
@@ -976,6 +979,7 @@ export const make = Effect.gen(function* () {
                 lastConnectedAt: null,
                 connected: false,
                 ...(collaboratorId === undefined ? {} : { collaboratorId }),
+                ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
               }),
             );
           }),
@@ -1392,6 +1396,7 @@ export const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
           ...collaboratorField(row),
         }),
       );

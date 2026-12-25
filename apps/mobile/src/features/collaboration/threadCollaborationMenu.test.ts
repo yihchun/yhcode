@@ -1,4 +1,4 @@
-import { CollaboratorId, type ThreadParticipantBadge } from "@t3tools/contracts";
+import { CollaboratorId, type ThreadParticipantBadge } from "@t3tools/contracts/collaborator";
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -4,23 +4,27 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import {
-  ChatAttachmentId,
   type Collaborator,
   type CollaboratorAccessLevel,
   CollaboratorId,
+} from "@t3tools/contracts/collaborator";
+import {
   CommandId,
   MessageId,
   RunId,
   RuntimeRequestId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadStreamItem,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "@effect/vitest";
 import { afterAll } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";

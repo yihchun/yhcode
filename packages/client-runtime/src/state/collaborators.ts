@@ -1,12 +1,10 @@
-import {
-  AuthAccessReadScope,
-  COLLABORATOR_WS_METHODS,
-  type EnvironmentId,
-  sessionGrantsScope,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthAccessReadScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import { COLLABORATOR_WS_METHODS } from "@t3tools/contracts/rpc";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { CollaboratorViewer } from "../collaboration.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";

@@ -1,12 +1,8 @@
 import { hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha2";
-import {
-  AuthSessionId,
-  TLS_IDENTITY_ALGORITHM_PRIORITY,
-  TlsIdentityAlgorithm,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { AuthSessionId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { TLS_IDENTITY_ALGORITHM_PRIORITY, TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";

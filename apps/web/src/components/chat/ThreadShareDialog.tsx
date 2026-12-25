@@ -14,8 +14,8 @@ import type {
   Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { ShieldAlertIcon } from "lucide-react";

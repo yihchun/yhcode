@@ -52,6 +52,7 @@ yhcode thread send "$id" "Now fix it" --wait
 yhcode thread send "$id" "Start over: review the diff" --fresh
 yhcode thread show "$id"
 yhcode thread configure "$id" --provider codex --model gpt-5.5
+yhcode thread settle "$id"
 yhcode thread list
 ```
 
@@ -60,3 +61,5 @@ yhcode thread list
 - `yhcode thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
 - To start a fresh provider session in the same thread, pass `--fresh` to `yhcode thread send`. The composer's `/clear` does not work here: `yhcode thread send` passes it to the provider as ordinary message text.
 - `yhcode thread list` shows a thread that asked a question as `needs input`. `yhcode thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
+- `yhcode thread settle` moves a finished thread out of the active list, as Settle does in the app. A new message brings it back, or run `yhcode thread unsettle`.
+- `yhcode thread show --json` gives each message `createdBy` (`user`, `agent`, or `system`), `creationSource`, and `senderThreadId`. `creationSource` records how the message reached the thread (`web`, `mobile`, `mcp`, `provider`, or `server`). For messages sent from the composer, the web and desktop apps use `web` and the mobile app uses `mobile`. The Nitro mobile trial uses `mobile` for new chats and `web` for follow-ups. `mcp` covers sends from another thread, an outside agent, or a `yhcode thread` command. A person's answer to an agent's question can have `creationSource` set to `server`. A `null` `createdBy` or `creationSource` means that detail is unknown. A `null` `senderThreadId` means no thread on this machine is recorded as the sender. A sender on a linked machine is not shown.

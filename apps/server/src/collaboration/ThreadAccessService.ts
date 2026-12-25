@@ -2,28 +2,27 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
-  type ChatAttachment,
   type CollaboratorAccessLevel,
   type CollaboratorId,
   deriveCollaboratorInitials,
-  isRuntimeModeAbove,
   type MessageAuthorAttribution,
-  type OrchestrationV2AppThread,
-  type OrchestrationMessageContext,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadStreamItem,
-  type ProjectId,
-  type RunId,
-  type RuntimeMode,
   THREAD_PARTICIPANT_BADGE_LIMIT,
   type ThreadAccess,
   type ThreadCollaborationState,
   threadAccessAtLeast,
-  type ThreadId,
   type ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -4,9 +4,9 @@ import * as NodeCrypto from "node:crypto";
 import {
   AuthSessionId,
   EnvironmentId,
-  TlsIdentityAlgorithm,
   TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
 import { isAlgorithmDowngrade, type StoredTlsPin } from "@t3tools/shared/keyPin";
 import { PinnedTlsError } from "@t3tools/shared/pinnedTlsClient";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";

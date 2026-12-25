@@ -10,16 +10,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthSettingsWriteScope, type CollaboratorPairingProfile } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   COLLABORATOR_ACCESS_LEVELS,
   type Collaborator,
   type CollaboratorAccessLevel,
-  type CollaboratorPairingProfile,
   deriveCollaboratorInitials,
-  type EnvironmentId,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { MenuAction } from "@react-native-menu/menu";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

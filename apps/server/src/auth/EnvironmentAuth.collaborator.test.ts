@@ -4,10 +4,9 @@ import {
   AuthCollaboratorReadOnlyScopes,
   AuthCollaboratorWorkspaceScopes,
   AuthSettingsWriteScope,
-  COLLABORATOR_ACCESS_CAPABILITY,
-  CollaboratorId,
   collaboratorMcpClientScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { COLLABORATOR_ACCESS_CAPABILITY, CollaboratorId } from "@t3tools/contracts/collaborator";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

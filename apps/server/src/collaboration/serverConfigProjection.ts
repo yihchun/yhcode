@@ -1,12 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A pure projection; a digest needs no service.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ProviderInstanceConfigMap,
-  type ServerConfig,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { ProviderInstanceConfigMap } from "@t3tools/contracts/providerInstance";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 
 // Clients compare continuation keys only within one provider list, so a key that lasts as long
 // as this process serves, and a collaborator cannot confirm a guessed home folder offline.

@@ -1,4 +1,4 @@
-import { CollaboratorId, type ThreadParticipantBadge } from "@t3tools/contracts";
+import { CollaboratorId, type ThreadParticipantBadge } from "@t3tools/contracts/collaborator";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

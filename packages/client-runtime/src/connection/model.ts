@@ -1,8 +1,6 @@
-import {
-  CollaboratorId,
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 
@@ -112,6 +110,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "dpop_proof_rejected",
   "not_linked",
   "relay_error",
+  "server_error",
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",

@@ -1,9 +1,6 @@
-import {
-  CollaboratorId,
-  EnvironmentId,
-  type OrchestrationV2ThreadDetailSnapshot,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadDetailSnapshot } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 

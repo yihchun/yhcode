@@ -1,10 +1,13 @@
-import { T3ExportResult, T3ImportResult, T3MigrationError } from "@t3tools/contracts";
+import { T3ExportResult, T3ImportResult, T3MigrationError } from "@t3tools/contracts/t3Migration";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
 import * as ServerConfig from "../config.ts";

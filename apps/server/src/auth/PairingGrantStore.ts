@@ -1,23 +1,17 @@
 import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  mcpApprovalCode,
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
+  connectDeviceVerificationCode,
   type AuthClientMetadata,
   type AuthConnectDevice,
   type AuthEnvironmentScope,
   type AuthMcpClientAccess,
   type AuthPairingLink,
-  type CollaboratorId,
-  LEGACY_PAIRING_CODE_LENGTH,
-  LONG_LIVED_PAIRING_CODE_LENGTH,
-  mcpApprovalCode,
-  normalizePairingCode,
-  PAIRING_CODE_ALPHABET,
-  PAIRING_CODE_LENGTH,
-  PAIRING_CODE_LONG_LIVED_THRESHOLD_MS,
-  PAIRING_CODE_MAX_TTL_MS,
   type ServerAuthBootstrapMethod,
-  connectDeviceVerificationCode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   isValidDesktopBootstrapToken,
@@ -33,12 +27,20 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import {
+  LEGACY_PAIRING_CODE_LENGTH,
+  LONG_LIVED_PAIRING_CODE_LENGTH,
+  normalizePairingCode,
+  PAIRING_CODE_LONG_LIVED_THRESHOLD_MS,
+  PAIRING_CODE_MAX_TTL_MS,
+} from "@t3tools/contracts/auth";
+import * as SqlClient from "effect/sql/SqlClient";
 
 export interface BootstrapGrant {
   readonly method: ServerAuthBootstrapMethod;

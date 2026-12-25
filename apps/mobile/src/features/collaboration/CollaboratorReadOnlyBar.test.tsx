@@ -1,4 +1,5 @@
-import { CollaboratorId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

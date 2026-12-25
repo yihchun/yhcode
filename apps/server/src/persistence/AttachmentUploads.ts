@@ -6,7 +6,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import { CollaboratorId, IsoDateTime, ProjectId, ThreadId } from "@t3tools/contracts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { IsoDateTime, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import {
   type AttachmentUploadRepositoryError,

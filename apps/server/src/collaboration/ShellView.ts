@@ -1,14 +1,12 @@
-import {
-  type CollaboratorId,
-  EnvironmentAuthorizationError,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
-  AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { EnvironmentAuthorizationError, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";

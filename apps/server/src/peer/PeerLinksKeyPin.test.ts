@@ -3,16 +3,14 @@ import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import type * as NodeTls from "node:tls";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { normalizePairingCode } from "@t3tools/contracts/auth";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  AuthSessionId,
-  EnvironmentId,
-  normalizePairingCode,
-  OrchestratorMcpFailure,
   PEER_LINK_THREAD_STREAM_ROUTE,
   PeerLinkTransportPosture,
-  ThreadId,
-  type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/peerLink";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
   computeCertPin,
   computeKeyPinMac,
@@ -22,7 +20,8 @@ import {
 import { OPENSSL_HYBRID_PQ_ECDH_CURVE } from "@t3tools/shared/pinnedTlsClient";
 import { generateSelfSignedTlsIdentity } from "@t3tools/shared/selfSignedCert";
 import { describe, expect, it } from "@effect/vitest";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Base64 from "effect/encoding/Base64";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

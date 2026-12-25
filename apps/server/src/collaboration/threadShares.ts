@@ -1,9 +1,6 @@
-import {
-  type CommandId,
-  type OrchestrationV2ServerCommand,
-  type ThreadId,
-  ThreadShareError,
-} from "@t3tools/contracts";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import { ThreadShareError } from "@t3tools/contracts/collaborator";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { UserXIcon } from "lucide-react";
-import type { AuthSessionState } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";

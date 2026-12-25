@@ -1,10 +1,6 @@
-import {
-  CollaboratorId,
-  COLLABORATOR_WS_METHODS,
-  ProjectId,
-  ThreadId,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { COLLABORATOR_WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

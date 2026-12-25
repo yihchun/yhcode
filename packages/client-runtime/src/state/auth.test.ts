@@ -1,13 +1,21 @@
-import { AuthSessionId, CollaboratorId } from "@t3tools/contracts";
+import type { AuthAccessSnapshot, AuthAccessStreamSnapshotEvent } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Queue from "effect/Queue";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { createdPairingLinkEnded } from "../environmentAccess.ts";
 import {
   applyAuthAccessStreamEvent,
   EMPTY_AUTH_ACCESS_SNAPSHOT,
+  rereadAuthAccess,
   requireCollaboratorBinding,
 } from "./auth.ts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 
 describe("applyAuthAccessStreamEvent", () => {
   it("accumulates rapid pairing-link and client updates into one snapshot", () => {
@@ -81,6 +89,40 @@ describe("requireCollaboratorBinding", () => {
   it.effect("passes an owner's link through", () =>
     Effect.gen(function* () {
       expect(yield* requireCollaboratorBinding({ label: "Phone" }, minted)).toBe(minted);
+    }),
+  );
+});
+
+describe("rereadAuthAccess", () => {
+  it.effect("ends a link that was gone before any snapshot listed it, and not before", () =>
+    Effect.gen(function* () {
+      const answers = yield* Queue.unbounded<AuthAccessStreamSnapshotEvent>();
+      const empty = (): AuthAccessStreamSnapshotEvent => ({
+        version: 1,
+        revision: 1,
+        type: "snapshot",
+        payload: { ...EMPTY_AUTH_ACCESS_SNAPSHOT },
+      });
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const atom = Atom.make(Stream.fromEffectRepeat(Queue.take(answers)));
+      const seen = yield* Queue.unbounded<AuthAccessSnapshot>();
+      registry.subscribe(atom, (result) => {
+        if (result._tag === "Success") Queue.offerUnsafe(seen, result.value.payload);
+      });
+      yield* Queue.offer(answers, empty());
+      yield* Queue.take(seen);
+
+      const staleSnapshot = rereadAuthAccess(registry, atom);
+      const created = { id: "link", expiresAt: "2999-01-01T00:00:00.000Z", staleSnapshot };
+      expect(staleSnapshot).not.toBeNull();
+      expect(createdPairingLinkEnded(created, staleSnapshot, 0)).toBe(false);
+
+      // The answer looks the same as the snapshot from before the link.
+      yield* Queue.offer(answers, empty());
+      let latest = yield* Queue.take(seen);
+      if (latest === staleSnapshot) latest = yield* Queue.take(seen);
+      expect(createdPairingLinkEnded(created, latest, 0)).toBe(true);
     }),
   );
 });

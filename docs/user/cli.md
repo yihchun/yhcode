@@ -27,11 +27,11 @@ See [Install YHcode](./install.md#command-line) for installation on macOS, Linux
 
 ## Threads, projects, and workflows
 
-| Command           | Description                                                                                                                                                                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `yhcode thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`, and [`share`/`unshare`/`shares`](./collaborators.md); supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-yhcode-thread). |
-| `yhcode project`  | Manage projects on the host (e.g. `yhcode project add <path> --track <folder>`).                                                                                                                                                                                                     |
-| `yhcode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                                               |
+| Command           | Description                                                                                                                                                                                                                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yhcode thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`, and [`share`/`unshare`/`shares`](./collaborators.md); supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-yhcode-thread). |
+| `yhcode project`  | Manage projects on the host (e.g. `yhcode project add <path> --track <folder>`).                                                                                                                                                                                                                           |
+| `yhcode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                                                                     |
 
 ## Environments, auth, themes, and policy
 

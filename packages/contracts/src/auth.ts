@@ -3,11 +3,11 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import {
   AuthSessionId,
-  EnvironmentId,
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
   TrimmedNonEmptyString,
+  EnvironmentId,
 } from "./baseSchemas.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import { CollaboratorId, CollaboratorSessionSummary } from "./collaborator.ts";
@@ -580,6 +580,11 @@ export const AuthClientSession = Schema.Struct({
   connected: Schema.Boolean,
   current: Schema.Boolean,
   collaboratorId: Schema.optionalKey(CollaboratorId),
+  /**
+   * The device key the session is bound to, which `AuthConnectDevice` names too. Revoking a session
+   * that has one ends every session of that key. Absent without a key, and from older servers.
+   */
+  proofKeyThumbprint: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 

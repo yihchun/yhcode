@@ -5,10 +5,10 @@ import {
   AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
   AuthTokenExchangeGrantType,
-  EnvironmentHttpApi,
   LONG_LIVED_PAIRING_CODE_LENGTH,
   PAIRING_CODE_LENGTH,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import {
   computeCertPin,
   computeKeyPinCodeId,
@@ -48,11 +48,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestClock from "effect/testing/TestClock";
-import { GlobalFlag } from "effect/cli";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as RunningServer from "../cli/runningServer.ts";
 import { withThreadTools } from "../cli/thread.ts";

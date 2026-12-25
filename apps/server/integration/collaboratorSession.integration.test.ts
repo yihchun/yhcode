@@ -3,28 +3,26 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { assert, it } from "@effect/vitest";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import type { AssetResource } from "@t3tools/contracts/assets";
 import {
-  AuthAccessReadScope,
-  AuthAccessWriteScope,
-  type AssetResource,
   CLIENT_CAPABILITIES_QUERY_PARAM,
-  COLLABORATOR_ACCESS_CAPABILITY,
-  COLLABORATOR_WS_METHODS,
-  type CollaboratorAccessLevel,
-  type CollaboratorId,
-  CommandId,
-  MessageId,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts/environment";
+import {
+  COLLABORATOR_ACCESS_CAPABILITY,
+  type CollaboratorAccessLevel,
+  type CollaboratorId,
+} from "@t3tools/contracts/collaborator";
+import { COLLABORATOR_WS_METHODS, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ShellStreamItem,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -38,10 +36,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-import { Socket } from "effect/socket";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
 
 const SERVER_BIN = new URL("../src/bin.ts", import.meta.url);
 // Codex is a command that only fails and every other provider is off: nothing here reaches a model.

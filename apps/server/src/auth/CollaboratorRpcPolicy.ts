@@ -1,14 +1,12 @@
 import {
   type CollaboratorAccessLevel,
   type CollaboratorId,
-  COLLABORATOR_WS_METHODS,
-  EnvironmentAuthorizationError,
-  ORCHESTRATION_V2_WS_METHODS,
-  type ThreadId,
   threadAccessAtLeast,
-  WS_METHODS,
-  type WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { COLLABORATOR_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@t3tools/contracts/rpc";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";

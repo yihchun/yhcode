@@ -1,4 +1,4 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts/agentFeedback";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -184,6 +184,8 @@ const CLI_COMMANDS: ReadonlyArray<string> = [
   "yhcode thread show",
   "yhcode thread unshare",
   "yhcode thread configure",
+  "yhcode thread settle",
+  "yhcode thread unsettle",
   "yhcode migrate",
   "yhcode migrate from-t3",
   "yhcode migrate to-t3",

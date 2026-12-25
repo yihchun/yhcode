@@ -3,17 +3,19 @@ import {
   AuthAccessWriteScope,
   type AuthEnvironmentScope,
   AuthSettingsWriteScope,
+} from "@t3tools/contracts/auth";
+import {
   type Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
   CollaboratorInitials,
   CollaboratorName,
-  EnvironmentHttpBadRequestError,
-  EnvironmentInternalError,
-  RuntimeMode,
-  ThreadId,
   type ThreadSharesResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { EnvironmentHttpBadRequestError } from "@t3tools/contracts/environmentConnectHttp";
+import { EnvironmentInternalError } from "@t3tools/contracts/environmentHttp";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -21,10 +23,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { authLocationFlags, type CliAuthLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -58,6 +62,8 @@ const withRunningServer = Effect.fn("cli.collaborator.withRunningServer")(functi
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
+  // Loads the database code, which the help of these and every other thread command never needs.
+  const EnvironmentAuth = yield* Effect.promise(() => import("../auth/EnvironmentAuth.ts"));
   return yield* Effect.gen(function* () {
     const running = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
     if (Option.isNone(running)) {

@@ -9,13 +9,11 @@ import {
   Collaborator,
   CollaboratorAccessLevel,
   CollaboratorId,
-  IsoDateTime,
-  NonNegativeInt,
-  RuntimeMode,
   ThreadCollaborationShare,
-  ThreadId,
   ThreadMcpFence,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
+import { IsoDateTime, NonNegativeInt, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import {
   type CollaboratorRepositoryError,

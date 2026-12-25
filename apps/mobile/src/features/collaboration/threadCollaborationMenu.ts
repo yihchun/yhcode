@@ -8,7 +8,7 @@ import type {
   ThreadAccess,
   ThreadCollaborationKind,
   ThreadParticipantBadge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/collaborator";
 import type { MenuAction } from "@react-native-menu/menu";
 import { mSource, msg } from "gt-react-native";
 

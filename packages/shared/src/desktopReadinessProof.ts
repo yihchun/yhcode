@@ -2,7 +2,7 @@ import {
   ServerTlsPinInfo,
   TLS_IDENTITY_ALGORITHM_PRIORITY,
   type ServerTlsPinInfo as ServerTlsPinInfoValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

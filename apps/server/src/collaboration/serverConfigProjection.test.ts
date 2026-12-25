@@ -3,10 +3,10 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { expect, it } from "@effect/vitest";
 
 import { projectServerConfigForCollaborator } from "./serverConfigProjection.ts";

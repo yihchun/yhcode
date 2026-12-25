@@ -10,10 +10,9 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
-  AuthSessionId,
-  CollaboratorId,
   ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 
 import {
   type AuthSessionRepositoryError,
@@ -21,6 +20,7 @@ import {
   type PersistenceErrorCorrelation,
   PersistenceSqlError,
 } from "./Errors.ts";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 
 export const AuthSessionClientMetadataRecord = Schema.Struct({
   label: Schema.NullOr(Schema.String),
@@ -45,6 +45,7 @@ export const AuthSessionRecord = Schema.Struct({
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   /** Null for the owner's sessions. */
   collaboratorId: Schema.NullOr(CollaboratorId),
+  proofKeyThumbprint: Schema.NullOr(Schema.String),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -179,6 +180,7 @@ const AuthSessionDbRow = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   collaboratorId: Schema.NullOr(CollaboratorId),
+  proofKeyThumbprint: Schema.NullOr(Schema.String),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -197,6 +199,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
   collaboratorId: Schema.Unknown,
+  proofKeyThumbprint: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -220,6 +223,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
     collaboratorId: row.collaboratorId,
+    proofKeyThumbprint: row.proofKeyThumbprint,
   };
 }
 
@@ -318,7 +322,8 @@ export const make = Effect.gen(function* () {
           THEN auth_sessions.issued_at
         END
       ) AS "revokedAt",
-      auth_sessions.collaborator_id AS "collaboratorId"
+      auth_sessions.collaborator_id AS "collaboratorId",
+      auth_sessions.proof_key_thumbprint AS "proofKeyThumbprint"
     FROM auth_sessions
     LEFT JOIN collaborators ON collaborators.id = auth_sessions.collaborator_id
   `;

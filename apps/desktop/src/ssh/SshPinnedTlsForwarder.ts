@@ -1,9 +1,8 @@
 import {
   type DesktopPinnedTlsErrorReason,
   formatDesktopPinnedTlsIpcError,
-  type ServerTlsPinInfo,
-  type TlsIdentityAlgorithm,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import type { ServerTlsPinInfo, TlsIdentityAlgorithm } from "@t3tools/contracts/auth";
 import {
   canonicalizeTlsAlgorithms,
   highestMutualTlsAlgorithm,

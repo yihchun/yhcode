@@ -1,25 +1,34 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationReadScope,
-  CollaboratorId,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
   type IssueComment,
   type IssueCommentsPage,
   type IssueListEntry,
   type IssueListResult,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { describe, expect, it } from "@effect/vitest";
+import {
+  createIssueCommentPager,
+  createMergedIssueListAtoms,
+  issueListPersistence,
+  mergeIssueListPage,
+  type IssueListTarget,
+  createIssueEnvironmentAtoms,
+} from "./issues.ts";
+import { EnvironmentQueryStore } from "./queryPersistence.ts";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "@effect/vitest";
 import {
   AVAILABLE_CONNECTION_STATE,
   type PreparedConnection,
@@ -29,16 +38,7 @@ import {
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import {
-  createIssueCommentPager,
-  createIssueEnvironmentAtoms,
-  createMergedIssueListAtoms,
-  issueListPersistence,
-  mergeIssueListPage,
-  type IssueListTarget,
-} from "./issues.ts";
 import { PullRequestRefreshes } from "./pullRequestRefreshes.ts";
-import { EnvironmentQueryStore } from "./queryPersistence.ts";
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {
