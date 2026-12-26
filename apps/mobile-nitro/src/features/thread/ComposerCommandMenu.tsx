@@ -78,6 +78,7 @@ import { msg } from "gt-i18n";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { openModelPicker, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
@@ -86,6 +87,7 @@ import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { pullRequestStatus, toneColor } from "../pull-requests/pullRequestPresentation.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
+import type { DetailRoutes } from "../../routes.ts";
 import { randomUUID } from "../../platform/native.ts";
 import { draftImportsPending, readDraftAttachments } from "../../state/composerAttachments.ts";
 import {
@@ -101,6 +103,7 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { providerWorkspaceSnapshotRefresh } from "../../state/providerWorkspace.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
+import { useOffersWrapped } from "../../state/wrappedNotice.ts";
 import {
   environmentProjects,
   environmentThreadDetails,
@@ -129,7 +132,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
+      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped";
       readonly label: string;
       readonly description: string;
     }
@@ -290,6 +293,7 @@ function slashItems(input: {
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly offersSecret: boolean;
+  readonly offersWrapped: boolean;
   readonly resolve: MessageResolver;
 }): CommandItem[] {
   const { resolve } = input;
@@ -307,7 +311,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
+    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -320,7 +324,8 @@ function slashItems(input: {
       });
     }
   };
-  // Like /model, /secret works anywhere in a message.
+  // Like /model, /wrapped and /secret work anywhere in a message.
+  if (input.offersWrapped) local("wrapped", resolve(msg("Open your YHcode Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
@@ -789,6 +794,7 @@ function MenuPopover(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const { trigger } = props;
   const environmentId = props.threadRef.environmentId;
   const pathQuery = trigger.kind === "path" ? composerSearchQuery(trigger) : "";
@@ -845,6 +851,7 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
+  const offersWrapped = useOffersWrapped();
   const results: CommandItem[] =
     trigger.kind === "slash-command"
       ? slashItems({
@@ -855,6 +862,7 @@ function MenuPopover(props: {
           hasThread: props.hasThread,
           local: props.local,
           offersSecret: props.onAddSecret !== null,
+          offersWrapped,
           resolve: m,
         })
       : trigger.kind === "skill"
@@ -1004,6 +1012,7 @@ function MenuPopover(props: {
       setFreshSessionPending(props.draftKey, true);
     }
     if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
+    if (item.type === "command" && item.command === "wrapped") navigation.navigate("Wrapped");
   };
   return (
     <View

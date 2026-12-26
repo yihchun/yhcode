@@ -1,3 +1,4 @@
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -85,6 +86,7 @@ import { useProject, useProjects, useVisibleThreadShells } from "../../state/ent
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
+import { useOffersWrapped } from "../../state/wrapped-notice";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -412,6 +414,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     reportFailure: false,
   });
   // Updating a queued message saves `/usage-limits` as its text.
+  const offersWrapped = useOffersWrapped();
   const usageLimitsOffered =
     queuedEdit === null &&
     selectedProviderStatus !== null &&
@@ -498,8 +501,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const insertSecretReference = (reference: string) => {
     const target = addingSecret?.target;
     if (!target) return;
-    const before = target.text[target.start - 1];
-    const prefix = before !== undefined && !/\s/u.test(before) ? " " : "";
+    const prefix = leadingBoundary(target.text, target.start);
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
   };
   const composerMenu = useComposerCommandMenu({
@@ -525,6 +527,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
+    ...(offersWrapped
+      ? {
+          onOpenWrapped: () =>
+            (navigation as { navigate: (name: string) => void }).navigate("Wrapped"),
+        }
+      : {}),
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),

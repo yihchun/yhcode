@@ -168,6 +168,7 @@ export interface Preferences {
   readonly hostPressureDismissals?: HostPressureDismissals;
   /** The store release whose update notice was swiped away. */
   readonly dismissedStoreUpdate?: string;
+  readonly openedWrapped2026?: boolean;
   readonly reviewPrompt?: ReviewPromptHistory;
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
@@ -298,6 +299,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
     dismissedStoreUpdate?: string;
+    openedWrapped2026?: boolean;
     reviewPrompt?: ReviewPromptHistory;
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
@@ -459,6 +461,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.dismissedStoreUpdate === "string") {
     preferences.dismissedStoreUpdate = parsed.dismissedStoreUpdate;
+  }
+  if (typeof parsed.openedWrapped2026 === "boolean") {
+    preferences.openedWrapped2026 = parsed.openedWrapped2026;
   }
   if (isReviewPromptHistory(parsed.reviewPrompt)) {
     preferences.reviewPrompt = parsed.reviewPrompt;

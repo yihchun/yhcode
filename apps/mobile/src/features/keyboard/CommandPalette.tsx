@@ -96,6 +96,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
+import { useOffersWrapped } from "../../state/wrapped-notice";
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -115,6 +116,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  wrapped: "star",
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
@@ -339,6 +341,7 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
+  const offersWrapped = useOffersWrapped();
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
       {
@@ -406,6 +409,17 @@ export function CommandPalette(props: {
         searchTerms: ["tools", "mcp", "sign in", "oauth"],
         run: () => openSettings(navigation, "SettingsTools"),
       },
+      ...(offersWrapped
+        ? [
+            {
+              key: "wrapped",
+              kind: "action" as const,
+              title: gt`Open Wrapped 2026`,
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => navigation.navigate("Wrapped"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",
@@ -634,6 +648,7 @@ export function CommandPalette(props: {
     canMoveThreads,
     canMoveWorkspace,
     navigation,
+    offersWrapped,
     projects,
     sidebarOrderedProjects,
     runCommand,

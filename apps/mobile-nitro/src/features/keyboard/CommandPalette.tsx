@@ -80,6 +80,7 @@ import {
   threadEnvironment,
 } from "../../state/threads.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
+import { useOffersWrapped } from "../../state/wrappedNotice.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
@@ -125,6 +126,7 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   environments: "desktopcomputer",
   scheduledTasks: "clock",
   usage: "chart.bar.xaxis",
+  wrapped: "star",
   archive: "archivebox",
   triage: "stethoscope",
   agents: "person.2",
@@ -398,6 +400,7 @@ function OpenCommandPaletteContent() {
     [search.matches],
   );
 
+  const offersWrapped = useOffersWrapped();
   const items = useMemo((): CommandPaletteItem[] => {
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
@@ -473,6 +476,17 @@ function OpenCommandPaletteContent() {
         searchTerms: ["widget"],
         run: () => openAppLink({ kind: "settings", screen: { name: "HomeWidgets" } }),
       },
+      ...(offersWrapped
+        ? [
+            {
+              key: "wrapped",
+              kind: "action" as const,
+              title: m(msg("Open Wrapped 2026")),
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => openTabDetail("UsageTab", "Wrapped"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",
@@ -667,6 +681,7 @@ function OpenCommandPaletteContent() {
     canTriage,
     labelByEnvironmentId,
     m,
+    offersWrapped,
     presentations.length,
     projectOrder,
     projects,

@@ -91,7 +91,11 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
     },
   ]);
   expect(projected.settings.ownerDisplayName).toBe("Alice");
-  expect(projected.environment.capabilities).toEqual({ peerLinks: false, issues: false });
+  expect(projected.environment.capabilities).toEqual({
+    peerLinks: false,
+    issues: false,
+    wrappedHistory: false,
+  });
   expect(projected.threadFind).toBe(true);
   expect(projected.threadFindServerSkills).toBe(true);
 });

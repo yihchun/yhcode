@@ -378,6 +378,7 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.serverListTextGeneratorModels]: "owner_only",
   [WS_METHODS.serverPrepareTriage]: "owner_only",
   [WS_METHODS.serverGetUsageSummary]: "owner_only",
+  [WS_METHODS.serverGetWrappedHistory]: "owner_only",
   [WS_METHODS.serverRefreshUsageRates]: "owner_only",
   [WS_METHODS.serverSignalProcess]: "owner_only",
   [WS_METHODS.serverReportClientActivity]: "owner_only",

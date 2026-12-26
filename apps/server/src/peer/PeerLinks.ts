@@ -81,6 +81,11 @@ export const probeTimeout = (origin: string) =>
   isLocalLoopbackHost(new URL(origin).hostname) ? Duration.seconds(3) : Duration.seconds(10);
 /** How long a listing waits on a link's addresses; a real call still gives a waking peer `probeTimeout`. */
 const LIST_PROBE_TIMEOUT = Duration.seconds(3);
+/**
+ * One failing peer holds up the whole listing, so this is shorter than a real call's retry delay.
+ * It must still outlast a network drop of up to 0.4 s, or a live peer lists as unreachable.
+ */
+const LIST_PROBE_RETRY_DELAY = Duration.millis(500);
 const CODE_DEADLINE_PRUNE_AGE_MS = 24 * 60 * 60 * 1000;
 
 const isPinnedTlsError = Schema.is(PinnedTlsError);
@@ -507,14 +512,18 @@ const make = Effect.gen(function* () {
       Effect.provideService(HttpClient.HttpClient, transport),
     );
 
-  const probeRaw = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) => {
+  const probeRaw = (
+    origin: string,
+    transport: HttpClient.HttpClient = peerHttpClient,
+    retryDelay = Duration.seconds(1),
+  ) => {
     const timeout = probeTimeout(origin);
     return clientFor(origin, transport).pipe(
       Effect.flatMap((client) => client.metadata.descriptor()),
       // A brief network drop must not list a live peer as down; the timeout still bounds both tries.
       Effect.retry({
         times: 1,
-        schedule: Schedule.spaced("1 second"),
+        schedule: Schedule.spaced(retryDelay),
         while: (error) => certificateErrorCode(error) === undefined,
       }),
       Effect.timeout(timeout),
@@ -522,9 +531,13 @@ const make = Effect.gen(function* () {
   };
 
   /** The environment answering at `origin`, or why nothing there answers as T3 Code. */
-  const probe = (origin: string, transport: HttpClient.HttpClient = peerHttpClient) => {
+  const probe = (
+    origin: string,
+    transport: HttpClient.HttpClient = peerHttpClient,
+    retryDelay?: Duration.Duration,
+  ) => {
     const timeout = probeTimeout(origin);
-    return probeRaw(origin, transport).pipe(
+    return probeRaw(origin, transport, retryDelay).pipe(
       // No cause: a decode error can carry the response body to the client.
       Effect.mapError((error) => probeFailure(origin, error, timeout)),
     );
@@ -619,8 +632,9 @@ const make = Effect.gen(function* () {
     url: string,
     environmentId: EnvironmentId,
     transport: HttpClient.HttpClient = peerHttpClient,
+    retryDelay?: Duration.Duration,
   ) {
-    const found = yield* probe(url, transport).pipe(Effect.option);
+    const found = yield* probe(url, transport, retryDelay).pipe(Effect.option);
     return Option.filter(found, (peer) => peer.environmentId === environmentId);
   });
 
@@ -1210,7 +1224,9 @@ const make = Effect.gen(function* () {
     const answered = yield* Effect.raceAll(
       link.urls.map((url) =>
         Effect.fromOption(transportForUrl(link.environmentId, url, pinState)).pipe(
-          Effect.flatMap((transport) => answersAs(url, link.environmentId, transport)),
+          Effect.flatMap((transport) =>
+            answersAs(url, link.environmentId, transport, LIST_PROBE_RETRY_DELAY),
+          ),
           Effect.flatMap(Effect.fromOption),
         ),
       ),
