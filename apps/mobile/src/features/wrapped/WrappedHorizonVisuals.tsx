@@ -38,7 +38,7 @@ export function T3Reflection({ width }: { readonly width: number }) {
             <Path
               d={T3_WORDMARK_PATH}
               fill={START.accent}
-              transform="translate(0, 112) scale(1, -1)"
+              transform="translate(0, 56) scale(1, -1)"
             />
           </G>
         </Svg>
