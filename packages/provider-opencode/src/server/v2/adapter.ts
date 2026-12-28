@@ -5658,13 +5658,22 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (mcp.start === undefined || mcp.start.fiber.pollUnsafe() !== undefined) {
             // OpenCode adds one server of a directory at a time and connects it before the next, so
             // one that hangs would hold up all others. Added disabled, each connects on its own.
-            const bridged =
+            const isGatewayRouted =
               mcpSession !== undefined &&
-              McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint)
-                ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
-                    endpoint: server.transport.type === "http" ? server.transport.url : "",
-                  })
-                : undefined;
+              McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint);
+            const bridged = isGatewayRouted
+              ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
+                  endpoint: server.transport.type === "http" ? server.transport.url : "",
+                })
+              : undefined;
+            if (
+              isGatewayRouted &&
+              bridged === undefined &&
+              server.transport.type === "http" &&
+              !McpProviderSession.allowsDirectHttpMcpFallback(mcpSession, server.transport.url)
+            ) {
+              return;
+            }
             const config =
               server.transport.type === "stdio"
                 ? new Mcp.LocalConfig({
@@ -5758,6 +5767,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }
       });
       const bridge = McpProviderSession.mcpStdioBridgeSpec(mcpSession);
+      if (bridge === undefined && !McpProviderSession.allowsDirectHttpMcpFallback(mcpSession)) {
+        return false;
+      }
       let settle = mcp.connected === undefined;
       // Idle Location eviction drops runtime MCP servers without clearing T3's cache.
       // Re-adding an unchanged config keeps its existing connection, or its failure.

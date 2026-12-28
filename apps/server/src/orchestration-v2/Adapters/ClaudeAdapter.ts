@@ -3362,27 +3362,32 @@ export function claudeMcpQueryOverrides(input: {
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(session);
+  const t3Server: NonNullable<ClaudeQueryOptions["mcpServers"]>[string] | undefined =
+    t3Bridge !== undefined
+      ? {
+          type: "stdio",
+          command: t3Bridge.command,
+          args: [...t3Bridge.args],
+          env: { ...t3Bridge.env },
+          timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+        }
+      : McpProviderSession.allowsDirectHttpMcpFallback(session)
+        ? {
+            type: "http",
+            url: session.endpoint,
+            headers: {
+              Authorization: session.authorizationHeader,
+            },
+            timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+          }
+        : undefined;
   return {
-    allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
+    allowedTools: Array.from(
+      new Set([...(input.allowedTools ?? []), ...(t3Server === undefined ? [] : mcpAllowedTools)]),
+    ),
     mcpServers: {
       ...claudeUserMcpServers(tools.servers, session),
-      [CLAUDE_T3_MCP_SERVER]:
-        t3Bridge !== undefined
-          ? {
-              type: "stdio",
-              command: t3Bridge.command,
-              args: [...t3Bridge.args],
-              env: { ...t3Bridge.env },
-              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-            }
-          : {
-              type: "http",
-              url: session.endpoint,
-              headers: {
-                Authorization: session.authorizationHeader,
-              },
-              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-            },
+      ...(t3Server === undefined ? {} : { [CLAUDE_T3_MCP_SERVER]: t3Server }),
     },
     ...claudeToolSwitchSettings(tools),
   };
@@ -3416,17 +3421,23 @@ function claudeUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
   session: McpProviderSession.McpProviderSessionConfig,
 ): NonNullable<ClaudeQueryOptions["mcpServers"]> {
+  type ClaudeMcpServerEntry = readonly [
+    string,
+    NonNullable<ClaudeQueryOptions["mcpServers"]>[string],
+  ];
   return Object.fromEntries(
-    servers.map((server) => {
+    servers.flatMap((server): ReadonlyArray<ClaudeMcpServerEntry> => {
       if (server.transport.type === "stdio") {
         return [
-          server.name,
-          {
-            type: "stdio" as const,
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-          },
+          [
+            server.name,
+            {
+              type: "stdio" as const,
+              command: server.transport.command,
+              args: [...server.transport.args],
+              env: mcpServerVariableRecord(server.transport.env),
+            },
+          ],
         ];
       }
       if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
@@ -3435,17 +3446,22 @@ function claudeUserMcpServers(
         });
         if (bridged !== undefined) {
           return [
-            server.name,
-            {
-              type: "stdio" as const,
-              command: bridged.command,
-              args: [...bridged.args],
-              env: { ...bridged.env },
-            },
+            [
+              server.name,
+              {
+                type: "stdio" as const,
+                command: bridged.command,
+                args: [...bridged.args],
+                env: { ...bridged.env },
+              },
+            ],
           ];
         }
+        if (!McpProviderSession.allowsDirectHttpMcpFallback(session, server.transport.url)) {
+          return [];
+        }
       }
-      return [server.name, claudeHttpMcpServer(server.transport)];
+      return [[server.name, claudeHttpMcpServer(server.transport)]];
     }),
   );
 }

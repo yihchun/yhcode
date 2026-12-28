@@ -136,11 +136,38 @@ export function cursorMcpServers(
   }
   const servers = session.tools?.servers ?? [];
   const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(session);
-  return {
-    ...Object.fromEntries(
-      servers.map((server): [string, McpServerConfig] => {
-        if (server.transport.type === "stdio") {
-          return [
+  const t3Entry: ReadonlyArray<readonly [string, McpServerConfig]> =
+    t3Bridge !== undefined
+      ? [
+          [
+            T3_MCP_SERVER,
+            {
+              type: "stdio",
+              command: t3Bridge.command,
+              args: [...t3Bridge.args],
+              env: { ...t3Bridge.env },
+            },
+          ],
+        ]
+      : McpProviderSession.allowsDirectHttpMcpFallback(session)
+        ? [
+            [
+              T3_MCP_SERVER,
+              {
+                type: "http",
+                url: session.endpoint,
+                headers: {
+                  Authorization: session.authorizationHeader,
+                },
+              },
+            ],
+          ]
+        : [];
+  return Object.fromEntries([
+    ...servers.flatMap((server): ReadonlyArray<readonly [string, McpServerConfig]> => {
+      if (server.transport.type === "stdio") {
+        return [
+          [
             server.name,
             {
               type: "stdio",
@@ -148,14 +175,16 @@ export function cursorMcpServers(
               args: [...server.transport.args],
               env: mcpServerVariableRecord(server.transport.env),
             },
-          ];
-        }
-        if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
-          const bridged = McpProviderSession.mcpStdioBridgeSpec(session, {
-            endpoint: server.transport.url,
-          });
-          if (bridged !== undefined) {
-            return [
+          ],
+        ];
+      }
+      if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
+        const bridged = McpProviderSession.mcpStdioBridgeSpec(session, {
+          endpoint: server.transport.url,
+        });
+        if (bridged !== undefined) {
+          return [
+            [
               server.name,
               {
                 type: "stdio",
@@ -163,35 +192,26 @@ export function cursorMcpServers(
                 args: [...bridged.args],
                 env: { ...bridged.env },
               },
-            ];
-          }
+            ],
+          ];
         }
-        return [
+        if (!McpProviderSession.allowsDirectHttpMcpFallback(session, server.transport.url)) {
+          return [];
+        }
+      }
+      return [
+        [
           server.name,
           {
             type: "http",
             url: server.transport.url,
             headers: mcpServerVariableRecord(server.transport.headers),
           },
-        ];
-      }),
-    ),
-    [T3_MCP_SERVER]:
-      t3Bridge !== undefined
-        ? {
-            type: "stdio",
-            command: t3Bridge.command,
-            args: [...t3Bridge.args],
-            env: { ...t3Bridge.env },
-          }
-        : {
-            type: "http",
-            url: session.endpoint,
-            headers: {
-              Authorization: session.authorizationHeader,
-            },
-          },
-  };
+        ],
+      ];
+    }),
+    ...t3Entry,
+  ]);
 }
 
 function providerSession(input: {

@@ -445,42 +445,50 @@ type McpServers = NonNullable<NonNullable<CopilotSessionOptions["mcp"]>["servers
 
 function mcpServers(session: McpProviderSession.McpProviderSessionConfig): McpServers {
   // YHcode's own endpoints refuse a bearer over cleartext HTTP, so they go through the pinned-TLS bridge.
-  const hosted = (url: string, headers: Record<string, string>): McpServers[string] => {
+  const hosted = (url: string, headers: Record<string, string>): McpServers[string] | undefined => {
     const bridge = McpProviderSession.mcpStdioBridgeSpec(session, { endpoint: url });
-    return bridge === undefined
-      ? { type: "http", url, headers, tools: ["*"] }
-      : {
-          type: "stdio",
-          command: bridge.command,
-          args: [...bridge.args],
-          env: { ...bridge.env },
-          tools: ["*"],
-        };
+    if (bridge !== undefined) {
+      return {
+        type: "stdio",
+        command: bridge.command,
+        args: [...bridge.args],
+        env: { ...bridge.env },
+        tools: ["*"],
+      };
+    }
+    if (!McpProviderSession.allowsDirectHttpMcpFallback(session, url)) {
+      return undefined;
+    }
+    return { type: "http", url, headers, tools: ["*"] };
   };
+  const t3Entry = hosted(session.endpoint, { Authorization: session.authorizationHeader });
   return Object.fromEntries([
-    ...(session.tools?.servers ?? []).map((server): [string, McpServers[string]] => {
-      const { name, transport } = server;
-      if (transport.type === "stdio") {
-        return [
-          name,
-          {
-            type: "stdio",
-            command: transport.command,
-            args: [...transport.args],
-            env: mcpServerVariableRecord(transport.env),
-            tools: ["*"],
-          },
-        ];
-      }
-      const headers = mcpServerVariableRecord(transport.headers);
-      return [
-        name,
-        McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)
-          ? hosted(transport.url, headers)
-          : { type: "http", url: transport.url, headers, tools: ["*"] },
-      ];
-    }),
-    [T3_MCP_SERVER, hosted(session.endpoint, { Authorization: session.authorizationHeader })],
+    ...(session.tools?.servers ?? []).flatMap(
+      (server): ReadonlyArray<readonly [string, McpServers[string]]> => {
+        const { name, transport } = server;
+        if (transport.type === "stdio") {
+          return [
+            [
+              name,
+              {
+                type: "stdio",
+                command: transport.command,
+                args: [...transport.args],
+                env: mcpServerVariableRecord(transport.env),
+                tools: ["*"],
+              },
+            ],
+          ];
+        }
+        const headers = mcpServerVariableRecord(transport.headers);
+        if (McpProviderSession.isGatewayRoutedHttpMcpServer(server, session.endpoint)) {
+          const entry = hosted(transport.url, headers);
+          return entry === undefined ? [] : [[name, entry]];
+        }
+        return [[name, { type: "http", url: transport.url, headers, tools: ["*"] }]];
+      },
+    ),
+    ...(t3Entry === undefined ? [] : ([[T3_MCP_SERVER, t3Entry]] as const)),
   ]);
 }
 

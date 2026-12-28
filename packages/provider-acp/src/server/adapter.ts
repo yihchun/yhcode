@@ -1320,7 +1320,8 @@ export function acpMcpContext(
   ];
   // Never advertise cleartext http:// for YHcode's /mcp when TLS pinning is active; use the
   // pinned-TLS stdio bridge instead.
-  const allowDirectHttp = mcpOverHttp === true && session.tlsPin === undefined;
+  const allowDirectHttp =
+    mcpOverHttp === true && McpProviderSession.allowsDirectHttpMcpFallback(session);
   return {
     servers: stdioServers,
     acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...bridgedUserServers],

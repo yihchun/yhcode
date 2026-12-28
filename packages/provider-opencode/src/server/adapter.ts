@@ -1350,24 +1350,29 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         );
         if (hasT3Mcp) {
           const t3Bridge = McpProviderSession.mcpStdioBridgeSpec(mcpSession);
-          yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
-            client.mcp.add({
-              name: "t3-code",
-              config:
-                t3Bridge !== undefined
-                  ? {
-                      type: "local",
-                      command: [t3Bridge.command, ...t3Bridge.args],
-                      environment: { ...t3Bridge.env },
-                    }
-                  : {
-                      type: "remote",
-                      url: mcpSession.endpoint,
-                      headers: { Authorization: mcpSession.authorizationHeader },
-                      oauth: false,
-                    },
-            }),
-          );
+          if (
+            t3Bridge !== undefined ||
+            McpProviderSession.allowsDirectHttpMcpFallback(mcpSession)
+          ) {
+            yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+              client.mcp.add({
+                name: "t3-code",
+                config:
+                  t3Bridge !== undefined
+                    ? {
+                        type: "local",
+                        command: [t3Bridge.command, ...t3Bridge.args],
+                        environment: { ...t3Bridge.env },
+                      }
+                    : {
+                        type: "remote",
+                        url: mcpSession.endpoint,
+                        headers: { Authorization: mcpSession.authorizationHeader },
+                        oauth: false,
+                      },
+              }),
+            );
+          }
         }
         // A server T3 starts serves this session alone. An external one shares
         // added servers with every client in the directory, including threads
@@ -1381,16 +1386,25 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 cwd,
                 environment,
               }))?.tools?.servers ?? []),
-          (server) =>
-            OpenCodeRuntime.runOpenCodeSdk("mcp.add", () => {
-              const bridged =
-                mcpSession !== undefined &&
-                McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint)
-                  ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
-                      endpoint: server.transport.type === "http" ? server.transport.url : "",
-                    })
-                  : undefined;
-              return client.mcp.add({
+          (server) => {
+            const isGatewayRouted =
+              mcpSession !== undefined &&
+              McpProviderSession.isGatewayRoutedHttpMcpServer(server, mcpSession.endpoint);
+            const bridged = isGatewayRouted
+              ? McpProviderSession.mcpStdioBridgeSpec(mcpSession, {
+                  endpoint: server.transport.type === "http" ? server.transport.url : "",
+                })
+              : undefined;
+            if (
+              isGatewayRouted &&
+              bridged === undefined &&
+              server.transport.type === "http" &&
+              !McpProviderSession.allowsDirectHttpMcpFallback(mcpSession, server.transport.url)
+            ) {
+              return Effect.void;
+            }
+            return OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+              client.mcp.add({
                 name: server.name,
                 config:
                   server.transport.type === "stdio"
@@ -1410,8 +1424,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                           url: server.transport.url,
                           headers: mcpServerVariableRecord(server.transport.headers),
                         },
-              });
-            }).pipe(
+              }),
+            ).pipe(
               Effect.flatMap((response) => {
                 const status = response.data?.[server.name]?.status;
                 return status === undefined || status === "connected"
@@ -1432,7 +1446,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               // as long as Codex does for a cold npx or uvx server, a later one still joins.
               Effect.forkIn(scope, { startImmediately: true }),
               Effect.flatMap((start) => Effect.timeoutOption(Fiber.await(start), "10 seconds")),
-            ),
+            );
+          },
           { concurrency: "unbounded", discard: true },
         );
 

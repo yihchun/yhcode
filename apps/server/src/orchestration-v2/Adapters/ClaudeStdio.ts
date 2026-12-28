@@ -8,6 +8,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
 import {
+  allowsDirectHttpMcpFallback,
   mcpStdioBridgeSpec,
   type McpProviderSessionConfig,
 } from "@t3tools/provider-core/server/mcpSession";
@@ -250,6 +251,11 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         return connectStdio(child, push);
       };
       const id = "~" + NodeCrypto.randomUUID();
+      const routedUrl = session.endpoint + "/up/" + id;
+      const bridged = mcpStdioBridgeSpec(session, { endpoint: routedUrl });
+      if (bridged === undefined && !allowsDirectHttpMcpFallback(session, routedUrl)) {
+        continue;
+      }
       const route = yield* openCatalogRoute({
         server: { name, transport },
         session,
@@ -260,8 +266,6 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         startupMs,
       });
       owned.set(id, route);
-      const routedUrl = session.endpoint + "/up/" + id;
-      const bridged = mcpStdioBridgeSpec(session, { endpoint: routedUrl });
       servers[name] =
         bridged !== undefined
           ? {

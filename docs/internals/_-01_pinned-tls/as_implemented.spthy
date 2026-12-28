@@ -2,7 +2,7 @@ theory T3AsImplemented
 begin
 
 /*
- * As-implemented Tamarin extraction for YHcode (branch yihchun).
+ * As-implemented Tamarin extraction for YHcode (branch yihchun, audited at HEAD f981517a6d).
  *
  * Extracted bottom-up from the shipped code rather than the design doc:
  *
@@ -15,10 +15,12 @@ begin
  *    - Resumption requires `psk_dhe_ke` (fresh ephemeral ~eph2 via `readEphemeralGroupName`).
  *
  * 2. Local CLI direct-pinning from 0700 `ServerSecretStore`
- *    (`resolveLocalPinnedContext` / `serverClient` in apps/server/src/cli/runningServer.ts,
- *     `withThreadTools` in apps/server/src/cli/thread.ts):
- *    - Reads the server's stored certificate directly; fails closed whenever
- *      `tlsAlgorithms` is present in `server-runtime.json` (including `[]`).
+ *    (`resolveLocalPinnedContext` / `resolveLocalPinnedFetch` / `serverClient` in
+ *     apps/server/src/cli/runningServer.ts, used by `thread`, `usage`, `browser open`,
+ *     `mcp-stdio`, `collaborator`, `pair`, `feedback`, `workflow`):
+ *    - Reads the server's stored certificate directly and fails closed unconditionally
+ *      on `http://` origins whenever a matching stored identity is unavailable
+ *      (even if `tlsAlgorithms` is omitted from `server-runtime.json`).
  *
  * 3. Desktop SSH ephemeral per-tunnel pinned TLS forwarder
  *    (`makeSshTlsForwardFactory` in apps/desktop/src/ssh/SshPinnedTlsForwarder.ts,
@@ -26,11 +28,10 @@ begin
  *     `ensureSshEnvironment` in apps/desktop/src/ipc/methods/sshEnvironment.ts,
  *     `prepareDesktopSshEnvironment` in apps/web/src/connection/platform.ts,
  *     `makeSshBroker` in packages/client-runtime/src/connection/resolver.ts):
- *    - Learns cert pin over host-key-authenticated SSH exec channel, verifies
- *      credential-free before any HTTP request (`bootstrapSshBearerSession` /
- *      `fetchSshSessionState` / `authorizeBearer`), and NEVER writes to
- *      `DesktopPinnedTlsStore` (blocking hostile-SSH cross-env pin overwrite
- *      even though `environmentId` is public).
+ *    - Learns cert pin over host-key-authenticated SSH exec channel, fails closed
+ *      when `bootstrap.pinnedTls !== true`, verifies credential-free before any HTTP
+ *      request, and NEVER writes to `DesktopPinnedTlsStore` (blocking hostile-SSH
+ *      cross-env pin overwrite even though `environmentId` is public).
  *    - Active tunnel key is linear replaceable state `SshTunnel(tid, env, alg, ltk)`:
  *      refresh replaces and retires the old key while enforcing `isAlgorithmDowngrade`
  *      (`mldsa` -> `p256` forbidden).
@@ -43,18 +44,48 @@ begin
  *    - Native backends deliver `tlsPins` over private `fd5` `serverReady` pipe.
  *    - WSL2 backends deliver `tlsPins` authenticated by HMAC-SHA256 under
  *      `desktopReadinessSecret` (`t3-desktop-readiness-v2:challenge:pins`).
- *    - Active forwarder state `DesktopLocalTls` is linear and permanently consumed
+ *    - Active forwarder state `DesktopLocalOpen` is linear and permanently consumed
  *      by `Desktop_Local_Disarm` on exit/stop, never writes to `DesktopPinnedTlsStore`.
  *
- * 5. Genuine protocol-sensitivity negative controls (disjoint unsafe rules):
- *    - Omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style MAC over
- *      challenge only) lets an active attacker relay the real server's HMAC,
- *      substitute an attacker key, and steal credentials with zero secret leaks.
- *    - Omitting the `LeakReadiness` disjunct from `desktop_wsl_pin_auth` fails.
- *    - Omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC breaking P-256
- *      compromise a previously ML-DSA-pinned SSH tunnel with zero ML-DSA leaks.
- *    - Omitting `!isHybridPqKemGroup(kemGroup)` on direct clients lets HNDL
- *      decrypt classical ECDHE traffic with zero key or ticket leaks.
+ * 5. Spawned provider `/mcp` & `/mcp/up/<name>` pinned-TLS stdio bridge & Pi extension
+ *    (`McpSessionRegistry.ts`, `AcpMcpStdioBridge.ts`, `packages/provider-core/src/server/mcpSession.ts`,
+ *     `packages/provider-pi/src/server/mcpExtension.ts`, `agentScope.ts`, `windowsJob.ts`):
+ *    - Server passes its active certificate pin (`T3_ACP_MCP_TLS_{CERT,ALG,PIN}` /
+ *      `T3_MCP_TLS_{CERT,ALG,PIN}`) and per-session bearer token via private child env.
+ *    - Bridge and Pi extension fail closed on `http://` when pin is missing/invalid and
+ *      verify hybrid PQ TLS 1.3 + leaf pin before sending any HTTP bytes; store-free.
+ *    - Active session state `McpBridgeOpen` is linear and permanently consumed on
+ *      session revocation or server/parent death (`PR_SET_PDEATHSIG` / Windows Job).
+ *
+ * 6. Local & SSH `expo-device-hub` ephemeral pinned PQ TLS 1.3
+ *    (`deviceHubTlsPreload.raw.mjs`, `LocalDeviceHost.ts`, `SshDeviceHost.ts`,
+ *     `sshDevice.raw.cjs`, `DeviceHubProxy.ts`):
+ *    - Wraps `expo-device-hub`'s loopback listener in TLS 1.3 with a fresh per-launch
+ *      ephemeral P-256 keypair and mandatory hybrid PQ KEM (no plaintext fallback),
+ *      announcing `YHCODE_HUB_TLS_PIN` over child stdout / SSH exec before any probe
+ *      or bearer token crosses the socket.
+ *    - Store-free and linear: `Hub_Close` (`Scope.close`) permanently destroys the
+ *      ephemeral TLS context and stops further hub sends.
+ *
+ * 7. Server-side encrypted-transport enforcement & loopback-only `X-Forwarded-Proto: https`
+ *    (`requestUrl.ts`, `EnvironmentAuth.ts`, `auth/http.ts`, `McpOAuth.ts`, `mcpOAuthHttp.ts`,
+ *     `McpHttpServer.ts`, `McpGatewayHttp.ts`, `http.ts`, `speech/synthesisStreams.ts`):
+ *    - `isTrustedForwardedHttps` trusts `X-Forwarded-Proto: https` ONLY from loopback TCP peers.
+ *    - Strict-TLS endpoints (`Authorization: Bearer`, `/oauth/token`, `/oauth/mcp/token`,
+ *      `/oauth/mcp/revoke`, `/mcp`, `/mcp/up/<name>`, `/api/peer-link/<path>`) require `isEncryptedTransport`
+ *      on every interface including loopback.
+ *    - Loopback-exempt endpoints (cookies, `DPoP`, `wsTicket`, `/api/auth/browser-session`,
+ *      `McpOAuth.approve`, `/api/assets/<token>`, `/api/attachments/<token>`, `/api/speech/audio`) require
+ *      `isEncryptedTransport` on all non-loopback interfaces.
+ *
+ * 8. Genuine protocol-sensitivity negative controls (disjoint unsafe rules):
+ *    - Omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style MAC over challenge only).
+ *    - Omitting the `LeakReadiness` disjunct from `desktop_wsl_pin_auth`.
+ *    - Omitting `isAlgorithmDowngrade` on SSH refresh (CRQC P-256 compromise after ML-DSA pin).
+ *    - Omitting `!isHybridPqKemGroup(kemGroup)` on direct clients (HNDL on classical ECDHE).
+ *    - Omitting TLS pinning on spawned provider MCP bridge (port-squatter steals MCP bearer).
+ *    - Omitting `deviceHubTlsPreload` ephemeral TLS on `expo-device-hub` (port-reservation TOCTOU).
+ *    - Omitting `isLoopbackPeerRequest` from `isTrustedForwardedHttps` (non-loopback spoofed XFP).
  */
 
 builtins: hashing, symmetric-encryption
@@ -143,9 +174,10 @@ rule Client_Send_Resumed_MITM:
   [ Out(~m) ]
 
 /* =========================================================================
- * 2. Local CLI Direct Pinning (`runningServer.ts`, `thread.ts`)
+ * 2. Local CLI Direct Pinning (`runningServer.ts`, `thread.ts`, `usage.ts`,
+ *    `browser.ts`, `acpMcpBridge.ts` `mcp-stdio`, `collaborator.ts`, `pair.ts`)
  *    Reads server's cert directly from 0700 `ServerSecretStore`; fails closed
- *    whenever `tlsAlgorithms` is present in `server-runtime.json` (incl. `[]`).
+ *    unconditionally on `http://` origins whenever no matching identity exists.
  * ========================================================================= */
 
 rule Cli_Send_Pinned_PQ:
@@ -164,6 +196,7 @@ rule Cli_Send_Pinned_MITM:
  *    (`SshPinnedTlsForwarder`, `SshEnvironmentManager`, `sshEnvironment.ts`)
  *
  *    - Pin is learned from host-key-authenticated SSH exec channel (`!EnvKey`).
+ *    - Fails closed if `bootstrap.pinnedTls !== true`.
  *    - Active tunnel identity is linear `SshTunnel(tid, env, alg, ltk)`:
  *      refresh replaces and retires the previous key (`currentContext.destroy()`),
  *      and NEVER touches `!DirectPinStore`.
@@ -221,7 +254,7 @@ rule Ssh_Tunnel_Hostile_Claims_Victim_Env:
  *    - Native local backend: learns authentic tlsPins over private `fd5` pipe.
  *    - WSL2 backend: learns tlsPins over HTTP authenticated by HMAC-SHA256
  *      under `desktopReadinessSecret` (`t3-desktop-readiness-v2:challenge:pins`).
- *    - Active forwarder state `DesktopLocalTls` is linear: `Desktop_Local_Disarm`
+ *    - Active forwarder state `DesktopLocalOpen` is linear: `Desktop_Local_Disarm`
  *      permanently consumes it on exit/stop, and nothing writes `!DirectPinStore`.
  * ========================================================================= */
 
@@ -287,11 +320,151 @@ rule Desktop_Local_Disarm:
   [ ]
 
 /* =========================================================================
- * 5. Genuine Protocol-Sensitivity Negative Controls (Disjoint Unsafe Rules)
+ * 5. Spawned Provider `/mcp` & `/mcp/up/<name>` Pinned-TLS Bridge & Pi Extension
+ *    (`McpSessionRegistry.ts`, `AcpMcpStdioBridge.ts`, `mcpExtension.ts`,
+ *     `agentScope.ts`, `windowsJob.ts`)
+ *
+ *    - Server hands its authentic TLS pin (`!EnvKey`) and a per-session bearer
+ *      token `~mcpTok` to the child bridge/extension via private process env.
+ *    - Fails closed on `http://` when pin is absent/invalid; verifies hybrid PQ
+ *      TLS 1.3 + leaf pin before sending any HTTP bytes; never writes `!DirectPinStore`.
+ *    - Active session `McpBridgeOpen(mid)` is linear and permanently consumed on
+ *      session revocation or parent-death (`PR_SET_PDEATHSIG` / Windows Job).
+ * ========================================================================= */
+
+rule Mcp_Bridge_Launch:
+  [ !EnvKey(env, $alg, ltk), Fr(~mid), Fr(~mcpTok) ]
+  --[ McpBridgeLaunched(~mid, env, $alg, pk(ltk), ~mcpTok),
+      McpBridgeLive(~mid) ]->
+  [ McpBridgeOpen(~mid),
+    !McpBridgePin(~mid, env, $alg, ltk, ~mcpTok) ]
+
+rule Mcp_Bridge_Send_PQ:
+  [ McpBridgeOpen(mid), !McpBridgePin(mid, env, $alg, ltk, mcpTok), Fr(~eph), Fr(~req) ]
+  --[ McpBridgeSent(mid, env, $alg, pk(ltk), mcpTok, ~req),
+      McpBridgeLive(mid) ]->
+  [ McpBridgeOpen(mid),
+    Out(senc(<mcpTok, ~req>, kdf('mcp_bridge', ~eph))) ]
+
+rule Mcp_Bridge_Send_MITM:
+  [ McpBridgeOpen(mid), !McpBridgePin(mid, env, $alg, ltk, mcpTok), In(ltk), Fr(~req) ]
+  --[ McpBridgeSent(mid, env, $alg, pk(ltk), mcpTok, ~req),
+      McpBridgeMITM(mid, env, $alg, pk(ltk)),
+      McpBridgeLive(mid) ]->
+  [ McpBridgeOpen(mid),
+    Out(<mcpTok, ~req>) ]
+
+rule Mcp_Bridge_Revoke:
+  [ McpBridgeOpen(mid) ]
+  --[ McpBridgeRevoked(mid),
+      McpBridgeLive(mid) ]->
+  [ ]
+
+/* =========================================================================
+ * 6. Local & SSH `expo-device-hub` Ephemeral Pinned PQ TLS 1.3
+ *    (`deviceHubTlsPreload.raw.mjs`, `LocalDeviceHost.ts`, `SshDeviceHost.ts`,
+ *     `sshDevice.raw.cjs`, `DeviceHubProxy.ts`)
+ *
+ *    - Each launch generates a fresh ephemeral P-256 keypair `~hubSk` (never
+ *      persisted or written to `!DirectPinStore`) and a fresh bearer `~hubTok`.
+ *    - Pin `pk(~hubSk)` is announced over child stdout (`'local_stdout'`) or
+ *      host-key-authenticated SSH exec (`'ssh_exec'`) before any probe or token
+ *      crosses the socket.
+ *    - `Hub_Close` (`Scope.close`) permanently consumes `HubOpen(hid)`.
+ * ========================================================================= */
+
+rule Hub_Launch_Local:
+  [ Fr(~hid), Fr(~hubSk), Fr(~hubTok) ]
+  --[ HubLaunched(~hid, 'p256', pk(~hubSk), 'local_stdout', ~hubTok),
+      HubLive(~hid) ]->
+  [ HubOpen(~hid),
+    !HubKey(~hid, ~hubSk, ~hubTok, 'local_stdout'),
+    Out(pk(~hubSk)) ]
+
+rule Hub_Launch_Ssh:
+  [ Fr(~hid), Fr(~hubSk), Fr(~hubTok) ]
+  --[ HubLaunched(~hid, 'p256', pk(~hubSk), 'ssh_exec', ~hubTok),
+      HubLive(~hid) ]->
+  [ HubOpen(~hid),
+    !HubKey(~hid, ~hubSk, ~hubTok, 'ssh_exec'),
+    Out(pk(~hubSk)) ]
+
+/* Host compromise or CRQC breaking the hub's ephemeral P-256 key. */
+rule Leak_Hub_Key:
+  [ !HubKey(hid, hubSk, hubTok, chan) ]
+  --[ LeakHubKey(hid, pk(hubSk)) ]->
+  [ Out(hubSk) ]
+
+rule Hub_Send_PQ:
+  [ HubOpen(hid), !HubKey(hid, hubSk, hubTok, chan), Fr(~eph), Fr(~req) ]
+  --[ HubSent(hid, pk(hubSk), chan, hubTok, ~req),
+      HubLive(hid) ]->
+  [ HubOpen(hid),
+    Out(senc(<hubTok, ~req>, kdf('device_hub_tls', ~eph))) ]
+
+rule Hub_Send_MITM:
+  [ HubOpen(hid), !HubKey(hid, hubSk, hubTok, chan), In(hubSk), Fr(~req) ]
+  --[ HubSent(hid, pk(hubSk), chan, hubTok, ~req),
+      HubMITM(hid, pk(hubSk)),
+      HubLive(hid) ]->
+  [ HubOpen(hid),
+    Out(<hubTok, ~req>) ]
+
+rule Hub_Close:
+  [ HubOpen(hid) ]
+  --[ HubClosed(hid),
+      HubLive(hid) ]->
+  [ ]
+
+/* =========================================================================
+ * 7. Server-Side Encrypted-Transport Gate & Loopback-Only X-Forwarded-Proto
+ *    (`requestUrl.ts`, `EnvironmentAuth.ts`, `auth/http.ts`, `McpOAuth.ts`,
+ *     `mcpOAuthHttp.ts`, `McpHttpServer.ts`, `McpGatewayHttp.ts`, `http.ts`,
+ *     `speech/synthesisStreams.ts`)
+ *
+ *    - `direct_tls` (WeakMap on server's TLS socket) and `native_https` satisfy
+ *      `isEncryptedTransport` for any peer locality and any header value.
+ *    - `X-Forwarded-Proto: https` satisfies `isEncryptedTransport` ONLY when the
+ *      TCP peer is `'loopback'`, never `'nonloopback'`.
+ *    - Strict-TLS endpoints (`'strict'`: Bearer, `/oauth/token`, `/oauth/mcp/token`,
+ *      `/oauth/mcp/revoke`, `/mcp`, `/mcp/up/<name>`, `/api/peer-link/<path>`) require
+ *      `isEncryptedTransport` on every interface including loopback.
+ *    - Loopback-exempt endpoints (`'loopback_ok'`: cookies, DPoP, wsTicket,
+ *      `/api/auth/browser-session`, `McpOAuth.approve`, assets/attachments/speech)
+ *      require `isEncryptedTransport` on all non-loopback interfaces.
+ * ========================================================================= */
+
+rule Server_Accept_Strict_DirectTls:
+  [ !Env(env) ]
+  --[ ServerAccepted(env, 'strict', $peer, 'direct_tls', $xfp) ]->
+  [ ]
+
+rule Server_Accept_Strict_NativeHttps:
+  [ !Env(env) ]
+  --[ ServerAccepted(env, 'strict', $peer, 'native_https', $xfp) ]->
+  [ ]
+
+rule Server_Accept_Strict_LoopbackProxyHttps:
+  [ !Env(env) ]
+  --[ ServerAccepted(env, 'strict', 'loopback', 'proxy_https', 'https') ]->
+  [ ]
+
+rule Server_Accept_LoopbackClass_Encrypted:
+  [ !Env(env) ]
+  --[ ServerAccepted(env, 'loopback_ok', $peer, 'direct_tls', $xfp) ]->
+  [ ]
+
+rule Server_Accept_LoopbackClass_LoopbackPlain:
+  [ !Env(env) ]
+  --[ ServerAccepted(env, 'loopback_ok', 'loopback', 'cleartext', $xfp) ]->
+  [ ]
+
+/* =========================================================================
+ * 8. Genuine Protocol-Sensitivity Negative Controls (Disjoint Unsafe Rules)
  *    Each breaks a single load-bearing guard in the modeled mechanism.
  * ========================================================================= */
 
-/* 5a. Unsafe WSL2 alternative: HMAC binds ONLY `chal` (v1-style readiness proof,
+/* 8a. Unsafe WSL2 alternative: HMAC binds ONLY `chal` (v1-style readiness proof,
  *     omitting `$alg` and `pkS`). Attacker relays the real server's HMAC and
  *     substitutes an attacker key `pk(skAtt)`, then MITMs the pinned send with
  *     zero `LeakReadiness` and zero `LeakKey`. */
@@ -311,7 +484,7 @@ rule Desktop_Wsl_Send_NoPinMac_MITM:
   --[ DesktopWslSentNoPinMac(lid, env, $alg, pk(sk), ~cred) ]->
   [ Out(~cred) ]
 
-/* 5b. Unsafe SSH refresh alternative: omit `isAlgorithmDowngrade` so an
+/* 8b. Unsafe SSH refresh alternative: omit `isAlgorithmDowngrade` so an
  *     `mldsa`-pinned SSH tunnel refreshes back to a `p256` key, letting a
  *     CRQC (`Leak_TLS_Key` on `p256`) intercept credentials with zero `mldsa` leak. */
 rule Ssh_Tunnel_Refresh_NoRatchet_Downgrade:
@@ -324,7 +497,7 @@ rule Ssh_Send_NoRatchet_MITM:
   --[ SshSentAfterNoRatchet(tid, env, pk(ltkP256), ~cred) ]->
   [ Out(~cred) ]
 
-/* 5c. Unsafe direct-client alternative: omit `!isHybridPqKemGroup(kemGroup)` so
+/* 8c. Unsafe direct-client alternative: omit `!isHybridPqKemGroup(kemGroup)` so
  *     a classical ECDHE handshake is accepted, letting HNDL (`Break_Classical_KEX`)
  *     decrypt traffic with zero key or ticket leaks. */
 rule Client_Send_Classical_Unsafe:
@@ -332,6 +505,30 @@ rule Client_Send_Classical_Unsafe:
   --[ ClientSentClassicalUnsafe(cid, env, $alg, pk(ltk), ~m) ]->
   [ ClassicalKEX(~eph),
     Out(senc(~m, kdf('full', ~eph))) ]
+
+/* 8d. Unsafe MCP bridge alternative: omit env-var pin check / send MCP bearer over
+ *     cleartext loopback HTTP, letting a loopback port-squatter steal `~mcpTok` with
+ *     zero TLS key leaks. */
+rule Mcp_Bridge_Send_Unpinned_Unsafe:
+  [ !EnvKey(env, $alg, ltk), Fr(~mid), Fr(~mcpTok) ]
+  --[ McpBridgeSentUnpinnedUnsafe(~mid, env, $alg, pk(ltk), ~mcpTok) ]->
+  [ Out(~mcpTok) ]
+
+/* 8e. Unsafe device-hub alternative: omit `deviceHubTlsPreload` ephemeral pinned TLS
+ *     (the pre-PR-#1 port-reservation TOCTOU window), letting a loopback port-squatter
+ *     steal `~hubTok` with zero hub key leaks. */
+rule Hub_Send_Unpinned_Unsafe:
+  [ Fr(~hid), Fr(~hubTok) ]
+  --[ HubSentUnpinnedUnsafe(~hid, ~hubTok) ]->
+  [ Out(~hubTok) ]
+
+/* 8f. Unsafe server proxy-trust alternative: omit `isLoopbackPeerRequest` from
+ *     `isTrustedForwardedHttps` so a non-loopback cleartext attacker spoofing
+ *     `X-Forwarded-Proto: https` is accepted on strict-TLS endpoints. */
+rule Server_Accept_Spoofed_Xfp_Unsafe:
+  [ !Env(env) ]
+  --[ ServerAcceptedSpoofedXfpUnsafe(env, 'strict', $peer, 'cleartext', 'https') ]->
+  [ ]
 
 /* =========================================================================
  * Lemmas
@@ -345,14 +542,22 @@ prio:
   regex ".*ClientSent\(.*"
   regex ".*SshSent\(.*"
   regex ".*DesktopLocalPinnedSent\(.*"
+  regex ".*McpBridgeSent\(.*"
+  regex ".*McpBridgeLaunched\(.*"
+  regex ".*HubSent\(.*"
+  regex ".*HubLaunched\(.*"
   regex ".*!DirectPinStore\(.*"
   regex ".*!EnvKey\(.*"
   regex ".*!DesktopLocalKey\(.*"
+  regex ".*!McpBridgePin\(.*"
+  regex ".*!HubKey\(.*"
   regex ".*!PqTicket\(.*"
   regex ".*!KU\(.*"
 deprio:
   regex ".*SshTunnel\(.*"
   regex ".*DesktopLocalOpen\(.*"
+  regex ".*McpBridgeOpen\(.*"
+  regex ".*HubOpen\(.*"
 
 /* 1. Direct PinnedTlsClient PQ forward secrecy + HNDL resistance on EVERY send
  *    (full or psk_dhe_ke resumed; later key or STEK leak doesn't break past sends). */
@@ -363,7 +568,8 @@ lemma direct_pq_secrecy [reuse, heuristic={solve_secrecy}]:
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
    | (Ex t #l. LeakTicket(cid, env, alg, pkS, t) @l & #l < #i)"
 
-/* 2. Local CLI (`runningServer.ts` + `thread.ts`) credential secrecy against DY / port-squatter. */
+/* 2. Local CLI (`runningServer.ts`, `thread.ts`, `usage.ts`, `browser.ts`, `mcp-stdio`,
+ *    `collaborator.ts`, `pair.ts`) credential secrecy against DY / port-squatter. */
 lemma cli_pinned_secrecy:
   "All cid env alg pkS tok #i.
      CliSent(cid, env, alg, pkS, 'pq', tok) @i ==>
@@ -393,8 +599,8 @@ lemma ssh_refresh_retires_old_p256_key:
    & SshSent(tid, env, 'p256', pkAny, 'pq', cred) @s ==> #s < #r"
 
 /* 4. Cross-environment isolation (R2-B1): a hostile SSH server claiming victim's
- *    public env NEVER installs or overwrites a pin in DesktopPinnedTlsStore;
- *    every DirectPinned key genuinely belongs to env. */
+ *    public env, spawned MCP bridge, or device hub NEVER installs or overwrites a
+ *    pin in DesktopPinnedTlsStore; every DirectPinned key genuinely belongs to env. */
 lemma hostile_ssh_cannot_corrupt_direct_pin_store:
   "All cid env alg pkS #i.
      DirectPinned(cid, env, alg, pkS) @i ==>
@@ -426,6 +632,69 @@ lemma desktop_local_pinned_secrecy [heuristic={solve_secrecy}]:
      not (Ex #k. K(cred) @k)
    | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
    | (Ex rsec #l. LeakReadiness(env, rsec) @l & #l < #i & chan = 'wsl_v2')"
+
+/* 8. Spawned provider `/mcp` & `/mcp/up/<name>` pinned-TLS bridge & Pi extension:
+ *    linear revocation / parent-death termination, per-request PQ forward secrecy,
+ *    and reused bearer token secrecy unless the TLS key leaks while the session is live. */
+lemma mcp_bridge_no_live_after_revoke [reuse, use_induction, heuristic=C]:
+  "All mid #r #s.
+     McpBridgeRevoked(mid) @r
+   & McpBridgeLive(mid) @s ==> #s < #r | #s = #r"
+
+lemma mcp_bridge_revoke_stops_sends:
+  "All mid env alg pkS mcpTok req #r #s.
+     McpBridgeRevoked(mid) @r
+   & McpBridgeSent(mid, env, alg, pkS, mcpTok, req) @s ==> #s < #r"
+
+lemma mcp_bridge_request_forward_secrecy [heuristic={solve_secrecy}]:
+  "All mid env alg pkS mcpTok req #i.
+     McpBridgeSent(mid, env, alg, pkS, mcpTok, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)"
+
+lemma mcp_bridge_token_secrecy [heuristic={solve_secrecy}]:
+  "All mid env alg pkS mcpTok #i.
+     McpBridgeLaunched(mid, env, alg, pkS, mcpTok) @i ==>
+     not (Ex #k. K(mcpTok) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l
+      & not (Ex #r. McpBridgeRevoked(mid) @r & #r < #l))"
+
+/* 9. Local & SSH `expo-device-hub` ephemeral pinned PQ TLS:
+ *    linear close-on-scope-end, per-request PQ forward secrecy, and reused hub
+ *    bearer token secrecy unless the ephemeral hub key leaks while the hub is open. */
+lemma hub_no_live_after_close [reuse, use_induction, heuristic=C]:
+  "All hid #c #s.
+     HubClosed(hid) @c
+   & HubLive(hid) @s ==> #s < #c | #s = #c"
+
+lemma device_hub_close_stops_sends:
+  "All hid pkH chan hubTok req #c #s.
+     HubClosed(hid) @c
+   & HubSent(hid, pkH, chan, hubTok, req) @s ==> #s < #c"
+
+lemma device_hub_request_forward_secrecy [heuristic={solve_secrecy}]:
+  "All hid pkH chan hubTok req #i.
+     HubSent(hid, pkH, chan, hubTok, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex #l. LeakHubKey(hid, pkH) @l & #l < #i)"
+
+lemma device_hub_token_secrecy [heuristic={solve_secrecy}]:
+  "All hid pkH chan hubTok #i.
+     HubLaunched(hid, 'p256', pkH, chan, hubTok) @i ==>
+     not (Ex #k. K(hubTok) @k)
+   | (Ex #l. LeakHubKey(hid, pkH) @l
+      & not (Ex #c. HubClosed(hid) @c & #c < #l))"
+
+/* 10. Server-side encrypted-transport gate & loopback-only X-Forwarded-Proto:
+ *     strict-TLS endpoints never accept cleartext (even on loopback), and no endpoint
+ *     accepts non-loopback cleartext (even with spoofed X-Forwarded-Proto: https). */
+lemma server_rejects_cleartext_strict_and_nonloopback_xfp:
+  "(All env peer xfp #i.
+      ServerAccepted(env, 'strict', peer, 'cleartext', xfp) @i ==> F)
+ & (All env cls xfp #i.
+      ServerAccepted(env, cls, 'nonloopback', 'cleartext', xfp) @i ==> F)
+ & (All env cls xfp #i.
+      ServerAccepted(env, cls, 'nonloopback', 'proxy_https', xfp) @i ==> F)"
 
 /* Sanity: honest PQ full + resumed and CLI sends execute cleanly. */
 lemma exec_direct_and_cli: exists-trace
@@ -463,9 +732,28 @@ lemma exec_desktop_local_and_wsl [heuristic=C]: exists-trace
    & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
    & not (Ex e r #x. LeakReadiness(e, r) @x)"
 
-/* 8. Expected to FAIL: omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style
- *    challenge-only proof) lets an active attacker relay the genuine HMAC, substitute
- *    their own TLS key, and steal credentials with zero key leaks and zero rsec leaks. */
+/* Sanity: honest MCP bridge send -> revoke, local & SSH device-hub sends -> close,
+ * and server transport gate accepting direct TLS, loopback proxy HTTPS, and loopback cookie. */
+lemma exec_mcp_hub_and_server_gate [heuristic=C]: exists-trace
+  "Ex mid env pkM mcpTok reqM hid1 pkH1 tok1 req1 hid2 pkH2 tok2 req2 #m #mr #h1 #hc1 #h2 #hc2 #s1 #s2 #s3.
+     McpBridgeSent(mid, env, 'mldsa', pkM, mcpTok, reqM) @m
+   & McpBridgeRevoked(mid) @mr & #m < #mr
+   & HubSent(hid1, pkH1, 'local_stdout', tok1, req1) @h1
+   & HubClosed(hid1) @hc1 & #h1 < #hc1
+   & HubSent(hid2, pkH2, 'ssh_exec', tok2, req2) @h2
+   & HubClosed(hid2) @hc2 & #h2 < #hc2
+   & ServerAccepted(env, 'strict', 'nonloopback', 'direct_tls', 'none') @s1
+   & ServerAccepted(env, 'strict', 'loopback', 'proxy_https', 'https') @s2
+   & ServerAccepted(env, 'loopback_ok', 'loopback', 'cleartext', 'none') @s3
+   & (All e a p t r #x. McpBridgeSent(mid, e, a, p, t, r) @x ==> #x = #m)
+   & (All p c t r #x. HubSent(hid1, p, c, t, r) @x ==> #x = #h1)
+   & (All p c t r #x. HubSent(hid2, p, c, t, r) @x ==> #x = #h2)
+   & not (Ex e a k0 #x. LeakKey(e, a, k0) @x)
+   & not (Ex h k0 #x. LeakHubKey(h, k0) @x)"
+
+/* 11. Expected to FAIL: omitting `($alg, pkS)` from the WSL2 readiness HMAC (v1-style
+ *     challenge-only proof) lets an active attacker relay the genuine HMAC, substitute
+ *     their own TLS key, and steal credentials with zero key leaks and zero rsec leaks. */
 lemma desktop_wsl_secrecy_without_pin_in_mac:
   "All lid env alg pkS cred #i.
      DesktopWslSentNoPinMac(lid, env, alg, pkS, cred) @i ==>
@@ -473,14 +761,14 @@ lemma desktop_wsl_secrecy_without_pin_in_mac:
    | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
    | (Ex e r #l. LeakReadiness(e, r) @l)"
 
-/* 9. Expected to FAIL: without the `LeakReadiness` condition, leaking `desktopReadinessSecret`
+/* 12. Expected to FAIL: without the `LeakReadiness` condition, leaking `desktopReadinessSecret`
  *     lets an attacker forge a v2 HMAC for an arbitrary key. */
 lemma desktop_wsl_pin_auth_ignoring_rsec_leak:
   "All lid env rsec chal alg pkS #i.
      DesktopWslVerified(lid, env, rsec, chal, alg, pkS) @i ==>
      Ex #e. WslEndorsePin(env, rsec, chal, alg, pkS) @e & #e < #i"
 
-/* 10. Expected to FAIL: omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC
+/* 13. Expected to FAIL: omitting `isAlgorithmDowngrade` on SSH refresh lets a CRQC
  *     breaking `p256` intercept credentials on a previously `mldsa`-pinned SSH tunnel
  *     with zero `mldsa` key leaks. */
 lemma ssh_secrecy_without_refresh_ratchet:
@@ -489,7 +777,7 @@ lemma ssh_secrecy_without_refresh_ratchet:
      not (Ex #k. K(cred) @k)
    | (Ex e k0 #l. LeakKey(e, 'mldsa', k0) @l)"
 
-/* 11. Expected to FAIL: omitting `!isHybridPqKemGroup(kemGroup)` on direct clients
+/* 14. Expected to FAIL: omitting `!isHybridPqKemGroup(kemGroup)` on direct clients
  *     exposes classical ECDHE traffic to HNDL with zero key or ticket leaks. */
 lemma direct_secrecy_without_pq_kem_requirement:
   "All cid env alg pkS m #i.
@@ -497,5 +785,28 @@ lemma direct_secrecy_without_pq_kem_requirement:
      not (Ex #k. K(m) @k)
    | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
    | (Ex c e a k0 t #l. LeakTicket(c, e, a, k0, t) @l)"
+
+/* 15. Expected to FAIL: omitting TLS pinning on spawned provider MCP bridge lets a
+ *     loopback port-squatter steal the MCP bearer token with zero key leaks. */
+lemma mcp_bridge_secrecy_without_pinning:
+  "All mid env alg pkS mcpTok #i.
+     McpBridgeSentUnpinnedUnsafe(mid, env, alg, pkS, mcpTok) @i ==>
+     not (Ex #k. K(mcpTok) @k)
+   | (Ex e a k0 #l. LeakKey(e, a, k0) @l)"
+
+/* 16. Expected to FAIL: omitting `deviceHubTlsPreload` ephemeral pinned TLS exposes
+ *     the `expo-device-hub` bearer token via port-reservation TOCTOU with zero key leaks. */
+lemma device_hub_secrecy_without_ephemeral_tls:
+  "All hid hubTok #i.
+     HubSentUnpinnedUnsafe(hid, hubTok) @i ==>
+     not (Ex #k. K(hubTok) @k)
+   | (Ex h k0 #l. LeakHubKey(h, k0) @l)"
+
+/* 17. Expected to FAIL: omitting `isLoopbackPeerRequest` from `isTrustedForwardedHttps`
+ *     lets a non-loopback cleartext peer bypass the strict-TLS gate by spoofing
+ *     `X-Forwarded-Proto: https`. */
+lemma server_gate_rejects_nonloopback_without_loopback_check:
+  "All env xfp #i.
+     ServerAcceptedSpoofedXfpUnsafe(env, 'strict', 'nonloopback', 'cleartext', xfp) @i ==> F"
 
 end

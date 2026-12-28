@@ -165,6 +165,19 @@ export function mcpStdioBridgeSpec(
   };
 }
 
+/**
+ * Whether a provider adapter may fall back to direct HTTP for YHcode's `/mcp` or `/mcp/up/*`
+ * endpoint when `mcpStdioBridgeSpec` is unavailable. Never allowed when `tlsPin` is active on an
+ * `http://` URL, so adapters fail closed instead of sending bearer credentials in cleartext.
+ */
+export function allowsDirectHttpMcpFallback(
+  session: Pick<McpProviderSessionConfig, "endpoint" | "tlsPin">,
+  endpoint?: string,
+): boolean {
+  const target = endpoint ?? session.endpoint;
+  return session.tlsPin === undefined || /^https:\/\//i.test(target);
+}
+
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,
   config: Pick<McpProviderSessionConfig, "agentDeviceEnvironment"> | undefined,

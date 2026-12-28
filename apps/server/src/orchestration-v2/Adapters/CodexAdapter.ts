@@ -1981,11 +1981,13 @@ function codexThreadRuntimeParams(input: {
             env: { ...t3Bridge.env },
             tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           }
-        : {
-            url: mcpSession.endpoint,
-            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-            http_headers: { Authorization: mcpSession.authorizationHeader },
-          };
+        : McpProviderSession.allowsDirectHttpMcpFallback(mcpSession)
+          ? {
+              url: mcpSession.endpoint,
+              tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+              http_headers: { Authorization: mcpSession.authorizationHeader },
+            }
+          : undefined;
   const t3DirectServer =
     mcpSession === undefined
       ? undefined
@@ -1996,14 +1998,16 @@ function codexThreadRuntimeParams(input: {
             env: { ...t3DirectBridge.env },
             tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           }
-        : {
-            url: mcpSession.endpoint,
-            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-            http_headers: {
-              Authorization: mcpSession.authorizationHeader,
-              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
-            },
-          };
+        : McpProviderSession.allowsDirectHttpMcpFallback(mcpSession)
+          ? {
+              url: mcpSession.endpoint,
+              tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+              http_headers: {
+                Authorization: mcpSession.authorizationHeader,
+                [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+              },
+            }
+          : undefined;
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpServerConfig: Record<string, Schema.Json> =
     t3Server === undefined || t3DirectServer === undefined
@@ -2120,28 +2124,30 @@ function codexUserMcpServers(
       codexServers.stdio.includes(server.name) === isCommand(server),
   );
   return Object.fromEntries(
-    mergeable.map((server) => {
+    mergeable.flatMap((server): ReadonlyArray<readonly [string, Schema.Json]> => {
       if (server.transport.type === "stdio") {
         return [
-          `mcp_servers.${server.name}`,
-          {
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: {
-              ...mcpServerVariableRecord(server.transport.env),
-              ...(threadId === null
-                ? {}
-                : {
-                    ...(isBrowserMcpServer(server.transport) && !server.eager
-                      ? {}
-                      : { [PortScanner.AGENT_THREAD_ENV]: threadId }),
-                    [PortScanner.AGENT_MCP_SERVER_ENV]: "1",
-                  }),
+          [
+            `mcp_servers.${server.name}`,
+            {
+              command: server.transport.command,
+              args: [...server.transport.args],
+              env: {
+                ...mcpServerVariableRecord(server.transport.env),
+                ...(threadId === null
+                  ? {}
+                  : {
+                      ...(isBrowserMcpServer(server.transport) && !server.eager
+                        ? {}
+                        : { [PortScanner.AGENT_THREAD_ENV]: threadId }),
+                      [PortScanner.AGENT_MCP_SERVER_ENV]: "1",
+                    }),
+              },
+              ...(threadId !== null && isBrowserMcpServer(server.transport) && !server.eager
+                ? { startup_timeout_sec: ownStartLimit(threadId) }
+                : {}),
             },
-            ...(threadId !== null && isBrowserMcpServer(server.transport) && !server.eager
-              ? { startup_timeout_sec: ownStartLimit(threadId) }
-              : {}),
-          },
+          ],
         ];
       }
       if (
@@ -2153,31 +2159,38 @@ function codexUserMcpServers(
         });
         if (bridged !== undefined) {
           return [
-            `mcp_servers.${server.name}`,
-            {
-              command: bridged.command,
-              args: [...bridged.args],
-              env: { ...bridged.env },
-            },
+            [
+              `mcp_servers.${server.name}`,
+              {
+                command: bridged.command,
+                args: [...bridged.args],
+                env: { ...bridged.env },
+              },
+            ],
           ];
+        }
+        if (!McpProviderSession.allowsDirectHttpMcpFallback(mcpSession, server.transport.url)) {
+          return [];
         }
       }
       return [
-        `mcp_servers.${server.name}`,
-        {
-          url: server.transport.url,
-          http_headers: mcpServerVariableRecord(server.transport.headers),
-          ...(server.transport.oauth === undefined
-            ? {}
-            : {
-                oauth: {
-                  client_id: server.transport.oauth.clientId,
-                  ...(server.transport.oauth.clientSecret?.value
-                    ? { client_secret: server.transport.oauth.clientSecret.value }
-                    : {}),
-                },
-              }),
-        },
+        [
+          `mcp_servers.${server.name}`,
+          {
+            url: server.transport.url,
+            http_headers: mcpServerVariableRecord(server.transport.headers),
+            ...(server.transport.oauth === undefined
+              ? {}
+              : {
+                  oauth: {
+                    client_id: server.transport.oauth.clientId,
+                    ...(server.transport.oauth.clientSecret?.value
+                      ? { client_secret: server.transport.oauth.clientSecret.value }
+                      : {}),
+                  },
+                }),
+          },
+        ],
       ];
     }),
   );

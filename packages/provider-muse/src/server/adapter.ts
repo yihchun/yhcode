@@ -1895,28 +1895,34 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             mcpSession === undefined
               ? undefined
               : McpProviderSession.mcpStdioBridgeSpec(mcpSession);
-          const config = mcpSession
-            ? {
-                mcpServers: {
-                  // Muse's required default fails runs if T3 tools are unreachable; make them optional.
-                  "t3-code":
-                    t3Bridge !== undefined
-                      ? {
-                          transport: "stdio",
-                          mode: "optional",
-                          command: t3Bridge.command,
-                          args: [...t3Bridge.args],
-                          env: { ...t3Bridge.env },
-                        }
-                      : {
-                          transport: "streamableHttp",
-                          mode: "optional",
-                          url: mcpSession.endpoint,
-                          headers: { Authorization: mcpSession.authorizationHeader },
-                        },
-                },
-              }
-            : undefined;
+          const t3Config =
+            mcpSession === undefined
+              ? undefined
+              : t3Bridge !== undefined
+                ? {
+                    transport: "stdio",
+                    mode: "optional",
+                    command: t3Bridge.command,
+                    args: [...t3Bridge.args],
+                    env: { ...t3Bridge.env },
+                  }
+                : McpProviderSession.allowsDirectHttpMcpFallback(mcpSession)
+                  ? {
+                      transport: "streamableHttp",
+                      mode: "optional",
+                      url: mcpSession.endpoint,
+                      headers: { Authorization: mcpSession.authorizationHeader },
+                    }
+                  : undefined;
+          const config =
+            t3Config !== undefined
+              ? {
+                  mcpServers: {
+                    // Muse's required default fails runs if T3 tools are unreachable; make them optional.
+                    "t3-code": t3Config,
+                  },
+                }
+              : undefined;
           const startModel = yield* resolveModel(args.modelSelection);
           const permissionProfile = musePermissionProfile(args.runtimePolicy.runtimeMode);
           if (requestedId) yield* reportStartupPhase("resume");
