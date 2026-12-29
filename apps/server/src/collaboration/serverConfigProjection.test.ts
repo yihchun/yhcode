@@ -94,6 +94,8 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
   expect(projected.environment.capabilities).toEqual({
     peerLinks: false,
     issues: false,
+    gitHubIssueSummaries: false,
+    guestShareList: false,
     wrappedHistory: false,
   });
   expect(projected.threadFind).toBe(true);

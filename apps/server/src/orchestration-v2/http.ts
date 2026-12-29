@@ -168,6 +168,7 @@ export const layer = HttpApiBuilder.group(
           events: applicationEvents,
           resumeFrom: parseCursor(query.resumeFrom),
           eventLogId: query.eventLogId,
+          listActiveSubagentThreadIds: threadManagement.listActiveSubagentThreadIds(),
           loadSnapshot: loadShellSnapshot({
             omitIdleSubagents: query.omitIdleSubagents === "1",
             omitOlderSettled: query.omitOlderSettled === "1",
@@ -218,6 +219,7 @@ export const layer = HttpApiBuilder.group(
           applicationEvents,
           resumeFrom,
           yield* applicationEvents.latestApplicationSequence,
+          threadManagement.listActiveSubagentThreadIds(),
           query.eventLogId,
         )).kind !== "snapshot" &&
         (yield* view.canResume(resumeFrom, parseCursor(query.directoryVersion)))

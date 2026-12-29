@@ -308,6 +308,7 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.pullRequestsSetLabels]: "owner_only",
 
   [WS_METHODS.guestShareCreate]: "owner_only",
+  [WS_METHODS.guestShareList]: "owner_only",
   [WS_METHODS.toolsList]: "owner_only",
   [WS_METHODS.toolsAgentMcpServers]: "owner_only",
   [WS_METHODS.serverRefreshProviders]: "owner_only",

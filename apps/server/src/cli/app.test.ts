@@ -14,6 +14,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { describe, expect } from "vite-plus/test";
 
@@ -202,6 +203,9 @@ describe("t3 app", () => {
                 _tag: "Failure",
                 failure: { _tag: "DesktopAppUnreachableError" },
               });
+              // The directory problem keeps its cause in the report, not only "start the desktop app".
+              assert(result._tag === "Failure");
+              expect(CliError.getUserMessage(result.failure)).toBeUndefined();
             }).pipe(Effect.scoped),
           "/tmp",
         );
@@ -268,8 +272,14 @@ describe("t3 app", () => {
         const flagError = yield* runCli(["app", "--base-dir", baseDir]).pipe(Effect.flip);
         const envError = yield* runCli(["app"], { T3CODE_HOME: baseDir }).pipe(Effect.flip);
 
-        expect(flagError).toMatchObject({ _tag: "DesktopAppUnreachableError" });
-        expect(envError).toMatchObject({ _tag: "DesktopAppUnreachableError" });
+        expect(flagError).toMatchObject({
+          _tag: "UserError",
+          cause: { _tag: "DesktopAppUnreachableError" },
+        });
+        expect(envError).toMatchObject({
+          _tag: "UserError",
+          cause: { _tag: "DesktopAppUnreachableError" },
+        });
         expect(development.received).toHaveLength(0);
       }).pipe(Effect.provideService(HostProcess.HomeDirectory, root), Effect.scoped),
     ),

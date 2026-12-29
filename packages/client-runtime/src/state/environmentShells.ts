@@ -37,6 +37,7 @@ import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
+import * as EnvironmentThreads from "./environmentThreads.ts";
 import {
   type EnvironmentRpcInput,
   subscribeDynamicWithInput,
@@ -121,6 +122,11 @@ export const EMPTY_SHELL_STATE: EnvironmentShellState = {
   generation: 0,
   removedAt: EMPTY_REMOVALS,
 };
+
+// The atom starts at EMPTY_SHELL_STATE itself; any state after the cache read is a new object.
+export function isEnvironmentShellPending(state: EnvironmentShellState): boolean {
+  return state === EMPTY_SHELL_STATE || state.status === "synchronizing";
+}
 
 function shellStatusForSnapshot(
   snapshot: Option.Option<OrchestrationV2ShellSnapshot>,
@@ -263,6 +269,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
+  const threads = yield* EnvironmentThreads.EnvironmentThreads;
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
   const environmentId = supervisor.target.environmentId;
@@ -550,6 +557,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     let deltas: Array<ShellStreamEvent> = [];
     // Threads a collaborator stopped seeing; their cached bodies go too.
     const hiddenThreadIds: Array<ThreadId> = [];
+    const deletedThreads = new Map<ThreadId, number>();
     const receivedAtMs = yield* Clock.currentTimeMillis;
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
@@ -635,6 +643,14 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         continue;
       }
       if (item.kind !== "snapshot" && item.kind !== "synchronized") {
+        // Noted before the deltas apply: the full list that replaces dropped ones names no deletes.
+        if (
+          item.kind === "thread.removed" &&
+          item.deleted &&
+          item.sequence > (Option.getOrUndefined(next.snapshot)?.snapshotSequence ?? 0)
+        ) {
+          deletedThreads.set(item.threadId, item.sequence);
+        }
         deltas.push(item);
         continue;
       }
@@ -752,6 +768,13 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       nextOrigin =
         identity === null ? undefined : { ...identity, snapshotAt: yield* Clock.currentTimeMillis };
       yield* Ref.set(origin, nextOrigin);
+    }
+    if (deletedThreads.size > 0) {
+      yield* Effect.forEach(
+        deletedThreads,
+        ([threadId, sequence]) => threads.forget({ environmentId, threadId }, sequence),
+        { discard: true },
+      ).pipe(Effect.forkIn(stateScope));
     }
     if (next === initial) return receivedAuthoritativeSnapshot;
     if (pendingLinkIds !== undefined && Option.isSome(next.snapshot)) {

@@ -27,6 +27,7 @@ import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -68,7 +69,6 @@ import {
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
 import type { PeerLinkCreateInput } from "@t3tools/contracts/peerLink";
-import * as Deferred from "effect/Deferred";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
@@ -499,7 +499,18 @@ it.effect("a link answer holds only the follow-up that requested it", () =>
         timeoutMs: 1_000,
       });
     const earlier = yield* wait(runId).pipe(Effect.forkChild);
-    const owner = yield* wait(askingRun.id).pipe(Effect.forkChild);
+    // The wait's timeout starts after its first read, so the clock moves only once it is set.
+    const clock = yield* Clock.Clock;
+    const timeoutSet = yield* Deferred.make<void>();
+    const owner = yield* wait(askingRun.id).pipe(
+      Effect.provideService(Clock.Clock, {
+        ...clock,
+        sleep: (duration) =>
+          Deferred.succeed(timeoutSet, undefined).pipe(Effect.andThen(clock.sleep(duration))),
+      }),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(timeoutSet);
     yield* TestClock.adjust("1 second");
     expect(yield* Fiber.join(earlier)).toMatchObject({
       timedOut: false,

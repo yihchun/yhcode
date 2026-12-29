@@ -127,7 +127,7 @@ it.effect("rejects a Node release below the pinned agent-device engine floor", (
       encoding: "utf8",
     });
     expect(probe.status).not.toBe(0);
-    expect(probe.stderr).toContain("Node 22.12 or newer");
+    expect(probe.stderr).toContain("Node 24 or newer");
   }),
 );
 

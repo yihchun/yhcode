@@ -637,6 +637,8 @@ describe("direct HTTP fail-closed onboarding & resolver", () => {
             networkStatus,
             start: Effect.void,
             register: () => Effect.succeed(true),
+            dropUnlisted: () => Effect.void,
+            unlisted: Effect.succeed([]),
             relayGeneration: Effect.succeed(0),
             assertKnownAddress: () => Effect.void,
             reconcilePlatform: () => Effect.void,

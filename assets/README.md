@@ -49,6 +49,15 @@ Verify every result is 1024×1024 and has the classic macOS safe area: an 824×8
 
 Do not edit the generated PNG or ICO files directly.
 
+The desktop app also ships `nightly/Assets.car` or `prod/Assets.car` when the file exists, and macOS 26 and newer then use it instead of the `.icns`. Neither is committed yet: they have to be compiled from the YH projects on a Mac, and upstream's catalogs hold T3 Code's icon, so never take those in a merge. After changing an Icon Composer project, recompile its catalog with Xcode 26 or newer (shown for `nightly`):
+
+```sh
+xcrun actool assets/nightly/app-icon.icon --compile assets/nightly --app-icon app-icon \
+  --output-partial-info-plist /dev/null --target-device mac --platform macosx \
+  --minimum-deployment-target 26.0
+rm assets/nightly/app-icon.icns
+```
+
 ## Android launcher artwork
 
 Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be

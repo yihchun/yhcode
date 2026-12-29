@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/yihchun/yhcode/yihchun/scripts/inst
 irm https://raw.githubusercontent.com/yihchun/yhcode/yihchun/scripts/install.ps1 | iex
 ```
 
-Set `YHCODE_CHANNEL=nightly` for nightly builds or `YHCODE_VERSION=<ver>` to pin a version. YHcode keeps its data in `~/.yhcode` (change it with `YHCODE_HOME`), so it runs alongside an upstream T3 Code install without sharing data.
+Set `YHCODE_CHANNEL=nightly` for nightly builds or `YHCODE_VERSION=<ver>` to pin a version. On macOS and Linux, if the desktop app already set up a newer `yhcode`, the script keeps it unless you set one of these. YHcode keeps its data in `~/.yhcode` (change it with `YHCODE_HOME`), so it runs alongside an upstream T3 Code install without sharing data.
 
 | Task                          | Command                                                                     |
 | ----------------------------- | --------------------------------------------------------------------------- |
@@ -106,18 +106,19 @@ If a working CLI times out during YHcode's readiness check, increase its probe d
 T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 yhcode serve
 ```
 
-| Provider     | Environment variable                   |
-| ------------ | -------------------------------------- |
-| Codex        | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude       | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Grok Build   | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity  | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Kiro         | `T3CODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx           | `T3CODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi           | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code    | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode     | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry | `T3CODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider       | Environment variable                   |
+| -------------- | -------------------------------------- |
+| Codex          | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
+| Claude         | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
+| Grok Build     | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
+| Antigravity    | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
+| Kiro           | `T3CODE_KIRO_PROBE_TIMEOUT_MS`         |
+| fx             | `T3CODE_FX_PROBE_TIMEOUT_MS`           |
+| Pi             | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
+| Muse Code      | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
+| OpenCode       | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |
+| GitHub Copilot | `T3CODE_COPILOT_PROBE_TIMEOUT_MS`      |
+| ACP Registry   | `T3CODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
 
 ## Next steps
 

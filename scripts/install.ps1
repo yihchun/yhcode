@@ -21,6 +21,8 @@ $rawBaseUrl = if ($env:YHCODE_RELEASE_BASE_URL) { $env:YHCODE_RELEASE_BASE_URL }
 $baseUrl = if ($rawBaseUrl) { $rawBaseUrl.TrimEnd("/") } else { "https://github.com/$repo/releases/download" }
 $t3Home = if ($env:YHCODE_HOME) { $env:YHCODE_HOME } elseif ($env:T3CODE_HOME) { $env:T3CODE_HOME } else { Join-Path $HOME ".yhcode" }
 $binDir = if ($env:YHCODE_INSTALL_BIN_DIR) { $env:YHCODE_INSTALL_BIN_DIR } elseif ($env:T3CODE_INSTALL_BIN_DIR) { $env:T3CODE_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }
+# Expands `~` and makes the path absolute: .NET calls and yhcode.cmd take it literally, cmdlets do not.
+$t3Home = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($t3Home)
 # Absolute, so PATH never gets a folder that changes with the working directory.
 $binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir)
 

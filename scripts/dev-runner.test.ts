@@ -221,6 +221,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("/tmp/t3-dev"), path.resolve("/tmp/t3-dev"));
         // An explicit ~/.yhcode would put state in the live userdata; leaving it implicit selects ~/.yhcode/dev.
         assert.equal(yield* homeFor("~/.yhcode"), undefined);
+        assert.equal(yield* homeFor("~/.yhcode/"), undefined);
         assert.equal(yield* homeFor("/home/dev/.yhcode/"), undefined);
       }),
     );

@@ -206,7 +206,7 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       yield* fs.symlink(path.join(root, "bin"), binJunction);
       const otherWinBin = path.join(root, "other-win-bin");
       yield* fs.makeDirectory(otherWinBin);
-      yield* fs.writeFileString(path.join(otherWinBin, "yhcode.exe"), "");
+      yield* fs.writeFileString(path.join(otherWinBin, "yhcode.EXE"), "");
       const windowsOnPath = (PATH: string) =>
         provide(installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")), { PATH });
       const viaJunction = yield* windowsOnPath(`${binJunction};${otherWinBin}`);
@@ -229,15 +229,15 @@ it.layer(NodeServices.layer)("yhcode install", (it) => {
       assert.isUndefined(viaJunctionCased.shadowedBy);
       const shadowedWin = yield* windowsOnPath(`${otherWinBin};${binJunction}`);
       assert.isFalse(shadowedWin.onPath);
-      assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, "yhcode.exe"));
+      assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, "yhcode.EXE"));
       // A higher-precedence yhcode.exe in binDir (direct or junctioned) still shadows yhcode.cmd.
       const directBinDir = path.join(root, "bin");
-      const sameDirExe = path.join(directBinDir, "yhcode.exe");
+      const sameDirExe = path.join(directBinDir, "yhcode.EXE");
       yield* fs.writeFileString(sameDirExe, "");
       for (const candidateDir of [binJunction, directBinDir]) {
         const shadowedSameDir = yield* windowsOnPath(`${candidateDir};${otherWinBin}`);
         assert.isFalse(shadowedSameDir.onPath);
-        assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, "yhcode.exe"));
+        assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, "yhcode.EXE"));
         const cmdFirst = yield* provide(
           installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")),
           { PATH: `${candidateDir};${otherWinBin}`, PATHEXT: ".CMD;.EXE" },

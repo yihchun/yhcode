@@ -9,7 +9,7 @@ import { onlyCollaboratorEnvironmentsAtom } from "../state/collaborators";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import type { Project } from "../types";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 
 vi.mock("../state/collaborators", async (original) => {
   const actual = await original<typeof import("../state/collaborators")>();

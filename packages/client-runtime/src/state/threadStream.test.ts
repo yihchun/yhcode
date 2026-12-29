@@ -770,6 +770,7 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
         const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
           owner: undefined,
           snapshot: {
+            actor: "owner",
             state: {
               ...EMPTY_ENVIRONMENT_THREAD_STATE,
               data: Option.some(streamingProjection("Hello")),

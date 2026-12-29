@@ -1017,8 +1017,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
           const sql = yield* SqlClient.SqlClient;
           const head = yield* events.latestApplicationSequence;
           assert.isAbove(head, 2);
-          assert.equal((yield* planShellResume(events, 2, head)).kind, "snapshot");
-          assert.notEqual((yield* planShellResume(events, head, head)).kind, "snapshot");
+          assert.equal(
+            (yield* planShellResume(events, 2, head, Effect.succeed([]))).kind,
+            "snapshot",
+          );
+          assert.notEqual(
+            (yield* planShellResume(events, head, head, Effect.succeed([]))).kind,
+            "snapshot",
+          );
 
           const metaRows = yield* sql<{
             readonly projection_name: string;

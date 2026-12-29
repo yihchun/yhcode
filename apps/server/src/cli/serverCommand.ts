@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
@@ -36,63 +37,66 @@ class IncompatibleDatabaseError extends Schema.TaggedError<IncompatibleDatabaseE
 }
 
 // Untraced: a span that lasts the whole process would parent everything the server does.
-const runServerCommand = Effect.fnUntraced(function* (
-  flags: CliServerFlags,
-  options?: {
-    readonly startupPresentation?: ServerConfig.StartupPresentation;
-    readonly forceAutoBootstrapProjectFromCwd?: boolean;
-    readonly rejectRunningServer?: boolean;
-  },
-) {
-  // First: a supervisor can also stop the server while it is still starting.
-  yield* markServerRunning;
-  const platform = yield* HostProcess.Platform;
-  // Before config resolution, which claims a port and creates directories. serverStartup.ts loads
-  // the application later, while the login shell runs. Windows has no login shell to wait for, and
-  // loading modules beside its registry PATH read can use up that read's timeout.
-  const [DatabaseMaintenance, T3CodeMigration] = yield* Effect.promise(() =>
-    Promise.all([
-      import("../persistence/DatabaseMaintenance.ts"),
-      import("../persistence/T3CodeMigration.ts"),
-      platform === "win32" ? import("../server.ts") : undefined,
-    ]),
-  );
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
-  const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
-  // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
-  if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
-    return yield* new CliError.UserError({
-      cause:
-        "Project paths cannot end in whitespace. Rename the folder or start YHcode from another directory.",
-    });
-  }
-  // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
-  yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
-  const run = Effect.raceFirst(
-    DatabaseMaintenance.withReclaimOnExit(
-      config,
-      runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
-    ),
-    awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
-  ).pipe(
-    // T3 Code migration stops the server with SIGTERM; apply it once SQLite is closed, before restart.
-    Effect.ensuring(
-      T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Staged T3 Code migration failed during shutdown", { cause }),
+const runServerCommand = Effect.fnUntraced(
+  function* (
+    flags: CliServerFlags,
+    options?: {
+      readonly startupPresentation?: ServerConfig.StartupPresentation;
+      readonly forceAutoBootstrapProjectFromCwd?: boolean;
+      readonly rejectRunningServer?: boolean;
+    },
+  ) {
+    // First: a supervisor can also stop the server while it is still starting.
+    yield* markServerRunning;
+    const platform = yield* HostProcess.Platform;
+    // Before config resolution, which claims a port and creates directories. serverStartup.ts loads
+    // the application later, while the login shell runs. Windows has no login shell to wait for, and
+    // loading modules beside its registry PATH read can use up that read's timeout.
+    const [DatabaseMaintenance, T3CodeMigration] = yield* Effect.promise(() =>
+      Promise.all([
+        import("../persistence/DatabaseMaintenance.ts"),
+        import("../persistence/T3CodeMigration.ts"),
+        platform === "win32" ? import("../server.ts") : undefined,
+      ]),
+    );
+    const logLevel = yield* GlobalFlag.LogLevel;
+    const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
+    const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
+    // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
+    if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
+      return yield* new CliError.UserError({
+        cause:
+          "Project paths cannot end in whitespace. Rename the folder or start YHcode from another directory.",
+      });
+    }
+    // Recover any staged T3 Code migration left behind by an interrupted shutdown before opening SQLite.
+    yield* T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir, { onStartup: true });
+    const run = Effect.raceFirst(
+      DatabaseMaintenance.withReclaimOnExit(
+        config,
+        runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
+      ),
+      awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
+    ).pipe(
+      // T3 Code migration stops the server with SIGTERM; apply it once SQLite is closed, before restart.
+      Effect.ensuring(
+        T3CodeMigration.runRequestedImport(config.stateDir, config.baseDir).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Staged T3 Code migration failed during shutdown", { cause }),
+          ),
         ),
       ),
-    ),
-  );
-  if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-  return yield* stopOnLauncherLoss(run).pipe(
-    Effect.catchTags({
-      MigrationError: (cause) =>
-        Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),
-    }),
-  );
-});
+    );
+    if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
+    return yield* stopOnLauncherLoss(run).pipe(
+      Effect.catchTags({
+        MigrationError: (cause) =>
+          Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),
+      }),
+    );
+  },
+  Effect.provideService(References.LogToStderr, false),
+);
 
 export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliServerFlags) {
   if (Option.isSome(flags.cwd)) {
