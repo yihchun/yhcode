@@ -1,0 +1,1132 @@
+theory T3MobileNitroAsImplemented
+begin
+
+/*
+ * As-implemented Tamarin extraction for YHcode `apps/mobile-nitro`
+ * (branch `feat/mobile-nitro-ios`).
+ *
+ * Extracted bottom-up from the shipped iOS/mobile-nitro code:
+ *   - `apps/mobile-nitro/Modules/T3PinnedTls/cpp/HybridT3PinnedTls.cpp`
+ *   - `apps/mobile-nitro/src/connection/pinnedTls.ts`
+ *   - `apps/mobile-nitro/src/connection/pinnedTlsStore.ts`
+ *   - `apps/mobile-nitro/src/connection/storage.ts`
+ *   - `apps/mobile-nitro/Modules/T3Platform/ios/T3StartupPrefetch.swift`
+ *
+ * What this theory checks:
+ * 1. Pairing bootstrap, capability policy, and catalog-before-pin persistence ordering
+ *    (`bootstrapPairing` -> `redeemPairing` -> `commitForwardClaim` / `releaseForwardClaim`):
+ *    - 2-step challenge-response key-pin HMAC (`Nitro_Bootstrap_Begin` ->
+ *      `Nitro_Bootstrap_Verify`) over unresumed hybrid-PQ TLS 1.3 accepting arbitrary
+ *      network-presented public keys `In(pkPeer)` (no `!EnvKey` premise at verification).
+ *      Key provenance and bootstrap authenticity are therefore genuinely derived from
+ *      the HMAC: unless `code` leaked, only a server-endorsed `(env, alg, pkPeer, cap)`
+ *      can be bootstrapped.
+ *    - Each environment's capability (`'dual'` vs `'p256_only'`) is fixed at creation
+ *      (`!Env(env, cap)`); assuming an ML-DSA-capable client (`apps/mobile-nitro` bundles
+ *      OpenSSL 3.5 with ML-DSA-65), `BootstrapPolicy` (`highestMutualTlsAlgorithm`)
+ *      prevents a dual-cert server from being bootstrapped onto `'p256'` unless `code`
+ *      leaked first (`bootstrap_dual_env_never_pins_p256`).
+ *    - `redeemPairing` stages `(sid, pinKey)` in memory only (`RedeemedClaim`);
+ *      `commitForwardClaim` writes the catalog before `store.savePin`. Catalog failure
+ *      prevents this claim from storing a Keychain pin; subsequent `savePin` failure
+ *      (`Nitro_Commit_Catalog_Ok_SavePin_Failed`) discards the claim and stops the
+ *      forwarder without rolling back the catalog entry, leaving no new pin from that claim.
+ * 2. In-process OpenSSL 3.5 loopback forwarder (`HybridT3PinnedTls.cpp`):
+ *    - Exact pinned leaf key match + mandatory hybrid PQ KEM before forwarding bytes;
+ *      MITM rule accepts `In(sk)` matching `pk(sk)` for either a leaked genuine server
+ *      key OR an attacker-chosen key pinned after `LeakCode` / `LeakPinKey`.
+ *    - TLS 1.3 `NewSessionTicket` caching (`onNewTls13Session`) is gated on
+ *      post-pin-validation `sslValidatedExIndex` and isolated per `ForwarderInstance`;
+ *      resumption uses `psk_dhe_ke` (fresh ephemeral `~eph2`).
+ *    - Leaf DER mismatch (`Nitro_Forward_CertMismatch`) rejects the single connection
+ *      without forwarding bytes while leaving `ForwarderOpen(fid)` open (matching C++
+ *      `HybridT3PinnedTls.cpp:617-633`); completed teardown after `ensureForward`
+ *      eviction / `stopForwarder` + `joinAndDestroy` or iOS suspend is modeled separately
+ *      by `Nitro_Forward_Teardown` (`ForwarderStopped(fid)`).
+ * 3. Cert-rotation auto-repin (`ensureForward` + `repinWithPinKey`):
+ *    - `Nitro_Repin_Complete` accepts arbitrary network-presented `In(pkNew)` (no `!EnvKey`
+ *      premise) authenticated by the registration's `(sid, pinKey)` HMAC, enforces
+ *      `RatchetAllowed` (`mldsa` -> `p256` forbidden), and commits only against a live
+ *      `RegPin(..., 'active')`.
+ *    - Proves session-bound repin authenticity (`nitro_repin_authenticity`: endorsed for
+ *      that exact `(env, sid)` unless that `pinKey` leaked), genuine-key provenance
+ *      modulo `LeakCode` / `LeakPinKey` (`keychain_pin_provenance`), and coupled `mldsa`
+ *      ratchet forward secrecy under CRQC breaking `p256` (`nitro_mldsa_reg_forward_secrecy`).
+ * 4. Trusted-HTTPS `syncReportedPins` + `forgetEnvironment` race protection:
+ *    - For an existing registration, in-flight `syncReportedPins` started before
+ *      `forgetEnvironment` cannot commit after `forgetEnvironment` consumes `RegPin`
+ *      (`sync_https_cannot_resurrect_forgotten_env`).
+ *    - Replacing a stored pin with a distinct pin over CA-validated HTTPS (`Neq(pkOld, pkNew)`)
+ *      enforces `RatchetAllowed` and retires `pinKey` (`'active'` -> `'retired'`),
+ *      blocking subsequent `pinKey` repins (`sync_https_retires_pinkey`).
+ *    - Scope note: initial pin creation via trusted HTTPS when no prior pin exists
+ *      (`Nitro_SyncHttps_InitialCreate`) is modeled atomically (so it does not participate
+ *      in the in-flight forget race; in code, `envForgetSeq` guards both empty-slot sync
+ *      creation at `pinnedTls.ts:1186-1191` and in-flight pairing commit at `:840-841`).
+ *      Unchanged reported pins return early in `pinnedTls.ts:1155-1157` without retiring `pinKey`.
+ * 5. Cold-start native prefetch (`T3StartupPrefetch.swift`):
+ *    - Models the bearer-bearing WebSocket preconnect scheme gate (`https://` descriptor
+ *      fetch + `wss://` preconnect, `T3StartupPrefetch.swift:310,411,417`; descriptor
+ *      GET carries no bearer token).
+ * 6. Negative controls (7 controls, all expected to FAIL):
+ *    - Protocol-sensitivity / combined-policy controls:
+ *      - NC0: Omitting `BootstrapPolicy` lets an ML-DSA-capable client accept a dual-cert
+ *        server's honest `p256` endorsement with zero `LeakCode` and zero `LeakKey`.
+ *      - NC3 (B8 — combined-policy control): Omitting `RatchetAllowed` in the simplified
+ *        repin rule (which also omits `verifyKeyPinProbe`'s `highestMutualTlsAlgorithm`
+ *        capability check and `pinnedTlsStore.ts:219-224`'s independent store ratchet)
+ *        allows CRQC P-256 downgrade + MITM on an `mldsa` registration with zero
+ *        `mldsa` / `code` / `pinKey` leak.
+ *      - NC4 (PQ KEM): Classical ECDHE fallback exposes forwarded traffic to HNDL
+ *        (models bypassing both `SSL_CTX_set1_groups_list` and `isHybridPqKemGroupName`).
+ *    - Abstract policy-violation controls:
+ *      - NC1 (B6): Early Keychain write inside `redeemPairing` before catalog commit leaves
+ *        an orphan pin usable after catalog commit failure (`#f < #u`).
+ *      - NC2 (B7): Omitting the forget-epoch check lets an in-flight sync commit after forget.
+ *      - NC5 (DER pin): Omitting pinned-key matching on a committed forwarder lets a MITM
+ *        presenting their own key steal forwarded traffic with zero key/code/pinKey leak.
+ *      - NC6 (`T3StartupPrefetch`): Omitting both `wss://` guards leaks the bearer over `ws://`.
+ *
+ * Abstraction notes:
+ * - Public-key identity (`pk(sk)`) represents the pinned leaf certificate directly; in
+ *   code `HybridT3PinnedTls.cpp:617-633` compares the full leaf DER, so same-key
+ *   certificate reissuance is outside this theory.
+ * - `Nitro_Repin_Complete` omits `algorithms` / `highestMutualTlsAlgorithm` from the
+ *   repin MAC (in code `executeRepinProbe` uses `verifyKeyPinProbe` which checks both,
+ *   and `pinnedTlsStore.ts:219-224` independently enforces the downgrade ratchet); this
+ *   is a sound over-approximation for positive lemmas and is why NC3 is classified as a
+ *   combined-policy control.
+ * - Leak exemptions (`LeakCode(env, _)`, `LeakPinKey(env, _, _)`) in provenance and
+ *   secrecy lemmas are environment-wide rather than scoped to the specific registration's
+ *   code or session.
+ * - `!NitroPqTicket`, `!RepinChallenge`, and `!SyncHttpsFlight` are persistent
+ *   (over-approximating ticket reuse and concurrent in-flight repin/sync races).
+ * - `Nitro_Repin_Begin` is decoupled from `Nitro_Forward_CertMismatch` (soundly
+ *   over-approximating an adversary inducing cert mismatch on any live forwarder).
+ * - `Nitro_EnsureForward_Start` is the single rule spawning `ForwarderOpen(~fid)` from
+ *   live `RegPin`; in code, onboarding promotes the temporary bootstrap forwarder rather
+ *   than respawning it (`pinnedTls.ts:679-701,910-923`), so ticket-cache continuity
+ *   across onboarding is not modeled.
+ * - `RegPin` is modeled per registration `~reg` (soundly over-approximating the single
+ *   Keychain slot per `environmentId`; per-env re-pair ratchet, `envPinChangeSeq`,
+ *   empty-slot/claim `envForgetSeq` guards, and full `(pin, sessionId, pinKey)` store
+ *   CAS in `pinnedTlsStore.ts:199-224` are code-enforced).
+ * - `Nitro_Redeem_Pairing` models encrypted hybrid-PQ redemption without a separate
+ *   redeem-MITM rule; `pinKey` compromise is modeled explicitly via `Leak_PinKey`.
+ * - 15-minute durable code deadline and legacy 12-char code rejection are enforced in code.
+ */
+
+builtins: symmetric-encryption
+functions: pk/1, kdf/2, hmac/2
+
+restriction Equality:
+  "All x y #i. Eq(x, y) @i ==> x = y"
+
+restriction Inequality:
+  "All x #i. Neq(x, x) @i ==> F"
+
+/* Client `extractCertSpkiAlgorithm` only accepts `'mldsa'` or `'p256'`. */
+restriction ValidAlg:
+  "All a #i. ValidAlg(a) @i ==> a = 'mldsa' | a = 'p256'"
+
+/* `highestMutualTlsAlgorithm` (ML-DSA-capable client): dual-cert server must bootstrap on `mldsa`. */
+restriction BootstrapNoDowngrade:
+  "All #i. BootstrapPolicy('p256', 'dual') @i ==> F"
+
+/* `isAlgorithmDowngrade`: once pinned on `mldsa`, never downgrade to `p256`. */
+restriction RatchetNoDowngrade:
+  "All #i. RatchetAllowed('mldsa', 'p256') @i ==> F"
+
+/* =========================================================================
+ * Environments, Server Keys, Pairing Codes, and Attacker Capabilities
+ * ========================================================================= */
+
+/* Server capability is fixed at environment creation (`'dual'` or `'p256_only'`). */
+rule Env_Create_Dual:
+  [ Fr(~env) ]
+  --[ EnvCreated(~env, 'dual') ]->
+  [ !Env(~env, 'dual'), Out(~env) ]
+
+rule Env_Create_P256_Only:
+  [ Fr(~env) ]
+  --[ EnvCreated(~env, 'p256_only') ]->
+  [ !Env(~env, 'p256_only'), Out(~env) ]
+
+rule Env_Key_MLDSA:
+  [ !Env(env, 'dual'), Fr(~ltk) ]
+  --[ KeyCreated(env, 'mldsa', pk(~ltk)) ]->
+  [ !EnvKey(env, 'mldsa', ~ltk), Out(pk(~ltk)) ]
+
+rule Env_Key_P256:
+  [ !Env(env, $cap), Fr(~ltk) ]
+  --[ KeyCreated(env, 'p256', pk(~ltk)) ]->
+  [ !EnvKey(env, 'p256', ~ltk), Out(pk(~ltk)) ]
+
+rule Server_Issue_Pairing_Code:
+  [ !Env(env, $cap), Fr(~code) ]
+  --[ PairingCodeIssued(env, ~code) ]->
+  [ !ServerCode(env, ~code) ]
+
+/* Server key-pin endpoint responds with its actual environment capability `$cap`. */
+rule Server_KeyPin_Respond_Code:
+  [ !Env(env, $cap),
+    !ServerCode(env, code),
+    !EnvKey(env, $alg, ltk),
+    In(nonce) ]
+  --[ ServerKeyPinEndorsed(env, $alg, pk(ltk), $cap) ]->
+  [ Out(hmac(kdf('keypin_code', <code, nonce>), <env, $alg, pk(ltk), $cap>)) ]
+
+/* Host key compromise or CRQC breaking P-256 (while ML-DSA remains intact). */
+rule Leak_TLS_Key:
+  [ !EnvKey(env, $alg, ltk) ]
+  --[ LeakKey(env, $alg, pk(ltk)) ]->
+  [ Out(ltk) ]
+
+rule Leak_Pairing_Code:
+  [ !ServerCode(env, code) ]
+  --[ LeakCode(env, code) ]->
+  [ Out(code) ]
+
+rule Leak_PinKey:
+  [ !ServerPinKey(env, sid, pinKey) ]
+  --[ LeakPinKey(env, sid, pinKey) ]->
+  [ Out(pinKey) ]
+
+rule Leak_Ticket_Key:
+  [ !NitroPqTicket(fid, env, alg, pkS, t) ]
+  --[ LeakTicket(fid, env, alg, pkS, t) ]->
+  [ Out(t) ]
+
+rule Break_Classical_KEX:
+  [ ClassicalKEX(eph) ]
+  --[ BreakClassical(eph) ]->
+  [ Out(eph) ]
+
+/* =========================================================================
+ * 1. Mobile-Nitro Onboarding: bootstrapPairing -> redeemPairing -> commitForwardClaim
+ *    (`pinnedTls.ts` + `storage.ts`)
+ * ========================================================================= */
+
+rule Nitro_Bootstrap_Begin:
+  [ !ServerCode(env, code),
+    Fr(~nonce),
+    Fr(~claim) ]
+  --[ NitroBootstrapStarted(~claim, env, ~nonce) ]->
+  [ BootstrapPending(~claim, env, ~nonce, code),
+    Out(~nonce) ]
+
+/* Accepts arbitrary network-presented `In(pkPeer)` (no `!EnvKey` premise): authenticity
+ * and provenance must be derived from the key-pin HMAC. */
+rule Nitro_Bootstrap_Verify:
+  [ BootstrapPending(claim, env, nonce, code),
+    In(pkPeer),
+    In(hmac(kdf('keypin_code', <code, nonce>), <env, $alg, pkPeer, $cap>)) ]
+  --[ ValidAlg($alg),
+      BootstrapPolicy($alg, $cap),
+      NitroBootstrapped(claim, env, $alg, pkPeer, $cap) ]->
+  [ PendingClaim(claim, env, $alg, pkPeer, code) ]
+
+/* `redeemPairing`: consumes linear `PendingClaim` (single-use against concurrent
+ * duplicate redeems), stages `(~sid, ~pinKey)` in memory only — no Keychain write yet. */
+rule Nitro_Redeem_Pairing:
+  [ PendingClaim(claim, env, $alg, pkPeer, code),
+    Fr(~sid),
+    Fr(~pinKey),
+    Fr(~eph) ]
+  --[ NitroRedeemed(claim, env, $alg, pkPeer, ~sid) ]->
+  [ RedeemedClaim(claim, env, $alg, pkPeer, ~sid, ~pinKey),
+    !ServerPinKey(env, ~sid, ~pinKey),
+    Out(senc(<code, ~sid, ~pinKey>, kdf('redeem_pq', ~eph))) ]
+
+/* `commitForwardClaim` (catalog write succeeds, then `store.savePin` succeeds). */
+rule Nitro_Commit_Catalog_Ok_SavePin_Ok:
+  [ RedeemedClaim(claim, env, $alg, pkPeer, sid, pinKey),
+    !ServerPinKey(env, sid, pinKey),
+    Fr(~reg) ]
+  --[ CatalogRegistered(claim, env),
+      EnvRegCommitted(env, ~reg, $alg, pkPeer),
+      RegLive(~reg),
+      RegState(~reg, $alg, 'active'),
+      RegPinState(env, ~reg, $alg, pkPeer),
+      KeychainPinStored(env, ~reg, $alg, pkPeer, sid, 'active_pinkey') ]->
+  [ !EnvRegKnown(env, ~reg),
+    !EnvRegPinKey(env, ~reg, sid, pinKey),
+    RegPin(~reg, env, $alg, pkPeer, 'active') ]
+
+/* `commitForwardClaim` (catalog write succeeds, then `store.savePin` fails or returns false:
+ * claim discarded, temporary forwarder stopped, no new Keychain pin written, catalog kept). */
+rule Nitro_Commit_Catalog_Ok_SavePin_Failed:
+  [ RedeemedClaim(claim, env, $alg, pkPeer, sid, pinKey) ]
+  --[ CatalogRegistered(claim, env),
+      SavePinFailed(claim, env),
+      ClaimForwarderStopped(claim) ]->
+  []
+
+/* `commitForwardClaim` (catalog write fails: claim discarded, temp forwarder stopped, no pin). */
+rule Nitro_Commit_Claim_CatalogFailed:
+  [ RedeemedClaim(claim, env, $alg, pkPeer, sid, pinKey) ]
+  --[ CatalogCommitFailed(claim, env),
+      ClaimForwarderStopped(claim) ]->
+  []
+
+rule Nitro_Release_Pending_Claim:
+  [ PendingClaim(claim, env, $alg, pkPeer, code) ]
+  --[ ClaimReleased(claim, env),
+      ClaimForwarderStopped(claim) ]->
+  []
+
+rule Nitro_Release_Redeemed_Claim:
+  [ RedeemedClaim(claim, env, $alg, pkPeer, sid, pinKey) ]
+  --[ ClaimReleased(claim, env),
+      ClaimForwarderStopped(claim) ]->
+  []
+
+/* =========================================================================
+ * 2. In-Process OpenSSL 3.5 Loopback Forwarder (`HybridT3PinnedTls.cpp`)
+ * ========================================================================= */
+
+/* Honest full PQ TLS 1.3 handshake to the pinned genuine server key `pk(ltk)`. */
+rule Nitro_Forward_Send_Full_PQ:
+  [ ForwarderOpen(fid),
+    !ForwarderMeta(fid, env, reg, $alg, pk(ltk)),
+    !EnvKey(env, $alg, ltk),
+    In(pk(ltk)),
+    Fr(~eph),
+    Fr(~req) ]
+  --[ NitroSent(fid, env, reg, $alg, pk(ltk), 'full', ~req),
+      ForwarderLive(fid) ]->
+  [ ForwarderOpen(fid),
+    !NitroPqTicket(fid, env, $alg, pk(ltk), kdf('nitro_ticket', ~eph)),
+    Out(senc(~req, kdf('nitro_full', ~eph))) ]
+
+/* Active full-handshake MITM: succeeds for any `sk` the adversary knows matching the
+ * pinned `pk(sk)` — whether a leaked genuine `!EnvKey` OR an attacker-chosen key
+ * installed via leaked `code` or leaked `pinKey`. */
+rule Nitro_Forward_Send_Full_MITM:
+  [ ForwarderOpen(fid),
+    !ForwarderMeta(fid, env, reg, $alg, pk(sk)),
+    In(sk),
+    Fr(~t_att),
+    Fr(~req) ]
+  --[ NitroSent(fid, env, reg, $alg, pk(sk), 'full', ~req),
+      NitroFullMITM(fid, env, $alg, pk(sk)),
+      ForwarderLive(fid) ]->
+  [ ForwarderOpen(fid),
+    !NitroPqTicket(fid, env, $alg, pk(sk), ~t_att),
+    Out(~t_att),
+    Out(~req) ]
+
+rule Nitro_Forward_Send_Resumed_PQ:
+  [ ForwarderOpen(fid),
+    !ForwarderMeta(fid, env, reg, $alg, pk(ltk)),
+    !EnvKey(env, $alg, ltk),
+    !NitroPqTicket(fid, env, $alg, pk(ltk), t),
+    Fr(~eph2),
+    Fr(~req) ]
+  --[ NitroSent(fid, env, reg, $alg, pk(ltk), 'resumed', ~req),
+      ForwarderLive(fid) ]->
+  [ ForwarderOpen(fid),
+    Out(senc(~req, kdf('nitro_resume', <t, ~eph2>))) ]
+
+rule Nitro_Forward_Send_Resumed_MITM:
+  [ ForwarderOpen(fid),
+    !ForwarderMeta(fid, env, reg, $alg, pkS),
+    !NitroPqTicket(fid, env, $alg, pkS, t),
+    In(t),
+    Fr(~req) ]
+  --[ NitroSent(fid, env, reg, $alg, pkS, 'resumed', ~req),
+      NitroResumedMITM(fid, env, $alg, pkS),
+      ForwarderLive(fid) ]->
+  [ ForwarderOpen(fid),
+    Out(~req) ]
+
+/* Leaf DER mismatch in `relaySingleConnection` (`HybridT3PinnedTls.cpp:617-633`):
+ * rejects that single connection without forwarding bytes, sets `certRejected`, and
+ * leaves `ForwarderOpen(fid)` open until a later `ensureForward` eviction / teardown. */
+rule Nitro_Forward_CertMismatch:
+  [ ForwarderOpen(fid),
+    !ForwarderMeta(fid, env, reg, $algOld, pkOld),
+    In(pkPeer) ]
+  --[ Neq(pkPeer, pkOld),
+      CertRejected(fid, env, reg, pkOld, pkPeer),
+      ForwarderLive(fid) ]->
+  [ ForwarderOpen(fid) ]
+
+/* Completed forwarder teardown (`stopForwarder` + `joinAndDestroy`, `ensureForward`
+ * eviction after `consumeCertRejected`, or iOS background suspend/reclaim): permanently
+ * consumes `ForwarderOpen(fid)`. */
+rule Nitro_Forward_Teardown:
+  [ ForwarderOpen(fid) ]
+  --[ ForwarderStopped(fid),
+      ForwarderLive(fid) ]->
+  []
+
+/* `ensureForward` spawns a fresh `~fid2` from a live `RegPin`. */
+rule Nitro_EnsureForward_Start:
+  [ RegPin(reg, env, $alg, pkS, $pkState),
+    Fr(~fid2) ]
+  --[ RegLive(reg),
+      RegState(reg, $alg, $pkState),
+      RegPinState(env, reg, $alg, pkS),
+      ForwarderActive(~fid2, env, reg, $alg, pkS),
+      ForwarderLive(~fid2) ]->
+  [ RegPin(reg, env, $alg, pkS, $pkState),
+    ForwarderOpen(~fid2),
+    !ForwarderMeta(~fid2, env, reg, $alg, pkS) ]
+
+/* =========================================================================
+ * 3. Cert-Rotation Auto-Repin (`ensureForward` + `repinWithPinKey`)
+ * ========================================================================= */
+
+rule Server_KeyPin_Respond_PinKey:
+  [ !ServerPinKey(env, sid, pinKey),
+    !EnvKey(env, $algNew, ltkNew),
+    In(nonce) ]
+  --[ ServerPinKeyEndorsed(env, sid, $algNew, pk(ltkNew)) ]->
+  [ Out(hmac(kdf('keypin_repin', <pinKey, nonce>), <env, $algNew, pk(ltkNew)>)) ]
+
+/* `repinWithPinKey` begins outside `withLock` with a fresh challenge `~nonce`
+ * (decoupled from `CertRejected` as a sound over-approximation). */
+rule Nitro_Repin_Begin:
+  [ !EnvRegPinKey(env, reg, sid, pinKey),
+    !ServerPinKey(env, sid, pinKey),
+    Fr(~nonce) ]
+  --[ RepinStarted(env, reg, sid, ~nonce) ]->
+  [ !RepinChallenge(env, reg, sid, pinKey, ~nonce),
+    Out(~nonce) ]
+
+/* Repin completion: accepts arbitrary `In(pkNew)` (no `!EnvKey` premise), verifies
+ * `(sid, pinKey)` HMAC, enforces `RatchetAllowed`, and commits against live `'active'` `RegPin`. */
+rule Nitro_Repin_Complete:
+  [ RegPin(reg, env, $algOld, pkOld, 'active'),
+    !RepinChallenge(env, reg, sid, pinKey, nonce),
+    !ServerPinKey(env, sid, pinKey),
+    In(pkNew),
+    In(hmac(kdf('keypin_repin', <pinKey, nonce>), <env, $algNew, pkNew>)) ]
+  --[ ValidAlg($algNew),
+      RatchetAllowed($algOld, $algNew),
+      RegLive(reg),
+      RegState(reg, $algOld, 'active'),
+      RegState(reg, $algNew, 'active'),
+      RegPinState(env, reg, $algNew, pkNew),
+      NitroRepinned(env, reg, sid, $algOld, pkOld, $algNew, pkNew),
+      KeychainPinStored(env, reg, $algNew, pkNew, sid, 'active_pinkey') ]->
+  [ RegPin(reg, env, $algNew, pkNew, 'active') ]
+
+/* =========================================================================
+ * 4. Trusted-HTTPS `syncReportedPins` + `forgetEnvironment` Race Protection
+ * ========================================================================= */
+
+rule Nitro_SyncHttps_Begin:
+  [ !EnvRegKnown(env, reg),
+    Fr(~syncId) ]
+  --[ SyncHttpsStarted(~syncId, env, reg) ]->
+  [ !SyncHttpsFlight(~syncId, env, reg) ]
+
+/* Trusted-HTTPS replacement of an existing pin with a distinct pin (`Neq(pkOld, pk(ltkNew))`,
+ * matching `pinnedTls.ts:1155-1157`): requires live `RegPin` (in-flight forget check),
+ * enforces `RatchetAllowed`, and calls `retirePinKeyAndReplacePin` (`-> 'retired'`). */
+rule Nitro_SyncHttps_Commit:
+  [ RegPin(reg, env, $algOld, pkOld, $pkState),
+    !SyncHttpsFlight(syncId, env, reg),
+    !EnvKey(env, $algNew, ltkNew) ]
+  --[ Neq(pkOld, pk(ltkNew)),
+      RatchetAllowed($algOld, $algNew),
+      RegLive(reg),
+      RegState(reg, $algOld, $pkState),
+      RegState(reg, $algNew, 'retired'),
+      RegPinState(env, reg, $algNew, pk(ltkNew)),
+      PinKeyRetired(env, reg),
+      SyncHttpsCommitted(syncId, env, reg, $algNew, pk(ltkNew)),
+      KeychainPinStored(env, reg, $algNew, pk(ltkNew), 'none', 'retired') ]->
+  [ RegPin(reg, env, $algNew, pk(ltkNew), 'retired') ]
+
+/* Trusted-HTTPS initial pin creation when no prior Keychain pin exists (`pinnedTls.ts:1128-1198`,
+ * `pinnedTlsStore.ts:241-258`): stores `{pin}` with no `pinKey` (`'retired'`). */
+rule Nitro_SyncHttps_InitialCreate:
+  [ !EnvKey(env, $alg, ltk),
+    Fr(~reg),
+    Fr(~syncId) ]
+  --[ RegLive(~reg),
+      RegState(~reg, $alg, 'retired'),
+      RegPinState(env, ~reg, $alg, pk(ltk)),
+      SyncHttpsInitialCreated(~syncId, env, ~reg, $alg, pk(ltk)),
+      KeychainPinStored(env, ~reg, $alg, pk(ltk), 'none', 'retired') ]->
+  [ !EnvRegKnown(env, ~reg),
+    RegPin(~reg, env, $alg, pk(ltk), 'retired') ]
+
+/* `forgetEnvironment`: permanently consumes `RegPin(reg, ...)` for this registration. */
+rule Nitro_Forget_Environment:
+  [ RegPin(reg, env, $alg, pkS, $pkState) ]
+  --[ EnvForgotten(env, reg),
+      RegLive(reg),
+      RegState(reg, $alg, $pkState),
+      RegPinState(env, reg, $alg, pkS) ]->
+  []
+
+/* =========================================================================
+ * 5. Cold-Start `T3StartupPrefetch` Bearer Preconnect Gate (`T3StartupPrefetch.swift`)
+ * ========================================================================= */
+
+rule StartupPrefetch_Send:
+  [ !Env(env, $cap),
+    Fr(~bearer),
+    In($httpScheme),
+    In($wsScheme),
+    Fr(~eph) ]
+  --[ Eq($httpScheme, 'https'),
+      Eq($wsScheme, 'wss'),
+      PrefetchSent(env, $httpScheme, $wsScheme, ~bearer) ]->
+  [ Out(senc(~bearer, kdf('ca_tls', ~eph))) ]
+
+/* =========================================================================
+ * 6. Negative Controls (7 Disjoint Unsafe Rules — All Expected to FAIL)
+ * ========================================================================= */
+
+/* NC0 (Protocol-sensitivity): `bootstrapPairing` omitting `BootstrapPolicy` lets an
+ * ML-DSA-capable client bootstrap onto `'p256'` on a `'dual'` server with zero leaks. */
+rule Unsafe_Bootstrap_NoCapPolicy:
+  [ BootstrapPending(claim, env, nonce, code),
+    In(pkPeer),
+    In(hmac(kdf('keypin_code', <code, nonce>), <env, $alg, pkPeer, $cap>)) ]
+  --[ ValidAlg($alg),
+      UnsafeBootstrappedNoCapPolicy(claim, env, $alg, pkPeer, $cap) ]->
+  []
+
+/* NC1 (B6 — abstract policy control): Persisting Keychain pin inside `redeemPairing`
+ * before catalog commit leaves an orphan pin usable AFTER catalog commit failure. */
+rule Unsafe_Redeem_Commits_Before_Catalog:
+  [ PendingClaim(claim, env, $alg, pkPeer, code),
+    Fr(~sid),
+    Fr(~pinKey) ]
+  --[ ClaimForwarderStopped(claim) ]->
+  [ UnsafePendingCatalog(claim, env),
+    !UnsafeOrphanPin(claim, env, pkPeer) ]
+
+rule Unsafe_Catalog_Fail_After_Early_Pin:
+  [ UnsafePendingCatalog(claim, env) ]
+  --[ UnsafeCatalogFailed(claim, env) ]->
+  []
+
+rule Unsafe_Use_Orphan_Pin:
+  [ !UnsafeOrphanPin(claim, env, pkS) ]
+  --[ UnsafeOrphanPinUsed(claim, env, pkS) ]->
+  []
+
+/* NC2 (B7 — abstract policy control): `syncReportedPins` committing from a real
+ * `!SyncHttpsFlight` without checking `RegPin` (`envForgetSeq`) commits after forget. */
+rule Unsafe_SyncHttps_NoEpochCheck:
+  [ !SyncHttpsFlight(syncId, env, reg),
+    !EnvKey(env, 'mldsa', ltkNew) ]
+  --[ UnsafeSyncCommittedAfterForget(syncId, env, reg, pk(ltkNew)) ]->
+  []
+
+/* NC3 (B8 — combined-policy control): simplified repin starting from a real `mldsa`
+ * registration with valid 2-step `pinKey` HMAC authentication, omitting `RatchetAllowed`
+ * (and, as in the model's repin rule, `verifyKeyPinProbe`'s capability check and the
+ * store's independent downgrade guard): a CRQC breaking `p256` intercepts `~req` with
+ * zero `mldsa`, `code`, or `pinKey` leak. */
+rule Unsafe_Repin_Begin_NoRatchet:
+  [ !ForwarderMeta(fid, env, reg, 'mldsa', pkOld),
+    !EnvRegPinKey(env, reg, sid, pinKey),
+    !ServerPinKey(env, sid, pinKey),
+    Fr(~nonce) ]
+  --[ UnsafeRepinStarted(env, reg, ~nonce) ]->
+  [ !UnsafeRepinChal(env, reg, pkOld, sid, pinKey, ~nonce),
+    Out(~nonce) ]
+
+rule Unsafe_Repin_NoRatchet_MLDSA_To_P256:
+  [ !UnsafeRepinChal(env, reg, pkOld, sid, pinKey, nonce),
+    !ServerPinKey(env, sid, pinKey),
+    !EnvKey(env, 'p256', ltkP256),
+    In(hmac(kdf('keypin_repin', <pinKey, nonce>), <env, 'p256', pk(ltkP256)>)) ]
+  --[ UnsafeRepinDowngraded(env, reg, pkOld, pk(ltkP256)) ]->
+  [ UnsafeDowngradedForwarder(env, reg, ltkP256) ]
+
+rule Unsafe_Downgraded_Forward_MITM:
+  [ UnsafeDowngradedForwarder(env, reg, ltkP256),
+    In(ltkP256),
+    Fr(~req) ]
+  --[ UnsafeDowngradedSend(env, reg, pk(ltkP256), ~req) ]->
+  [ Out(~req) ]
+
+/* NC4 (PQ KEM — protocol-sensitivity): Forwarder bypassing both `SSL_CTX_set1_groups_list`
+ * and `isHybridPqKemGroupName` falls back to classical ECDHE vulnerable to HNDL. */
+rule Unsafe_Forward_Classical_KEX:
+  [ !ForwarderMeta(fid, env, reg, $alg, pk(ltk)),
+    !EnvKey(env, $alg, ltk),
+    In(pk(ltk)),
+    Fr(~eph),
+    Fr(~req) ]
+  --[ UnsafeClassicalSent(fid, env, $alg, pk(ltk), ~req) ]->
+  [ ClassicalKEX(~eph),
+    Out(senc(~req, kdf('classical', ~eph))) ]
+
+/* NC5 (DER pin — abstract policy control): Forwarder omitting pinned-key matching on a
+ * committed forwarder lets a MITM presenting their own key steal `~req` with zero leaks. */
+rule Unsafe_Forward_NoPinCheck:
+  [ !ForwarderMeta(fid, env, reg, $alg, pkS),
+    In(skPeer),
+    Fr(~req) ]
+  --[ UnsafeNoPinSent(fid, env, pkS, pk(skPeer), ~req) ]->
+  [ Out(~req) ]
+
+/* NC6 (`T3StartupPrefetch` — abstract policy control): Enforcing `https://` while
+ * omitting both `wss://` guards (`T3StartupPrefetch.swift:310,417`) leaks `~bearer`. */
+rule Unsafe_Prefetch_PlainWs:
+  [ !Env(env, $cap),
+    Fr(~bearer),
+    In($httpScheme),
+    In($wsScheme) ]
+  --[ Eq($httpScheme, 'https'),
+      Neq($wsScheme, 'wss'),
+      UnsafePrefetchPlain(env, $httpScheme, $wsScheme, ~bearer) ]->
+  [ Out(~bearer) ]
+
+/* =========================================================================
+ * Proof Tactics
+ * ========================================================================= */
+
+tactic: solve_fwd_stop
+presort: C
+deprio:
+  regex ".*EnvKey\(.*"
+  regex ".*NitroPqTicket\(.*"
+  regex ".*ServerPinKey\(.*"
+  regex ".*RegPin\(.*"
+  regex ".*ForwarderMeta\(.*"
+  regex ".*RepinChallenge\(.*"
+  regex ".*SyncHttpsFlight\(.*"
+  regex ".*EnvRegPinKey\(.*"
+  regex ".*EnvRegKnown\(.*"
+  regex ".*PendingClaim\(.*"
+  regex ".*RedeemedClaim\(.*"
+  regex ".*BootstrapPending\(.*"
+  regex ".*!KU\(.*"
+
+tactic: solve_reg_ind
+presort: C
+deprio:
+  regex ".*ForwarderOpen\(.*"
+  regex ".*ForwarderMeta\(.*"
+  regex ".*RepinChallenge\(.*"
+  regex ".*SyncHttpsFlight\(.*"
+  regex ".*EnvRegPinKey\(.*"
+  regex ".*EnvRegKnown\(.*"
+  regex ".*PendingClaim\(.*"
+  regex ".*RedeemedClaim\(.*"
+  regex ".*BootstrapPending\(.*"
+  regex ".*!KU\(.*"
+
+tactic: solve_fwd_alg
+presort: s
+deprio:
+  regex ".*ForwarderOpen\(.*"
+  regex ".*RegPin\(.*"
+  regex ".*keypin_code.*"
+  regex ".*keypin_repin.*"
+  regex ".*!KU\(.*"
+
+tactic: solve_secrecy
+presort: s
+deprio:
+  regex ".*keypin_code.*"
+  regex ".*keypin_repin.*"
+  regex ".*ForwarderMeta\(.*"
+  regex ".*RepinChallenge\(.*"
+  regex ".*SyncHttpsFlight\(.*"
+  regex ".*EnvRegPinKey\(.*"
+  regex ".*EnvRegKnown\(.*"
+  regex ".*RegPin\(.*"
+  regex ".*ForwarderOpen\(.*"
+  regex ".*PendingClaim\(.*"
+  regex ".*RedeemedClaim\(.*"
+  regex ".*BootstrapPending\(.*"
+
+tactic: solve_nitro
+presort: s
+deprio:
+  regex ".*keypin_code.*"
+  regex ".*ForwarderMeta\(.*"
+  regex ".*RepinChallenge\(.*"
+  regex ".*SyncHttpsFlight\(.*"
+  regex ".*EnvRegPinKey\(.*"
+  regex ".*EnvRegKnown\(.*"
+  regex ".*RegPin\(.*"
+  regex ".*ForwarderOpen\(.*"
+  regex ".*PendingClaim\(.*"
+  regex ".*RedeemedClaim\(.*"
+  regex ".*BootstrapPending\(.*"
+
+/* =========================================================================
+ * Security Properties (Positive `all-traces` Lemmas — All Must VERIFY)
+ * ========================================================================= */
+
+/* 0. Single-premise linear lifecycle invariants. */
+lemma env_reg_no_live_after_forget [reuse, use_induction, heuristic=C]:
+  "All env reg #f #l.
+     EnvForgotten(env, reg) @f
+   & RegLive(reg) @l ==> #l < #f | #l = #f"
+
+lemma forwarder_no_live_after_stop
+  [reuse, use_induction, heuristic={solve_fwd_stop},
+   hide_lemma=env_reg_no_live_after_forget]:
+  "All fid #st #l.
+     ForwarderStopped(fid) @st
+   & ForwarderLive(fid) @l ==> #l < #st | #l = #st"
+
+lemma pinkey_no_active_after_retire
+  [reuse, use_induction, heuristic={solve_reg_ind},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop]:
+  "All env reg alg #ret #a.
+     PinKeyRetired(env, reg) @ret
+   & RegState(reg, alg, 'active') @a ==> #a < #ret | #a = #ret"
+
+/* 1. Derived bootstrap authenticity & dual-cert no-downgrade (derived from the
+ *    key-pin HMAC without `!EnvKey` in `Nitro_Bootstrap_Verify`). */
+lemma nitro_bootstrap_authenticity
+  [reuse,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All claim env alg pkPeer cap #i.
+     NitroBootstrapped(claim, env, alg, pkPeer, cap) @i ==>
+     (Ex #e. ServerKeyPinEndorsed(env, alg, pkPeer, cap) @e & #e < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)"
+
+lemma bootstrap_dual_env_never_pins_p256
+  [hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All claim env alg pkPeer cap #e #b.
+     EnvCreated(env, 'dual') @e
+   & NitroBootstrapped(claim, env, alg, pkPeer, cap) @b ==>
+     alg = 'mldsa'
+   | (Ex code #l. LeakCode(env, code) @l & #l < #b)"
+
+/* 2. Derived session-bound repin authenticity & genuine-key provenance (modulo
+ *    `LeakCode` on bootstrap and `LeakPinKey` on repin). */
+lemma nitro_repin_authenticity
+  [reuse, heuristic={solve_nitro},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity]:
+  "All env reg sid algOld pkOld algNew pkNew #i.
+     NitroRepinned(env, reg, sid, algOld, pkOld, algNew, pkNew) @i ==>
+     (Ex #e. ServerPinKeyEndorsed(env, sid, algNew, pkNew) @e & #e < #i)
+   | (Ex pinKey #l. LeakPinKey(env, sid, pinKey) @l & #l < #i)"
+
+lemma keychain_pin_provenance
+  [reuse, heuristic={solve_nitro},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All env reg alg pkS sid mode #i.
+     KeychainPinStored(env, reg, alg, pkS, sid, mode) @i ==>
+     (Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex s pk0 #l. LeakPinKey(env, s, pk0) @l & #l < #i)"
+
+lemma reg_pin_provenance
+  [reuse, use_induction, heuristic={solve_nitro},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All env reg alg pkS #i.
+     RegPinState(env, reg, alg, pkS) @i ==>
+     (Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex s pk0 #l. LeakPinKey(env, s, pk0) @l & #l < #i)"
+
+lemma forwarder_pin_provenance
+  [reuse, heuristic={solve_fwd_alg},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=keychain_pin_provenance]:
+  "All fid env reg alg pkS kind req #i.
+     NitroSent(fid, env, reg, alg, pkS, kind, req) @i ==>
+     (Ex #k. KeyCreated(env, alg, pkS) @k & #k < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex s pk0 #l. LeakPinKey(env, s, pk0) @l & #l < #i)"
+
+/* 3. B6 (structural): Catalog-before-pin persistence ordering on onboarding. */
+lemma onboarding_pin_requires_catalog_commit [heuristic=C]:
+  "All claim env reg alg pkS sid #r #k.
+     NitroRedeemed(claim, env, alg, pkS, sid) @r
+   & KeychainPinStored(env, reg, alg, pkS, sid, 'active_pinkey') @k ==>
+     (Ex #c. CatalogRegistered(claim, env) @c & #r < #c & (#c < #k | #c = #k))
+   | (Ex algOld pkOld #rep. NitroRepinned(env, reg, sid, algOld, pkOld, alg, pkS) @rep)"
+
+lemma failed_catalog_never_commits_same_claim [heuristic=C]:
+  "All claim env #f #c.
+     CatalogCommitFailed(claim, env) @f
+   & CatalogRegistered(claim, env) @c ==> F"
+
+/* 4. Forwarder teardown: once `ForwarderStopped(fid)` fires, `fid` never sends again. */
+lemma forwarder_stop_prevents_sends [heuristic=C]:
+  "All fid env reg alg pkS kind req #st #s.
+     ForwarderStopped(fid) @st
+   & NitroSent(fid, env, reg, alg, pkS, kind, req) @s ==> #s < #st"
+
+/* 5. Per-request PQ forward secrecy on full and resumed sends (explicitly accounting
+ *    for `LeakKey`, `LeakCode`, `LeakPinKey`, and `LeakTicket` on resumed sends). */
+lemma nitro_full_handshake_forward_secrecy
+  [reuse, heuristic={solve_secrecy},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance]:
+  "All fid env reg alg pkS req #i.
+     NitroSent(fid, env, reg, alg, pkS, 'full', req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex sid pk0 #l. LeakPinKey(env, sid, pk0) @l & #l < #i)"
+
+lemma nitro_resumed_handshake_forward_secrecy
+  [reuse, heuristic={solve_nitro},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance]:
+  "All fid env reg alg pkS req #i.
+     NitroSent(fid, env, reg, alg, pkS, 'resumed', req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex #l. LeakKey(env, alg, pkS) @l & #l < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex sid pk0 #l. LeakPinKey(env, sid, pk0) @l & #l < #i)
+   | (Ex t #l. LeakTicket(fid, env, alg, pkS, t) @l & #l < #i)"
+
+/* 6. B8: ML-DSA ratchet monotonicity and coupled PQ forward secrecy (a registration
+ *    committed on `mldsa` stays `mldsa` across rotations and restarts, keeping secrecy
+ *    even if a CRQC breaks every `p256` key, unless an `mldsa` key, code, pinKey, or
+ *    resumed ticket leaks). */
+lemma nitro_mldsa_ratchet_no_downgrade [heuristic={solve_nitro}]:
+  "All env reg sid pkOld algNew pkNew #i.
+     NitroRepinned(env, reg, sid, 'mldsa', pkOld, algNew, pkNew) @i ==> algNew = 'mldsa'"
+
+lemma nitro_mldsa_reg_stays_mldsa
+  [reuse, use_induction, heuristic=C,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy]:
+  "All env reg pk0 alg st #c #a.
+     EnvRegCommitted(env, reg, 'mldsa', pk0) @c
+   & RegState(reg, alg, st) @a ==> alg = 'mldsa'"
+
+lemma forwarder_alg_matches_reg
+  [reuse, heuristic={solve_fwd_alg},
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy]:
+  "All fid env reg alg pkS kind req #i.
+     NitroSent(fid, env, reg, alg, pkS, kind, req) @i ==>
+     Ex st #a. RegState(reg, alg, st) @a & #a < #i"
+
+lemma nitro_mldsa_reg_forward_secrecy [heuristic={solve_nitro}]:
+  "All fid env reg pk0 alg pkS kind req #c #i.
+     EnvRegCommitted(env, reg, 'mldsa', pk0) @c
+   & NitroSent(fid, env, reg, alg, pkS, kind, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex k0 #l. LeakKey(env, 'mldsa', k0) @l & #l < #i)
+   | (Ex code #l. LeakCode(env, code) @l & #l < #i)
+   | (Ex sid pk00 #l. LeakPinKey(env, sid, pk00) @l & #l < #i)
+   | (Ex t #l. LeakTicket(fid, env, 'mldsa', pkS, t) @l & #l < #i & kind = 'resumed')"
+
+/* 7. B7 & pinKey retirement: in-flight `syncReportedPins` started before `forgetEnvironment`
+ *    cannot commit afterward, and once `PinKeyRetired` fires, no subsequent `NitroRepinned`
+ *    can occur for that registration. */
+lemma sync_https_cannot_resurrect_forgotten_env [heuristic=C]:
+  "All syncId env reg alg pkS #s #f #c.
+     SyncHttpsStarted(syncId, env, reg) @s
+   & EnvForgotten(env, reg) @f & #s < #f
+   & SyncHttpsCommitted(syncId, env, reg, alg, pkS) @c ==> #c < #f"
+
+lemma sync_https_retires_pinkey [heuristic=C]:
+  "All env reg sid algOld pkOld algNew pkNew #ret #rep.
+     PinKeyRetired(env, reg) @ret
+   & NitroRepinned(env, reg, sid, algOld, pkOld, algNew, pkNew) @rep ==> #rep < #ret"
+
+/* 8. Structural scheme gate on the bearer-bearing `T3StartupPrefetch` preconnect path. */
+lemma startup_prefetch_https_wss_only [heuristic={solve_nitro}]:
+  "All env httpScheme wsScheme bearer #i.
+     PrefetchSent(env, httpScheme, wsScheme, bearer) @i ==>
+     httpScheme = 'https' & wsScheme = 'wss' & not (Ex #k. K(bearer) @k)"
+
+/* =========================================================================
+ * Reachability Witnesses (`exists-trace` — All 5 Must VERIFY)
+ * ========================================================================= */
+
+lemma exec_onboarding_full_and_resumed
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]: exists-trace
+  "Ex claim fid env reg pkM sid r1 r2 #b #r #c #a #s1 #s2.
+     NitroBootstrapped(claim, env, 'mldsa', pkM, 'dual') @b
+   & NitroRedeemed(claim, env, 'mldsa', pkM, sid) @r
+   & CatalogRegistered(claim, env) @c
+   & EnvRegCommitted(env, reg, 'mldsa', pkM) @c
+   & ForwarderActive(fid, env, reg, 'mldsa', pkM) @a
+   & NitroSent(fid, env, reg, 'mldsa', pkM, 'full', r1) @s1
+   & NitroSent(fid, env, reg, 'mldsa', pkM, 'resumed', r2) @s2
+   & #b < #r & #r < #c & #c < #a & #a < #s1 & #s1 < #s2
+   & (All e r0 a0 p k m #x. NitroSent(fid, e, r0, a0, p, k, m) @x ==> #x = #s1 | #x = #s2)
+   & (All f e a0 p #x. ForwarderActive(f, e, reg, a0, p) @x ==> #x = #a)
+   & not (Ex f e a0 p #x. NitroFullMITM(f, e, a0, p) @x)
+   & not (Ex f e a0 p #x. NitroResumedMITM(f, e, a0, p) @x)
+   & not (Ex e r0 s0 a1 p1 a2 p2 #x. NitroRepinned(e, r0, s0, a1, p1, a2, p2) @x)
+   & not (Ex s e r0 a0 p #x. SyncHttpsCommitted(s, e, r0, a0, p) @x)
+   & not (Ex e a0 k0 #x. LeakKey(e, a0, k0) @x)
+   & not (Ex e c0 #x. LeakCode(e, c0) @x)
+   & not (Ex f e a0 k0 t #x. LeakTicket(f, e, a0, k0, t) @x)"
+
+lemma exec_cert_rotation_repin_and_send
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]: exists-trace
+  "Ex claim sid nonce2 fid1 fid2 env reg pk1 pk2 req #b #r #c #a1 #m #st #rb #se #rep #a2 #s.
+     NitroBootstrapped(claim, env, 'mldsa', pk1, 'dual') @b
+   & NitroRedeemed(claim, env, 'mldsa', pk1, sid) @r
+   & EnvRegCommitted(env, reg, 'mldsa', pk1) @c
+   & ForwarderActive(fid1, env, reg, 'mldsa', pk1) @a1
+   & CertRejected(fid1, env, reg, pk1, pk2) @m
+   & ForwarderStopped(fid1) @st
+   & RepinStarted(env, reg, sid, nonce2) @rb
+   & ServerPinKeyEndorsed(env, sid, 'mldsa', pk2) @se
+   & NitroRepinned(env, reg, sid, 'mldsa', pk1, 'mldsa', pk2) @rep
+   & ForwarderActive(fid2, env, reg, 'mldsa', pk2) @a2
+   & NitroSent(fid2, env, reg, 'mldsa', pk2, 'full', req) @s
+   & #b < #r & #r < #c & #c < #a1 & #a1 < #m & #m < #st & #st < #rb & #rb < #se & #se < #rep & #rep < #a2 & #a2 < #s
+   & not (pk1 = pk2)
+   & not (Ex e r0 a0 p k m0 #x. NitroSent(fid1, e, r0, a0, p, k, m0) @x)
+   & (All e r0 a0 p k m0 #x. NitroSent(fid2, e, r0, a0, p, k, m0) @x ==> #x = #s)
+   & (All f e a0 p #x. ForwarderActive(f, e, reg, a0, p) @x ==> #x = #a1 | #x = #a2)
+   & (All f p1 p2 #x. CertRejected(f, env, reg, p1, p2) @x ==> #x = #m)
+   & (All s0 a10 p1 a20 p2 #x. NitroRepinned(env, reg, s0, a10, p1, a20, p2) @x ==> #x = #rep)
+   & not (Ex s0 e r0 a0 p #x. SyncHttpsCommitted(s0, e, r0, a0, p) @x)
+   & not (Ex e r0 #x. EnvForgotten(e, r0) @x)
+   & not (Ex f e a0 p #x. NitroFullMITM(f, e, a0, p) @x)
+   & not (Ex f e a0 p #x. NitroResumedMITM(f, e, a0, p) @x)
+   & not (Ex e a0 k0 #x. LeakKey(e, a0, k0) @x)
+   & not (Ex e c0 #x. LeakCode(e, c0) @x)
+   & not (Ex e s0 p0 #x. LeakPinKey(e, s0, p0) @x)"
+
+lemma exec_catalog_and_savepin_failure_paths [heuristic=C]: exists-trace
+  "Ex c1 c2 env pkM sid1 sid2 #b1 #r1 #f1 #b2 #r2 #f2.
+     NitroBootstrapped(c1, env, 'mldsa', pkM, 'dual') @b1
+   & NitroRedeemed(c1, env, 'mldsa', pkM, sid1) @r1
+   & CatalogCommitFailed(c1, env) @f1
+   & ClaimForwarderStopped(c1) @f1
+   & #b1 < #r1 & #r1 < #f1
+   & NitroBootstrapped(c2, env, 'mldsa', pkM, 'dual') @b2
+   & NitroRedeemed(c2, env, 'mldsa', pkM, sid2) @r2
+   & CatalogRegistered(c2, env) @f2
+   & SavePinFailed(c2, env) @f2
+   & ClaimForwarderStopped(c2) @f2
+   & #b2 < #r2 & #r2 < #f2"
+
+lemma exec_sync_https_distinct_pin_and_forget
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]: exists-trace
+  "Ex syncId env reg pk1 pk2 #c #sy #fg.
+     EnvRegCommitted(env, reg, 'mldsa', pk1) @c
+   & SyncHttpsCommitted(syncId, env, reg, 'mldsa', pk2) @sy
+   & PinKeyRetired(env, reg) @sy
+   & EnvForgotten(env, reg) @fg
+   & #c < #sy & #sy < #fg
+   & not (pk1 = pk2)
+   & not (Ex f e a p #x. ForwarderActive(f, e, reg, a, p) @x)
+   & (All s0 e a p #x. SyncHttpsCommitted(s0, e, reg, a, p) @x ==> #x = #sy)
+   & not (Ex e r0 s0 a1 p1 a2 p2 #x. NitroRepinned(e, r0, s0, a1, p1, a2, p2) @x)
+   & not (Ex e c0 #x. LeakCode(e, c0) @x)"
+
+lemma exec_sync_https_initial_and_prefetch [heuristic=C]: exists-trace
+  "Ex syncId env reg pkM bearer #ic #pr.
+     SyncHttpsInitialCreated(syncId, env, reg, 'mldsa', pkM) @ic
+   & PrefetchSent(env, 'https', 'wss', bearer) @pr"
+
+/* =========================================================================
+ * Negative Controls (All 7 Expected to FAIL)
+ * ========================================================================= */
+
+lemma nc0_bootstrap_without_cap_policy
+  [hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All claim env alg pkPeer cap #e #b.
+     EnvCreated(env, 'dual') @e
+   & UnsafeBootstrappedNoCapPolicy(claim, env, alg, pkPeer, cap) @b ==>
+     alg = 'mldsa'
+   | (Ex code #l. LeakCode(env, code) @l)
+   | (Ex a k0 #l. LeakKey(env, a, k0) @l)"
+
+lemma nc1_no_orphan_pin_on_unsafe_redeem
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity]:
+  "All claim env pkS #f #u.
+     UnsafeCatalogFailed(claim, env) @f
+   & UnsafeOrphanPinUsed(claim, env, pkS) @u
+   & #f < #u ==> F"
+
+lemma nc2_sync_without_epoch_check
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity]:
+  "All syncId env reg pkS #s #f #c.
+     SyncHttpsStarted(syncId, env, reg) @s
+   & EnvForgotten(env, reg) @f & #s < #f
+   & UnsafeSyncCommittedAfterForget(syncId, env, reg, pkS) @c ==> #c < #f"
+
+lemma nc3_repin_without_ratchet
+  [hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity,
+   hide_lemma=env_reg_no_live_after_forget,
+   hide_lemma=forwarder_no_live_after_stop,
+   hide_lemma=pinkey_no_active_after_retire]:
+  "All env reg pkP256 req #i.
+     UnsafeDowngradedSend(env, reg, pkP256, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex k0 #l. LeakKey(env, 'mldsa', k0) @l)
+   | (Ex code #l. LeakCode(env, code) @l)
+   | (Ex sid pk0 #l. LeakPinKey(env, sid, pk0) @l)"
+
+lemma nc4_forward_without_pq_kem
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity]:
+  "All fid env alg pkS req #i.
+     UnsafeClassicalSent(fid, env, alg, pkS, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
+   | (Ex e c0 #l. LeakCode(e, c0) @l)
+   | (Ex e s pk0 #l. LeakPinKey(e, s, pk0) @l)
+   | (Ex f e a k0 t #l. LeakTicket(f, e, a, k0, t) @l)"
+
+lemma nc5_forward_without_der_pin_check
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity]:
+  "All fid env pkPinned pkPeer req #i.
+     UnsafeNoPinSent(fid, env, pkPinned, pkPeer, req) @i ==>
+     not (Ex #k. K(req) @k)
+   | (Ex e a k0 #l. LeakKey(e, a, k0) @l)
+   | (Ex e c0 #l. LeakCode(e, c0) @l)
+   | (Ex e s pk0 #l. LeakPinKey(e, s, pk0) @l)"
+
+lemma nc6_prefetch_without_wss_guard
+  [heuristic=C,
+   hide_lemma=nitro_full_handshake_forward_secrecy,
+   hide_lemma=nitro_resumed_handshake_forward_secrecy,
+   hide_lemma=forwarder_alg_matches_reg,
+   hide_lemma=forwarder_pin_provenance,
+   hide_lemma=nitro_mldsa_reg_stays_mldsa,
+   hide_lemma=keychain_pin_provenance,
+   hide_lemma=reg_pin_provenance,
+   hide_lemma=nitro_bootstrap_authenticity,
+   hide_lemma=nitro_repin_authenticity]:
+  "All env httpScheme wsScheme bearer #i.
+     UnsafePrefetchPlain(env, httpScheme, wsScheme, bearer) @i ==>
+     not (Ex #k. K(bearer) @k)"
+
+end
