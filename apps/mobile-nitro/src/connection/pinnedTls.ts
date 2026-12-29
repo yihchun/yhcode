@@ -497,15 +497,90 @@ export function createMobilePinnedTlsGateway(
     };
   });
 
-  const repinWithPinKey = Effect.fn("mobile.pinnedTls.repinWithPinKey")(function* (
+  const executeRepinProbe = Effect.fn("mobile.pinnedTls.executeRepinProbe")(function* (
     environmentId: EnvironmentId,
-    remoteHttpBaseUrl: string,
+    remote: ParsedHttpOrigin,
     stored: StoredMobileTlsPinEntry,
   ): Effect.fn.Return<StoredTlsPin | null> {
     const { sessionId, pinKey } = stored;
     if (sessionId === undefined || pinKey === undefined) return null;
     const pinKeyBytes = decodePinKey(pinKey);
     if (pinKeyBytes === undefined) return null;
+
+    const startForget = forgetSeq;
+    const startPinChange = pinChangeSeq;
+    const nonce = randomBytes(KEY_PIN_NONCE_BYTES);
+    const key = deriveKeyPinKey(pinKeyBytes, nonce);
+    const requestBody = yield* encodeKeyPinRequest({
+      v: 1,
+      nonce: encodeKeyPinNonce(nonce),
+      sessionId,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (requestBody === null) return null;
+
+    const probed = yield* verifyKeyPinProbe({
+      remote,
+      requestBody,
+      key,
+      expectedEnvironmentId: environmentId,
+      previousAlg: stored.pin.alg,
+    }).pipe(Effect.option);
+    if (Option.isNone(probed)) return null;
+
+    return yield* withLock(
+      Effect.gen(function* () {
+        if (
+          (envForgetSeq.get(environmentId) ?? 0) > startForget ||
+          (envPinChangeSeq.get(environmentId) ?? 0) > startPinChange
+        ) {
+          return null;
+        }
+        const applied = yield* store
+          .savePin({
+            environmentId,
+            entry: {
+              pin: probed.value.pin,
+              sessionId,
+              pinKey,
+            },
+            expectedCurrentPin: stored.pin.pin,
+            expectedPinKey: pinKey,
+            expectedSessionId: sessionId,
+          })
+          .pipe(Effect.orElseSucceed(() => false));
+        if (!applied) return null;
+        pinChangeSeq += 1;
+        envPinChangeSeq.set(environmentId, pinChangeSeq);
+        stopEnvironmentForwards(environmentId);
+        return probed.value.pin;
+      }),
+    );
+  });
+
+  const runRegisteredRepin = Effect.fn("mobile.pinnedTls.runRegisteredRepin")(function* (
+    flightKey: string,
+    deferred: Deferred.Deferred<StoredTlsPin | null>,
+    environmentId: EnvironmentId,
+    remote: ParsedHttpOrigin,
+    stored: StoredMobileTlsPinEntry,
+  ): Effect.fn.Return<StoredTlsPin | null> {
+    return yield* executeRepinProbe(environmentId, remote, stored).pipe(
+      Effect.onExit((exit) =>
+        Effect.gen(function* () {
+          if (repinInFlight.get(flightKey) === deferred) {
+            repinInFlight.delete(flightKey);
+          }
+          yield* Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : null);
+        }),
+      ),
+    );
+  });
+
+  const repinWithPinKey = Effect.fn("mobile.pinnedTls.repinWithPinKey")(function* (
+    environmentId: EnvironmentId,
+    remoteHttpBaseUrl: string,
+    stored: StoredMobileTlsPinEntry,
+  ): Effect.fn.Return<StoredTlsPin | null> {
     const remote = parseRemoteHttpOrigin(remoteHttpBaseUrl);
     if (remote === null) return null;
 
@@ -517,66 +592,7 @@ export function createMobilePinnedTlsGateway(
 
     const deferred = yield* Deferred.make<StoredTlsPin | null>();
     repinInFlight.set(flightKey, deferred);
-
-    return yield* Effect.gen(function* () {
-      const startForget = forgetSeq;
-      const startPinChange = pinChangeSeq;
-      const nonce = randomBytes(KEY_PIN_NONCE_BYTES);
-      const key = deriveKeyPinKey(pinKeyBytes, nonce);
-      const requestBody = yield* encodeKeyPinRequest({
-        v: 1,
-        nonce: encodeKeyPinNonce(nonce),
-        sessionId,
-      }).pipe(Effect.orElseSucceed(() => null));
-      if (requestBody === null) return null;
-
-      const probed = yield* verifyKeyPinProbe({
-        remote,
-        requestBody,
-        key,
-        expectedEnvironmentId: environmentId,
-        previousAlg: stored.pin.alg,
-      }).pipe(Effect.option);
-      if (Option.isNone(probed)) return null;
-
-      return yield* withLock(
-        Effect.gen(function* () {
-          if (
-            (envForgetSeq.get(environmentId) ?? 0) > startForget ||
-            (envPinChangeSeq.get(environmentId) ?? 0) > startPinChange
-          ) {
-            return null;
-          }
-          const applied = yield* store
-            .savePin({
-              environmentId,
-              entry: {
-                pin: probed.value.pin,
-                sessionId,
-                pinKey,
-              },
-              expectedCurrentPin: stored.pin.pin,
-              expectedPinKey: pinKey,
-              expectedSessionId: sessionId,
-            })
-            .pipe(Effect.orElseSucceed(() => false));
-          if (!applied) return null;
-          pinChangeSeq += 1;
-          envPinChangeSeq.set(environmentId, pinChangeSeq);
-          stopEnvironmentForwards(environmentId);
-          return probed.value.pin;
-        }),
-      );
-    }).pipe(
-      Effect.onExit((exit) =>
-        Effect.gen(function* () {
-          if (repinInFlight.get(flightKey) === deferred) {
-            repinInFlight.delete(flightKey);
-          }
-          yield* Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : null);
-        }),
-      ),
-    );
+    return yield* runRegisteredRepin(flightKey, deferred, environmentId, remote, stored);
   });
 
   return {
@@ -942,6 +958,10 @@ export function createMobilePinnedTlsGateway(
             );
           }
           const stored = storedOpt.value;
+          const existingFlight = repinInFlight.get(key);
+          if (existingFlight !== undefined) {
+            return { _tag: "WaitRepin" as const, deferred: existingFlight };
+          }
           const existing = activeForwards.get(key);
           const certRejected =
             existing !== undefined && native.consumeCertRejected(existing.forwardId);
@@ -961,10 +981,16 @@ export function createMobilePinnedTlsGateway(
             };
           }
           if (certRejected) {
+            // Evict the rejected forwarder and register the single-flight Deferred under lock
+            // so concurrent callers never observe a stale forwarder before repin starts.
+            activeForwards.delete(key);
+            stopForwardIdSafe(existing.forwardId);
+            const deferred = yield* Deferred.make<StoredTlsPin | null>();
+            repinInFlight.set(key, deferred);
             return {
-              _tag: "Repin" as const,
+              _tag: "RunRepin" as const,
               stored,
-              existingForwardId: existing.forwardId,
+              deferred,
             };
           }
           if (existing !== undefined) {
@@ -997,18 +1023,18 @@ export function createMobilePinnedTlsGateway(
         return initial.result;
       }
 
-      // Server cert mismatch: attempt single-flight pinKey-authenticated repin outside lock.
-      const repinned = yield* repinWithPinKey(input.environmentId, remote.origin, initial.stored);
+      // Server cert mismatch: run or join single-flight pinKey-authenticated repin outside lock.
+      const repinned =
+        initial._tag === "WaitRepin"
+          ? yield* Deferred.await(initial.deferred)
+          : yield* runRegisteredRepin(
+              key,
+              initial.deferred,
+              input.environmentId,
+              remote,
+              initial.stored,
+            );
       if (repinned === null) {
-        yield* withLock(
-          Effect.sync(() => {
-            const curr = activeForwards.get(key);
-            if (curr !== undefined && curr.forwardId === initial.existingForwardId) {
-              activeForwards.delete(key);
-              stopForwardIdSafe(curr.forwardId);
-            }
-          }),
-        );
         return yield* toConnectionError(
           "certificate_rejected",
           "Server certificate did not match the pinned identity and could not be re-authenticated.",

@@ -24,7 +24,10 @@ struct ForwarderRegistryState {
     std::thread thread;
   };
   std::mutex reaperMutex;
+  bool reapersClosed = false;
   std::vector<std::unique_ptr<ReaperEntry>> reapers;
+
+  ~ForwarderRegistryState() { joinAllReapers(); }
 
   void dispatchReap(std::shared_ptr<ForwarderInstance> fwd);
   void joinAllReapers();

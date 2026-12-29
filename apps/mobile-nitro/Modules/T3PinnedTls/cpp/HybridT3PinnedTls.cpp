@@ -378,17 +378,19 @@ void ForwarderRegistryState::dispatchReap(std::shared_ptr<ForwarderInstance> fwd
             }),
         reapers.end());
 
-    auto entry = std::make_unique<ReaperEntry>();
-    auto* rawEntry = entry.get();
-    try {
-      entry->thread = std::thread([fwd, rawEntry]() {
-        fwd->joinAndDestroy();
-        rawEntry->done.store(true);
-      });
-      reapers.push_back(std::move(entry));
-      spawned = true;
-    } catch (const std::system_error&) {
-      spawned = false;
+    if (!reapersClosed) {
+      auto entry = std::make_unique<ReaperEntry>();
+      auto* rawEntry = entry.get();
+      try {
+        entry->thread = std::thread([fwd, rawEntry]() {
+          fwd->joinAndDestroy();
+          rawEntry->done.store(true);
+        });
+        reapers.push_back(std::move(entry));
+        spawned = true;
+      } catch (const std::system_error&) {
+        spawned = false;
+      }
     }
   }
   if (!spawned) {
@@ -398,14 +400,18 @@ void ForwarderRegistryState::dispatchReap(std::shared_ptr<ForwarderInstance> fwd
 }
 
 void ForwarderRegistryState::joinAllReapers() {
-  std::vector<std::unique_ptr<ReaperEntry>> toJoin;
-  {
-    std::lock_guard lock(reaperMutex);
-    toJoin.swap(reapers);
-  }
-  for (auto& entry : toJoin) {
-    if (entry->thread.joinable()) {
-      entry->thread.join();
+  while (true) {
+    std::vector<std::unique_ptr<ReaperEntry>> toJoin;
+    {
+      std::lock_guard lock(reaperMutex);
+      reapersClosed = true;
+      toJoin.swap(reapers);
+    }
+    if (toJoin.empty()) break;
+    for (auto& entry : toJoin) {
+      if (entry->thread.joinable()) {
+        entry->thread.join();
+      }
     }
   }
 }
@@ -645,29 +651,60 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
   bool remoteHalfClosed = false;
   bool localHalfClosed = false;
 
-  // OpenSSL SSL_write retry state: keep exact pending length across WANT_READ/WANT_WRITE.
+  // OpenSSL SSL_write / SSL_shutdown retry state: never issue another SSL_read/SSL_shutdown
+  // while a previous non-blocking SSL_write or SSL_shutdown awaits WANT_READ/WANT_WRITE.
   size_t pendingSslWriteLen = 0;
   bool sslWriteWantsRead = false;
   bool sslWriteWantsWrite = false;
+  bool sslShutdownPending = false;
+  bool sslShutdownWantsRead = false;
+  bool sslShutdownWantsWrite = false;
   bool sslReadWantsRead = false;
   bool sslReadWantsWrite = false;
 
-  while (fwd->running.load()) {
-    if (localEof && toRemote.empty() && !remoteHalfClosed) {
+  auto attemptSslShutdown = [&]() {
+    ::ERR_clear_error();
+    const int rc = ::SSL_shutdown(ssl);
+    if (rc >= 0) {
       remoteHalfClosed = true;
-      ::ERR_clear_error();
-      (void)::SSL_shutdown(ssl);
+      sslShutdownPending = false;
+      sslShutdownWantsRead = false;
+      sslShutdownWantsWrite = false;
+      return;
+    }
+    const int sslErr = ::SSL_get_error(ssl, rc);
+    if (sslErr == SSL_ERROR_WANT_READ) {
+      sslShutdownPending = true;
+      sslShutdownWantsRead = true;
+      sslShutdownWantsWrite = false;
+    } else if (sslErr == SSL_ERROR_WANT_WRITE) {
+      sslShutdownPending = true;
+      sslShutdownWantsWrite = true;
+      sslShutdownWantsRead = false;
+    } else {
+      remoteHalfClosed = true;
+      sslShutdownPending = false;
+      sslShutdownWantsRead = false;
+      sslShutdownWantsWrite = false;
+    }
+  };
+
+  while (fwd->running.load()) {
+    if (localEof && toRemote.empty() && pendingSslWriteLen == 0 && !remoteHalfClosed &&
+        !sslShutdownPending) {
+      attemptSslShutdown();
     }
     if (remoteEof && toLocal.empty() && !localHalfClosed) {
       localHalfClosed = true;
       ::shutdown(localFd, SHUT_WR);
     }
-    if (localEof && remoteEof && toRemote.empty() && toLocal.empty()) {
+    if (localEof && remoteEof && toRemote.empty() && toLocal.empty() && !sslShutdownPending) {
       break;
     }
 
-    // Drain bytes already buffered inside OpenSSL before blocking in poll().
-    if (!remoteEof && ::SSL_pending(ssl) > 0 && toLocal.size() < kRelayBufferBytes * 2) {
+    // Drain bytes already buffered inside OpenSSL only when no SSL_write/SSL_shutdown retry is pending.
+    if (!remoteEof && pendingSslWriteLen == 0 && !sslShutdownPending && ::SSL_pending(ssl) > 0 &&
+        toLocal.size() < kRelayBufferBytes * 2) {
       ::ERR_clear_error();
       const int n = ::SSL_read(ssl, scratch, sizeof(scratch));
       if (n > 0) {
@@ -679,6 +716,8 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
       const int sslErr = ::SSL_get_error(ssl, n);
       if (sslErr == SSL_ERROR_ZERO_RETURN) {
         remoteEof = true;
+        sslReadWantsRead = false;
+        sslReadWantsWrite = false;
         continue;
       }
       if (sslErr == SSL_ERROR_WANT_READ) {
@@ -698,11 +737,20 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
         (!localEof && toRemote.size() < kRelayBufferBytes * 2 ? POLLIN : 0) |
         (!toLocal.empty() ? POLLOUT : 0));
 
-    const bool wantRemoteRead =
-        (!remoteEof && toLocal.size() < kRelayBufferBytes * 2 && !sslReadWantsWrite) ||
-        sslReadWantsRead || sslWriteWantsRead;
-    const bool wantRemoteWrite =
-        (!toRemote.empty() && !sslWriteWantsRead) || sslWriteWantsWrite || sslReadWantsWrite;
+    bool wantRemoteRead = false;
+    bool wantRemoteWrite = false;
+    if (pendingSslWriteLen > 0) {
+      wantRemoteRead = sslWriteWantsRead;
+      wantRemoteWrite = sslWriteWantsWrite || !sslWriteWantsRead;
+    } else if (sslShutdownPending) {
+      wantRemoteRead = sslShutdownWantsRead;
+      wantRemoteWrite = sslShutdownWantsWrite || !sslShutdownWantsRead;
+    } else {
+      wantRemoteRead =
+          (!remoteEof && toLocal.size() < kRelayBufferBytes * 2 && !sslReadWantsWrite) ||
+          sslReadWantsRead;
+      wantRemoteWrite = !toRemote.empty() || sslReadWantsWrite;
+    }
     pfds[1].fd = remoteFd;
     pfds[1].events = static_cast<short>((wantRemoteRead ? POLLIN : 0) |
                                         (wantRemoteWrite ? POLLOUT : 0));
@@ -734,8 +782,8 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
 
     // 2. Write queued bytes to remote TLS (preserving exact slice length on WANT_* retry).
     const bool canRetryWrite =
-        !toRemote.empty() &&
-        ((!sslWriteWantsRead && !sslWriteWantsWrite) ||
+        !toRemote.empty() && !sslShutdownPending &&
+        ((pendingSslWriteLen == 0 && !sslWriteWantsRead && !sslWriteWantsWrite) ||
          (sslWriteWantsRead && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
          (sslWriteWantsWrite && (pfds[1].revents & POLLOUT) != 0));
     if (canRetryWrite) {
@@ -766,9 +814,17 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
       }
     }
 
-    // 3. Read from remote TLS -> queue for local loopback client.
+    // 2b. Retry pending half-close SSL_shutdown once the requested socket direction is ready.
+    if (sslShutdownPending && pendingSslWriteLen == 0 &&
+        ((sslShutdownWantsRead && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
+         (sslShutdownWantsWrite && (pfds[1].revents & POLLOUT) != 0))) {
+      attemptSslShutdown();
+    }
+
+    // 3. Read from remote TLS -> queue for local loopback client (only when no write/shutdown retry is pending).
     const bool canReadRemote =
-        !remoteEof && toLocal.size() < kRelayBufferBytes * 2 &&
+        !remoteEof && pendingSslWriteLen == 0 && !sslShutdownPending &&
+        toLocal.size() < kRelayBufferBytes * 2 &&
         ((!sslReadWantsWrite && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
          (sslReadWantsWrite && (pfds[1].revents & POLLOUT) != 0));
     if (canReadRemote) {

@@ -746,6 +746,15 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
         let nextPort = 46000;
         let probeCalls = 0;
         let allowValidMac = true;
+        let gateProbe = true;
+        let notifyProbeStarted!: () => void;
+        const probeStarted = new Promise<void>((r) => {
+          notifyProbeStarted = r;
+        });
+        let releaseProbe!: () => void;
+        const probeGate = new Promise<void>((r) => {
+          releaseProbe = r;
+        });
         const alive = new Set<string>();
         const rejected = new Set<string>();
         const startedCerts: string[] = [];
@@ -758,6 +767,11 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
           }),
           probeKeyPin: async (_host, _port, requestJson) => {
             probeCalls += 1;
+            if (gateProbe) {
+              gateProbe = false;
+              notifyProbeStarted();
+              await probeGate;
+            }
             const req = JSON.parse(requestJson) as { nonce: string };
             const nonce = decodeKeyPinNonce(req.nonce)!;
             const key = deriveKeyPinKey(pinKeyBytes, nonce);
@@ -813,14 +827,33 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
         expect(first.posture.pin).toBe(mldsaPin1);
         expect(startedCerts[0]).toBe(mldsaDer1B64);
 
-        // Simulate server cert rotation flagged by the native forwarder.
+        // Simulate server cert rotation with two concurrent ensureForward callers:
+        // caller A consumes certRejected and starts single-flight repin; caller B must wait
+        // and receive the exact same rotated forwarder instead of the stale rejected one.
         rejected.add("rot-1");
-        const rotated = yield* gateway.ensureForward({
-          environmentId: ENV_ID,
-          remoteHttpBaseUrl: "http://new.cecehu.com:3773",
-        });
+        const concurrentFiber = yield* Effect.forkChild(
+          Effect.all(
+            [
+              gateway.ensureForward({
+                environmentId: ENV_ID,
+                remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+              }),
+              gateway.ensureForward({
+                environmentId: ENV_ID,
+                remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+              }),
+            ],
+            { concurrency: "unbounded" },
+          ),
+        );
+        yield* Effect.promise(() => probeStarted);
+        releaseProbe();
+        const [rotatedA, rotatedB] = yield* Fiber.join(concurrentFiber);
         expect(probeCalls).toBe(1);
-        expect(rotated.posture.pin).toBe(mldsaPin2);
+        expect(rotatedA.posture.pin).toBe(mldsaPin2);
+        expect(rotatedB.posture.pin).toBe(mldsaPin2);
+        expect(rotatedA.localHttpBaseUrl).toBe(rotatedB.localHttpBaseUrl);
+        expect(rotatedA.localHttpBaseUrl).not.toBe(first.localHttpBaseUrl);
         expect(startedCerts[1]).toBe(mldsaDer2B64);
 
         // Simulate unauthenticated attacker cert mismatch (bad MAC): fails closed.
