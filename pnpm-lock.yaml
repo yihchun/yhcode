@@ -965,15 +965,15 @@ importers:
       '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      app-t3clerk:
-        specifier: workspace:*
-        version: link:Modules/T3Clerk
       app-t3highlights:
         specifier: workspace:*
         version: link:Modules/T3Highlights
       app-t3markdown:
         specifier: workspace:*
         version: link:Modules/T3Markdown
+      app-t3pinnedtls:
+        specifier: workspace:*
+        version: link:Modules/T3PinnedTls
       app-t3platform:
         specifier: workspace:*
         version: link:Modules/T3Platform
@@ -1059,6 +1059,12 @@ importers:
       nitro-ui-renderer:
         specifier: 0.6.1
         version: 0.6.1(patch_hash=e3b361a6409ea9d37b7eb19635f2c39a3c2f432c8e961ed0b25ff491ffe0250f)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/T3PinnedTls:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
 
   apps/mobile-nitro/Modules/T3Platform:
     dependencies:

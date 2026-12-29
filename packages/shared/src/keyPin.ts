@@ -97,6 +97,11 @@ export function computeCertPin(certDer: Uint8Array): string {
   return `${KEY_PIN_PREFIX}${Base64Url.encode(sha256(certDer))}`;
 }
 
+export function hashPairingCodeForDeadline(normalizedCode: string): string {
+  const digest = sha256(utf8(normalizedCode));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function deriveSessionPinKey(signingSecret: Uint8Array, sessionId: string): Uint8Array {
   return hkdf(sha256, signingSecret, PIN_KEY_HKDF_SALT, utf8(sessionId), PIN_KEY_BYTES);
 }

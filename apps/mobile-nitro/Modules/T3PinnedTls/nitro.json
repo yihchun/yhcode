@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "t3pinnedtls"],
+  "apple": {
+    "moduleName": "T3PinnedTls"
+  },
+  "android": {
+    "namespace": ["app", "t3pinnedtls"],
+    "cxxLibName": "T3PinnedTls"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/Vendor"]
+}

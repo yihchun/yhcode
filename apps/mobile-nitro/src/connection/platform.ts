@@ -5,10 +5,13 @@ import {
   Wakeups,
 } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import { T3PinnedTls } from "app-t3pinnedtls";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -26,10 +29,14 @@ import {
   onAppStateChange,
   onNetworkPathChange,
 } from "../platform/deviceSignals.ts";
+import { platformFetch } from "../platform/globals.ts";
+import { randomUUID, t3Platform } from "../platform/native.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 import { resolveNitroApplicationActiveWakeup } from "./appStateWakeups.ts";
 import * as EnvironmentCache from "./cache.ts";
 import * as EnvironmentOwnedData from "./environmentOwnedData.ts";
+import { createMobilePinnedTlsGateway, type PinnedTlsNativeBridge } from "./pinnedTls.ts";
+import { createMobilePinnedTlsStore } from "./pinnedTlsStore.ts";
 
 const unsupported = (feature: string) =>
   new ConnectionBlockedError({
@@ -128,6 +135,29 @@ const layerWakeups = Wakeups.layer({
   ),
 });
 
+const layerPinnedTlsGateway = Layer.effect(
+  ClientCapabilities.PinnedTlsEnvironmentGateway,
+  Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const native = yield* Effect.try<PinnedTlsNativeBridge, null>({
+      try: () => new T3PinnedTls(),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    const store = createMobilePinnedTlsStore({
+      getItem: (key) => t3Platform().getSecureItem(key),
+      setItem: (key, value) => t3Platform().setSecureItem(key, value),
+      removeItem: (key) => t3Platform().removeSecureItem(key),
+    });
+    return createMobilePinnedTlsGateway({
+      native,
+      store,
+      httpClient,
+      randomBytes: (length) => new Uint8Array(t3Platform().randomBytes(length)),
+      randomId: () => randomUUID().replace(/-/g, ""),
+    });
+  }),
+).pipe(Layer.provide(layerRemoteHttpClient(platformFetch)));
+
 const layerCapabilities = Layer.succeedContext(
   Context.make(
     ClientCapabilities.CloudSession,
@@ -182,8 +212,7 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.ClientPresentation,
       ClientCapabilities.ClientPresentation.of({
         metadata: {
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name, stored by the server
-          label: "YHcode Nitro",
+          label: "YHcode",
           deviceType: "mobile",
           os: Platform.OS === "android" ? "Android" : "iOS",
           surface: "mobile",
@@ -218,6 +247,7 @@ export const layer = Layer.mergeAll(
   layerConnectivity,
   layerWakeups,
   layerCapabilities,
+  layerPinnedTlsGateway,
   layerPlatformConnectionSource,
   EnvironmentCache.layer,
   EnvironmentCache.queryStoreLayer,

@@ -7,6 +7,8 @@ import { m } from "../../i18n/messages.ts";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 const MOBILE_PAIRING_DEEP_LINK_PROTOCOLS = new Set([
+  "yhcode:",
+  "yhcode-dev:",
   "t3code:",
   "t3code-dev:",
   "t3code-preview:",

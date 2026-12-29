@@ -19,7 +19,7 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSBonjourServices</key>
@@ -29,7 +29,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Allow YHcode to use your camera to scan pairing QR codes and capture photos and videos to attach.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find NitroUI dev servers on your network.</string>
+	<string>Allow YHcode to connect to YHcode servers on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Allow YHcode to use your microphone for voice input and video recording.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

@@ -6,26 +6,6 @@
     {
       "layers": [
         {
-          "image-name": "nitro-badge.svg",
-          "name": "Nitro badge",
-          "position": {
-            "scale": 2.3,
-            "translation-in-points": [318, 318]
-          }
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.5
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
-    },
-    {
-      "layers": [
-        {
           "glass": true,
           "image-name": "text.svg",
           "name": "Text",

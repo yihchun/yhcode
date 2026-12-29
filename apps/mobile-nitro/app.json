@@ -1,6 +1,16 @@
 {
-  "name": "T3Nitro",
-  "modules": ["Modules/*", "node_modules/nitro-ui-glass"],
+  "name": "YHcode",
+  "modules": [
+    "Modules/T3Highlights",
+    "Modules/T3Markdown",
+    "Modules/T3PinnedTls",
+    "Modules/T3Platform",
+    "Modules/T3ReviewDiff",
+    "Modules/T3Terminal",
+    "Modules/T3UIKit",
+    "Modules/T3Voice",
+    "node_modules/nitro-ui-glass"
+  ],
   "ios": {
     "project": "ios/ReactNitro.xcodeproj",
     "scheme": "ReactNitro"

@@ -33,6 +33,12 @@ import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import type { CollaboratorId } from "@t3tools/contracts/collaborator";
+
+// Compile-time gate for throwaway review builds (`YHCODE_BUILD_REUSABLE_PAIRING=1`).
+// Always `false` and dead-code-eliminated in normal builds.
+declare const __YHCODE_REUSABLE_PAIRING__: boolean | undefined;
+const REUSABLE_PAIRING_BUILD =
+  typeof __YHCODE_REUSABLE_PAIRING__ !== "undefined" && __YHCODE_REUSABLE_PAIRING__ === true;
 import {
   LEGACY_PAIRING_CODE_LENGTH,
   LONG_LIVED_PAIRING_CODE_LENGTH,
@@ -708,46 +714,55 @@ const make = Effect.gen(function* () {
       // Only credentials in the issued pairing-code formats (12, 20, or 28 chars) are
       // case-insensitive and dash-tolerant (for grouped entry such as XXXX-XXXX-XXXX-XXXX-XXXX).
       const pairingCredential = normalizePairingCode(credential)?.normalized ?? credential;
+      const keepReusable =
+        REUSABLE_PAIRING_BUILD &&
+        !(input?.allowedSubject?.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX) ?? false);
 
-      // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
-      const consumed = yield* pairingLinks
-        .consumeAvailable({
-          credential: pairingCredential,
-          proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
-          ...(input?.requestedScopes !== undefined
-            ? { requestedScopes: input.requestedScopes }
-            : {}),
-          ...(input?.requiredScopes !== undefined ? { requiredScopes: input.requiredScopes } : {}),
-          ...(input?.collaboratorRequiredScopes !== undefined
-            ? { collaboratorRequiredScopes: input.collaboratorRequiredScopes }
-            : {}),
-          ...(input?.allowedSubject ? { allowedSubject: input.allowedSubject } : {}),
-          ...(input?.collaboratorCapable === true ? { collaboratorCapable: true } : {}),
-          consumedAt: now,
-          now,
-        })
-        .pipe(Effect.mapError((cause) => new BootstrapCredentialConsumeAvailableError({ cause })));
+      if (!keepReusable) {
+        // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
+        const consumed = yield* pairingLinks
+          .consumeAvailable({
+            credential: pairingCredential,
+            proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
+            ...(input?.requestedScopes !== undefined
+              ? { requestedScopes: input.requestedScopes }
+              : {}),
+            ...(input?.requiredScopes !== undefined
+              ? { requiredScopes: input.requiredScopes }
+              : {}),
+            ...(input?.collaboratorRequiredScopes !== undefined
+              ? { collaboratorRequiredScopes: input.collaboratorRequiredScopes }
+              : {}),
+            ...(input?.allowedSubject ? { allowedSubject: input.allowedSubject } : {}),
+            ...(input?.collaboratorCapable === true ? { collaboratorCapable: true } : {}),
+            consumedAt: now,
+            now,
+          })
+          .pipe(
+            Effect.mapError((cause) => new BootstrapCredentialConsumeAvailableError({ cause })),
+          );
 
-      if (Option.isSome(consumed)) {
-        if (!consumed.value.subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
-          yield* emitRemoved(consumed.value.id);
+        if (Option.isSome(consumed)) {
+          if (!consumed.value.subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
+            yield* emitRemoved(consumed.value.id);
+          }
+          return {
+            method: consumed.value.method,
+            scopes: consumed.value.scopes,
+            subject: consumed.value.subject,
+            ...(consumed.value.label ? { label: consumed.value.label } : {}),
+            ...(consumed.value.proofKeyThumbprint
+              ? { proofKeyThumbprint: consumed.value.proofKeyThumbprint }
+              : {}),
+            expiresAt: consumed.value.expiresAt,
+            ...(consumed.value.collaboratorId !== null
+              ? {
+                  collaboratorId: consumed.value.collaboratorId,
+                  collaboratorSignOutGeneration: consumed.value.collaboratorSignOutGeneration ?? 0,
+                }
+              : {}),
+          } satisfies BootstrapGrant;
         }
-        return {
-          method: consumed.value.method,
-          scopes: consumed.value.scopes,
-          subject: consumed.value.subject,
-          ...(consumed.value.label ? { label: consumed.value.label } : {}),
-          ...(consumed.value.proofKeyThumbprint
-            ? { proofKeyThumbprint: consumed.value.proofKeyThumbprint }
-            : {}),
-          expiresAt: consumed.value.expiresAt,
-          ...(consumed.value.collaboratorId !== null
-            ? {
-                collaboratorId: consumed.value.collaboratorId,
-                collaboratorSignOutGeneration: consumed.value.collaboratorSignOutGeneration ?? 0,
-              }
-            : {}),
-        } satisfies BootstrapGrant;
       }
 
       const matching = yield* pairingLinks
@@ -797,6 +812,29 @@ const make = Effect.gen(function* () {
         return yield* new BootstrapCredentialConnectApprovalPendingError({
           pairingLinkId: matching.value.id,
         });
+      }
+
+      if (
+        keepReusable &&
+        (input?.allowedSubject === undefined || matching.value.subject === input.allowedSubject) &&
+        !matching.value.subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)
+      ) {
+        return {
+          method: matching.value.method,
+          scopes: matching.value.scopes,
+          subject: matching.value.subject,
+          ...(matching.value.label ? { label: matching.value.label } : {}),
+          ...(matching.value.proofKeyThumbprint
+            ? { proofKeyThumbprint: matching.value.proofKeyThumbprint }
+            : {}),
+          expiresAt: matching.value.expiresAt,
+          ...(matching.value.collaboratorId !== null
+            ? {
+                collaboratorId: matching.value.collaboratorId,
+                collaboratorSignOutGeneration: matching.value.collaboratorSignOutGeneration ?? 0,
+              }
+            : {}),
+        } satisfies BootstrapGrant;
       }
 
       return yield* new UnavailableBootstrapCredentialError({});

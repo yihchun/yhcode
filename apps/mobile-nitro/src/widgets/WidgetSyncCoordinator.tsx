@@ -51,7 +51,7 @@ function makeSnapshotAtom(resolve: MessageResolver) {
   return Atom.make((get) =>
     buildSubscriptionUsageSnapshot(
       get(settledPresentationsAtom),
-      "t3nitro://settings/usage?tab=limits",
+      "yhcode://settings/usage?tab=limits",
       Platform.OS === "android" ? Infinity : 6,
       resolve,
     ),

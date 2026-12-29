@@ -132,7 +132,7 @@ function isLiveActivitiesEnabled(): boolean {
 }
 
 function appUrlScheme(bundleId: string): string {
-  return bundleId.endsWith(".dev") ? "t3nitro-dev" : "t3nitro";
+  return bundleId.endsWith(".dev") ? "yhcode-dev" : "yhcode";
 }
 
 /** Resolves false only when the relay rejected this registration. */

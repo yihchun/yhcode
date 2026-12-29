@@ -26,7 +26,7 @@ final class T3PreconnectedWebSocket: @unchecked Sendable {
   private var completedError: Error?
   private weak var owner: HybridT3WebSocket?
   private var timeoutWorkItem: DispatchWorkItem?
-  private static let launchLog = OSLog(subsystem: "com.t3tools.nitrotrial", category: .pointsOfInterest)
+  private static let launchLog = OSLog(subsystem: "org.champaignccc.yhcode", category: .pointsOfInterest)
 
   init(request: URLRequest, authorization: String, ttl: TimeInterval) {
     self.authorization = authorization
@@ -117,11 +117,11 @@ private final class T3PreconnectDelegate: NSObject, URLSessionWebSocketDelegate,
 public final class T3StartupPrefetch: @unchecked Sendable {
   public static let shared = T3StartupPrefetch()
 
-  private static let keychainService = "com.t3tools.nitrotrial.secure-store"
+  private static let keychainService = "org.champaignccc.yhcode.secure-store"
   private static let catalogKey = "t3code.connection-catalog.v1"
   private static let prefetchTTL: TimeInterval = 5.0
   private static let maxPrefetchHosts = 4
-  private static let launchLog = OSLog(subsystem: "com.t3tools.nitrotrial", category: .pointsOfInterest)
+  private static let launchLog = OSLog(subsystem: "org.champaignccc.yhcode", category: .pointsOfInterest)
 
   private struct DirectTarget {
     let environmentId: String
@@ -307,6 +307,7 @@ public final class T3StartupPrefetch: @unchecked Sendable {
     else { return }
 
     guard let wsUrl = Self.directWebSocketUrl(wsBaseUrl: wsBaseUrl),
+      wsUrl.scheme?.lowercased() == "wss",
       let matchKey = Self.webSocketMatchKey(url: wsUrl.absoluteString)
     else { return }
 
@@ -407,11 +408,13 @@ public final class T3StartupPrefetch: @unchecked Sendable {
         let connectionId = target["connectionId"] as? String,
         let profile = profileById[connectionId],
         let baseUrl = URL(string: profile.httpBaseUrl),
+        baseUrl.scheme?.lowercased() == "https",
         let descriptorUrl = URL(string: ".well-known/t3/environment", relativeTo: baseUrl)?.absoluteURL
       else { continue }
       let normalized = normalize(url: descriptorUrl.absoluteString)
       if seen.insert(normalized).inserted {
-        let wsBaseUrl = profile.wsBaseUrl.flatMap(URL.init(string:))
+        let candidateWsUrl = profile.wsBaseUrl.flatMap(URL.init(string:))
+        let wsBaseUrl = candidateWsUrl?.scheme?.lowercased() == "wss" ? candidateWsUrl : nil
         result.append(
           DirectTarget(
             environmentId: environmentId,

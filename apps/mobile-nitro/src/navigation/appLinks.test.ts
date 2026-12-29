@@ -4,7 +4,16 @@ import { parseAppLink } from "./appLinks.ts";
 import { notificationLinkFromBody } from "./notificationLinks.ts";
 
 describe("parseAppLink", () => {
-  it("maps apps/mobile paths across t3nitro, t3code, and https://app.t3.codes", () => {
+  it("maps apps/mobile paths across yhcode, t3nitro, t3code, and https://app.t3.codes", () => {
+    expect(parseAppLink("yhcode://threads/env%201/thread-1")).toEqual({
+      kind: "thread",
+      environmentId: "env 1",
+      threadId: "thread-1",
+    });
+    expect(parseAppLink("yhcode-dev://settings/environments/env")).toEqual({
+      kind: "settings",
+      screen: { name: "Environment", environmentId: "env" },
+    });
     expect(parseAppLink("t3nitro://threads/env%201/thread-1")).toEqual({
       kind: "thread",
       environmentId: "env 1",
