@@ -95,13 +95,15 @@ build_slice() {
     "${prefix_dir}/lib/libssl.a" \
     "${prefix_dir}/lib/libcrypto.a"
 
-  cat > "${prefix_dir}/include/module.modulemap" <<'EOF'
+  # Keep module.modulemap inside include/openssl/ so ProcessXCFramework does not collide
+  # with ghostty-vt.xcframework's top-level include/module.modulemap in BuildProductsPath.
+  cat > "${prefix_dir}/include/openssl/module.modulemap" <<'EOF'
 module OpenSSL [system] {
-  header "openssl/ssl.h"
-  header "openssl/err.h"
-  header "openssl/evp.h"
-  header "openssl/x509.h"
-  header "openssl/crypto.h"
+  header "ssl.h"
+  header "err.h"
+  header "evp.h"
+  header "x509.h"
+  header "crypto.h"
   export *
 }
 EOF
