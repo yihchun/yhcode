@@ -923,6 +923,7 @@ final class ComposeTab: UIView, UITabBarDelegate {
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var appliedSidebarWidth: CGFloat?
   private var appliedShowsCompose: Bool?
+  private var attachedToSidebarColumn = false
   private var lastTabRowFrameInBar: CGRect = .null
   private let onPress: any Callback<(), Void>
   private let title: String
@@ -1105,8 +1106,22 @@ final class ComposeTab: UIView, UITabBarDelegate {
   private func layoutCompose(alongside frame: CGRect) {
     guard !composeButton.isHidden, frame.height > 0 else { return }
     let row = convert(frame, from: tabBar)
-    let size = row.height + 8
-    composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
+    if #available(iOS 26.0, *) {
+      let size = row.height + 8
+      composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
+    } else {
+      // Pre-iOS 26 UITabBar fills its frame edge-to-edge without Liquid Glass horizontal insets.
+      let size = min(row.height, 48)
+      let x: CGFloat
+      if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+        let slotWidth = max(size, tabBar.frame.minX - bounds.minX)
+        x = bounds.minX + (slotWidth - size) / 2
+      } else {
+        let slotWidth = max(size, bounds.maxX - tabBar.frame.maxX)
+        x = tabBar.frame.maxX + (slotWidth - size) / 2
+      }
+      composeButton.frame = CGRect(x: x, y: row.midY - size / 2, width: size, height: size)
+    }
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -1254,7 +1269,10 @@ final class ComposeTab: UIView, UITabBarDelegate {
       !split.isCollapsed
     {
       let primaryWidth = split.primaryColumnWidth
-      let fallbackWidth = split.viewController(for: .primary)?.view.bounds.width ?? 0
+      let fallbackWidth =
+        split.viewController(for: .primary)?.viewIfLoaded.map {
+          $0.bounds.width - $0.safeAreaInsets.left - $0.safeAreaInsets.right
+        } ?? 0
       let measured: CGFloat
       if primaryWidth.isFinite, primaryWidth >= 240, primaryWidth <= maxReasonable {
         measured = primaryWidth
@@ -1286,14 +1304,21 @@ final class ComposeTab: UIView, UITabBarDelegate {
     return split.viewController(for: .primary)?.viewIfLoaded
   }
 
-  private func attach(to host: UIView) {
-    guard superview !== host else { return }
+  private func attach(to host: UIView, inSidebarColumn: Bool) {
+    guard superview !== host || attachedToSidebarColumn != inSidebarColumn else { return }
+    attachedToSidebarColumn = inSidebarColumn
     // Moving re-enters applyPlacement (didMoveToWindow); it must not touch the old host's constraints.
     (leadingConstraint, trailingConstraint, widthConstraint, bottomConstraint) = (nil, nil, nil, nil)
     removeFromSuperview()
     host.addSubview(self)
-    let leading = leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 8)
-    let trailing = trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -12)
+    // UISplitViewController extends its primary column 100 pt off-screen for swipe rubber-banding
+    // (compensated by safeAreaInsets.left); pin to safeAreaLayoutGuide horizontally in the sidebar.
+    let leadingTarget =
+      inSidebarColumn ? host.safeAreaLayoutGuide.leadingAnchor : host.leadingAnchor
+    let trailingTarget =
+      inSidebarColumn ? host.safeAreaLayoutGuide.trailingAnchor : host.trailingAnchor
+    let leading = leadingAnchor.constraint(equalTo: leadingTarget, constant: 8)
+    let trailing = trailingAnchor.constraint(equalTo: trailingTarget, constant: -12)
     let width = widthAnchor.constraint(equalToConstant: 336)
     let bottom = bottomAnchor.constraint(equalTo: host.bottomAnchor)
     leadingConstraint = leading
@@ -1319,7 +1344,8 @@ final class ComposeTab: UIView, UITabBarDelegate {
     appliedRail = rail
     let sidebarPlacement = rail ? nil : expandedSidebarPlacement(for: controller, posture: posture)
     let column = sidebarPlacement == nil ? nil : sidebarColumnView(in: controller)
-    attach(to: column ?? controller.view)
+    let inSidebarColumn = column != nil
+    attach(to: column ?? controller.view, inSidebarColumn: inSidebarColumn)
     // Inside the sidebar column the bar leaves with the sidebar; only the window-level bar fades.
     let hidden =
       rail || (column == nil && (Self.pushed || isActiveSplitSidebarHidden(in: controller)))
@@ -1344,7 +1370,12 @@ final class ComposeTab: UIView, UITabBarDelegate {
     tabBarTrailing.constant = showsCompose ? (isCompact ? -64 : -74) : 0
 
     if let leadingConstraint, let trailingConstraint, let widthConstraint {
-      if let sidebarPlacement {
+      if inSidebarColumn {
+        if widthConstraint.isActive { widthConstraint.isActive = false }
+        if leadingConstraint.constant != 0 { leadingConstraint.constant = 0 }
+        if trailingConstraint.constant != 0 { trailingConstraint.constant = 0 }
+        if !trailingConstraint.isActive { trailingConstraint.isActive = true }
+      } else if let sidebarPlacement {
         if trailingConstraint.isActive { trailingConstraint.isActive = false }
         if leadingConstraint.constant != sidebarPlacement.leading {
           leadingConstraint.constant = sidebarPlacement.leading
@@ -1521,6 +1552,9 @@ final class ComposeTab: UIView, UITabBarDelegate {
     guard !rail else { return }
     if tabItems.count != (controller?.viewControllers?.count ?? 0) { rebuildItems() }
     updateSelection()
+    if !lastTabRowFrameInBar.isNull {
+      layoutCompose(alongside: lastTabRowFrameInBar)
+    }
   }
 
   private static func findTabBarController() -> UITabBarController? {
