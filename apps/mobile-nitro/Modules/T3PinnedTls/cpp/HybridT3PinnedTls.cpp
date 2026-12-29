@@ -785,7 +785,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
         !toRemote.empty() && !sslShutdownPending &&
         ((pendingSslWriteLen == 0 && !sslWriteWantsRead && !sslWriteWantsWrite) ||
          (sslWriteWantsRead && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
-         (sslWriteWantsWrite && (pfds[1].revents & POLLOUT) != 0));
+         (sslWriteWantsWrite && (pfds[1].revents & (POLLOUT | POLLHUP)) != 0));
     if (canRetryWrite) {
       const size_t writeLen =
           pendingSslWriteLen > 0
@@ -817,7 +817,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
     // 2b. Retry pending half-close SSL_shutdown once the requested socket direction is ready.
     if (sslShutdownPending && pendingSslWriteLen == 0 &&
         ((sslShutdownWantsRead && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
-         (sslShutdownWantsWrite && (pfds[1].revents & POLLOUT) != 0))) {
+         (sslShutdownWantsWrite && (pfds[1].revents & (POLLOUT | POLLHUP)) != 0))) {
       attemptSslShutdown();
     }
 
@@ -826,7 +826,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
         !remoteEof && pendingSslWriteLen == 0 && !sslShutdownPending &&
         toLocal.size() < kRelayBufferBytes * 2 &&
         ((!sslReadWantsWrite && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
-         (sslReadWantsWrite && (pfds[1].revents & POLLOUT) != 0));
+         (sslReadWantsWrite && (pfds[1].revents & (POLLOUT | POLLHUP)) != 0));
     if (canReadRemote) {
       ::ERR_clear_error();
       const int n = ::SSL_read(ssl, scratch, sizeof(scratch));
@@ -853,7 +853,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
     }
 
     // 4. Write queued bytes to local loopback client.
-    if (!toLocal.empty() && (pfds[0].revents & POLLOUT) != 0) {
+    if (!toLocal.empty() && (pfds[0].revents & (POLLOUT | POLLHUP)) != 0) {
       const ssize_t n = ::send(localFd, toLocal.data(), toLocal.size(), 0);
       if (n > 0) {
         toLocal.erase(toLocal.begin(), toLocal.begin() + n);
