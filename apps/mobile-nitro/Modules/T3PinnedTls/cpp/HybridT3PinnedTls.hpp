@@ -8,10 +8,27 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace margelo::nitro::app::t3pinnedtls {
 
 struct ForwarderInstance;
+
+struct ForwarderRegistryState {
+  std::mutex mutex;
+  bool destroyed = false;
+  std::unordered_map<std::string, std::shared_ptr<ForwarderInstance>> forwarders;
+
+  struct ReaperEntry {
+    std::atomic<bool> done{false};
+    std::thread thread;
+  };
+  std::mutex reaperMutex;
+  std::vector<std::unique_ptr<ReaperEntry>> reapers;
+
+  void dispatchReap(std::shared_ptr<ForwarderInstance> fwd);
+  void joinAllReapers();
+};
 
 class HybridT3PinnedTls : public HybridT3PinnedTlsSpec {
 public:
@@ -36,13 +53,14 @@ public:
 
   bool isForwarderAlive(const std::string& forwardId) override;
 
+  bool consumeCertRejected(const std::string& forwardId) override;
+
   void stopForwarder(const std::string& forwardId) override;
 
   void stopAllForwarders() override;
 
 private:
-  std::mutex forwardersMutex_;
-  std::unordered_map<std::string, std::shared_ptr<ForwarderInstance>> forwarders_;
+  std::shared_ptr<ForwarderRegistryState> state_{std::make_shared<ForwarderRegistryState>()};
 };
 
 } // namespace margelo::nitro::app::t3pinnedtls

@@ -11,6 +11,7 @@ import {
   KEY_PIN_CODE_DEADLINE_MS,
 } from "@t3tools/shared/keyPin";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpClient from "effect/http/HttpClient";
@@ -175,6 +176,7 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
             return { port, errorReason: "", errorMessage: "" };
           },
           isForwarderAlive: (forwardId) => alive.has(forwardId),
+          consumeCertRejected: () => false,
           stopForwarder: (forwardId) => {
             alive.delete(forwardId);
             stopped.push(forwardId);
@@ -250,6 +252,15 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
         expect(redeemed.posture).toEqual({ mode: "pinned", alg: "ml-dsa-65", pin: mldsaPin });
         expect("pinKey" in redeemed).toBe(false);
 
+        // Pin stays staged in memory until catalog registration commits the claim.
+        expect(yield* gateway.getPosture(ENV_ID)).toBeNull();
+        yield* gateway.commitForwardClaim(boot.forwardClaim, Effect.void);
+        expect(yield* gateway.getPosture(ENV_ID)).toEqual({
+          mode: "pinned",
+          alg: "ml-dsa-65",
+          pin: mldsaPin,
+        });
+
         // Reuses live forwarder when healthy.
         const fwd1 = yield* gateway.ensureForward({
           environmentId: ENV_ID,
@@ -312,6 +323,7 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
           },
           startForwarder: async () => ({ port: 42000, errorReason: "", errorMessage: "" }),
           isForwarderAlive: () => true,
+          consumeCertRejected: () => false,
           stopForwarder: () => {},
           stopAllForwarders: () => {},
         };
@@ -441,6 +453,7 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
           },
           startForwarder: async () => ({ port: 43000, errorReason: "", errorMessage: "" }),
           isForwarderAlive: () => true,
+          consumeCertRejected: () => false,
           stopForwarder: () => {},
           stopAllForwarders: () => {},
         };
@@ -496,6 +509,435 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
           expect(storedAfter.value.pinKey).toBeUndefined();
           expect(storedAfter.value.sessionId).toBeUndefined();
         }
+      }),
+  );
+
+  it.effect(
+    "rolls back staged Keychain pin and stops forwarder when catalog commit fails or claim is released",
+    () =>
+      Effect.gen(function* () {
+        const mldsaDer = makeFakeCertDer("ml-dsa-65", 41);
+        const mldsaDerB64 = Base64.encode(mldsaDer);
+        const mldsaPin = computeCertPin(mldsaDer);
+        const { storage } = makeMemoryStorage();
+        const store = createMobilePinnedTlsStore(storage);
+
+        const alive = new Set<string>();
+        const stopped: string[] = [];
+        let port = 44000;
+        const native: PinnedTlsNativeBridge = {
+          getCapabilities: () => ({
+            available: true,
+            supportedAlgorithms: ["ml-dsa-65", "p256"],
+            opensslVersion: "OpenSSL 3.5.0",
+          }),
+          probeKeyPin: async (_host, _port, requestJson) => {
+            const req = JSON.parse(requestJson) as { nonce: string };
+            const nonce = decodeKeyPinNonce(req.nonce)!;
+            const key = deriveKeyPinKey(PAIRING_CODE_20, nonce);
+            const mac = computeKeyPinMac({
+              key,
+              environmentId: ENV_ID,
+              pin: mldsaPin,
+              algorithms: ["ml-dsa-65"],
+            })!;
+            return {
+              status: 200,
+              body: JSON.stringify({ environmentId: ENV_ID, algorithms: ["ml-dsa-65"], mac }),
+              certDerBase64: mldsaDerB64,
+              kemGroup: "X25519MLKEM768",
+              errorReason: "",
+              errorMessage: "",
+            };
+          },
+          startForwarder: async (forwardId) => {
+            alive.add(forwardId);
+            return { port: port++, errorReason: "", errorMessage: "" };
+          },
+          isForwarderAlive: (forwardId) => alive.has(forwardId),
+          consumeCertRejected: () => false,
+          stopForwarder: (forwardId) => {
+            alive.delete(forwardId);
+            stopped.push(forwardId);
+          },
+          stopAllForwarders: () => alive.clear(),
+        };
+
+        const httpClient = HttpClient.make((req) => {
+          if (req.url.endsWith("/.well-known/t3/environment")) {
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                req,
+                new Response(
+                  JSON.stringify({
+                    environmentId: ENV_ID,
+                    label: "nuyek",
+                    platform: { os: "linux", arch: "x64" },
+                    serverVersion: "0.1.18",
+                    orchestrationProtocolVersion: 2,
+                    capabilities: {},
+                  }),
+                  { status: 200, headers: { "content-type": "application/json" } },
+                ),
+              ),
+            );
+          }
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(
+                JSON.stringify({
+                  access_token: makeFakeSessionToken("sess-rollback"),
+                  issued_token_type: AuthAccessTokenType,
+                  token_type: "Bearer",
+                  expires_in: 3600,
+                  scope: "environment:read",
+                }),
+                { status: 200, headers: { "content-type": "application/json" } },
+              ),
+            ),
+          );
+        });
+
+        let id = 0;
+        const gateway = createMobilePinnedTlsGateway({
+          native,
+          store,
+          httpClient,
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => `rb-${++id}`,
+        });
+
+        const boot = yield* gateway.bootstrapPairing({
+          remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+          pairingCode: PAIRING_CODE_20,
+        });
+        yield* gateway.redeemPairing({
+          forwardClaim: boot.forwardClaim,
+          pairingCode: PAIRING_CODE_20,
+        });
+
+        // Duplicate redeem on already-redeemed claim fails closed.
+        const dupErr = yield* Effect.flip(
+          gateway.redeemPairing({
+            forwardClaim: boot.forwardClaim,
+            pairingCode: PAIRING_CODE_20,
+          }),
+        );
+        expect(dupErr._tag).toBe("ConnectionBlockedError");
+
+        // Failed catalog write discards the pending claim, stops the forwarder, and writes no pin.
+        const commitErr = yield* Effect.flip(
+          gateway.commitForwardClaim(boot.forwardClaim, Effect.fail("catalog-write-failed")),
+        );
+        expect(commitErr).toBe("catalog-write-failed");
+        expect(yield* gateway.getPosture(ENV_ID)).toBeNull();
+        expect(alive.size).toBe(0);
+        expect(stopped.length).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "does not resurrect a forgotten environment during in-flight trusted-HTTPS syncReportedPins",
+    () =>
+      Effect.gen(function* () {
+        const mldsaDer = makeFakeCertDer("ml-dsa-65", 51);
+        const mldsaDerB64 = Base64.encode(mldsaDer);
+        const mldsaPin = computeCertPin(mldsaDer);
+        const { storage } = makeMemoryStorage();
+        const store = createMobilePinnedTlsStore(storage);
+
+        let resolveProbe!: () => void;
+        const probeStarted = new Promise<void>((r) => {
+          resolveProbe = r;
+        });
+        let releaseProbe!: () => void;
+        const probeGate = new Promise<void>((r) => {
+          releaseProbe = r;
+        });
+
+        const native: PinnedTlsNativeBridge = {
+          getCapabilities: () => ({
+            available: true,
+            supportedAlgorithms: ["ml-dsa-65", "p256"],
+            opensslVersion: "OpenSSL 3.5.0",
+          }),
+          probeKeyPin: async () => {
+            resolveProbe();
+            await probeGate;
+            return {
+              status: 400,
+              body: "{}",
+              certDerBase64: mldsaDerB64,
+              kemGroup: "X25519MLKEM768",
+              errorReason: "",
+              errorMessage: "",
+            };
+          },
+          startForwarder: async () => ({ port: 45000, errorReason: "", errorMessage: "" }),
+          isForwarderAlive: () => true,
+          consumeCertRejected: () => false,
+          stopForwarder: () => {},
+          stopAllForwarders: () => {},
+        };
+
+        const gateway = createMobilePinnedTlsGateway({
+          native,
+          store,
+          httpClient: HttpClient.make((req) =>
+            Effect.succeed(HttpClientResponse.fromWeb(req, new Response("{}", { status: 200 }))),
+          ),
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => "sync-1",
+        });
+
+        // Malformed candidate pin lacking "sha256:" prefix is ignored.
+        const ignored = yield* gateway.syncReportedPins({
+          environmentId: ENV_ID,
+          remoteHttpBaseUrls: ["http://new.cecehu.com:3773"],
+          reportedPins: [{ alg: "ml-dsa-65", pin: mldsaPin.slice(7) }],
+          viaTrustedHttps: true,
+        });
+        expect(ignored).toBeNull();
+
+        // Start syncReportedPins, forget the environment while probe is in flight, then complete probe.
+        const syncFiber = yield* Effect.forkChild(
+          gateway.syncReportedPins({
+            environmentId: ENV_ID,
+            remoteHttpBaseUrls: ["http://new.cecehu.com:3773"],
+            reportedPins: [{ alg: "ml-dsa-65", pin: mldsaPin }],
+            viaTrustedHttps: true,
+          }),
+        );
+        yield* Effect.promise(() => probeStarted);
+        yield* gateway.forgetEnvironment(ENV_ID);
+        releaseProbe();
+        const result = yield* Fiber.await(syncFiber);
+        expect(result._tag).toBe("Success");
+        expect(yield* gateway.getPosture(ENV_ID)).toBeNull();
+      }),
+  );
+
+  it.effect(
+    "auto-repins via single-flight pinKey probe on cert rotation and fails closed on unauthenticated mismatch",
+    () =>
+      Effect.gen(function* () {
+        const mldsaDer1 = makeFakeCertDer("ml-dsa-65", 61);
+        const mldsaDer1B64 = Base64.encode(mldsaDer1);
+        const mldsaPin1 = computeCertPin(mldsaDer1);
+        const mldsaDer2 = makeFakeCertDer("ml-dsa-65", 62);
+        const mldsaDer2B64 = Base64.encode(mldsaDer2);
+        const mldsaPin2 = computeCertPin(mldsaDer2);
+
+        const pinKeyBytes = randomTestBytes(32);
+        const pinKeyStr = encodePinKey(pinKeyBytes);
+        const { storage } = makeMemoryStorage();
+        const store = createMobilePinnedTlsStore(storage);
+
+        yield* store.savePin({
+          environmentId: ENV_ID,
+          entry: {
+            pin: { certDerBase64: mldsaDer1B64, alg: "ml-dsa-65", pin: mldsaPin1 },
+            sessionId: "sess-rot" as never,
+            pinKey: pinKeyStr,
+          },
+        });
+
+        let nextPort = 46000;
+        let probeCalls = 0;
+        let allowValidMac = true;
+        const alive = new Set<string>();
+        const rejected = new Set<string>();
+        const startedCerts: string[] = [];
+
+        const native: PinnedTlsNativeBridge = {
+          getCapabilities: () => ({
+            available: true,
+            supportedAlgorithms: ["ml-dsa-65", "p256"],
+            opensslVersion: "OpenSSL 3.5.0",
+          }),
+          probeKeyPin: async (_host, _port, requestJson) => {
+            probeCalls += 1;
+            const req = JSON.parse(requestJson) as { nonce: string };
+            const nonce = decodeKeyPinNonce(req.nonce)!;
+            const key = deriveKeyPinKey(pinKeyBytes, nonce);
+            const mac = allowValidMac
+              ? computeKeyPinMac({
+                  key,
+                  environmentId: ENV_ID,
+                  pin: mldsaPin2,
+                  algorithms: ["ml-dsa-65"],
+                })!
+              : "wrong-mac-value";
+            return {
+              status: 200,
+              body: JSON.stringify({ environmentId: ENV_ID, algorithms: ["ml-dsa-65"], mac }),
+              certDerBase64: mldsaDer2B64,
+              kemGroup: "X25519MLKEM768",
+              errorReason: "",
+              errorMessage: "",
+            };
+          },
+          startForwarder: async (forwardId, _host, _port, certDerBase64) => {
+            alive.add(forwardId);
+            startedCerts.push(certDerBase64);
+            return { port: nextPort++, errorReason: "", errorMessage: "" };
+          },
+          isForwarderAlive: (forwardId) => alive.has(forwardId),
+          consumeCertRejected: (forwardId) => {
+            if (!rejected.has(forwardId)) return false;
+            rejected.delete(forwardId);
+            return true;
+          },
+          stopForwarder: (forwardId) => {
+            alive.delete(forwardId);
+          },
+          stopAllForwarders: () => alive.clear(),
+        };
+
+        let id = 0;
+        const gateway = createMobilePinnedTlsGateway({
+          native,
+          store,
+          httpClient: HttpClient.make((req) =>
+            Effect.succeed(HttpClientResponse.fromWeb(req, new Response("{}", { status: 200 }))),
+          ),
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => `rot-${++id}`,
+        });
+
+        const first = yield* gateway.ensureForward({
+          environmentId: ENV_ID,
+          remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+        });
+        expect(first.posture.pin).toBe(mldsaPin1);
+        expect(startedCerts[0]).toBe(mldsaDer1B64);
+
+        // Simulate server cert rotation flagged by the native forwarder.
+        rejected.add("rot-1");
+        const rotated = yield* gateway.ensureForward({
+          environmentId: ENV_ID,
+          remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+        });
+        expect(probeCalls).toBe(1);
+        expect(rotated.posture.pin).toBe(mldsaPin2);
+        expect(startedCerts[1]).toBe(mldsaDer2B64);
+
+        // Simulate unauthenticated attacker cert mismatch (bad MAC): fails closed.
+        allowValidMac = false;
+        rejected.add("rot-2");
+        const err = yield* Effect.flip(
+          gateway.ensureForward({
+            environmentId: ENV_ID,
+            remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+          }),
+        );
+        expect(err._tag).toBe("ConnectionBlockedError");
+        expect(err.detail).toContain("did not match");
+      }),
+  );
+
+  it.effect(
+    "rejects bad MAC, descriptor environment mismatch, and recovers from corrupt Keychain on forget",
+    () =>
+      Effect.gen(function* () {
+        const mldsaDer = makeFakeCertDer("ml-dsa-65", 71);
+        const mldsaDerB64 = Base64.encode(mldsaDer);
+        const mldsaPin = computeCertPin(mldsaDer);
+        const { map, storage } = makeMemoryStorage();
+        const store = createMobilePinnedTlsStore(storage);
+
+        let badMac = true;
+        const native: PinnedTlsNativeBridge = {
+          getCapabilities: () => ({
+            available: true,
+            supportedAlgorithms: ["ml-dsa-65"],
+            opensslVersion: "OpenSSL 3.5.0",
+          }),
+          probeKeyPin: async (_host, _port, requestJson) => {
+            const req = JSON.parse(requestJson) as { nonce: string };
+            const nonce = decodeKeyPinNonce(req.nonce)!;
+            const key = deriveKeyPinKey(PAIRING_CODE_20, nonce);
+            const mac = badMac
+              ? "tampered-mac"
+              : computeKeyPinMac({
+                  key,
+                  environmentId: ENV_ID,
+                  pin: mldsaPin,
+                  algorithms: ["ml-dsa-65"],
+                })!;
+            return {
+              status: 200,
+              body: JSON.stringify({ environmentId: ENV_ID, algorithms: ["ml-dsa-65"], mac }),
+              certDerBase64: mldsaDerB64,
+              kemGroup: "X25519MLKEM768",
+              errorReason: "",
+              errorMessage: "",
+            };
+          },
+          startForwarder: async () => ({ port: 47000, errorReason: "", errorMessage: "" }),
+          isForwarderAlive: () => true,
+          consumeCertRejected: () => false,
+          stopForwarder: () => {},
+          stopAllForwarders: () => {},
+        };
+
+        const httpClient = HttpClient.make((req) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(
+                JSON.stringify({
+                  environmentId: EnvironmentId.make("env-different-machine"),
+                  label: "other",
+                  platform: { os: "linux", arch: "x64" },
+                  serverVersion: "0.1.18",
+                  orchestrationProtocolVersion: 2,
+                  capabilities: {},
+                }),
+                { status: 200, headers: { "content-type": "application/json" } },
+              ),
+            ),
+          ),
+        );
+
+        const gateway = createMobilePinnedTlsGateway({
+          native,
+          store,
+          httpClient,
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => "err-1",
+        });
+
+        const macErr = yield* Effect.flip(
+          gateway.bootstrapPairing({
+            remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+            pairingCode: PAIRING_CODE_20,
+          }),
+        );
+        expect(macErr.detail).toContain("prove ownership");
+
+        badMac = false;
+        const mismatchErr = yield* Effect.flip(
+          gateway.bootstrapPairing({
+            remoteHttpBaseUrl: "http://new.cecehu.com:3773",
+            pairingCode: PAIRING_CODE_20,
+          }),
+        );
+        expect(mismatchErr.detail).toContain("did not match authenticated pin environment");
+
+        // Corrupt Keychain payload can still be cleared by forgetEnvironment.
+        map.set("yhcode.pinned-tls-pins.v1", "{corrupt-json");
+        const corruptStore = createMobilePinnedTlsStore(storage);
+        const corruptGateway = createMobilePinnedTlsGateway({
+          native,
+          store: corruptStore,
+          httpClient,
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => "err-2",
+        });
+        yield* corruptGateway.forgetEnvironment(ENV_ID);
+        expect(yield* corruptGateway.getPosture(ENV_ID)).toBeNull();
       }),
   );
 });

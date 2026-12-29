@@ -35,7 +35,11 @@ import { appAtomRegistry } from "../state/registry.ts";
 import { resolveNitroApplicationActiveWakeup } from "./appStateWakeups.ts";
 import * as EnvironmentCache from "./cache.ts";
 import * as EnvironmentOwnedData from "./environmentOwnedData.ts";
-import { createMobilePinnedTlsGateway, type PinnedTlsNativeBridge } from "./pinnedTls.ts";
+import {
+  createMobilePinnedTlsGateway,
+  type MobilePinnedTlsGatewayService,
+  type PinnedTlsNativeBridge,
+} from "./pinnedTls.ts";
 import { createMobilePinnedTlsStore } from "./pinnedTlsStore.ts";
 
 const unsupported = (feature: string) =>
@@ -135,8 +139,12 @@ const layerWakeups = Wakeups.layer({
   ),
 });
 
-const layerPinnedTlsGateway = Layer.effect(
-  ClientCapabilities.PinnedTlsEnvironmentGateway,
+export class MobilePinnedTlsCommitter extends Context.Service<
+  MobilePinnedTlsCommitter,
+  Pick<MobilePinnedTlsGatewayService, "commitForwardClaim">
+>()("@t3tools/mobile-nitro/connection/platform/MobilePinnedTlsCommitter") {}
+
+const layerPinnedTlsGateway = Layer.effectContext(
   Effect.gen(function* () {
     const httpClient = yield* HttpClient.HttpClient;
     const native = yield* Effect.try<PinnedTlsNativeBridge, null>({
@@ -148,13 +156,16 @@ const layerPinnedTlsGateway = Layer.effect(
       setItem: (key, value) => t3Platform().setSecureItem(key, value),
       removeItem: (key) => t3Platform().removeSecureItem(key),
     });
-    return createMobilePinnedTlsGateway({
+    const gateway = createMobilePinnedTlsGateway({
       native,
       store,
       httpClient,
       randomBytes: (length) => new Uint8Array(t3Platform().randomBytes(length)),
       randomId: () => randomUUID().replace(/-/g, ""),
     });
+    return Context.make(ClientCapabilities.PinnedTlsEnvironmentGateway, gateway).pipe(
+      Context.add(MobilePinnedTlsCommitter, { commitForwardClaim: gateway.commitForwardClaim }),
+    );
   }),
 ).pipe(Layer.provide(layerRemoteHttpClient(platformFetch)));
 

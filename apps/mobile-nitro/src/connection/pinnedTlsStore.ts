@@ -13,6 +13,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -261,7 +262,26 @@ export function createMobilePinnedTlsStore(storage: SecureKeyValueStorage): Mobi
     deletePin: (environmentId) =>
       withLock(
         Effect.gen(function* () {
-          const current = yield* loadUnlocked;
+          const loadedRes = yield* Effect.result(loadUnlocked);
+          if (Result.isFailure(loadedRes)) {
+            if (loadedRes.failure.reason !== "load_failed") {
+              return yield* loadedRes.failure;
+            }
+            // Recover from a corrupt/truncated Keychain entry so forgetEnvironment can unwedge it.
+            yield* Effect.try({
+              try: () => storage.removeItem(STORE_KEY),
+              catch: (cause) =>
+                storeError(
+                  "persist_failed",
+                  "Could not clear corrupt mobile pinned TLS store from Keychain.",
+                  cause,
+                ),
+            });
+            state = EMPTY_PAYLOAD;
+            loaded = true;
+            return;
+          }
+          const current = loadedRes.success;
           if (!(environmentId in current.pins)) return;
           const nextPins = { ...current.pins };
           delete nextPins[environmentId];

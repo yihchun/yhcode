@@ -36,6 +36,7 @@ import { msg } from "gt-i18n";
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID, t3Platform } from "../platform/native.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
+import { MobilePinnedTlsCommitter } from "./platform.ts";
 
 const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
 
@@ -128,6 +129,7 @@ export class OutboxPairings extends Context.Service<
 
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
+    const pinnedTlsCommitter = yield* MobilePinnedTlsCommitter;
     const catalog = yield* makeCatalog;
     const routingPermissions = yield* makePullRequestRoutingPermissions({
       read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
@@ -163,8 +165,8 @@ export const layer = Layer.effectContext(
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
-        (registration, routes) =>
-          catalog
+        (registration, routes, sshTunnelClaim) => {
+          const writeCatalog = catalog
             .update((document) => {
               const { environmentId } = registration.target;
               const next = registerConnectionInCatalog(document, registration, routes);
@@ -178,7 +180,19 @@ export const layer = Layer.effectContext(
                 ],
               };
             })
-            .pipe(Effect.mapError(targetError("register-connection"))),
+            .pipe(Effect.mapError(targetError("register-connection")));
+          if (sshTunnelClaim === undefined) return writeCatalog;
+          return pinnedTlsCommitter.commitForwardClaim(sshTunnelClaim, writeCatalog).pipe(
+            Effect.mapError((error) =>
+              error._tag === "ConnectionPersistenceError"
+                ? error
+                : new Persistence.ConnectionPersistenceError({
+                    operation: "register-connection",
+                    message: error.message,
+                  }),
+            ),
+          );
+        },
       ),
       setRoutes: Effect.fn("Persistence.ConnectionRegistrationStore.setRoutes")(
         (environmentId, routes) =>

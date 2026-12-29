@@ -7,21 +7,18 @@
 #include <chrono>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <system_error>
 #include <unistd.h>
 #include <vector>
 
-#if defined(__has_include)
-#if __has_include(<openssl/ssl.h>)
+#if defined(T3_HAS_OPENSSL) && T3_HAS_OPENSSL
 #define T3_PINNED_TLS_OPENSSL 1
-#endif
-#endif
-
-#if defined(T3_PINNED_TLS_OPENSSL)
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -37,6 +34,10 @@ constexpr const char* kHybridPqKemGroups =
     "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768";
 constexpr size_t kMaxKeyPinResponseBytes = 64 * 1024;
 constexpr size_t kRelayBufferBytes = 16 * 1024;
+constexpr size_t kMaxWorkersPerForwarder = 64;
+constexpr int kConnectPollSliceMs = 100;
+
+using SteadyClock = std::chrono::steady_clock;
 
 void closeFdSafe(int& fd) {
   if (fd >= 0) {
@@ -44,6 +45,8 @@ void closeFdSafe(int& fd) {
     fd = -1;
   }
 }
+
+#if defined(T3_PINNED_TLS_OPENSSL)
 
 void suppressSigpipe(int fd) {
 #if defined(SO_NOSIGPIPE)
@@ -66,6 +69,13 @@ std::string toLowerAscii(std::string value) {
     return static_cast<char>(std::tolower(c));
   });
   return value;
+}
+
+bool isIpLiteral(const std::string& host) {
+  struct in_addr v4 {};
+  if (::inet_pton(AF_INET, host.c_str(), &v4) == 1) return true;
+  struct in6_addr v6 {};
+  return ::inet_pton(AF_INET6, host.c_str(), &v6) == 1;
 }
 
 bool isHybridPqKemGroupName(const std::string& groupName) {
@@ -119,76 +129,11 @@ bool base64Decode(const std::string& input, std::vector<uint8_t>& out) {
   return !out.empty();
 }
 
-int connectTcpWithTimeout(const std::string& host, int port, int timeoutMs, std::string& errOut) {
-  struct addrinfo hints {};
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
-  hints.ai_protocol = IPPROTO_TCP;
-
-  const std::string portStr = std::to_string(port);
-  struct addrinfo* res = nullptr;
-  const int gai = ::getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res);
-  if (gai != 0 || res == nullptr) {
-    errOut = std::string("Could not resolve ") + host + ": " + ::gai_strerror(gai);
-    return -1;
-  }
-
-  int connectedFd = -1;
-  std::string lastErr = "Connection failed";
-  for (struct addrinfo* rp = res; rp != nullptr; rp = rp->ai_next) {
-    int fd = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
-    if (fd < 0) {
-      lastErr = std::strerror(errno);
-      continue;
-    }
-    suppressSigpipe(fd);
-    int nodelay = 1;
-    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-    setNonBlocking(fd, true);
-
-    const int rc = ::connect(fd, rp->ai_addr, rp->ai_addrlen);
-    if (rc == 0) {
-      setNonBlocking(fd, false);
-      connectedFd = fd;
-      break;
-    }
-    if (errno == EINPROGRESS) {
-      struct pollfd pfd {};
-      pfd.fd = fd;
-      pfd.events = POLLOUT;
-      const int prc = ::poll(&pfd, 1, timeoutMs);
-      if (prc > 0) {
-        int soErr = 0;
-        socklen_t len = sizeof(soErr);
-        if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0 && soErr == 0) {
-          setNonBlocking(fd, false);
-          connectedFd = fd;
-          break;
-        }
-        lastErr = soErr != 0 ? std::strerror(soErr) : "Socket connect error";
-      } else if (prc == 0) {
-        lastErr = "Connection timed out";
-      } else {
-        lastErr = std::strerror(errno);
-      }
-    } else {
-      lastErr = std::strerror(errno);
-    }
-    ::close(fd);
-  }
-  ::freeaddrinfo(res);
-
-  if (connectedFd < 0) {
-    errOut = lastErr;
-    return -1;
-  }
-
-  struct timeval tv {};
-  tv.tv_sec = timeoutMs / 1000;
-  tv.tv_usec = (timeoutMs % 1000) * 1000;
-  ::setsockopt(connectedFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-  ::setsockopt(connectedFd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-  return connectedFd;
+int remainingDeadlineMs(SteadyClock::time_point deadline) {
+  const auto now = SteadyClock::now();
+  if (now >= deadline) return 0;
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+  return static_cast<int>(std::min<long long>(ms, std::numeric_limits<int>::max()));
 }
 
 bool decodeChunkedBody(const std::string& raw, std::string& out) {
@@ -200,25 +145,41 @@ bool decodeChunkedBody(const std::string& raw, std::string& out) {
     std::string sizeToken = raw.substr(pos, lineEnd - pos);
     const size_t semi = sizeToken.find(';');
     if (semi != std::string::npos) sizeToken.resize(semi);
+    while (!sizeToken.empty() && std::isspace(static_cast<unsigned char>(sizeToken.front()))) {
+      sizeToken.erase(sizeToken.begin());
+    }
+    while (!sizeToken.empty() && std::isspace(static_cast<unsigned char>(sizeToken.back()))) {
+      sizeToken.pop_back();
+    }
+    if (sizeToken.empty()) return false;
+    for (unsigned char c : sizeToken) {
+      if (!std::isxdigit(c)) return false;
+    }
     size_t chunkLen = 0;
     try {
-      chunkLen = std::stoull(sizeToken, nullptr, 16);
+      size_t parsedChars = 0;
+      const unsigned long long parsed = std::stoull(sizeToken, &parsedChars, 16);
+      if (parsedChars != sizeToken.size() || parsed > raw.size()) return false;
+      chunkLen = static_cast<size_t>(parsed);
     } catch (...) {
       return false;
     }
     pos = lineEnd + 2;
     if (chunkLen == 0) return true;
-    if (pos + chunkLen + 2 > raw.size()) return false;
+    if (pos > raw.size() || chunkLen > raw.size() - pos || raw.size() - pos - chunkLen < 2) {
+      return false;
+    }
+    if (raw[pos + chunkLen] != '\r' || raw[pos + chunkLen + 1] != '\n') {
+      return false;
+    }
     out.append(raw, pos, chunkLen);
     pos += chunkLen + 2;
   }
-  return true;
+  return false;
 }
 
-#if defined(T3_PINNED_TLS_OPENSSL)
-
 std::string lastOpensslError() {
-  unsigned long err = ::ERR_get_error();
+  const unsigned long err = ::ERR_get_error();
   if (err == 0) return "TLS error";
   char buf[256] = {};
   ::ERR_error_string_n(err, buf, sizeof(buf));
@@ -248,12 +209,14 @@ std::string getNegotiatedKemGroupName(SSL* ssl) {
 }
 
 bool configureTls13PqContext(SSL_CTX* ctx, bool allowSessionCache, std::string& errOut) {
+  ::ERR_clear_error();
   if (::SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) != 1 ||
       ::SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION) != 1) {
     errOut = "Could not restrict TLS context to TLS 1.3: " + lastOpensslError();
     return false;
   }
   ::SSL_CTX_set_max_early_data(ctx, 0);
+  ::SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
   // Self-signed server certs are authenticated by exact DER pin matching (plus key-pin MAC).
   ::SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, nullptr);
   // Require hybrid PQ KEM exclusively; never fall back to classical-only groups.
@@ -266,6 +229,16 @@ bool configureTls13PqContext(SSL_CTX* ctx, bool allowSessionCache, std::string& 
     ::SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
   }
   return true;
+}
+
+int sslValidatedExIndex() {
+  static const int idx = ::SSL_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
+  return idx;
+}
+
+int sslCtxForwarderExIndex() {
+  static const int idx = ::SSL_CTX_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
+  return idx;
 }
 
 #endif // defined(T3_PINNED_TLS_OPENSSL)
@@ -283,6 +256,7 @@ struct ForwarderInstance {
   int wakePipe[2] = {-1, -1};
   int localPort = 0;
   std::atomic<bool> running{false};
+  std::atomic<bool> certRejected{false};
 
 #if defined(T3_PINNED_TLS_OPENSSL)
   SSL_CTX* sslCtx = nullptr;
@@ -297,6 +271,7 @@ struct ForwarderInstance {
 
   std::mutex activeFdsMutex;
   std::vector<int> activeFds;
+  std::mutex joinMutex;
   std::thread acceptThread;
   std::mutex workersMutex;
   std::vector<std::unique_ptr<WorkerEntry>> workers;
@@ -304,6 +279,9 @@ struct ForwarderInstance {
   void registerFd(int fd) {
     std::lock_guard lock(activeFdsMutex);
     activeFds.push_back(fd);
+    if (!running.load()) {
+      ::shutdown(fd, SHUT_RDWR);
+    }
   }
 
   void unregisterFd(int fd) {
@@ -311,8 +289,10 @@ struct ForwarderInstance {
     activeFds.erase(std::remove(activeFds.begin(), activeFds.end(), fd), activeFds.end());
   }
 
-  void stop() {
-    if (!running.exchange(false)) return;
+  // Non-blocking stop signal safe to invoke on the JS thread.
+  void signalStop() {
+    running.store(false);
+    std::lock_guard lock(activeFdsMutex);
     if (wakePipe[1] >= 0) {
       const char byte = 1;
       (void)::write(wakePipe[1], &byte, 1);
@@ -320,28 +300,47 @@ struct ForwarderInstance {
     if (listenFd >= 0) {
       ::shutdown(listenFd, SHUT_RDWR);
     }
+    for (int fd : activeFds) {
+      ::shutdown(fd, SHUT_RDWR);
+    }
+  }
+
+  // Idempotent full teardown. Always joins threads and releases resources even if `running`
+  // already transitioned to false (e.g. listener POLLERR on suspend or partial init failure).
+  void joinAndDestroy() {
+    signalStop();
+    std::lock_guard joinLock(joinMutex);
+
+    if (acceptThread.joinable()) {
+      if (acceptThread.get_id() != std::this_thread::get_id()) {
+        acceptThread.join();
+      } else {
+        acceptThread.detach();
+      }
+    }
+
+    std::vector<std::unique_ptr<WorkerEntry>> toJoin;
+    {
+      std::lock_guard lock(workersMutex);
+      toJoin.swap(workers);
+    }
+    for (auto& w : toJoin) {
+      if (w->thread.joinable()) {
+        if (w->thread.get_id() != std::this_thread::get_id()) {
+          w->thread.join();
+        } else {
+          w->thread.detach();
+        }
+      }
+    }
+
     {
       std::lock_guard lock(activeFdsMutex);
-      for (int fd : activeFds) {
-        ::shutdown(fd, SHUT_RDWR);
-      }
+      closeFdSafe(listenFd);
+      closeFdSafe(wakePipe[0]);
+      closeFdSafe(wakePipe[1]);
     }
-    if (acceptThread.joinable()) {
-      acceptThread.join();
-    }
-    {
-      std::vector<std::unique_ptr<WorkerEntry>> toJoin;
-      {
-        std::lock_guard lock(workersMutex);
-        toJoin.swap(workers);
-      }
-      for (auto& w : toJoin) {
-        if (w->thread.joinable()) w->thread.join();
-      }
-    }
-    closeFdSafe(listenFd);
-    closeFdSafe(wakePipe[0]);
-    closeFdSafe(wakePipe[1]);
+
 #if defined(T3_PINNED_TLS_OPENSSL)
     {
       std::lock_guard lock(sessionMutex);
@@ -351,18 +350,193 @@ struct ForwarderInstance {
       }
     }
     if (sslCtx != nullptr) {
+      ::SSL_CTX_set_ex_data(sslCtx, sslCtxForwarderExIndex(), nullptr);
       ::SSL_CTX_free(sslCtx);
       sslCtx = nullptr;
     }
 #endif
   }
 
-  ~ForwarderInstance() { stop(); }
+  ~ForwarderInstance() { joinAndDestroy(); }
 };
+
+void ForwarderRegistryState::dispatchReap(std::shared_ptr<ForwarderInstance> fwd) {
+  if (fwd == nullptr) return;
+  fwd->signalStop();
+
+  bool spawned = false;
+  {
+    std::lock_guard lock(reaperMutex);
+    reapers.erase(
+        std::remove_if(
+            reapers.begin(),
+            reapers.end(),
+            [](std::unique_ptr<ReaperEntry>& entry) {
+              if (!entry->done.load()) return false;
+              if (entry->thread.joinable()) entry->thread.join();
+              return true;
+            }),
+        reapers.end());
+
+    auto entry = std::make_unique<ReaperEntry>();
+    auto* rawEntry = entry.get();
+    try {
+      entry->thread = std::thread([fwd, rawEntry]() {
+        fwd->joinAndDestroy();
+        rawEntry->done.store(true);
+      });
+      reapers.push_back(std::move(entry));
+      spawned = true;
+    } catch (const std::system_error&) {
+      spawned = false;
+    }
+  }
+  if (!spawned) {
+    // Fallback to inline teardown outside lock rather than leaking or terminating.
+    fwd->joinAndDestroy();
+  }
+}
+
+void ForwarderRegistryState::joinAllReapers() {
+  std::vector<std::unique_ptr<ReaperEntry>> toJoin;
+  {
+    std::lock_guard lock(reaperMutex);
+    toJoin.swap(reapers);
+  }
+  for (auto& entry : toJoin) {
+    if (entry->thread.joinable()) {
+      entry->thread.join();
+    }
+  }
+}
+
+namespace {
 
 #if defined(T3_PINNED_TLS_OPENSSL)
 
-namespace {
+int connectTcpWithDeadline(
+    const std::string& host,
+    int port,
+    SteadyClock::time_point deadline,
+    ForwarderInstance* fwd,
+    std::string& errOut) {
+  struct addrinfo hints {};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_protocol = IPPROTO_TCP;
+
+  const std::string portStr = std::to_string(port);
+  struct addrinfo* res = nullptr;
+  const int gai = ::getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res);
+  if (gai != 0 || res == nullptr) {
+    errOut = std::string("Could not resolve ") + host + ": " + ::gai_strerror(gai);
+    return -1;
+  }
+
+  int connectedFd = -1;
+  std::string lastErr = "Connection failed";
+  for (struct addrinfo* rp = res; rp != nullptr; rp = rp->ai_next) {
+    if (fwd != nullptr && !fwd->running.load()) {
+      lastErr = "Forwarder stopped";
+      break;
+    }
+    if (remainingDeadlineMs(deadline) <= 0) {
+      lastErr = "Connection timed out";
+      break;
+    }
+
+    int fd = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+    if (fd < 0) {
+      lastErr = std::strerror(errno);
+      continue;
+    }
+    suppressSigpipe(fd);
+    int nodelay = 1;
+    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    setNonBlocking(fd, true);
+    if (fwd != nullptr) {
+      fwd->registerFd(fd);
+    }
+
+    const int rc = ::connect(fd, rp->ai_addr, rp->ai_addrlen);
+    if (rc == 0) {
+      setNonBlocking(fd, false);
+      connectedFd = fd;
+      break;
+    }
+    if (errno == EINPROGRESS) {
+      while (true) {
+        if (fwd != nullptr && !fwd->running.load()) {
+          lastErr = "Forwarder stopped";
+          break;
+        }
+        const int leftMs = remainingDeadlineMs(deadline);
+        if (leftMs <= 0) {
+          lastErr = "Connection timed out";
+          break;
+        }
+        struct pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        const int sliceMs = std::min(leftMs, kConnectPollSliceMs);
+        const int prc = ::poll(&pfd, 1, sliceMs);
+        if (prc > 0) {
+          int soErr = 0;
+          socklen_t len = sizeof(soErr);
+          if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0 && soErr == 0) {
+            setNonBlocking(fd, false);
+            connectedFd = fd;
+          } else {
+            lastErr = soErr != 0 ? std::strerror(soErr) : "Socket connect error";
+          }
+          break;
+        }
+        if (prc < 0 && errno != EINTR) {
+          lastErr = std::strerror(errno);
+          break;
+        }
+      }
+      if (connectedFd >= 0) break;
+    } else {
+      lastErr = std::strerror(errno);
+    }
+
+    if (fwd != nullptr) {
+      fwd->unregisterFd(fd);
+    }
+    ::close(fd);
+  }
+  ::freeaddrinfo(res);
+
+  if (connectedFd < 0) {
+    errOut = lastErr;
+    return -1;
+  }
+
+  const int ioTimeoutMs = std::max(500, remainingDeadlineMs(deadline));
+  struct timeval tv {};
+  tv.tv_sec = ioTimeoutMs / 1000;
+  tv.tv_usec = (ioTimeoutMs % 1000) * 1000;
+  ::setsockopt(connectedFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  ::setsockopt(connectedFd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+  return connectedFd;
+}
+
+// OpenSSL TLS 1.3 delivers NewSessionTicket post-handshake; cache only for pin-validated SSLs.
+int onNewTls13Session(SSL* ssl, SSL_SESSION* sess) {
+  if (ssl == nullptr || sess == nullptr) return 0;
+  if (::SSL_get_ex_data(ssl, sslValidatedExIndex()) == nullptr) return 0;
+  SSL_CTX* ctx = ::SSL_get_SSL_CTX(ssl);
+  if (ctx == nullptr) return 0;
+  auto* fwd = static_cast<ForwarderInstance*>(::SSL_CTX_get_ex_data(ctx, sslCtxForwarderExIndex()));
+  if (fwd == nullptr || !fwd->running.load()) return 0;
+  std::lock_guard lock(fwd->sessionMutex);
+  if (fwd->cachedSession != nullptr) {
+    ::SSL_SESSION_free(fwd->cachedSession);
+  }
+  fwd->cachedSession = sess;
+  return 1; // Ownership of `sess` transferred to `fwd->cachedSession`.
+}
 
 void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) {
   suppressSigpipe(localFd);
@@ -372,6 +546,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
   SSL* ssl = nullptr;
   auto cleanup = [&]() {
     if (ssl != nullptr) {
+      ::SSL_set_ex_data(ssl, sslValidatedExIndex(), nullptr);
       ::SSL_shutdown(ssl);
       ::SSL_free(ssl);
       ssl = nullptr;
@@ -390,18 +565,21 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
   }
 
   // Do NOT read any bytes from localFd until upstream pinned PQ TLS 1.3 validates.
+  const auto deadline = SteadyClock::now() + std::chrono::milliseconds(fwd->timeoutMs);
   std::string err;
-  remoteFd = connectTcpWithTimeout(fwd->remoteHost, fwd->remotePort, fwd->timeoutMs, err);
+  remoteFd = connectTcpWithDeadline(fwd->remoteHost, fwd->remotePort, deadline, fwd.get(), err);
   if (remoteFd < 0 || !fwd->running.load()) {
     cleanup();
     return;
   }
-  fwd->registerFd(remoteFd);
 
   ssl = ::SSL_new(fwd->sslCtx);
   if (ssl == nullptr) {
     cleanup();
     return;
+  }
+  if (!isIpLiteral(fwd->remoteHost)) {
+    ::SSL_set_tlsext_host_name(ssl, fwd->remoteHost.c_str());
   }
   ::SSL_set_fd(ssl, remoteFd);
 
@@ -413,6 +591,7 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
     }
   }
 
+  ::ERR_clear_error();
   if (::SSL_connect(ssl) != 1) {
     cleanup();
     return;
@@ -435,19 +614,20 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
     if (!extractPeerCertDer(ssl, peerDer) ||
         peerDer.size() != fwd->pinnedDer.size() ||
         ::CRYPTO_memcmp(peerDer.data(), fwd->pinnedDer.data(), peerDer.size()) != 0) {
+      {
+        std::lock_guard lock(fwd->sessionMutex);
+        if (fwd->cachedSession != nullptr) {
+          ::SSL_SESSION_free(fwd->cachedSession);
+          fwd->cachedSession = nullptr;
+        }
+      }
+      fwd->certRejected.store(true);
       cleanup();
       return;
     }
-    // Cache ticket ONLY after full hybrid-PQ + exact DER pin validation.
-    SSL_SESSION* sess = ::SSL_get1_session(ssl);
-    if (sess != nullptr) {
-      std::lock_guard lock(fwd->sessionMutex);
-      if (fwd->cachedSession != nullptr) {
-        ::SSL_SESSION_free(fwd->cachedSession);
-      }
-      fwd->cachedSession = sess;
-    }
   }
+  // Mark SSL validated so post-handshake TLS 1.3 NewSessionTicket callbacks may cache it.
+  ::SSL_set_ex_data(ssl, sslValidatedExIndex(), fwd.get());
 
   // Switch both sockets to non-blocking for bidirectional HTTP/1.1 + WebSocket byte relay.
   // Clear SO_RCVTIMEO/SO_SNDTIMEO so long-lived WebSocket streams do not time out on idle.
@@ -462,25 +642,70 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
   uint8_t scratch[kRelayBufferBytes];
   bool localEof = false;
   bool remoteEof = false;
+  bool remoteHalfClosed = false;
+  bool localHalfClosed = false;
 
-  while (fwd->running.load() && !(localEof && toRemote.empty()) &&
-         !(remoteEof && toLocal.empty())) {
-    struct pollfd pfds[2] = {};
-    pfds[0].fd = localFd;
-    pfds[0].events = (!localEof && toRemote.size() < kRelayBufferBytes * 2 ? POLLIN : 0) |
-                     (!toLocal.empty() ? POLLOUT : 0);
-    pfds[1].fd = remoteFd;
-    pfds[1].events = (!remoteEof && toLocal.size() < kRelayBufferBytes * 2 ? POLLIN : 0) |
-                     (!toRemote.empty() ? POLLOUT : 0);
+  // OpenSSL SSL_write retry state: keep exact pending length across WANT_READ/WANT_WRITE.
+  size_t pendingSslWriteLen = 0;
+  bool sslWriteWantsRead = false;
+  bool sslWriteWantsWrite = false;
+  bool sslReadWantsRead = false;
+  bool sslReadWantsWrite = false;
 
-    // Drain any bytes already buffered inside OpenSSL before blocking in poll().
+  while (fwd->running.load()) {
+    if (localEof && toRemote.empty() && !remoteHalfClosed) {
+      remoteHalfClosed = true;
+      ::ERR_clear_error();
+      (void)::SSL_shutdown(ssl);
+    }
+    if (remoteEof && toLocal.empty() && !localHalfClosed) {
+      localHalfClosed = true;
+      ::shutdown(localFd, SHUT_WR);
+    }
+    if (localEof && remoteEof && toRemote.empty() && toLocal.empty()) {
+      break;
+    }
+
+    // Drain bytes already buffered inside OpenSSL before blocking in poll().
     if (!remoteEof && ::SSL_pending(ssl) > 0 && toLocal.size() < kRelayBufferBytes * 2) {
+      ::ERR_clear_error();
       const int n = ::SSL_read(ssl, scratch, sizeof(scratch));
       if (n > 0) {
         toLocal.insert(toLocal.end(), scratch, scratch + n);
+        sslReadWantsRead = false;
+        sslReadWantsWrite = false;
         continue;
       }
+      const int sslErr = ::SSL_get_error(ssl, n);
+      if (sslErr == SSL_ERROR_ZERO_RETURN) {
+        remoteEof = true;
+        continue;
+      }
+      if (sslErr == SSL_ERROR_WANT_READ) {
+        sslReadWantsRead = true;
+        sslReadWantsWrite = false;
+      } else if (sslErr == SSL_ERROR_WANT_WRITE) {
+        sslReadWantsWrite = true;
+        sslReadWantsRead = false;
+      } else {
+        break;
+      }
     }
+
+    struct pollfd pfds[2] = {};
+    pfds[0].fd = localFd;
+    pfds[0].events = static_cast<short>(
+        (!localEof && toRemote.size() < kRelayBufferBytes * 2 ? POLLIN : 0) |
+        (!toLocal.empty() ? POLLOUT : 0));
+
+    const bool wantRemoteRead =
+        (!remoteEof && toLocal.size() < kRelayBufferBytes * 2 && !sslReadWantsWrite) ||
+        sslReadWantsRead || sslWriteWantsRead;
+    const bool wantRemoteWrite =
+        (!toRemote.empty() && !sslWriteWantsRead) || sslWriteWantsWrite || sslReadWantsWrite;
+    pfds[1].fd = remoteFd;
+    pfds[1].events = static_cast<short>((wantRemoteRead ? POLLIN : 0) |
+                                        (wantRemoteWrite ? POLLOUT : 0));
 
     const int prc = ::poll(pfds, 2, 250);
     if (prc < 0) {
@@ -489,8 +714,14 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
     }
     if (prc == 0) continue;
 
+    if ((pfds[0].revents & (POLLERR | POLLNVAL)) != 0 ||
+        (pfds[1].revents & (POLLERR | POLLNVAL)) != 0) {
+      break;
+    }
+
     // 1. Read from local loopback client -> queue for remote TLS.
-    if ((pfds[0].revents & (POLLIN | POLLHUP)) != 0 && !localEof) {
+    if ((pfds[0].revents & (POLLIN | POLLHUP)) != 0 && !localEof &&
+        toRemote.size() < kRelayBufferBytes * 2) {
       const ssize_t n = ::recv(localFd, scratch, sizeof(scratch), 0);
       if (n > 0) {
         toRemote.insert(toRemote.end(), scratch, scratch + n);
@@ -501,36 +732,72 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
       }
     }
 
-    // 2. Write queued bytes to remote TLS.
-    if (!toRemote.empty()) {
-      const int n = ::SSL_write(ssl, toRemote.data(), static_cast<int>(toRemote.size()));
+    // 2. Write queued bytes to remote TLS (preserving exact slice length on WANT_* retry).
+    const bool canRetryWrite =
+        !toRemote.empty() &&
+        ((!sslWriteWantsRead && !sslWriteWantsWrite) ||
+         (sslWriteWantsRead && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
+         (sslWriteWantsWrite && (pfds[1].revents & POLLOUT) != 0));
+    if (canRetryWrite) {
+      const size_t writeLen =
+          pendingSslWriteLen > 0
+              ? std::min(pendingSslWriteLen, toRemote.size())
+              : std::min(toRemote.size(), kRelayBufferBytes);
+      ::ERR_clear_error();
+      const int n = ::SSL_write(ssl, toRemote.data(), static_cast<int>(writeLen));
       if (n > 0) {
         toRemote.erase(toRemote.begin(), toRemote.begin() + n);
+        pendingSslWriteLen = 0;
+        sslWriteWantsRead = false;
+        sslWriteWantsWrite = false;
       } else {
         const int sslErr = ::SSL_get_error(ssl, n);
-        if (sslErr != SSL_ERROR_WANT_READ && sslErr != SSL_ERROR_WANT_WRITE) {
+        if (sslErr == SSL_ERROR_WANT_READ) {
+          pendingSslWriteLen = writeLen;
+          sslWriteWantsRead = true;
+          sslWriteWantsWrite = false;
+        } else if (sslErr == SSL_ERROR_WANT_WRITE) {
+          pendingSslWriteLen = writeLen;
+          sslWriteWantsWrite = true;
+          sslWriteWantsRead = false;
+        } else {
           break;
         }
       }
     }
 
     // 3. Read from remote TLS -> queue for local loopback client.
-    if ((pfds[1].revents & (POLLIN | POLLHUP)) != 0 && !remoteEof) {
+    const bool canReadRemote =
+        !remoteEof && toLocal.size() < kRelayBufferBytes * 2 &&
+        ((!sslReadWantsWrite && (pfds[1].revents & (POLLIN | POLLHUP)) != 0) ||
+         (sslReadWantsWrite && (pfds[1].revents & POLLOUT) != 0));
+    if (canReadRemote) {
+      ::ERR_clear_error();
       const int n = ::SSL_read(ssl, scratch, sizeof(scratch));
       if (n > 0) {
         toLocal.insert(toLocal.end(), scratch, scratch + n);
+        sslReadWantsRead = false;
+        sslReadWantsWrite = false;
       } else {
         const int sslErr = ::SSL_get_error(ssl, n);
         if (sslErr == SSL_ERROR_ZERO_RETURN) {
           remoteEof = true;
-        } else if (sslErr != SSL_ERROR_WANT_READ && sslErr != SSL_ERROR_WANT_WRITE) {
+          sslReadWantsRead = false;
+          sslReadWantsWrite = false;
+        } else if (sslErr == SSL_ERROR_WANT_READ) {
+          sslReadWantsRead = true;
+          sslReadWantsWrite = false;
+        } else if (sslErr == SSL_ERROR_WANT_WRITE) {
+          sslReadWantsWrite = true;
+          sslReadWantsRead = false;
+        } else {
           break;
         }
       }
     }
 
     // 4. Write queued bytes to local loopback client.
-    if (!toLocal.empty()) {
+    if (!toLocal.empty() && (pfds[0].revents & POLLOUT) != 0) {
       const ssize_t n = ::send(localFd, toLocal.data(), toLocal.size(), 0);
       if (n > 0) {
         toLocal.erase(toLocal.begin(), toLocal.begin() + n);
@@ -538,21 +805,30 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
         break;
       }
     }
-
-    if ((pfds[0].revents & POLLERR) != 0 || (pfds[1].revents & POLLERR) != 0) {
-      break;
-    }
   }
 
   cleanup();
 }
 
-} // namespace
-
 #endif // defined(T3_PINNED_TLS_OPENSSL)
 
+} // namespace
+
 HybridT3PinnedTls::~HybridT3PinnedTls() {
-  stopAllForwarders();
+  std::vector<std::shared_ptr<ForwarderInstance>> all;
+  {
+    std::lock_guard lock(state_->mutex);
+    state_->destroyed = true;
+    all.reserve(state_->forwarders.size());
+    for (auto& [_, fwd] : state_->forwarders) {
+      all.push_back(std::move(fwd));
+    }
+    state_->forwarders.clear();
+  }
+  for (auto& fwd : all) {
+    fwd->joinAndDestroy();
+  }
+  state_->joinAllReapers();
 }
 
 PinnedTlsCapabilities HybridT3PinnedTls::getCapabilities() {
@@ -620,8 +896,9 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
       return KeyPinProbeResponse(0, "", "", "", "pq_kem_required", ctxErr);
     }
 
+    const auto deadline = SteadyClock::now() + std::chrono::milliseconds(timeoutInt);
     std::string tcpErr;
-    int fd = connectTcpWithTimeout(host, portInt, timeoutInt, tcpErr);
+    int fd = connectTcpWithDeadline(host, portInt, deadline, nullptr, tcpErr);
     if (fd < 0) {
       ::SSL_CTX_free(ctx);
       return KeyPinProbeResponse(0, "", "", "", "connect_failed", tcpErr);
@@ -633,6 +910,9 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
       ::SSL_CTX_free(ctx);
       return KeyPinProbeResponse(0, "", "", "", "connect_failed", "Could not create SSL handle.");
     }
+    if (!isIpLiteral(host)) {
+      ::SSL_set_tlsext_host_name(ssl, host.c_str());
+    }
     ::SSL_set_fd(ssl, fd);
 
     auto finish = [&](KeyPinProbeResponse result) {
@@ -643,6 +923,7 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
       return result;
     };
 
+    ::ERR_clear_error();
     if (::SSL_connect(ssl) != 1) {
       return finish(KeyPinProbeResponse(
           0, "", "", "", "connect_failed", "TLS 1.3 handshake failed: " + lastOpensslError()));
@@ -695,6 +976,11 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
 
     size_t written = 0;
     while (written < httpReq.size()) {
+      if (remainingDeadlineMs(deadline) <= 0) {
+        return finish(KeyPinProbeResponse(
+            0, "", certDerB64, kemGroup, "connect_failed", "Timed out writing key-pin request."));
+      }
+      ::ERR_clear_error();
       const int n = ::SSL_write(
           ssl, httpReq.data() + written, static_cast<int>(httpReq.size() - written));
       if (n <= 0) {
@@ -708,9 +994,15 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
     rawResp.reserve(2048);
     char buf[4096];
     while (rawResp.size() < kMaxKeyPinResponseBytes) {
+      if (remainingDeadlineMs(deadline) <= 0) {
+        return finish(KeyPinProbeResponse(
+            0, "", certDerB64, kemGroup, "connect_failed", "Timed out reading key-pin response."));
+      }
+      ::ERR_clear_error();
       const int n = ::SSL_read(ssl, buf, sizeof(buf));
       if (n > 0) {
-        const size_t take = std::min(static_cast<size_t>(n), kMaxKeyPinResponseBytes - rawResp.size());
+        const size_t take =
+            std::min(static_cast<size_t>(n), kMaxKeyPinResponseBytes - rawResp.size());
         rawResp.append(buf, take);
       } else {
         break;
@@ -747,9 +1039,12 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
     const std::string lowerHeaders = toLowerAscii(headerBlock);
     if (lowerHeaders.find("transfer-encoding: chunked") != std::string::npos) {
       std::string decoded;
-      if (decodeChunkedBody(body, decoded)) {
-        body = std::move(decoded);
+      if (!decodeChunkedBody(body, decoded)) {
+        return finish(KeyPinProbeResponse(
+            0, "", certDerB64, kemGroup, "connect_failed",
+            "Malformed chunked HTTP response from key-pin."));
       }
+      body = std::move(decoded);
     }
 
     return finish(KeyPinProbeResponse(statusCode, body, certDerB64, kemGroup, "", ""));
@@ -763,9 +1058,11 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
     double port,
     const std::string& certDerBase64,
     double timeoutMs) {
+  auto state = state_;
   return Promise<StartForwarderResult>::async(
-      [this, forwardId, host, port, certDerBase64, timeoutMs]() -> StartForwarderResult {
+      [state, forwardId, host, port, certDerBase64, timeoutMs]() -> StartForwarderResult {
 #if !defined(T3_PINNED_TLS_OPENSSL)
+        (void)state;
         (void)forwardId;
         (void)host;
         (void)port;
@@ -796,9 +1093,13 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
         if (!configureTls13PqContext(fwd->sslCtx, true, ctxErr)) {
           return StartForwarderResult(0, "pq_kem_required", ctxErr);
         }
+        ::SSL_CTX_set_session_cache_mode(fwd->sslCtx, SSL_SESS_CACHE_CLIENT);
+        ::SSL_CTX_set_ex_data(fwd->sslCtx, sslCtxForwarderExIndex(), fwd.get());
+        ::SSL_CTX_sess_set_new_cb(fwd->sslCtx, onNewTls13Session);
 
         if (::pipe(fwd->wakePipe) != 0) {
-          return StartForwarderResult(0, "forward_failed", "Could not create forwarder wakeup pipe.");
+          return StartForwarderResult(
+              0, "forward_failed", "Could not create forwarder wakeup pipe.");
         }
         setNonBlocking(fwd->wakePipe[0], true);
         setNonBlocking(fwd->wakePipe[1], true);
@@ -819,12 +1120,14 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
             ::listen(listenFd, 64) != 0) {
           const std::string err = std::strerror(errno);
           closeFdSafe(listenFd);
-          return StartForwarderResult(0, "forward_failed", "Could not bind loopback listener: " + err);
+          return StartForwarderResult(
+              0, "forward_failed", "Could not bind loopback listener: " + err);
         }
 
         struct sockaddr_in boundAddr {};
         socklen_t boundLen = sizeof(boundAddr);
-        if (::getsockname(listenFd, reinterpret_cast<struct sockaddr*>(&boundAddr), &boundLen) != 0) {
+        if (::getsockname(
+                listenFd, reinterpret_cast<struct sockaddr*>(&boundAddr), &boundLen) != 0) {
           closeFdSafe(listenFd);
           return StartForwarderResult(0, "forward_failed", "Could not query bound loopback port.");
         }
@@ -834,68 +1137,120 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
         fwd->localPort = ntohs(boundAddr.sin_port);
         fwd->running.store(true);
 
-        std::shared_ptr<ForwarderInstance> previous;
+        bool wasDestroyed = false;
         {
-          std::lock_guard lock(forwardersMutex_);
-          auto it = forwarders_.find(forwardId);
-          if (it != forwarders_.end()) {
-            previous = it->second;
+          std::lock_guard lock(state->mutex);
+          wasDestroyed = state->destroyed;
+        }
+        if (wasDestroyed) {
+          fwd->joinAndDestroy();
+          return StartForwarderResult(0, "forward_failed", "Pinned TLS module was shut down.");
+        }
+
+        // Start acceptThread BEFORE publishing `fwd` so concurrent stopForwarder always sees it.
+        try {
+          fwd->acceptThread = std::thread([fwd]() {
+            while (fwd->running.load()) {
+              struct pollfd pfds[2] = {};
+              pfds[0].fd = fwd->listenFd;
+              pfds[0].events = POLLIN;
+              pfds[1].fd = fwd->wakePipe[0];
+              pfds[1].events = POLLIN;
+
+              const int prc = ::poll(pfds, 2, 500);
+              if (prc < 0) {
+                if (errno == EINTR) continue;
+                fwd->running.store(false);
+                break;
+              }
+              if (prc == 0) continue;
+              if ((pfds[1].revents & POLLIN) != 0) break;
+              if ((pfds[0].revents & (POLLERR | POLLNVAL | POLLHUP)) != 0) {
+                fwd->running.store(false);
+                break;
+              }
+              if ((pfds[0].revents & POLLIN) == 0) continue;
+
+              struct sockaddr_in peerAddr {};
+              socklen_t peerLen = sizeof(peerAddr);
+              int clientFd = ::accept(
+                  fwd->listenFd, reinterpret_cast<struct sockaddr*>(&peerAddr), &peerLen);
+              if (clientFd < 0) {
+                const int err = errno;
+                if (err == EAGAIN || err == EWOULDBLOCK || err == EINTR ||
+                    err == ECONNABORTED || err == EPROTO) {
+                  continue;
+                }
+                if (err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM) {
+                  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                  continue;
+                }
+                fwd->running.store(false);
+                break;
+              }
+              if (peerAddr.sin_family != AF_INET ||
+                  peerAddr.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) {
+                ::close(clientFd);
+                continue;
+              }
+
+              std::lock_guard lock(fwd->workersMutex);
+              fwd->workers.erase(
+                  std::remove_if(
+                      fwd->workers.begin(),
+                      fwd->workers.end(),
+                      [](std::unique_ptr<ForwarderInstance::WorkerEntry>& w) {
+                        if (!w->done.load()) return false;
+                        if (w->thread.joinable()) w->thread.join();
+                        return true;
+                      }),
+                  fwd->workers.end());
+
+              if (fwd->workers.size() >= kMaxWorkersPerForwarder) {
+                ::close(clientFd);
+                continue;
+              }
+
+              auto entry = std::make_unique<ForwarderInstance::WorkerEntry>();
+              auto* rawEntry = entry.get();
+              try {
+                entry->thread = std::thread([fwd, clientFd, rawEntry]() {
+                  relaySingleConnection(fwd, clientFd);
+                  rawEntry->done.store(true);
+                });
+                fwd->workers.push_back(std::move(entry));
+              } catch (const std::system_error&) {
+                ::close(clientFd);
+              }
+            }
+          });
+        } catch (const std::system_error& err) {
+          fwd->joinAndDestroy();
+          return StartForwarderResult(
+              0, "forward_failed", std::string("Could not start accept thread: ") + err.what());
+        }
+
+        std::shared_ptr<ForwarderInstance> previous;
+        bool destroyedBeforePublish = false;
+        {
+          std::lock_guard lock(state->mutex);
+          if (state->destroyed) {
+            destroyedBeforePublish = true;
+          } else {
+            auto it = state->forwarders.find(forwardId);
+            if (it != state->forwarders.end()) {
+              previous = std::move(it->second);
+            }
+            state->forwarders[forwardId] = fwd;
           }
-          forwarders_[forwardId] = fwd;
+        }
+        if (destroyedBeforePublish) {
+          fwd->joinAndDestroy();
+          return StartForwarderResult(0, "forward_failed", "Pinned TLS module was shut down.");
         }
         if (previous != nullptr) {
-          previous->stop();
+          previous->joinAndDestroy();
         }
-
-        fwd->acceptThread = std::thread([fwd]() {
-          while (fwd->running.load()) {
-            struct pollfd pfds[2] = {};
-            pfds[0].fd = fwd->listenFd;
-            pfds[0].events = POLLIN;
-            pfds[1].fd = fwd->wakePipe[0];
-            pfds[1].events = POLLIN;
-
-            const int prc = ::poll(pfds, 2, 500);
-            if (prc <= 0) continue;
-            if ((pfds[1].revents & POLLIN) != 0) break;
-            if ((pfds[0].revents & (POLLERR | POLLNVAL | POLLHUP)) != 0) {
-              fwd->running.store(false);
-              break;
-            }
-            if ((pfds[0].revents & POLLIN) == 0) continue;
-
-            struct sockaddr_in peerAddr {};
-            socklen_t peerLen = sizeof(peerAddr);
-            int clientFd = ::accept(
-                fwd->listenFd, reinterpret_cast<struct sockaddr*>(&peerAddr), &peerLen);
-            if (clientFd < 0) continue;
-            if (peerAddr.sin_family != AF_INET ||
-                peerAddr.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) {
-              ::close(clientFd);
-              continue;
-            }
-
-            std::lock_guard lock(fwd->workersMutex);
-            // Reap finished worker threads to bound memory under long sessions.
-            fwd->workers.erase(
-                std::remove_if(
-                    fwd->workers.begin(),
-                    fwd->workers.end(),
-                    [](std::unique_ptr<ForwarderInstance::WorkerEntry>& w) {
-                      if (!w->done.load()) return false;
-                      if (w->thread.joinable()) w->thread.join();
-                      return true;
-                    }),
-                fwd->workers.end());
-            auto entry = std::make_unique<ForwarderInstance::WorkerEntry>();
-            auto* rawEntry = entry.get();
-            entry->thread = std::thread([fwd, clientFd, rawEntry]() {
-              relaySingleConnection(fwd, clientFd);
-              rawEntry->done.store(true);
-            });
-            fwd->workers.push_back(std::move(entry));
-          }
-        });
 
         return StartForwarderResult(fwd->localPort, "", "");
 #endif
@@ -903,38 +1258,50 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
 }
 
 bool HybridT3PinnedTls::isForwarderAlive(const std::string& forwardId) {
-  std::lock_guard lock(forwardersMutex_);
-  auto it = forwarders_.find(forwardId);
-  if (it == forwarders_.end()) return false;
-  return it->second->running.load() && it->second->listenFd >= 0;
+  std::shared_ptr<ForwarderInstance> target;
+  {
+    std::lock_guard lock(state_->mutex);
+    auto it = state_->forwarders.find(forwardId);
+    if (it == state_->forwarders.end()) return false;
+    target = it->second;
+  }
+  std::lock_guard fdLock(target->activeFdsMutex);
+  return target->running.load() && target->listenFd >= 0;
+}
+
+bool HybridT3PinnedTls::consumeCertRejected(const std::string& forwardId) {
+  std::lock_guard lock(state_->mutex);
+  auto it = state_->forwarders.find(forwardId);
+  if (it == state_->forwarders.end()) return false;
+  return it->second->certRejected.exchange(false);
 }
 
 void HybridT3PinnedTls::stopForwarder(const std::string& forwardId) {
   std::shared_ptr<ForwarderInstance> target;
   {
-    std::lock_guard lock(forwardersMutex_);
-    auto it = forwarders_.find(forwardId);
-    if (it == forwarders_.end()) return;
-    target = it->second;
-    forwarders_.erase(it);
+    std::lock_guard lock(state_->mutex);
+    auto it = state_->forwarders.find(forwardId);
+    if (it == state_->forwarders.end()) return;
+    target = std::move(it->second);
+    state_->forwarders.erase(it);
   }
   if (target != nullptr) {
-    target->stop();
+    state_->dispatchReap(std::move(target));
   }
 }
 
 void HybridT3PinnedTls::stopAllForwarders() {
   std::vector<std::shared_ptr<ForwarderInstance>> all;
   {
-    std::lock_guard lock(forwardersMutex_);
-    all.reserve(forwarders_.size());
-    for (auto& [_, fwd] : forwarders_) {
-      all.push_back(fwd);
+    std::lock_guard lock(state_->mutex);
+    all.reserve(state_->forwarders.size());
+    for (auto& [_, fwd] : state_->forwarders) {
+      all.push_back(std::move(fwd));
     }
-    forwarders_.clear();
+    state_->forwarders.clear();
   }
   for (auto& fwd : all) {
-    fwd->stop();
+    state_->dispatchReap(std::move(fwd));
   }
 }
 

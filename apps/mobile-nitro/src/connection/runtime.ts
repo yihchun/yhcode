@@ -142,8 +142,7 @@ const layerHost = Layer.mergeAll(
   NitroWebSocket.layer,
   layerRemoteHttpClient(traceStartupFetch),
   Crypto.layer,
-  ConnectionStorage.layer,
-  ConnectionPlatform.layer,
+  ConnectionStorage.layer.pipe(Layer.provideMerge(ConnectionPlatform.layer)),
 );
 
 const layerHostWithRelay = Relay.layer.pipe(Layer.provideMerge(layerHost));

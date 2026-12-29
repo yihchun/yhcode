@@ -75,6 +75,12 @@ export declare class T3PinnedTls extends HybridObject {
   /** Returns true if `forwardId`'s loopback listener socket is still bound and accepting. */
   isForwarderAlive(forwardId: string): boolean;
 
+  /**
+   * Returns true (and atomically clears the flag) if `forwardId` rejected a peer certificate
+   * mismatch since the previous check, signaling a possible server certificate rotation.
+   */
+  consumeCertRejected(forwardId: string): boolean;
+
   /** Closes `forwardId`'s listener, tears down active sockets, and discards its TLS session cache. */
   stopForwarder(forwardId: string): void;
 

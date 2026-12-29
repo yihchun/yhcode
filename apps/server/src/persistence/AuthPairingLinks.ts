@@ -423,7 +423,8 @@ export const make = Effect.gen(function* () {
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
           requested_client_json AS "requestedClient",
-          collaborator_id AS "collaboratorId"
+          collaborator_id AS "collaboratorId",
+          COALESCE(collaborator_sign_out_generation, 0) AS "collaboratorSignOutGeneration"
         FROM auth_pairing_links
         WHERE credential = ${credential}
       `,
