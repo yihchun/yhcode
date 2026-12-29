@@ -45,6 +45,24 @@ export function isLoopbackPeerRequest(request: HttpServerRequest.HttpServerReque
   return false;
 }
 
+function hasProxyForwardingHeaders(request: HttpServerRequest.HttpServerRequest): boolean {
+  return (
+    request.headers["x-forwarded-for"] !== undefined ||
+    request.headers["forwarded"] !== undefined ||
+    request.headers["cf-ray"] !== undefined
+  );
+}
+
+/**
+ * Whether the request arrived directly from a same-machine loopback client (not forwarded by a
+ * local plain-HTTP reverse proxy or tunnel carrying `X-Forwarded-For`, `Forwarded`, or `CF-Ray`).
+ */
+export function isDirectLoopbackClientRequest(
+  request: HttpServerRequest.HttpServerRequest,
+): boolean {
+  return isLoopbackPeerRequest(request) && !hasProxyForwardingHeaders(request);
+}
+
 /**
  * Trusts `X-Forwarded-Proto: https` only when received from a loopback peer (local reverse proxy),
  * preventing non-loopback peers from spoofing HTTPS termination.

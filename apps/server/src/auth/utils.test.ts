@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { isDirectLoopbackClientRequest, isEncryptedTransport } from "../requestUrl.ts";
 import {
   deriveAuthClientMetadata,
   isDirectRouteRequest,
@@ -149,5 +150,56 @@ describe("session cookie isolation", () => {
     expect(first).toMatch(/^t3_session_[a-f0-9]{12}$/);
     expect(second).toMatch(/^t3_session_[a-f0-9]{12}$/);
     expect(first).not.toBe(second);
+  });
+});
+
+describe("isDirectLoopbackClientRequest and isEncryptedTransport", () => {
+  it.each([
+    {
+      label: "direct loopback client",
+      peer: "127.0.0.1",
+      headers: {},
+      directLoopback: true,
+      encrypted: false,
+    },
+    {
+      label: "local plain-HTTP reverse proxy with X-Forwarded-For",
+      peer: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.7" },
+      directLoopback: false,
+      encrypted: false,
+    },
+    {
+      label: "local plain-HTTP reverse proxy with Forwarded",
+      peer: "127.0.0.1",
+      headers: { forwarded: "for=203.0.113.7" },
+      directLoopback: false,
+      encrypted: false,
+    },
+    {
+      label: "local tunnel with CF-Ray and no HTTPS proto",
+      peer: "127.0.0.1",
+      headers: { "cf-ray": "8f1-SJC" },
+      directLoopback: false,
+      encrypted: false,
+    },
+    {
+      label: "loopback HTTPS-terminating proxy (e.g. Tailscale Serve)",
+      peer: "127.0.0.1",
+      headers: { "x-forwarded-for": "100.64.0.2", "x-forwarded-proto": "https" },
+      directLoopback: false,
+      encrypted: true,
+    },
+    {
+      label: "non-loopback peer spoofing X-Forwarded-Proto: https",
+      peer: "192.168.1.20",
+      headers: { "x-forwarded-proto": "https" },
+      directLoopback: false,
+      encrypted: false,
+    },
+  ])("$label", ({ peer, headers, directLoopback, encrypted }) => {
+    const request = { headers, protocol: "http", source: { remoteAddress: peer } } as never;
+    expect(isDirectLoopbackClientRequest(request)).toBe(directLoopback);
+    expect(isEncryptedTransport(request)).toBe(encrypted);
   });
 });

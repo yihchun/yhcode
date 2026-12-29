@@ -41,15 +41,20 @@ numbered docs (`00_`–`17_`+).
   `SECURITY.md`).** The server trusts `X-Forwarded-Proto: https` only from
   loopback reverse proxies (never non-loopback peers), rejects **all**
   cleartext `Authorization: Bearer` traffic and token exchanges
-  (`/oauth/token`, `/oauth/mcp/token`, `/mcp`, `/mcp/up/*`, `/api/peer-link/*`,
-  peer thread relay) on every interface including loopback, and rejects all
-  non-loopback cleartext credentials (`DPoP`, `wsTicket`, browser cookies,
-  `/api/auth/browser-session`, signed `/api/assets/*`, `/api/attachments/*`).
-  Legacy 12-character plaintext opt-ins (`--allow-plaintext`), pre-TLS
-  fallbacks, and cross-origin plain-HTTP bearer pairing are removed. Plain HTTP
-  is limited to same-machine loopback browser cookie sessions (including
-  dev-mode Vite proxy). Mobile clients connect over HTTPS (e.g. Tailscale
-  Serve) until native mobile TLS pinning lands.
+  (`/oauth/token`, `/oauth/mcp/token`, `/oauth/mcp/revoke`, `/mcp`, `/mcp/up/*`,
+  `/api/peer-link/*`, peer thread relay) on every interface including loopback,
+  and rejects all cleartext credentials (`DPoP`, `wsTicket`, browser cookies,
+  `/api/auth/browser-session`, `McpOAuth.approve`, signed `/api/assets/*`,
+  `/api/attachments/*`, `/api/speech/audio`) that do not arrive directly from a
+  same-machine loopback client (denying both non-loopback peers and remote
+  clients arriving through a local plain-HTTP proxy or tunnel carrying
+  `X-Forwarded-For`, `Forwarded`, or `CF-Ray` without
+  `X-Forwarded-Proto: https`). Legacy 12-character plaintext opt-ins
+  (`--allow-plaintext`), pre-TLS fallbacks, and cross-origin plain-HTTP bearer
+  pairing are removed. Plain HTTP is limited to direct same-machine loopback
+  browser cookie sessions (including dev-mode Vite proxy). Mobile clients
+  connect over HTTPS (e.g. Tailscale Serve) until native mobile TLS pinning
+  lands.
 - **T3 Connect disabled.** T3 Connect, Clerk cloud authentication, hosted relay
   tunnels, and Connect-backed guest links are disabled across the server, CLI,
   web, desktop, and mobile apps
@@ -113,12 +118,14 @@ a real finding in YHcode crosses one of these:
 
 1. **Pin, encrypted-transport, or downgrade escape.** Sending credentials or a
    pairing code in clear over a direct route; accepting `Authorization: Bearer`,
-   `/oauth/token`, `/oauth/mcp/token`, `/mcp`, or `/mcp/up/*` over unencrypted
-   HTTP on any interface; accepting non-loopback cleartext credentials or
-   trusting `X-Forwarded-Proto: https` from a non-loopback peer; silently
-   downgrading an `ml-dsa-65` pin back to `p256`; accepting classical-only
-   ECDHE instead of mandatory hybrid post-quantum key exchange; or answering
-   `POST /api/auth/key-pin` on a non-direct or resumed TLS socket.
+   `/oauth/token`, `/oauth/mcp/token`, `/oauth/mcp/revoke`, `/mcp`, or
+   `/mcp/up/*` over unencrypted HTTP on any interface; accepting non-loopback
+   or proxy-forwarded plain-HTTP credentials (without `X-Forwarded-Proto: https`
+   from a loopback proxy) or trusting `X-Forwarded-Proto: https` from a
+   non-loopback peer; silently downgrading an `ml-dsa-65` pin back to `p256`;
+   accepting classical-only ECDHE instead of mandatory hybrid post-quantum key
+   exchange; or answering `POST /api/auth/key-pin` on a non-direct or resumed
+   TLS socket.
 2. **Pin-key or TLS ticket isolation failure.** Returning `pinKey` outside a
    direct TLS pairing response; keeping `pinKey` across a trusted `https://`
    pin replacement or re-pairing; resuming a TLS session ticket across pins; or

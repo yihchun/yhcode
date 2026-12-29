@@ -65,7 +65,7 @@ import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
-import { isEncryptedTransport, isLoopbackPeerRequest, requestUrl } from "../requestUrl.ts";
+import { isDirectLoopbackClientRequest, isEncryptedTransport, requestUrl } from "../requestUrl.ts";
 import { CLIENT_CAPABILITIES_QUERY_PARAM } from "@t3tools/contracts/environment";
 import {
   COLLABORATOR_ACCESS_CAPABILITY,
@@ -1210,7 +1210,7 @@ export const make = Effect.gen(function* () {
           }),
         );
       }
-    } else if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+    } else if (!isEncryptedTransport(request) && !isDirectLoopbackClientRequest(request)) {
       return Effect.fail(
         new ServerAuthInvalidCredentialError({
           diagnostic: "Encrypted transport (TLS) is required for non-loopback credentials.",
@@ -2055,7 +2055,7 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.orDie);
       const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
       if (websocketTicket && websocketTicket.trim().length > 0) {
-        if (!isEncryptedTransport(request) && !isLoopbackPeerRequest(request)) {
+        if (!isEncryptedTransport(request) && !isDirectLoopbackClientRequest(request)) {
           return yield* new ServerAuthInvalidCredentialError({
             diagnostic: "Encrypted transport (TLS) is required for non-loopback WebSocket tickets.",
           });
