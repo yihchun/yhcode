@@ -9542,7 +9542,7 @@
   "ede60430012b40b4": ["CPU máxima ", ["percent"], "%"],
   "01b253117b8dcb05": ["Lectura ", ["bytes"]],
   "0c7c6c3323a52183": ["Escritura ", ["bytes"]],
-  "7aa0d7739166d4f9": "El proceso no es hijo del servidor de T3. Puede que ya haya terminado.",
+  "7aa0d7739166d4f9": "El proceso no es hijo del servidor de YHcode. Puede que ya haya terminado.",
   "535cb487d450fe34": ["No se pudo enviar ", ["signal"], " al proceso ", ["pid"], "."],
   "d040286bf20644ef": "No se pudo reiniciar el monitor de recursos",
   "f94c2d5136c941af": "Falló el reintento del monitor de recursos.",

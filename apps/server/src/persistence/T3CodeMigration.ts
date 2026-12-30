@@ -71,6 +71,7 @@ const SESSION_AND_LINK_TABLES = [
   "cluster_messages",
   "cluster_replies",
   "pending_settle_scripts",
+  "launch_notices",
   "orchestration_v2_effect_outbox",
   "orchestration_v2_effect_outbox_next",
 ] as const;

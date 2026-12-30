@@ -95,6 +95,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
     peerLinks: false,
     issues: false,
     gitHubIssueSummaries: false,
+    gitLabIssueSummaries: false,
     guestShareList: false,
     wrappedHistory: false,
   });

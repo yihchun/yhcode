@@ -84,6 +84,7 @@ const projectEnvironment = (
           peerLinks: false,
           issues: false,
           gitHubIssueSummaries: false,
+          gitLabIssueSummaries: false,
           guestShareList: false,
           wrappedHistory: false,
         },

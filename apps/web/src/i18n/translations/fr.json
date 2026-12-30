@@ -9598,7 +9598,7 @@
   "ede60430012b40b4": ["Pic CPU ", ["percent"], " %"],
   "01b253117b8dcb05": ["Lecture ", ["bytes"]],
   "0c7c6c3323a52183": ["Écriture ", ["bytes"]],
-  "7aa0d7739166d4f9": "Le processus n’est pas un enfant du serveur T3. Il est peut-être déjà terminé.",
+  "7aa0d7739166d4f9": "Le processus n’est pas un enfant du serveur YHcode. Il est peut-être déjà terminé.",
   "535cb487d450fe34": ["Échec de l’envoi de ", ["signal"], " au processus ", ["pid"], "."],
   "d040286bf20644ef": "Impossible de redémarrer le moniteur de ressources",
   "f94c2d5136c941af": "La nouvelle tentative du moniteur de ressources a échoué.",

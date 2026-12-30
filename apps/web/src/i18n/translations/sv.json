@@ -9298,7 +9298,7 @@
   "ede60430012b40b4": ["CPU topp ", ["percent"], " %"],
   "01b253117b8dcb05": ["Läsning ", ["bytes"]],
   "0c7c6c3323a52183": ["Skrivning ", ["bytes"]],
-  "7aa0d7739166d4f9": "Processen är inte en underprocess till T3-servern. Den kan redan ha avslutats.",
+  "7aa0d7739166d4f9": "Processen är inte en underprocess till YHcode-servern. Den kan redan ha avslutats.",
   "535cb487d450fe34": ["Kunde inte skicka ", ["signal"], " till process ", ["pid"], "."],
   "d040286bf20644ef": "Kunde inte starta om resursövervakaren",
   "f94c2d5136c941af": "Nytt försök med resursövervakaren misslyckades.",

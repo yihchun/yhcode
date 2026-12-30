@@ -9763,7 +9763,7 @@
   "ede60430012b40b4": ["CPU-Spitze ", ["percent"], " %"],
   "01b253117b8dcb05": ["Gelesen ", ["bytes"]],
   "0c7c6c3323a52183": ["Geschrieben ", ["bytes"]],
-  "7aa0d7739166d4f9": "Der Prozess ist kein Unterprozess des T3-Servers. Er wurde möglicherweise bereits beendet.",
+  "7aa0d7739166d4f9": "Der Prozess ist kein Unterprozess des YHcode-Servers. Er wurde möglicherweise bereits beendet.",
   "535cb487d450fe34": [["signal"], " konnte nicht an Prozess ", ["pid"], " gesendet werden."],
   "d040286bf20644ef": "Ressourcenmonitor konnte nicht neu gestartet werden",
   "f94c2d5136c941af": "Der erneute Versuch des Ressourcenmonitors ist fehlgeschlagen.",
