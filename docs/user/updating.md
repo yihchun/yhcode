@@ -44,7 +44,7 @@ Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile)
 
 ## Mobile updates
 
-- Update connected environments and providers from **Settings → Environments** on mobile. A provider's own page in **Settings → Providers** can also install a recommended version and copy the update command, and **Update all** at the top of **Providers** updates every provider that is behind on the environments you have selected. It leaves out environments you can only view and installations YHcode can't update itself, and it is hidden while a project is selected.
+- On mobile, **Settings → Environments** says when connected environments are behind and updates them together with **Update all**; open one to update only that one. A provider's own page in **Settings → Providers** can install a recommended version and copy the update command, and **Update all** at the top of **Providers** updates every provider that is behind on the environments you have selected. It leaves out environments you can only view and installations YHcode can't update itself, and it is hidden while a project is selected.
 - Rebuild and reinstall the mobile app from the matching source checkout ([Mobile app](./install.md#mobile-app)).
 
 ## Troubleshooting

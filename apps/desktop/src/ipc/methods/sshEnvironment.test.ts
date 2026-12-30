@@ -801,8 +801,16 @@ describe("SSH environment IPC", () => {
               Effect.provide(resolverLayer),
             );
 
+            const prepare = resolver.prepare(entry).pipe(
+              Effect.map((prepared) => {
+                // A bearer route opens one socket; only DPoP routes race headers against a ticket.
+                assert("httpBaseUrl" in prepared);
+                return prepared;
+              }),
+            );
+
             // 1. Initial provision: all API calls traverse pinned TLS and DesktopPinnedTlsStore stays untouched.
-            const firstPrepared = yield* resolver.prepare(entry);
+            const firstPrepared = yield* prepare;
             expect(firstPrepared.httpBaseUrl).not.toBe(remoteServer.httpBaseUrl);
             const apiReqs1 = remoteServer.requests.filter((r) => r.url !== "/");
             expect(apiReqs1.length).toBeGreaterThanOrEqual(3);
@@ -813,7 +821,7 @@ describe("SSH environment IPC", () => {
 
             // 2. Healthy reuse: ZERO extra SSH execs, same listener URL, all credentialed calls over TLS.
             const beforeReuseCount = remoteServer.requests.length;
-            const secondPrepared = yield* resolver.prepare(entry);
+            const secondPrepared = yield* prepare;
             expect(secondPrepared.httpBaseUrl).toBe(firstPrepared.httpBaseUrl);
             expect(secondPrepared.httpAuthorization).toEqual(firstPrepared.httpAuthorization);
             expect(launchExecCount).toBe(1);
@@ -830,7 +838,7 @@ describe("SSH environment IPC", () => {
             validTokens.clear();
             remoteServer.rotateCert();
             const beforeRotateCount = remoteServer.requests.length;
-            const rotatedPrepared = yield* resolver.prepare(entry);
+            const rotatedPrepared = yield* prepare;
             expect(rotatedPrepared.httpBaseUrl).toBe(firstPrepared.httpBaseUrl);
             expect(rotatedPrepared.httpAuthorization).not.toEqual(firstPrepared.httpAuthorization);
             expect(launchExecCount).toBe(1);

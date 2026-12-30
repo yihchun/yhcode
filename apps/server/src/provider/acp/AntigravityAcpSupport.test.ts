@@ -1,8 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { acpMcpContext } from "@t3tools/provider-acp/server/adapter";
+import type { McpProviderSessionTlsPin } from "@t3tools/provider-core/server/mcpSession";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -25,6 +29,7 @@ import {
   makeAntigravityAcpRuntime,
   readAntigravityProfileMcpNames,
 } from "./AntigravityAcpSupport.ts";
+import { antigravityOfferedMcpServers, antigravitySharesProcess } from "./AntigravityConfig.ts";
 
 const modelConfig = {
   id: "model",
@@ -713,6 +718,38 @@ describe("readAntigravityProfileMcpNames", () => {
         ]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it("shares a process only while no session needs a stdio bridge, as pinned TLS does", () => {
+    const shares = (tlsPin?: McpProviderSessionTlsPin) =>
+      antigravitySharesProcess({
+        platform: "linux",
+        authMethod: "oauth-personal",
+        version: "1.6.1",
+        environment: {},
+        mcpServers: antigravityOfferedMcpServers(
+          (({ servers, httpServers }) => ({ mcpServers: servers, httpMcpServers: httpServers }))(
+            acpMcpContext(
+              {
+                environmentId: EnvironmentId.make("environment"),
+                threadId: ThreadId.make("thread"),
+                providerSessionId: "session",
+                providerInstanceId: ProviderInstanceId.make("antigravity"),
+                endpoint: "http://127.0.0.1:3773/mcp",
+                authorizationHeader: "Bearer session",
+                browserToolsAvailable: false,
+                ...(tlsPin === undefined ? {} : { tlsPin }),
+              },
+              { command: "/usr/bin/yhcode", entrypoint: undefined },
+              true,
+              undefined,
+              undefined,
+            ),
+          ),
+        ),
+      });
+    expect(shares()).toBe(true);
+    expect(shares({ certDerBase64: "cert", alg: "p256", pin: "pin" })).toBe(false);
+  });
 
   it.effect("polls profile MCP early before settling to 250ms", () =>
     Effect.gen(function* () {

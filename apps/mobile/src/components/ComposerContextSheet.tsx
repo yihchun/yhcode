@@ -122,10 +122,10 @@ export function ComposerContextSheet(props: {
   const locale = useFormattingLocale();
   const reviewColors = useReviewCommentColors();
   const insets = useSafeAreaInsets();
-  const { themeId, themeAppearance } = useAppearancePreferences();
+  const { themeId, customThemes, themeAppearance } = useAppearancePreferences();
   // The thread whose message holds the record, when the sheet opens from a feed.
   const shownThreadId = use(ShownThreadContext);
-  const terminalTheme = getMobileTerminalTheme(themeId, themeAppearance);
+  const terminalTheme = getMobileTerminalTheme(themeId, themeAppearance, customThemes);
   const record = props.record;
   const localAttachment =
     record && "attachmentId" in record

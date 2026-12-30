@@ -89,6 +89,10 @@ function makePublicValueConfig(name: string, fallback: string) {
   );
 }
 
+export const clerkPublishableKeyConfig: Config.Config<string> = Config.fail(
+  t3ConnectDisabledConfigError(),
+);
+
 export interface CloudCliOAuthConfig {
   readonly tokenEndpoint: string;
   readonly deviceAuthorizationEndpoint: string;

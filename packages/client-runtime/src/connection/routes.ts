@@ -330,21 +330,9 @@ export function connectionRouteAddress(route: ConnectionRoute): string | null {
   return routeHttpBaseUrl(route);
 }
 
-/** First non-learned saved bearer or pinned-TLS route, which owns a persisted credential and editable URL. */
-export function savedEditableBearerRoute(
-  entry: ConnectionCatalogEntry,
-): ConnectionRoute | undefined {
-  return connectionRoutes(entry).find(
-    (route) =>
-      !isLearned(route) &&
-      (route.target._tag === "BearerConnectionTarget" ||
-        route.target._tag === "PinnedTlsConnectionTarget"),
-  );
-}
-
 /** Learned routes alone must not make relay environments manually retryable. */
 export const hasSavedBearerRoute = (entry: ConnectionCatalogEntry) =>
-  savedEditableBearerRoute(entry) !== undefined;
+  typedAddressRoute(entry) !== undefined;
 
 export function hasRelayRoute(
   entry: Pick<ConnectionCatalogEntry, "target" | "alternateRoutes">,
@@ -622,6 +610,35 @@ export function isLearned(route: ConnectionRoute): boolean {
     (profile?._tag === "BearerConnectionProfile" ||
       profile?._tag === "PinnedTlsConnectionProfile") &&
     profile.learned === true
+  );
+}
+
+/**
+ * The route whose address the user typed, and can change. One found through another route borrows
+ * that route's sign-in, and T3 Connect keeps its own routes current.
+ */
+export const typedAddressRoute = (entry: ConnectionCatalogEntry): ConnectionRoute | undefined =>
+  connectionRoutes(entry).find(
+    (route) =>
+      !isLearned(route) &&
+      (route.target._tag === "BearerConnectionTarget" ||
+        route.target._tag === "PinnedTlsConnectionTarget"),
+  );
+
+/**
+ * Whether a route's address can be changed here. T3 Connect keeps the ones it knows current, unless
+ * this build has it turned off.
+ */
+export function canEditRouteAddress(
+  entry: ConnectionCatalogEntry,
+  routeId: string,
+  connectEnabled = true,
+): boolean {
+  const typed = typedAddressRoute(entry);
+  return (
+    typed !== undefined &&
+    !(connectEnabled && hasRelayRoute(entry)) &&
+    connectionRouteId(typed.target) === routeId
   );
 }
 
