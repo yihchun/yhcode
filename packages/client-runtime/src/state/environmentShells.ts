@@ -63,7 +63,8 @@ export interface EnvironmentShellState {
   readonly status: EnvironmentShellStatus;
   readonly error: Option.Option<ShellSyncError>;
   /**
-   * Changes with each authoritative snapshot (not enrichment refreshes); 0 until the first one.
+   * Changes with each authoritative snapshot (not enrichment refreshes); 0 until the first one, or
+   * until the host says a collaborator's access ended.
    * Thread families read for an older generation may miss changes from before the latest snapshot,
    * so they are read again.
    */
@@ -1405,9 +1406,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ),
         ),
       );
+    // Generation 0 reads as "not synced yet", for which EnvironmentShells keeps showing the rows of
+    // the supervisor this one replaced. The host has answered, so those rows must go too.
     yield* SubscriptionRef.update(state, (current) => ({
       ...EMPTY_SHELL_STATE,
-      generation: current.generation,
+      generation: current.generation === 0 ? ++lastShellGeneration : current.generation,
     }));
   });
   yield* SubscriptionRef.changes(supervisor.state).pipe(

@@ -1,9 +1,15 @@
 import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import {
@@ -13,12 +19,19 @@ import {
 } from "../src/connection/catalog.ts";
 import { BearerConnectionTarget } from "../src/connection/model.ts";
 import * as EnvironmentSupervisor from "../src/connection/supervisor.ts";
+import * as EnvironmentShells from "../src/state/environmentShells.ts";
 import { removedEnvironmentIds } from "../src/state/environmentStreams.ts";
-import { v2Project, v2ThreadShell } from "../src/state/orchestrationV2TestFixtures.ts";
+import {
+  v2Project,
+  v2ShellSnapshot,
+  v2ThreadShell,
+} from "../src/state/orchestrationV2TestFixtures.ts";
+import { recordRpcStream } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Shell } = Story;
 
+const encodeShellItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellStreamItem));
 const COLLABORATOR_ROWS = { collaboratorDirectoryVersion: 4 } as const;
 
 describe("Spec: Collaborator shell rows", () => {
@@ -161,6 +174,88 @@ describe("Spec: Collaborator shell rows", () => {
       ),
       Shell.expectSnapshot(box, { status: "empty", await: true }),
       Shell.expectNoSnapshot(box, { notCached: true }),
+    );
+  });
+
+  it.effect("drops a collaborator's rows when access ends before a replacement route syncs", () => {
+    const box = Shell.box("env-collab-ended-replaced");
+    const register = (route: string) => {
+      const connectionId = `bearer:${box.environmentId}:${route}`;
+      return Story.do(`register the collaborator's ${route} route`, (state) => {
+        const { httpBaseUrl } = state.host(box);
+        return state.registry().register(
+          new BearerConnectionRegistration({
+            target: new BearerConnectionTarget({
+              environmentId: box.environmentId,
+              label: "Shared Box",
+              connectionId,
+              collaboratorId: CollaboratorId.make("collab:1"),
+            }),
+            profile: new BearerConnectionProfile({
+              connectionId,
+              environmentId: box.environmentId,
+              label: "Shared Box",
+              httpBaseUrl,
+              wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+            }),
+            credential: new BearerConnectionCredential({ token: "collab-tok" }),
+          }),
+        );
+      });
+    };
+    let current = EnvironmentShells.EMPTY_SHELL_STATE;
+
+    return Story.make({ name: "collaborator-access-ended-during-replacement", hosts: [box] })(
+      register("first"),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
+      Story.do("sync the shared rows, then end access while the route is replaced", (state) =>
+        Effect.gen(function* () {
+          const stream = yield* recordRpcStream(
+            state.host(box),
+            ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+            { encode: encodeShellItem },
+          );
+          const shells = Context.get(state.runtimeContext(), EnvironmentShells.EnvironmentShells);
+          yield* shells.changes(box.environmentId).pipe(
+            Stream.runForEach((next) =>
+              Effect.sync(() => {
+                current = next;
+              }),
+            ),
+            Effect.forkScoped,
+          );
+          const sub = yield* stream.take();
+          sub.send(
+            {
+              kind: "snapshot",
+              snapshot: { ...v2ShellSnapshot, ...COLLABORATOR_ROWS, snapshotSequence: 1 },
+            },
+            { kind: "synchronized" },
+          );
+        }),
+      ),
+      Story.settle(),
+      Story.do("the shared rows are live; the host then ends access", (state) =>
+        Effect.sync(() => {
+          expect(current.status).toBe("live");
+          expect(Option.isSome(current.snapshot)).toBe(true);
+          state.host(box).setWebSocketTicketFault({
+            status: 401,
+            reason: "collaborator_access_ended",
+          });
+        }),
+      ),
+      register("second"),
+      Story.do("await the blocked replacement", (state) =>
+        state.awaitState(box.environmentId, (connection) => connection.phase === "blocked"),
+      ),
+      Story.settle(),
+      Story.do("no shared rows remain", () =>
+        Effect.sync(() => {
+          expect(current.status).toBe("empty");
+          expect(Option.isNone(current.snapshot)).toBe(true);
+        }),
+      ),
     );
   });
 
