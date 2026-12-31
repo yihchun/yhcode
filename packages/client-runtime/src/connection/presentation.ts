@@ -1,5 +1,4 @@
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -187,9 +186,9 @@ export function connectionListStatus(
 }
 
 /**
- * The T3 Connect address wins whenever it is known: it works for agents anywhere, while the
- * connected route is often a LAN or loopback address. SSH routes ride a local forward that
- * disappears with the client, so they have no stable address.
+ * Returns a CA-trusted `https:` MCP URL (T3 Connect first, then the connected route).
+ * Pinned-TLS routes use self-signed certs external MCP clients do not pin, and plain HTTP
+ * returns `403 tls_required`.
  */
 export function environmentMcpUrl(input: {
   readonly entry: ConnectionCatalogEntry;
@@ -204,6 +203,12 @@ export function environmentMcpUrl(input: {
     (route) => connectionRouteId(route.target) === connectedRouteId,
   );
   for (const route of connectedRoute ? [connectedRoute, ...routes] : routes) {
+    if (
+      route.target._tag === "PinnedTlsConnectionTarget" ||
+      (Option.isSome(route.profile) && route.profile.value._tag === "PinnedTlsConnectionProfile")
+    ) {
+      continue;
+    }
     const httpBaseUrl = routeHttpBaseUrl(route);
     const mcpUrl = httpBaseUrl === null ? null : mcpUrlFromBase(httpBaseUrl);
     if (mcpUrl !== null) return mcpUrl;
@@ -212,19 +217,13 @@ export function environmentMcpUrl(input: {
 }
 
 /**
- * The MCP address for the environment this app runs. Agents only sign in over https or
- * loopback, so a plain-http LAN address is not offered.
+ * The MCP address for the environment this app runs. YHcode's MCP server rejects plain HTTP (local
+ * external clients use `yhcode mcp-stdio` over pinned TLS), so only an `https:` route is offered.
  */
 export function localEnvironmentMcpUrl(input: {
   readonly entry: ConnectionCatalogEntry;
 }): string | null {
-  const mcpUrl = environmentMcpUrl({ entry: input.entry });
-  return mcpUrl !== null && isAgentSignInMcpUrl(mcpUrl) ? mcpUrl : null;
-}
-
-function isAgentSignInMcpUrl(mcpUrl: string): boolean {
-  const url = new URL(mcpUrl);
-  return url.protocol === "https:" || isLocalLoopbackHost(url.hostname);
+  return environmentMcpUrl({ entry: input.entry });
 }
 
 function mcpUrlFromBase(httpBaseUrl: string): string | null {
@@ -234,6 +233,7 @@ function mcpUrlFromBase(httpBaseUrl: string): string | null {
   } catch {
     return null;
   }
+  if (url.protocol !== "https:") return null;
   url.pathname = "/mcp";
   url.search = "";
   url.hash = "";

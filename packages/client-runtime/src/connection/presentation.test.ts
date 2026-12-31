@@ -6,16 +6,19 @@ import {
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
+  PinnedTlsConnectionProfile,
 } from "./catalog.ts";
 import {
   BearerConnectionTarget,
   ConnectionTransientError,
+  PinnedTlsConnectionTarget,
   type SupervisorConnectionState,
 } from "./model.ts";
 import {
   connectionStatusText,
   connectionStatusTitle,
   environmentMcpUrl,
+  localEnvironmentMcpUrl,
   presentConnectionState,
 } from "./presentation.ts";
 
@@ -55,7 +58,7 @@ function supervisorState(overrides: Partial<SupervisorConnectionState>): Supervi
 }
 
 describe("connection presentation", () => {
-  it("copies the T3 Connect MCP address first, then the route this device is connected over", () => {
+  it("copies only non-pinned https MCP addresses, preferring T3 Connect then the connected https route", () => {
     const route = (connectionId: string, httpBaseUrl: string): ConnectionRoute => {
       const target = new BearerConnectionTarget({ ...TARGET, connectionId });
       return {
@@ -71,27 +74,67 @@ describe("connection presentation", () => {
         ),
       };
     };
-    const lan = route("lan", "http://192.168.4.53:3773/");
-    const tailnet = route("tailnet", "http://100.115.1.44:3773/");
+    const pinnedRoute = (connectionId: string, httpBaseUrl: string): ConnectionRoute => {
+      const target = new PinnedTlsConnectionTarget({
+        environmentId: TARGET.environmentId,
+        label: TARGET.label,
+        connectionId,
+      });
+      return {
+        target,
+        profile: Option.some(
+          new PinnedTlsConnectionProfile({
+            connectionId,
+            environmentId: TARGET.environmentId,
+            label: TARGET.label,
+            httpBaseUrl,
+            wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+          }),
+        ),
+      };
+    };
+    const lan = pinnedRoute("lan", "http://192.168.4.53:3773/");
+    const pinnedHttps = pinnedRoute("pinned-https", "https://192.168.4.53:3773/");
+    const plainTailnet = route("tailnet", "http://100.115.1.44:3773/");
     const serve = route("serve", "https://machine.tailnet.ts.net/");
+    const proxy = route("proxy", "https://yhcode.example.test/");
     const entry: ConnectionCatalogEntry = {
       ...ENTRY,
       target: lan.target,
       profile: lan.profile,
-      alternateRoutes: [tailnet, serve],
+      alternateRoutes: [pinnedHttps, plainTailnet, serve, proxy],
     };
 
-    expect(environmentMcpUrl({ entry, connectedTarget: tailnet.target })).toBe(
-      "http://100.115.1.44:3773/mcp",
+    expect(environmentMcpUrl({ entry, connectedTarget: lan.target })).toBe(
+      "https://machine.tailnet.ts.net/mcp",
     );
-    expect(environmentMcpUrl({ entry })).toBe("http://192.168.4.53:3773/mcp");
+    expect(environmentMcpUrl({ entry, connectedTarget: proxy.target })).toBe(
+      "https://yhcode.example.test/mcp",
+    );
     expect(
       environmentMcpUrl({
         entry,
-        connectedTarget: lan.target,
+        connectedTarget: proxy.target,
         relayHttpBaseUrl: "https://tunnel.example.test",
       }),
     ).toBe("https://tunnel.example.test/mcp");
+
+    const pinnedOnly: ConnectionCatalogEntry = {
+      ...ENTRY,
+      target: lan.target,
+      profile: lan.profile,
+      alternateRoutes: [pinnedHttps, plainTailnet],
+    };
+    expect(environmentMcpUrl({ entry: pinnedOnly, connectedTarget: lan.target })).toBeNull();
+    expect(
+      localEnvironmentMcpUrl({
+        entry: {
+          ...ENTRY,
+          target: route("loopback", "http://127.0.0.1:3773/").target,
+          profile: route("loopback", "http://127.0.0.1:3773/").profile,
+        },
+      }),
+    ).toBeNull();
   });
 
   it("distinguishes initial connection, reconnect, and retry errors", () => {

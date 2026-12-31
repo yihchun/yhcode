@@ -9,7 +9,6 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { Discovery } from "@t3tools/client-runtime/relay";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
@@ -288,8 +287,6 @@ export function CloudEnvironmentRows(props: {
 
 function ConfiguredCloudEnvironmentRows(props: {
   readonly connected: ReadonlyArray<EnvironmentPresentation>;
-  readonly onOpenEnvironment?: (environmentId: EnvironmentId) => void;
-  readonly showHeader?: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();

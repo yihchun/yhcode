@@ -39,8 +39,10 @@ const SHARED_PROCESS_RELEASE = [1, 6, 1] as const;
 const SWITCHED_OFF = ["0", "false", "no", "off"];
 
 /**
- * The MCP servers a session gets. Pinned TLS offers none over HTTP: each is then a stdio bridge that
- * holds the thread's token, which must keep the thread from sharing its process.
+ * The MCP servers a session gets. Assumes `acceptsUnadvertisedHttpMcp: true` in `AntigravityDriver`
+ * keeps `sessionMcpServers` on `httpMcpServers` whenever it is non-empty; under pinned TLS
+ * `httpMcpServers` is empty, so each server is a stdio bridge holding the thread's token and keeps
+ * the thread from sharing its process.
  */
 export const antigravityOfferedMcpServers = (runtime: {
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
