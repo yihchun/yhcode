@@ -1286,6 +1286,8 @@ describe("sidebar thread menu", () => {
     const thread = threadShell(activeProject.id, 0);
     const threadRef = { environmentId: activeProject.environmentId, threadId: thread.id };
     const show = vi.fn().mockResolvedValue(null);
+    using stack = new DisposableStack();
+    stack.defer(() => vi.mocked(readLocalApi).mockReset());
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
@@ -1353,6 +1355,7 @@ describe("sidebar thread menu sharing", () => {
     using stack = new DisposableStack();
     stack.defer(() => vi.mocked(canShareWithCollaboratorsAtom).mockReset());
     stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+    stack.defer(() => vi.mocked(readLocalApi).mockReset());
     vi.mocked(canShareWithCollaboratorsAtom).mockReturnValue(Atom.make(true));
     const { screen, ids } = await openRowMenu(threadShell(ProjectId.make("active"), 0));
     await using _screen = screen;
@@ -1364,6 +1367,7 @@ describe("sidebar thread menu sharing", () => {
     using stack = new DisposableStack();
     stack.defer(() => vi.mocked(readCollaboratorViewer).mockReset());
     stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+    stack.defer(() => vi.mocked(readLocalApi).mockReset());
     vi.mocked(readCollaboratorViewer).mockReturnValue(CollaboratorId.make("collab:bob"));
     const { screen, ids } = await openRowMenu({
       ...threadShell(ProjectId.make("active"), 0),
@@ -1479,6 +1483,8 @@ describe("sidebar selection menu", () => {
     });
     const settledRef = { environmentId: activeProject.environmentId, threadId: settledThread.id };
     const show = vi.fn().mockResolvedValue(null);
+    using stack = new DisposableStack();
+    stack.defer(() => vi.mocked(readLocalApi).mockReset());
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([activeThread, settledThread]);
@@ -2440,6 +2446,20 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    // A bulk delete must spare selected rows the heading hides.
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    for (const id of ["active-1", "snoozed-1"]) {
+      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
+    }
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
+    await userEvent.click(heading("snoozed"));
+    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
+    await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   });
 });
 
