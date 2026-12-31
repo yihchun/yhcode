@@ -2057,6 +2057,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
                 snoozedUntil: null,
                 pendingRuntimeRequest: null,
                 limitRecovery: armedThread.limitRecovery ?? null,
+                lineage: armedThread.lineage,
               },
               true,
               afterResetMs,

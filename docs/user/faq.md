@@ -14,7 +14,9 @@ No. T3 Connect is a cloud service for T3 Code and is disabled in YHcode builds. 
 
 ## Can I add a bunch of accounts for one provider?
 
-Add separate work and personal accounts for [Codex](./providers-codex.md#use-multiple-accounts) or [Claude](./providers-claude.md#multiple-accounts-and-presets). YHcode can [show pooled limits](./usage.md#connect-a-cliproxyapi-hub) but won't rotate accounts for you. Check your provider's terms.
+YHcode isn't the place to manage a pile of accounts. An auto-switcher would risk getting users banned, so there isn't one.
+
+A separate work account is fine. Setup for two: [Codex](./providers-codex.md#use-multiple-accounts) · [Claude](./providers-claude.md#multiple-accounts-and-presets). For a bigger pool, manage them outside YHcode with a self-hosted proxy like [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). The upstream maintainer shows one way to do it in [this video](https://www.youtube.com/watch?v=D8PikZ1KhUo) and [this guide](https://gist.github.com/t3dotgg/59a521d2ee8d70aaf90e280c175072af), which you can hand to your agent. Check your provider's terms first, since pooling accounts can get them banned. After you set up a hub, YHcode can show its pooled limits under Usage. [Connect a hub](./usage.md#connect-a-cliproxyapi-hub)
 
 ## Can I use local models or an API key?
 

@@ -2880,7 +2880,6 @@
   "667361f558d716a7": [["term", "select", { "cr": ["zgłoszenie zmiany #", ["number"], " otwarte"], "mr": ["MR #", ["number"], " otwarty"], "other": ["PR #", ["number"], " otwarty"] }]],
   "02cf4a61e9322e9f": "Nie udało się scalić z powrotem",
   "84d24bf68d37e3e5": "Worktree repozytorium",
-  "724655f2f371ad8d": "Diffy wymian",
   "6903fa29c0537efd": "Diffy wymian i zmiany worktree",
   "95f83c7a8fca3def": "Scal z powrotem do źródła",
   "4cdb2df34a972b7a": "Przenieś najnowszą wymianę tego wątku do jej źródła",
@@ -2989,7 +2988,6 @@
   "883d489d2c10e9c0": ["Zaakceptowano dla ", ["machine"]],
   "9438f05ee269d191": "Odrzucono",
   "d507ee6caf81d7fd": "Zamknięto",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["zamknął to jako ", ["reason"]],
   "37e7b53aa3d58048": "zamknął to",
   "1dde5015333c008e": "otworzył to ponownie",
@@ -3877,6 +3875,8 @@
   "1519e7e4a83d00bb": "Nie udało się połączyć. Łączenie ponownie...",
   "8429b8325dd012e1": "Brak połączenia · ponawianie",
   "279a88b41264b2ee": "Preferencje routingu pull requestów są niedostępne na tym kliencie.",
+  "db2ab9179ba7afa9": "Nie udało się zatrzymać serwera",
+  "09756246b4f00416": ["Zatrzymaj localhost:", ["port"]],
   "6321741d2a855181": "To środowisko nie ma zapisanego punktu końcowego połączenia.",
   "d1e6755c9ba29266": ["Ten adres podaje się za ", ["host"], ", który jest już zapisany. Dodaj go jako trasę w ustawieniach tego środowiska."],
   "dbd54874f8c4c135": "Kolejność tras musi wymieniać każdą zapisaną trasę raz.",
@@ -4128,8 +4128,6 @@
   ],
   "c81b5fc1ee2bc0e6": ["Utworzenie ", ["shortLabel"], " jest obecnie niedostępne."],
   "bc98e8d56c68de29": "Commit i push na domyślną gałąź?",
-  "db2ab9179ba7afa9": "Nie udało się zatrzymać serwera",
-  "09756246b4f00416": ["Zatrzymaj localhost:", ["port"]],
   "7421576012c25066": ["Ta akcja zcommituje i wypchnie zmiany na „", ["branch"], "”. Możesz kontynuować na tej gałęzi albo utworzyć gałąź funkcji i wykonać tę samą akcję tam."],
   "cf48122cc0de72b7": ["Commit i push na ", ["branch"]],
   "c6a62a801b7b9054": "Push na domyślną gałąź?",
@@ -7526,13 +7524,11 @@
   "1effc18e30eeb787": [{ "i": 1, "v": "v" }, " z ", { "i": 2, "v": "v" }, " zaznaczonych · +", { "i": 3, "v": "v" }, " −", { "i": 4, "v": "v" }],
   "3cfe94b56a7f1e0a": "Brak zmienionych plików do commitowania.",
   "615c79bda1e1db07": [["count", "plural", { "few": [["count"], " worktree repozytoria"], "many": [["count"], " worktree repozytoriów"], "one": [["count"], " worktree repozytorium"], "other": [["count"], " worktree repozytoriów"] }]],
-  "7fc716a043339639": "Zbadaj diffy wymian",
   "c8bdf26aca4d8003": [["term", "select", { "cr": "Załącz zgłoszenie zmiany po adresie URL lub numerze", "mr": "Załącz merge request po adresie URL lub numerze", "other": "Załącz pull request po adresie URL lub numerze" }]],
   "a8820c942835b549": "Usuń z tego wątku",
   "91a95f78cd6ddb01": "Repozytorium pozostaje śledzone przez projekt",
   "7972b771c0723991": "To nie jest repozytorium Git",
   "807d91669205d59a": [["branch"], " · Czysta"],
-  "208c7decf40ae86b": [["branch"], " · ", ["count", "plural", { "few": [["count"], " pliki"], "many": [["count"], " plików"], "one": [["count"], " plik"], "other": [["count"], " plików"] }], " · +", ["insertions"], " −", ["deletions"]],
   "dc702d4d869058ac": ["Nie udało się dodać ", ["name"]],
   "649cf2b56d20bc6c": "Repozytoria pojawią się tutaj, gdy ten wątek je zmieni.",
   "712008dc3d24f18f": "Ten wątek nie ma jeszcze worktree repozytoriów.",
@@ -9083,14 +9079,22 @@
   "5c6e5eb47bc46e22": "YHcode nie mógł tego zrobić.",
   "fc794d1676e30127": ["Przytrzymaj puste miejsce na ekranie głównym, stuknij Widżety i dodaj Custom Widget z YHcode. Następnie wybierz „", ["title"], "”."],
   "a0725183e4489468": ["Przytrzymaj puste miejsce na ekranie głównym, stuknij Edytuj, a potem Dodaj widżet. Wyszukaj YHcode i dodaj Custom Widget. Następnie przytrzymaj go, stuknij Edytuj widżet i wybierz „", ["title"], "”."],
-  "59e2a3f2c4231b8c": [["count", "plural", { "few": ["Napisano ", ["count"], " raporty opinii T3"], "many": ["Napisano ", ["count"], " raportów opinii T3"], "one": ["Napisano ", ["count"], " raport opinii T3"], "other": ["Napisano ", ["count"], " raportu opinii T3"] }]],
-  "a18ab398508f7878": [["count", "plural", { "few": ["Próbowano napisać ", ["count"], " raporty opinii T3"], "many": ["Próbowano napisać ", ["count"], " raportów opinii T3"], "one": ["Próbowano napisać ", ["count"], " raport opinii T3"], "other": ["Próbowano napisać ", ["count"], " raportu opinii T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "few": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "many": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "one": ["Przeszukano narzędzia T3 ", ["count"], " raz"], "other": ["Przeszukano narzędzia T3 ", ["count"], " razy"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "few": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "one": ["Próbowano przeszukać narzędzia T3 ", ["count"], " raz"], "other": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "few": ["Napisano ", ["count"], " raporty opinii YHcode"], "many": ["Napisano ", ["count"], " raportów opinii YHcode"], "one": ["Napisano ", ["count"], " raport opinii YHcode"], "other": ["Napisano ", ["count"], " raportu opinii YHcode"] }]],
+  "a18ab398508f7878": [
+    ["count", "plural", { "few": ["Próbowano napisać ", ["count"], " raporty opinii YHcode"], "many": ["Próbowano napisać ", ["count"], " raportów opinii YHcode"], "one": ["Próbowano napisać ", ["count"], " raport opinii YHcode"], "other": ["Próbowano napisać ", ["count"], " raportu opinii YHcode"] }]
+  ],
+  "c4f3a207a630c4be": [["count", "plural", { "few": ["Przeszukano narzędzia YHcode ", ["count"], " razy"], "many": ["Przeszukano narzędzia YHcode ", ["count"], " razy"], "one": ["Przeszukano narzędzia YHcode ", ["count"], " raz"], "other": ["Przeszukano narzędzia YHcode ", ["count"], " razy"] }]],
+  "b0f9fd33778ff8d2": [
+    ["count", "plural", { "few": ["Próbowano przeszukać narzędzia YHcode ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia YHcode ", ["count"], " razy"], "one": ["Próbowano przeszukać narzędzia YHcode ", ["count"], " raz"], "other": ["Próbowano przeszukać narzędzia YHcode ", ["count"], " razy"] }]
+  ],
   "a0ae05d0f6502fa6": "To środowisko jest przypięte do TLS i nie może połączyć się przez nieszyfrowany tunel SSH.",
-  "7d26e66088cdc19c": [["status", "select", { "completed": "Napisano opinię T3", "declined": "Odrzucono pisanie opinii T3", "failed": "Nie udało się napisać opinii T3", "inProgress": "Pisanie opinii T3", "other": "Pisanie opinii T3", "stopped": "Zatrzymano pisanie opinii T3" }]],
+  "7d26e66088cdc19c": [["status", "select", { "completed": "Napisano opinię YHcode", "declined": "Odrzucono pisanie opinii YHcode", "failed": "Nie udało się napisać opinii YHcode", "inProgress": "Pisanie opinii YHcode", "other": "Pisanie opinii YHcode", "stopped": "Zatrzymano pisanie opinii YHcode" }]],
   "fd84ed543560d802": [
-    ["status", "select", { "completed": "Przeszukano narzędzia T3", "declined": "Odrzucono przeszukiwanie narzędzi T3", "failed": "Nie udało się przeszukać narzędzi T3", "inProgress": "Przeszukiwanie narzędzi T3", "other": "Przeszukiwanie narzędzi T3", "stopped": "Zatrzymano przeszukiwanie narzędzi T3" }]
+    [
+      "status",
+      "select",
+      { "completed": "Przeszukano narzędzia YHcode", "declined": "Odrzucono przeszukiwanie narzędzi YHcode", "failed": "Nie udało się przeszukać narzędzi YHcode", "inProgress": "Przeszukiwanie narzędzi YHcode", "other": "Przeszukiwanie narzędzi YHcode", "stopped": "Zatrzymano przeszukiwanie narzędzi YHcode" }
+    ]
   ],
   "34200d88f3904691": [
     [
@@ -9375,5 +9379,22 @@
   "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " wątek"], "few": [["count"], " wątki"], "many": [["count"], " wątków"], "other": [["count"], " wątków"] }]],
   "dd157ffd4f6faf21": ["Zapisano ", ["projects"], " i ", ["threads"], " w ", ["path"], ". Postępuj zgodnie z RESTORE_TO_T3CODE.txt w tym folderze po zamknięciu T3 Code."],
   "075b57e509df3d0f": "Podczas sprawdzania opcji logowania YHcode nie mógł zweryfikować certyfikatu TLS serwera MCP. Jeśli korzystasz z prywatnego urzędu certyfikacji, ustaw NODE_EXTRA_CA_CERTS na ścieżkę do jego pliku PEM i uruchom ponownie serwer YHcode.",
-  "f2408cbac4a5e5b2": "Domyślny"
+  "f2408cbac4a5e5b2": "Domyślny",
+  "eab743bce3abce63": "Nie zapisano szkicu",
+  "edc6090fd4892a1a": "Pamięć może być pełna. Skopiuj tekst, zanim zamkniesz YHcode.",
+  "259f1df0939b5082": "Zadanie zostało już wcześniej wysłane.",
+  "859221343f0df9b3": "BARDZO WCZESNY ETAP, OSTRZEGAMY",
+  "b13c63b71d95f74c": "Zapisz lub anuluj bieżącą edycję, aby edytować inną wiadomość",
+  "caa7eab3d2b45bf3": [["environment"], " nie jest połączone."],
+  "db403fb62a8e472f": "Połącz ponownie lub wybierz inne miejsce transkrypcji w Ustawieniach głosu.",
+  "22ff9f071eaa84b1": "Ten wątek czeka na zatwierdzenie lub odpowiedź na pytanie. Odpowiedz przed jego dokończeniem.",
+  "5513b9b073717b6a": "Ten wątek nadal działa. Zatrzymaj go przed jego dokończeniem.",
+  "df01d5f7dda1f185": "Ten wątek ma wiadomość w kolejce. Wyślij ją lub usuń z kolejki przed jego dokończeniem.",
+  "82339f75928d3421": "Ten wątek nadal uruchamia agentów lub polecenia w tle, a jego dokończenie je zakończy. Poczekaj na ich zakończenie, otwórz wątek, aby je zatrzymać, lub zamiast tego go uśpij.",
+  "5fb7334533a92221": "Plik jest za duży. Spróbuj użyć mniejszego pliku.",
+  "34a48077ac17fa02": "Za mało miejsca na dysku. Zwolnij miejsce na serwerze i spróbuj ponownie.",
+  "efd34a6dc18c92d0": "Nie można użyć umiejętności bez rozpoczęcia nowej tury",
+  "2182c7f2aee573b4": "Ten dostawca nie pozwala wysyłać umiejętności w wiadomości sterującej.",
+  "64bfe794bd8e034c": "Zatrzymaj turę i wyślij",
+  "28897dbb50d56dd9": "Zostaw w kolejce"
 }

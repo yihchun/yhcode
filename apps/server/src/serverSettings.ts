@@ -480,8 +480,10 @@ export class ServerSettingsService extends Context.Service<
       patch?: ProjectSettingsOverrides,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** `requireDecoded` fails where reads give defaults or leave out an instance with a bad key. */
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
+      options?: { readonly requireDecoded?: boolean },
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
 
     readonly streamChanges: Stream.Stream<ServerSettings>;
@@ -1557,6 +1559,45 @@ const make = Effect.gen(function* () {
   const reloadSettings = Cache.invalidate(settingsCache, cacheKey).pipe(
     Effect.andThen(Cache.get(settingsCache, cacheKey)),
   );
+  // A reload that saw sharing turned off by hand stores the sign-out it owes, so a restart retries
+  // it even if the file is turned back on first; the in-memory count already keeps collaborators
+  // out. Whichever reload saw the turn-off (startup's, the watcher's or a write's), it is stored
+  // once. Callers hold `writeSemaphore`.
+  let persistedDisableEpoch = 0;
+  const persistUnsettledDisables = sharingDisables.disables.withPendingLock(
+    Effect.gen(function* () {
+      const observed = yield* sharingDisables.disables.observed;
+      if (observed <= persistedDisableEpoch) return;
+      if (!(yield* sharingDisables.disables.settled)) {
+        const stored = yield* collaborators.setSignOutPending(true).pipe(
+          Effect.as(true),
+          Effect.catchCause((cause) =>
+            Effect.logError("Could not record that collaborators must be signed out.", {
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (!stored) return;
+      }
+      persistedDisableEpoch = Math.max(persistedDisableEpoch, observed);
+    }),
+  );
+
+  // Callers hold `writeSemaphore`. A turn-off is stored even when the file fails to decode.
+  const reloadDecodedSettings = reloadSettings.pipe(
+    Effect.tap(() => persistUnsettledDisables),
+    Effect.tap(({ parseFailure }) =>
+      Option.isSome(parseFailure)
+        ? Effect.fail(
+            new ServerSettingsError({
+              settingsPath,
+              operation: "read-file",
+              cause: parseFailure.value,
+            }),
+          )
+        : Effect.void,
+    ),
+  );
 
   const materializeSettingsSecrets = Effect.fn("serverSettings.materializeSettingsSecrets")(
     function* (settings: ServerSettings): Effect.fn.Return<ServerSettings, ServerSettingsError> {
@@ -1846,30 +1887,6 @@ const make = Effect.gen(function* () {
     );
   };
 
-  // A reload that saw sharing turned off by hand stores the sign-out it owes, so a restart retries
-  // it even if the file is turned back on first; the in-memory count already keeps collaborators
-  // out. Whichever reload saw the turn-off (startup's, the watcher's or a write's), it is stored
-  // once. Callers hold `writeSemaphore`.
-  let persistedDisableEpoch = 0;
-  const persistUnsettledDisables = sharingDisables.disables.withPendingLock(
-    Effect.gen(function* () {
-      const observed = yield* sharingDisables.disables.observed;
-      if (observed <= persistedDisableEpoch) return;
-      if (!(yield* sharingDisables.disables.settled)) {
-        const stored = yield* collaborators.setSignOutPending(true).pipe(
-          Effect.as(true),
-          Effect.catchCause((cause) =>
-            Effect.logError("Could not record that collaborators must be signed out.", {
-              cause,
-            }).pipe(Effect.as(false)),
-          ),
-        );
-        if (!stored) return;
-      }
-      persistedDisableEpoch = Math.max(persistedDisableEpoch, observed);
-    }),
-  );
-
   const updateAndPersistSettings = <E = never>(
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
@@ -1878,15 +1895,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
-        const { settings: current, parseFailure, skippedProviderInstances } = yield* reloadSettings;
-        yield* persistUnsettledDisables;
-        if (Option.isSome(parseFailure)) {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "read-file",
-            cause: parseFailure.value,
-          });
-        }
+        const { settings: current, skippedProviderInstances } = yield* reloadDecodedSettings;
         if (guard) {
           // Stored settings contain redaction markers in place of the credentials being compared.
           const snapshot = yield* getMaterializedSettings;
@@ -1967,8 +1976,26 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (use) =>
-    writeSemaphore.withPermits(1)(getMaterializedSettings.pipe(Effect.flatMap(use)));
+  const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (
+    use,
+    options,
+  ) =>
+    writeSemaphore.withPermits(1)(
+      (options?.requireDecoded
+        ? reloadDecodedSettings.pipe(
+            Effect.filterOrFail(
+              ({ skippedProviderInstances }) => skippedProviderInstances.ids.length === 0,
+              () =>
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "read-file",
+                  cause: "Invalid provider instance keys",
+                }),
+            ),
+          )
+        : Effect.void
+      ).pipe(Effect.andThen(getMaterializedSettings), Effect.flatMap(use)),
+    );
 
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
   const revalidateAndEmit = writeSemaphore.withPermits(1)(

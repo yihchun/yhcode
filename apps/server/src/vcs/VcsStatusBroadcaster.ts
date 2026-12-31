@@ -1398,11 +1398,10 @@ export const make = Effect.gen(function* () {
   const publishCheckedOutStatus = Effect.fn("VcsStatusBroadcaster.publishCheckedOutStatus")(
     function* (cwd: string, remoteReads: CheckedOutRemoteReads) {
       if (!detailedSubscribers.has(cwd)) return;
-      // Decided before the local read, which clears the remote of a branch that was left.
-      if (
-        (yield* hasRemoteDemand(cwd)) &&
-        ((yield* getCachedStatus(cwd))?.remote || remoteReads.finished !== remoteReads.requested)
-      ) {
+      // Decided before the local read, which clears the remote of a branch that was left. Only a
+      // poller asks for remote details; its first read drops its result when the branch moves under
+      // it, so it needs one more too.
+      if (yield* hasRemoteDemand(cwd)) {
         remoteReads.requested += 1;
         // A remote read starting now settles this request, so it must not reuse older details.
         upstreamReads.delete(cwd);

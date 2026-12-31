@@ -102,7 +102,6 @@
   "883d489d2c10e9c0": ["Accepté pour ", ["machine"]],
   "9438f05ee269d191": "Refusé",
   "d507ee6caf81d7fd": "Fermé",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["a fermé ce ticket comme ", ["reason"]],
   "37e7b53aa3d58048": "a fermé ce ticket",
   "1dde5015333c008e": "a rouvert ce ticket",
@@ -7694,7 +7693,6 @@
   "159a22a3fe191ef2": "Impossible de copier la version",
   "e747678bca485d48": ["Copier la version ", ["version"]],
   "18040c4f55f3b533": "Version",
-  "fd1d2853467e6195": "Copier la version",
   "c1700d02d01e7577": "Rechercher dans l’ACP Registry",
   "63d9d513f86087ec": "Rechercher des agents…",
   "c7cec4c4386e7d75": "Recherche dans l’ACP Registry.",
@@ -13073,13 +13071,17 @@
   "70017a0231dc0d10": "rapport bug problème yhcode équipe envoyer retour agents outils automatique à ma demande",
   "2899fb7cd3cf34f6": "Outils YHcode",
   "d6e2f4ae85d26474": "Les widgets de l’écran d’accueil ne sont pas pris en charge sur cette plateforme. La prochaine version de l’app YHcode pour téléphone pourra ajouter ce widget.",
-  "59e2a3f2c4231b8c": [["count", "plural", { "one": [["count"], " rapport de retour T3 rédigé"], "other": [["count"], " rapports de retour T3 rédigés"] }]],
-  "a18ab398508f7878": [["count", "plural", { "one": ["Tentative de rédaction de ", ["count"], " rapport de retour T3"], "other": ["Tentative de rédaction de ", ["count"], " rapports de retour T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "one": ["Outils T3 recherchés ", ["count"], " fois"], "other": ["Outils T3 recherchés ", ["count"], " fois"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentative de recherche d’outils T3 ", ["count"], " fois"], "other": ["Tentative de recherche d’outils T3 ", ["count"], " fois"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "one": [["count"], " rapport de retour YHcode rédigé"], "other": [["count"], " rapports de retour YHcode rédigés"] }]],
+  "a18ab398508f7878": [["count", "plural", { "one": ["Tentative de rédaction de ", ["count"], " rapport de retour YHcode"], "other": ["Tentative de rédaction de ", ["count"], " rapports de retour YHcode"] }]],
+  "c4f3a207a630c4be": [["count", "plural", { "one": ["Outils YHcode recherchés ", ["count"], " fois"], "other": ["Outils YHcode recherchés ", ["count"], " fois"] }]],
+  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentative de recherche d’outils YHcode ", ["count"], " fois"], "other": ["Tentative de recherche d’outils YHcode ", ["count"], " fois"] }]],
   "a0ae05d0f6502fa6": "Cet environnement est épinglé à TLS et ne peut pas se connecter via un tunnel SSH non chiffré.",
-  "7d26e66088cdc19c": [["status", "select", { "completed": "Retour T3 rédigé", "declined": "Refus de rédiger un retour T3", "failed": "Impossible de rédiger un retour T3", "inProgress": "Rédaction d’un retour T3", "other": "Rédaction d’un retour T3", "stopped": "Arrêt de la rédaction d’un retour T3" }]],
-  "fd84ed543560d802": [["status", "select", { "completed": "Outils T3 recherchés", "declined": "Refus de rechercher des outils T3", "failed": "Impossible de rechercher des outils T3", "inProgress": "Recherche d’outils T3", "other": "Recherche d’outils T3", "stopped": "Arrêt de la recherche d’outils T3" }]],
+  "7d26e66088cdc19c": [
+    ["status", "select", { "completed": "Retour YHcode rédigé", "declined": "Refus de rédiger un retour YHcode", "failed": "Impossible de rédiger un retour YHcode", "inProgress": "Rédaction d’un retour YHcode", "other": "Rédaction d’un retour YHcode", "stopped": "Arrêt de la rédaction d’un retour YHcode" }]
+  ],
+  "fd84ed543560d802": [
+    ["status", "select", { "completed": "Outils YHcode recherchés", "declined": "Refus de rechercher des outils YHcode", "failed": "Impossible de rechercher des outils YHcode", "inProgress": "Recherche d’outils YHcode", "other": "Recherche d’outils YHcode", "stopped": "Arrêt de la recherche d’outils YHcode" }]
+  ],
   "34200d88f3904691": [
     [
       "status",
@@ -13556,5 +13558,21 @@
   "5402ad22e8ae1f91": ["Installé dans WSL (", ["distro"], ") dans ", ["path"], ", qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter `yhcode`."],
   "800f7bf25f0c4763": ["Indiqué : ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", YHcode ", { "i": 3, "v": "v" }],
   "313cec7fc3a02970": "YHcode est open source. La télémétrie nous indique combien de personnes l’utilisent et quels fournisseurs et modèles elles utilisent.",
-  "075b57e509df3d0f": "YHcode n'a pas pu vérifier le certificat TLS du serveur MCP lors de la vérification des options de connexion. Si vous utilisez une autorité de certification privée, définissez NODE_EXTRA_CA_CERTS sur le chemin de son fichier PEM et redémarrez le serveur YHcode."
+  "075b57e509df3d0f": "YHcode n'a pas pu vérifier le certificat TLS du serveur MCP lors de la vérification des options de connexion. Si vous utilisez une autorité de certification privée, définissez NODE_EXTRA_CA_CERTS sur le chemin de son fichier PEM et redémarrez le serveur YHcode.",
+  "859221343f0df9b3": "TRÈS PRÉLIMINAIRE, ATTENTION",
+  "b13c63b71d95f74c": "Enregistrez ou annulez la modification en cours pour modifier un autre message",
+  "5fb7334533a92221": "Fichier trop volumineux. Essayez un fichier plus petit.",
+  "34a48077ac17fa02": "Espace disque insuffisant. Libérez de l’espace sur le serveur et réessayez.",
+  "efd34a6dc18c92d0": "Impossible d’activer la compétence sans démarrer un nouveau tour",
+  "2182c7f2aee573b4": "Ce fournisseur ne permet pas d’envoyer des compétences dans un message de réorientation.",
+  "64bfe794bd8e034c": "Arrêter le tour et envoyer",
+  "28897dbb50d56dd9": "Garder en attente",
+  "eab743bce3abce63": "Brouillon non enregistré",
+  "0e7f083a142d4b00": "Le stockage est peut-être plein. Copiez votre texte avant de recharger ou de fermer YHcode.",
+  "db403fb62a8e472f": "Reconnectez-le ou choisissez un autre emplacement de transcription dans les Paramètres vocaux.",
+  "f67b21529215df98": "Copier la version",
+  "22ff9f071eaa84b1": "Ce fil attend une approbation ou une question. Répondez-y avant de le clore.",
+  "5513b9b073717b6a": "Ce fil est encore en cours d’exécution. Arrêtez-le avant de le clore.",
+  "df01d5f7dda1f185": "Ce fil a un message en file d’attente. Envoyez-le ou retirez-le de la file d’attente avant de le clore.",
+  "82339f75928d3421": "Ce fil exécute encore des agents ou des commandes en arrière-plan, et le clore y mettrait fin. Attendez qu’ils se terminent, ouvrez le fil pour les arrêter ou reportez-le plutôt."
 }

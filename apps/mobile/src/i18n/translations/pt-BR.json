@@ -2877,7 +2877,6 @@
   "667361f558d716a7": [["term", "select", { "cr": ["solicitação de alteração #", ["number"], " aberta"], "mr": ["MR #", ["number"], " aberto"], "other": ["PR #", ["number"], " aberto"] }]],
   "02cf4a61e9322e9f": "Não foi possível mesclar de volta",
   "84d24bf68d37e3e5": "Worktrees de repositório",
-  "724655f2f371ad8d": "Diffs dos turnos",
   "6903fa29c0537efd": "Diffs dos turnos e alterações do worktree",
   "95f83c7a8fca3def": "Mesclar de volta na origem",
   "4cdb2df34a972b7a": "Leva o turno mais recente desta thread para a origem dela",
@@ -2986,7 +2985,6 @@
   "883d489d2c10e9c0": ["Aceito para ", ["machine"]],
   "9438f05ee269d191": "Recusado",
   "d507ee6caf81d7fd": "Fechado",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["fechou esta issue como ", ["reason"]],
   "37e7b53aa3d58048": "fechou esta issue",
   "1dde5015333c008e": "reabriu esta issue",
@@ -3590,6 +3588,8 @@
   "1519e7e4a83d00bb": "Falha ao conectar. Reconectando...",
   "8429b8325dd012e1": "Sem conexão · tentando de novo",
   "279a88b41264b2ee": "As preferências de roteamento de pull requests não estão disponíveis neste cliente.",
+  "db2ab9179ba7afa9": "Não foi possível parar o servidor",
+  "09756246b4f00416": ["Parar localhost:", ["port"]],
   "6321741d2a855181": "Este ambiente não tem um endpoint de conexão salvo.",
   "d1e6755c9ba29266": ["Esse endereço afirma ser ", ["host"], ", que já está salvo. Adicione-o como uma rota nas configurações desse ambiente."],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
@@ -3813,8 +3813,6 @@
     ]
   ],
   "874f580f14f98712": "Nenhum commit local para enviar.",
-  "db2ab9179ba7afa9": "Não foi possível parar o servidor",
-  "09756246b4f00416": ["Parar localhost:", ["port"]],
   "b13035c4c3e6ccae": ["Push e criar ", ["shortLabel"]],
   "1c62465168172651": "Sincronizar branch",
   "a4cec41b7334e4c0": "O branch divergiu do upstream. Faça rebase/merge primeiro.",
@@ -6967,13 +6965,11 @@
   "1effc18e30eeb787": [{ "i": 1, "v": "v" }, " de ", { "i": 2, "v": "v" }, " selecionados · +", { "i": 3, "v": "v" }, " −", { "i": 4, "v": "v" }],
   "3cfe94b56a7f1e0a": "Nenhum arquivo alterado para fazer commit.",
   "615c79bda1e1db07": [["count", "plural", { "one": [["count"], " worktree de repositório"], "other": [["count"], " worktrees de repositório"] }]],
-  "7fc716a043339639": "Inspecione os diffs dos turnos",
   "c8bdf26aca4d8003": [["term", "select", { "cr": "Anexar uma solicitação de alteração por URL ou número", "mr": "Anexar um merge request por URL ou número", "other": "Anexar um pull request por URL ou número" }]],
   "a8820c942835b549": "Remover desta thread",
   "91a95f78cd6ddb01": "O repositório continua rastreado pelo projeto",
   "7972b771c0723991": "Não é um repositório Git",
   "807d91669205d59a": [["branch"], " · Limpo"],
-  "208c7decf40ae86b": [["branch"], " · ", ["count", "plural", { "one": [["count"], " arquivo"], "other": [["count"], " arquivos"] }], " · +", ["insertions"], " −", ["deletions"]],
   "dc702d4d869058ac": ["Não foi possível adicionar ", ["name"]],
   "649cf2b56d20bc6c": "Os repositórios aparecem aqui quando esta thread os altera.",
   "712008dc3d24f18f": "Esta thread ainda não tem worktrees de repositório.",
@@ -8395,14 +8391,27 @@
   "5c6e5eb47bc46e22": "O YHcode não conseguiu fazer isso.",
   "fc794d1676e30127": ["Toque e segure um espaço vazio da tela inicial, toque em Widgets e adicione o Custom Widget do YHcode. Depois, escolha “", ["title"], "”."],
   "a0725183e4489468": ["Toque e segure um espaço vazio da Tela de Início, toque em Editar e depois em Adicionar Widget. Busque YHcode e adicione Custom Widget. Depois, toque e segure o widget, toque em Editar Widget e escolha “", ["title"], "”."],
-  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Escreveu ", ["count"], " relatório de feedback do T3"], "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"] }]],
-  "a18ab398508f7878": [["count", "plural", { "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"], "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"], "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"], "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Escreveu ", ["count"], " relatório de feedback do YHcode"], "other": ["Escreveu ", ["count"], " relatórios de feedback do YHcode"] }]],
+  "a18ab398508f7878": [["count", "plural", { "one": ["Tentou escrever ", ["count"], " relatório de feedback do YHcode"], "other": ["Tentou escrever ", ["count"], " relatórios de feedback do YHcode"] }]],
+  "c4f3a207a630c4be": [["count", "plural", { "one": ["Pesquisou ferramentas do YHcode ", ["count"], " vez"], "other": ["Pesquisou ferramentas do YHcode ", ["count"], " vezes"] }]],
+  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentou pesquisar ferramentas do YHcode ", ["count"], " vez"], "other": ["Tentou pesquisar ferramentas do YHcode ", ["count"], " vezes"] }]],
   "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
-  "7d26e66088cdc19c": [["status", "select", { "completed": "Escreveu feedback do T3", "declined": "Recusou-se a escrever feedback do T3", "failed": "Falha ao escrever feedback do T3", "inProgress": "Escrevendo feedback do T3", "other": "Escrevendo feedback do T3", "stopped": "Parou de escrever feedback do T3" }]],
+  "7d26e66088cdc19c": [
+    ["status", "select", { "completed": "Escreveu feedback do YHcode", "declined": "Recusou-se a escrever feedback do YHcode", "failed": "Falha ao escrever feedback do YHcode", "inProgress": "Escrevendo feedback do YHcode", "other": "Escrevendo feedback do YHcode", "stopped": "Parou de escrever feedback do YHcode" }]
+  ],
   "fd84ed543560d802": [
-    ["status", "select", { "completed": "Pesquisou ferramentas do T3", "declined": "Recusou-se a pesquisar ferramentas do T3", "failed": "Falha ao pesquisar ferramentas do T3", "inProgress": "Pesquisando ferramentas do T3", "other": "Pesquisando ferramentas do T3", "stopped": "Parou de pesquisar ferramentas do T3" }]
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do YHcode",
+        "declined": "Recusou-se a pesquisar ferramentas do YHcode",
+        "failed": "Falha ao pesquisar ferramentas do YHcode",
+        "inProgress": "Pesquisando ferramentas do YHcode",
+        "other": "Pesquisando ferramentas do YHcode",
+        "stopped": "Parou de pesquisar ferramentas do YHcode"
+      }
+    ]
   ],
   "34200d88f3904691": [
     [
@@ -8708,5 +8717,22 @@
   "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " thread"], "other": [["count"], " threads"] }]],
   "dd157ffd4f6faf21": ["Salvos ", ["projects"], " e ", ["threads"], " em ", ["path"], ". Siga RESTORE_TO_T3CODE.txt nessa pasta depois de fechar o T3 Code."],
   "075b57e509df3d0f": "O YHcode não conseguiu verificar o certificado TLS do servidor MCP ao consultar as opções de login. Se você usa uma autoridade certificadora privada, defina NODE_EXTRA_CA_CERTS com o caminho do arquivo PEM dessa autoridade e reinicie o servidor do YHcode.",
-  "f2408cbac4a5e5b2": "Padrão"
+  "f2408cbac4a5e5b2": "Padrão",
+  "eab743bce3abce63": "Rascunho não salvo",
+  "edc6090fd4892a1a": "O armazenamento pode estar cheio. Copie seu texto antes de fechar o YHcode.",
+  "259f1df0939b5082": "A tarefa já tinha sido enviada.",
+  "859221343f0df9b3": "MUITO PRELIMINAR, CUIDADO",
+  "b13c63b71d95f74c": "Salve ou cancele a edição atual para editar outra mensagem",
+  "caa7eab3d2b45bf3": [["environment"], " não está conectado."],
+  "db403fb62a8e472f": "Reconecte-o ou escolha outro local para transcrever nas Configurações de voz.",
+  "22ff9f071eaa84b1": "Esta thread está aguardando uma aprovação ou resposta a uma pergunta. Responda antes de concluí-la.",
+  "5513b9b073717b6a": "Esta thread ainda está em execução. Pare-a antes de concluí-la.",
+  "df01d5f7dda1f185": "Esta thread tem uma mensagem na fila. Envie-a ou remova-a da fila antes de concluí-la.",
+  "82339f75928d3421": "Esta thread ainda está executando agentes ou comandos em segundo plano, e concluí-la os encerraria. Aguarde a conclusão, abra a thread para pará-los ou adie-a.",
+  "5fb7334533a92221": "Arquivo muito grande. Tente usar um arquivo menor.",
+  "34a48077ac17fa02": "Espaço em disco insuficiente. Libere espaço no servidor e tente novamente.",
+  "efd34a6dc18c92d0": "Não é possível ativar a habilidade sem iniciar um novo turno",
+  "2182c7f2aee573b4": "Este provedor não permite enviar habilidades em uma mensagem de direcionamento.",
+  "64bfe794bd8e034c": "Parar turno e enviar",
+  "28897dbb50d56dd9": "Manter na fila"
 }

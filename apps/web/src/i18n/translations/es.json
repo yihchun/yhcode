@@ -102,7 +102,6 @@
   "883d489d2c10e9c0": ["Aceptado para ", ["machine"]],
   "9438f05ee269d191": "Rechazado",
   "d507ee6caf81d7fd": "Cerrado",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["cerró esta issue como ", ["reason"]],
   "37e7b53aa3d58048": "cerró esta issue",
   "1dde5015333c008e": "reabrió esta issue",
@@ -7642,7 +7641,6 @@
   "159a22a3fe191ef2": "No se pudo copiar la versión",
   "e747678bca485d48": ["Copiar la versión ", ["version"]],
   "18040c4f55f3b533": "Versión",
-  "fd1d2853467e6195": "Copiar versión",
   "c1700d02d01e7577": "Buscar en el ACP Registry",
   "63d9d513f86087ec": "Buscar agentes…",
   "c7cec4c4386e7d75": "Buscando en el ACP Registry.",
@@ -13016,16 +13014,31 @@
   "70017a0231dc0d10": "informe error problema yhcode equipo enviar comentarios agentes herramientas automático cuando lo pida",
   "2899fb7cd3cf34f6": "Herramientas de YHcode",
   "d6e2f4ae85d26474": "Los widgets de la pantalla de inicio no son compatibles con esta plataforma. La próxima versión de la app de YHcode para teléfonos podrá añadir este widget.",
-  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de T3"], "other": ["Redactó ", ["count"], " informes de comentarios de T3"] }]],
-  "a18ab398508f7878": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de T3"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "one": ["Buscó herramientas de T3 ", ["count"], " vez"], "other": ["Buscó herramientas de T3 ", ["count"], " veces"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Intentó buscar herramientas de T3 ", ["count"], " vez"], "other": ["Intentó buscar herramientas de T3 ", ["count"], " veces"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de YHcode"], "other": ["Redactó ", ["count"], " informes de comentarios de YHcode"] }]],
+  "a18ab398508f7878": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de YHcode"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de YHcode"] }]],
+  "c4f3a207a630c4be": [["count", "plural", { "one": ["Buscó herramientas de YHcode ", ["count"], " vez"], "other": ["Buscó herramientas de YHcode ", ["count"], " veces"] }]],
+  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Intentó buscar herramientas de YHcode ", ["count"], " vez"], "other": ["Intentó buscar herramientas de YHcode ", ["count"], " veces"] }]],
   "a0ae05d0f6502fa6": "Este entorno está fijado a TLS y no puede conectarse a través de un túnel SSH sin cifrar.",
   "7d26e66088cdc19c": [
-    ["status", "select", { "completed": "Redactó comentarios de T3", "declined": "Se rechazó redactar comentarios de T3", "failed": "No se pudieron redactar comentarios de T3", "inProgress": "Redactando comentarios de T3", "other": "Redactando comentarios de T3", "stopped": "Se dejó de redactar comentarios de T3" }]
+    [
+      "status",
+      "select",
+      {
+        "completed": "Redactó comentarios de YHcode",
+        "declined": "Se rechazó redactar comentarios de YHcode",
+        "failed": "No se pudieron redactar comentarios de YHcode",
+        "inProgress": "Redactando comentarios de YHcode",
+        "other": "Redactando comentarios de YHcode",
+        "stopped": "Se dejó de redactar comentarios de YHcode"
+      }
+    ]
   ],
   "fd84ed543560d802": [
-    ["status", "select", { "completed": "Buscó herramientas de T3", "declined": "Se rechazó buscar herramientas de T3", "failed": "No se pudieron buscar herramientas de T3", "inProgress": "Buscando herramientas de T3", "other": "Buscando herramientas de T3", "stopped": "Se dejó de buscar herramientas de T3" }]
+    [
+      "status",
+      "select",
+      { "completed": "Buscó herramientas de YHcode", "declined": "Se rechazó buscar herramientas de YHcode", "failed": "No se pudieron buscar herramientas de YHcode", "inProgress": "Buscando herramientas de YHcode", "other": "Buscando herramientas de YHcode", "stopped": "Se dejó de buscar herramientas de YHcode" }
+    ]
   ],
   "34200d88f3904691": [
     [
@@ -13515,5 +13528,21 @@
   "5402ad22e8ae1f91": ["Instalado en WSL (", ["distro"], ") en ", ["path"], ", que aún no está en tu PATH. Añade su carpeta a tu PATH para ejecutar `yhcode`."],
   "800f7bf25f0c4763": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", YHcode ", { "i": 3, "v": "v" }],
   "313cec7fc3a02970": "YHcode es de código abierto. La telemetría nos indica cuántas personas lo usan y qué proveedores y modelos utilizan.",
-  "075b57e509df3d0f": "YHcode no pudo verificar el certificado TLS del servidor MCP al comprobar las opciones de inicio de sesión. Si usas una autoridad de certificación privada, asigna la ruta de su archivo PEM a NODE_EXTRA_CA_CERTS y reinicia el servidor de YHcode."
+  "075b57e509df3d0f": "YHcode no pudo verificar el certificado TLS del servidor MCP al comprobar las opciones de inicio de sesión. Si usas una autoridad de certificación privada, asigna la ruta de su archivo PEM a NODE_EXTRA_CA_CERTS y reinicia el servidor de YHcode.",
+  "859221343f0df9b3": "MUY PRELIMINAR, AVISO IMPORTANTE",
+  "b13c63b71d95f74c": "Guarda o cancela la edición actual para editar otro mensaje",
+  "5fb7334533a92221": "El archivo es demasiado grande. Prueba con uno más pequeño.",
+  "34a48077ac17fa02": "No hay suficiente espacio en disco. Libera espacio en el servidor y vuelve a intentarlo.",
+  "efd34a6dc18c92d0": "No se puede activar la habilidad sin iniciar un turno nuevo",
+  "2182c7f2aee573b4": "Este proveedor no permite enviar habilidades en un mensaje de redirección.",
+  "64bfe794bd8e034c": "Detener turno y enviar",
+  "28897dbb50d56dd9": "Mantener en cola",
+  "eab743bce3abce63": "Borrador no guardado",
+  "0e7f083a142d4b00": "Es posible que el almacenamiento esté lleno. Copia tu texto antes de recargar o cerrar YHcode.",
+  "db403fb62a8e472f": "Vuelve a conectarlo o elige otro lugar para transcribir en Ajustes de voz.",
+  "f67b21529215df98": "Copiar versión",
+  "22ff9f071eaa84b1": "Este hilo está esperando una aprobación o pregunta. Respóndela antes de resolverlo.",
+  "5513b9b073717b6a": "Este hilo sigue ejecutándose. Detenlo antes de resolverlo.",
+  "df01d5f7dda1f185": "Este hilo tiene un mensaje en cola. Envíalo o quítalo de la cola antes de resolverlo.",
+  "82339f75928d3421": "Este hilo sigue ejecutando agentes o comandos en segundo plano, y resolverlo los detendría. Espera a que terminen, abre el hilo para detenerlos o posponlo en su lugar."
 }

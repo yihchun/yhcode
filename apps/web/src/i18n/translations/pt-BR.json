@@ -102,7 +102,6 @@
   "883d489d2c10e9c0": ["Aceito para ", ["machine"]],
   "9438f05ee269d191": "Recusado",
   "d507ee6caf81d7fd": "Fechado",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["fechou esta issue como ", ["reason"]],
   "37e7b53aa3d58048": "fechou esta issue",
   "1dde5015333c008e": "reabriu esta issue",
@@ -7589,7 +7588,6 @@
   "159a22a3fe191ef2": "Não foi possível copiar a versão",
   "e747678bca485d48": ["Copiar versão ", ["version"]],
   "18040c4f55f3b533": "Versão",
-  "fd1d2853467e6195": "Copiar versão",
   "c1700d02d01e7577": "Pesquisar no ACP Registry",
   "63d9d513f86087ec": "Pesquisar agentes…",
   "c7cec4c4386e7d75": "Pesquisando no ACP Registry.",
@@ -12958,14 +12956,27 @@
   "70017a0231dc0d10": "relatório bug problema yhcode equipe enviar feedback agentes ferramentas automático quando eu pedir",
   "2899fb7cd3cf34f6": "Ferramentas do YHcode",
   "d6e2f4ae85d26474": "Widgets da Tela de Início não são compatíveis com esta plataforma. A próxima versão do app YHcode para celular poderá adicionar este widget.",
-  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Escreveu ", ["count"], " relatório de feedback do T3"], "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"] }]],
-  "a18ab398508f7878": [["count", "plural", { "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"], "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"], "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"], "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Escreveu ", ["count"], " relatório de feedback do YHcode"], "other": ["Escreveu ", ["count"], " relatórios de feedback do YHcode"] }]],
+  "a18ab398508f7878": [["count", "plural", { "one": ["Tentou escrever ", ["count"], " relatório de feedback do YHcode"], "other": ["Tentou escrever ", ["count"], " relatórios de feedback do YHcode"] }]],
+  "c4f3a207a630c4be": [["count", "plural", { "one": ["Pesquisou ferramentas do YHcode ", ["count"], " vez"], "other": ["Pesquisou ferramentas do YHcode ", ["count"], " vezes"] }]],
+  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Tentou pesquisar ferramentas do YHcode ", ["count"], " vez"], "other": ["Tentou pesquisar ferramentas do YHcode ", ["count"], " vezes"] }]],
   "a0ae05d0f6502fa6": "Este ambiente está fixado em TLS e não pode se conectar por um túnel SSH não criptografado.",
-  "7d26e66088cdc19c": [["status", "select", { "completed": "Escreveu feedback do T3", "declined": "Recusou-se a escrever feedback do T3", "failed": "Falha ao escrever feedback do T3", "inProgress": "Escrevendo feedback do T3", "other": "Escrevendo feedback do T3", "stopped": "Parou de escrever feedback do T3" }]],
+  "7d26e66088cdc19c": [
+    ["status", "select", { "completed": "Escreveu feedback do YHcode", "declined": "Recusou-se a escrever feedback do YHcode", "failed": "Falha ao escrever feedback do YHcode", "inProgress": "Escrevendo feedback do YHcode", "other": "Escrevendo feedback do YHcode", "stopped": "Parou de escrever feedback do YHcode" }]
+  ],
   "fd84ed543560d802": [
-    ["status", "select", { "completed": "Pesquisou ferramentas do T3", "declined": "Recusou-se a pesquisar ferramentas do T3", "failed": "Falha ao pesquisar ferramentas do T3", "inProgress": "Pesquisando ferramentas do T3", "other": "Pesquisando ferramentas do T3", "stopped": "Parou de pesquisar ferramentas do T3" }]
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do YHcode",
+        "declined": "Recusou-se a pesquisar ferramentas do YHcode",
+        "failed": "Falha ao pesquisar ferramentas do YHcode",
+        "inProgress": "Pesquisando ferramentas do YHcode",
+        "other": "Pesquisando ferramentas do YHcode",
+        "stopped": "Parou de pesquisar ferramentas do YHcode"
+      }
+    ]
   ],
   "34200d88f3904691": [
     [
@@ -13473,5 +13484,21 @@
   "5402ad22e8ae1f91": ["Instalado no WSL (", ["distro"], ") em ", ["path"], ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `yhcode`."],
   "800f7bf25f0c4763": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", YHcode ", { "i": 3, "v": "v" }],
   "313cec7fc3a02970": "O YHcode é de código aberto. A telemetria nos mostra quantas pessoas o usam e quais provedores e modelos elas utilizam.",
-  "075b57e509df3d0f": "O YHcode não conseguiu verificar o certificado TLS do servidor MCP ao consultar as opções de login. Se você usa uma autoridade certificadora privada, defina NODE_EXTRA_CA_CERTS com o caminho do arquivo PEM dessa autoridade e reinicie o servidor do YHcode."
+  "075b57e509df3d0f": "O YHcode não conseguiu verificar o certificado TLS do servidor MCP ao consultar as opções de login. Se você usa uma autoridade certificadora privada, defina NODE_EXTRA_CA_CERTS com o caminho do arquivo PEM dessa autoridade e reinicie o servidor do YHcode.",
+  "859221343f0df9b3": "MUITO PRELIMINAR, CUIDADO",
+  "b13c63b71d95f74c": "Salve ou cancele a edição atual para editar outra mensagem",
+  "5fb7334533a92221": "Arquivo muito grande. Tente usar um arquivo menor.",
+  "34a48077ac17fa02": "Espaço em disco insuficiente. Libere espaço no servidor e tente novamente.",
+  "efd34a6dc18c92d0": "Não é possível ativar a habilidade sem iniciar um novo turno",
+  "2182c7f2aee573b4": "Este provedor não permite enviar habilidades em uma mensagem de direcionamento.",
+  "64bfe794bd8e034c": "Parar turno e enviar",
+  "28897dbb50d56dd9": "Manter na fila",
+  "eab743bce3abce63": "Rascunho não salvo",
+  "0e7f083a142d4b00": "O armazenamento pode estar cheio. Copie seu texto antes de recarregar ou fechar o YHcode.",
+  "db403fb62a8e472f": "Reconecte-o ou escolha outro local para transcrever nas Configurações de voz.",
+  "f67b21529215df98": "Copiar versão",
+  "22ff9f071eaa84b1": "Esta thread está aguardando uma aprovação ou resposta a uma pergunta. Responda antes de concluí-la.",
+  "5513b9b073717b6a": "Esta thread ainda está em execução. Pare-a antes de concluí-la.",
+  "df01d5f7dda1f185": "Esta thread tem uma mensagem na fila. Envie-a ou remova-a da fila antes de concluí-la.",
+  "82339f75928d3421": "Esta thread ainda está executando agentes ou comandos em segundo plano, e concluí-la os encerraria. Aguarde a conclusão, abra a thread para pará-los ou adie-a."
 }

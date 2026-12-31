@@ -2877,7 +2877,6 @@
   "667361f558d716a7": [["term", "select", { "cr": ["solicitud de cambios #", ["number"], " abierta"], "mr": ["MR #", ["number"], " abierta"], "other": ["PR #", ["number"], " abierta"] }]],
   "02cf4a61e9322e9f": "No se pudo fusionar de vuelta",
   "84d24bf68d37e3e5": "Worktrees de repositorio",
-  "724655f2f371ad8d": "Diffs de turnos",
   "6903fa29c0537efd": "Diffs de turnos y cambios del worktree",
   "95f83c7a8fca3def": "Fusionar de vuelta al origen",
   "4cdb2df34a972b7a": "Lleva el último turno de este hilo a su origen",
@@ -2986,7 +2985,6 @@
   "883d489d2c10e9c0": ["Aceptado para ", ["machine"]],
   "9438f05ee269d191": "Rechazado",
   "d507ee6caf81d7fd": "Cerrado",
-  "d8bb2665ca5ebee9": "Slop",
   "cd1f04ec5213bc69": ["cerró esta issue como ", ["reason"]],
   "37e7b53aa3d58048": "cerró esta issue",
   "1dde5015333c008e": "reabrió esta issue",
@@ -3580,6 +3578,8 @@
   "1519e7e4a83d00bb": "No se pudo conectar. Reconectando...",
   "8429b8325dd012e1": "Sin conexión · reintentando",
   "279a88b41264b2ee": "Las preferencias de enrutamiento de pull requests no están disponibles en este cliente.",
+  "db2ab9179ba7afa9": "No se pudo detener el servidor",
+  "09756246b4f00416": ["Detener localhost:", ["port"]],
   "6321741d2a855181": "Este entorno no tiene un endpoint de conexión guardado.",
   "d1e6755c9ba29266": ["Esa dirección dice ser ", ["host"], ", que ya está guardado. Añádela como ruta desde los ajustes de ese entorno."],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
@@ -3846,8 +3846,6 @@
   ],
   "c81b5fc1ee2bc0e6": ["Crear ", ["shortLabel"], " no está disponible en este momento."],
   "bc98e8d56c68de29": "¿Hacer commit y push a la rama predeterminada?",
-  "db2ab9179ba7afa9": "No se pudo detener el servidor",
-  "09756246b4f00416": ["Detener localhost:", ["port"]],
   "7421576012c25066": ["Esta acción hará commit y push de los cambios en \"", ["branch"], "\". Puedes continuar en esta rama o crear una rama de funcionalidad y ejecutar allí la misma acción."],
   "cf48122cc0de72b7": ["Commit y push a ", ["branch"]],
   "c6a62a801b7b9054": "¿Hacer push a la rama predeterminada?",
@@ -7015,13 +7013,11 @@
   "1effc18e30eeb787": [{ "i": 1, "v": "v" }, " de ", { "i": 2, "v": "v" }, " seleccionados · +", { "i": 3, "v": "v" }, " −", { "i": 4, "v": "v" }],
   "3cfe94b56a7f1e0a": "No hay archivos modificados para hacer commit.",
   "615c79bda1e1db07": [["count", "plural", { "one": [["count"], " worktree de repositorio"], "other": [["count"], " worktrees de repositorio"] }]],
-  "7fc716a043339639": "Inspecciona los diffs de turnos",
   "c8bdf26aca4d8003": [["term", "select", { "cr": "Adjuntar una solicitud de cambios por URL o número", "mr": "Adjuntar una merge request por URL o número", "other": "Adjuntar una pull request por URL o número" }]],
   "a8820c942835b549": "Quitar de este hilo",
   "91a95f78cd6ddb01": "El proyecto sigue haciendo seguimiento del repositorio",
   "7972b771c0723991": "No es un repositorio Git",
   "807d91669205d59a": [["branch"], " · Limpio"],
-  "208c7decf40ae86b": [["branch"], " · ", ["count", "plural", { "one": [["count"], " archivo"], "other": [["count"], " archivos"] }], " · +", ["insertions"], " −", ["deletions"]],
   "dc702d4d869058ac": ["No se pudo añadir ", ["name"]],
   "649cf2b56d20bc6c": "Los repositorios aparecen aquí cuando este hilo los modifica.",
   "712008dc3d24f18f": "Este hilo aún no tiene worktrees de repositorio.",
@@ -8443,16 +8439,31 @@
   "5c6e5eb47bc46e22": "YHcode no pudo hacerlo.",
   "fc794d1676e30127": ["Mantén pulsado un espacio vacío de la pantalla de inicio, toca Widgets y añade Custom Widget de YHcode. Después elige «", ["title"], "»."],
   "a0725183e4489468": ["Mantén pulsado un espacio vacío de la pantalla de inicio, toca Editar y luego Añadir widget. Busca YHcode y añade Custom Widget. Después mantenlo pulsado, toca Editar widget y elige «", ["title"], "»."],
-  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de T3"], "other": ["Redactó ", ["count"], " informes de comentarios de T3"] }]],
-  "a18ab398508f7878": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de T3"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de T3"] }]],
-  "c4f3a207a630c4be": [["count", "plural", { "one": ["Buscó herramientas de T3 ", ["count"], " vez"], "other": ["Buscó herramientas de T3 ", ["count"], " veces"] }]],
-  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Intentó buscar herramientas de T3 ", ["count"], " vez"], "other": ["Intentó buscar herramientas de T3 ", ["count"], " veces"] }]],
+  "59e2a3f2c4231b8c": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de YHcode"], "other": ["Redactó ", ["count"], " informes de comentarios de YHcode"] }]],
+  "a18ab398508f7878": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de YHcode"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de YHcode"] }]],
+  "c4f3a207a630c4be": [["count", "plural", { "one": ["Buscó herramientas de YHcode ", ["count"], " vez"], "other": ["Buscó herramientas de YHcode ", ["count"], " veces"] }]],
+  "b0f9fd33778ff8d2": [["count", "plural", { "one": ["Intentó buscar herramientas de YHcode ", ["count"], " vez"], "other": ["Intentó buscar herramientas de YHcode ", ["count"], " veces"] }]],
   "a0ae05d0f6502fa6": "Este entorno está fijado a TLS y no puede conectarse a través de un túnel SSH sin cifrar.",
   "7d26e66088cdc19c": [
-    ["status", "select", { "completed": "Redactó comentarios de T3", "declined": "Se rechazó redactar comentarios de T3", "failed": "No se pudieron redactar comentarios de T3", "inProgress": "Redactando comentarios de T3", "other": "Redactando comentarios de T3", "stopped": "Se dejó de redactar comentarios de T3" }]
+    [
+      "status",
+      "select",
+      {
+        "completed": "Redactó comentarios de YHcode",
+        "declined": "Se rechazó redactar comentarios de YHcode",
+        "failed": "No se pudieron redactar comentarios de YHcode",
+        "inProgress": "Redactando comentarios de YHcode",
+        "other": "Redactando comentarios de YHcode",
+        "stopped": "Se dejó de redactar comentarios de YHcode"
+      }
+    ]
   ],
   "fd84ed543560d802": [
-    ["status", "select", { "completed": "Buscó herramientas de T3", "declined": "Se rechazó buscar herramientas de T3", "failed": "No se pudieron buscar herramientas de T3", "inProgress": "Buscando herramientas de T3", "other": "Buscando herramientas de T3", "stopped": "Se dejó de buscar herramientas de T3" }]
+    [
+      "status",
+      "select",
+      { "completed": "Buscó herramientas de YHcode", "declined": "Se rechazó buscar herramientas de YHcode", "failed": "No se pudieron buscar herramientas de YHcode", "inProgress": "Buscando herramientas de YHcode", "other": "Buscando herramientas de YHcode", "stopped": "Se dejó de buscar herramientas de YHcode" }
+    ]
   ],
   "34200d88f3904691": [
     [
@@ -8735,5 +8746,22 @@
   "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " hilo"], "other": [["count"], " hilos"] }]],
   "dd157ffd4f6faf21": ["Se guardaron ", ["projects"], " y ", ["threads"], " en ", ["path"], ". Sigue RESTORE_TO_T3CODE.txt en esa carpeta después de cerrar T3 Code."],
   "075b57e509df3d0f": "YHcode no pudo verificar el certificado TLS del servidor MCP al comprobar las opciones de inicio de sesión. Si usas una autoridad de certificación privada, asigna la ruta de su archivo PEM a NODE_EXTRA_CA_CERTS y reinicia el servidor de YHcode.",
-  "f2408cbac4a5e5b2": "Predeterminado"
+  "f2408cbac4a5e5b2": "Predeterminado",
+  "eab743bce3abce63": "Borrador no guardado",
+  "edc6090fd4892a1a": "Es posible que el almacenamiento esté lleno. Copia tu texto antes de cerrar YHcode.",
+  "259f1df0939b5082": "La tarea ya se había enviado.",
+  "859221343f0df9b3": "MUY PRELIMINAR, AVISO IMPORTANTE",
+  "b13c63b71d95f74c": "Guarda o cancela la edición actual para editar otro mensaje",
+  "caa7eab3d2b45bf3": [["environment"], " no está conectado."],
+  "db403fb62a8e472f": "Vuelve a conectarlo o elige otro lugar para transcribir en Ajustes de voz.",
+  "22ff9f071eaa84b1": "Este hilo está esperando una aprobación o pregunta. Respóndela antes de resolverlo.",
+  "5513b9b073717b6a": "Este hilo sigue ejecutándose. Detenlo antes de resolverlo.",
+  "df01d5f7dda1f185": "Este hilo tiene un mensaje en cola. Envíalo o quítalo de la cola antes de resolverlo.",
+  "82339f75928d3421": "Este hilo sigue ejecutando agentes o comandos en segundo plano, y resolverlo los detendría. Espera a que terminen, abre el hilo para detenerlos o posponlo en su lugar.",
+  "5fb7334533a92221": "El archivo es demasiado grande. Prueba con uno más pequeño.",
+  "34a48077ac17fa02": "No hay suficiente espacio en disco. Libera espacio en el servidor y vuelve a intentarlo.",
+  "efd34a6dc18c92d0": "No se puede activar la habilidad sin iniciar un turno nuevo",
+  "2182c7f2aee573b4": "Este proveedor no permite enviar habilidades en un mensaje de redirección.",
+  "64bfe794bd8e034c": "Detener turno y enviar",
+  "28897dbb50d56dd9": "Mantener en cola"
 }
