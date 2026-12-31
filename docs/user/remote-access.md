@@ -8,7 +8,7 @@ On the host, [install and sign in to an agent](./install.md#providers) and keep 
 - **Anywhere, without opening ports**: [Tailscale HTTPS](#tailscale-https).
 - **From the desktop app to a server you can SSH to**: [Desktop-managed SSH](#desktop-managed-ssh).
 
-Every connection between machines is encrypted. The desktop app, the `yhcode` CLI and linked servers wrap a direct `http://` address in TLS 1.3 with a post-quantum key exchange and check the server's identity with the pairing code. Everything else needs HTTPS: YHcode refuses sign-in over unencrypted HTTP from another device. See the [security model](https://github.com/yihchun/yhcode/blob/yihchun/YHSECURITY.md).
+Every connection between machines is encrypted. The desktop app, Nitro mobile builds with native pinned TLS, the `yhcode` CLI, and linked servers wrap a direct `http://` address in TLS 1.3 with a post-quantum key exchange and check the server's identity with the pairing code. Browsers and mobile builds without native pinning need HTTPS: YHcode refuses sign-in over unencrypted HTTP from another device. See the [security model](https://github.com/yihchun/yhcode/blob/yihchun/YHSECURITY.md).
 
 ## T3 Connect (disabled in YHcode)
 
