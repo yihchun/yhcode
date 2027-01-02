@@ -11,18 +11,22 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
 } from "@t3tools/client-runtime/connection";
+import { Persistence, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 
 import {
   canRetainCachedPlatformRegistrationAfterRefreshFailure,
   canReuseCachedPlatformRegistration,
   isRejectedSecondaryBootstrap,
+  layerPlatformConnectionSource,
   nextRejectedSecondaryBootstrap,
   prepareDesktopSshEnvironment,
   provisionDesktopSshEnvironment,
@@ -582,3 +586,54 @@ describe("desktop primary bearer refresh", () => {
     }),
   );
 });
+
+it.effect("shows the saved primary environment before the desktop's server answers", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("environment-host");
+    const fetched = vi.fn(() => Promise.reject(new Error("The server has not started.")));
+    vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal("window", {
+      location: new URL("http://localhost/"),
+      sessionStorage: { getItem: () => null },
+      desktopBridge: {
+        getClientPlatform: () => "linux",
+        getLocalEnvironmentEnabled: () => true,
+        getHostEnvironmentId: async () => environmentId,
+        getLocalEnvironmentBootstraps: () => [
+          {
+            id: PRIMARY_LOCAL_ENVIRONMENT_ID,
+            label: "This computer",
+            runningDistro: null,
+            httpBaseUrl: "http://127.0.0.1:3773",
+            wsBaseUrl: "ws://127.0.0.1:3773",
+          },
+        ],
+      },
+    });
+    const source = yield* Layer.build(
+      layerPlatformConnectionSource.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(Persistence.ConnectionTargetStore, {
+              list: Effect.succeed([]),
+            } as unknown as Persistence.ConnectionTargetStore["Service"]),
+            Layer.succeed(Persistence.EnvironmentCacheStore, {
+              loadServerConfig: () =>
+                Effect.succeedSome({
+                  environment: { label: "Saved label", serverVersion: APP_VERSION },
+                }),
+            } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+          ),
+        ),
+      ),
+    );
+    const first = yield* PlatformConnectionSource.PlatformConnectionSource.pipe(
+      Effect.flatMap(({ registrations }) => Stream.runHead(registrations)),
+      Effect.provide(source),
+    );
+    expect(Option.getOrThrow(first).map(({ target }) => target)).toMatchObject([
+      { environmentId, label: "Saved label" },
+    ]);
+    expect(fetched).not.toHaveBeenCalled();
+  }),
+);

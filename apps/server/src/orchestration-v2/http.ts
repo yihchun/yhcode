@@ -7,6 +7,7 @@ import {
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   OrchestrationV2ThreadBoundedSnapshot,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
@@ -46,6 +47,7 @@ import {
 import { affectsCollaborator, CollaboratorService } from "../collaboration/CollaboratorService.ts";
 import {
   projectionForCollaborator,
+  turnItemRowsForCollaborator,
   ThreadAccessService,
 } from "../collaboration/ThreadAccessService.ts";
 import { makeCollaboratorShellView, makeOwnerShellView } from "../collaboration/ShellView.ts";
@@ -266,6 +268,20 @@ export const layer = HttpApiBuilder.group(
           principal.collaboratorId === undefined
             ? snapshot
             : { ...snapshot, projection: projectionForCollaborator(snapshot.projection) },
+        ),
+      );
+
+    /** Timeline rows leave out what names the owner's other threads, as a snapshot's do. */
+    const itemsForViewer = <
+      Page extends { readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem> },
+    >(
+      page: Page,
+    ) =>
+      EnvironmentAuthenticatedPrincipal.pipe(
+        Effect.map((principal): Page =>
+          principal.collaboratorId === undefined
+            ? page
+            : { ...page, items: turnItemRowsForCollaborator(page.items) },
         ),
       );
 
@@ -600,6 +616,7 @@ export const layer = HttpApiBuilder.group(
           yield* requireThreadReadable(args.params.threadId);
           return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
             Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
+            Effect.flatMap(itemsForViewer),
             traceLocalHandlerWork,
             Effect.catch(
               Effect.fnUntraced(function* (error) {
@@ -718,6 +735,7 @@ export const layer = HttpApiBuilder.group(
               args.query.throughStart === "1",
             )
             .pipe(
+              Effect.flatMap(itemsForViewer),
               Effect.map((page) => {
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;

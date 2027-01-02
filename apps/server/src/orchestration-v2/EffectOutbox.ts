@@ -150,6 +150,8 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("delegated-tasks.stop"),
     reason: Schema.optional(Schema.String),
+    /** Set when a collaborator stopped the thread: what a captain took over is the owner's. */
+    sparesTakenOver: Schema.optional(Schema.Literal(true)),
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;

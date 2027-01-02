@@ -106,6 +106,10 @@ a message to the thread (or new thread's project) they named claims them.
   revoking, because the agent's context still holds what collaborators wrote. Only an owner's
   fresh-context start with nobody shared clears it
   ([`ThreadCollaboration.ts`](../../apps/server/src/orchestration-v2/ThreadCollaboration.ts)).
+- **Captains and sharing exclude each other.** A captain's transcript quotes the private threads it
+  drives, and stopping it stops them. `holdsCaptainHistory` therefore covers former captains and
+  forks of captains too: they are never shared, and a share stored on one by an older version
+  grants nothing. In the other direction, a shared or still fenced thread cannot become a captain.
 
 ## Collaborators and guest links
 

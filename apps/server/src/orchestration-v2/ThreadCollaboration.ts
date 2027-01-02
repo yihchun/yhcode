@@ -99,6 +99,25 @@ export function releasedFence(
   return settled(rest);
 }
 
+/**
+ * A thread that is or was a captain, or was forked from one. Its history and its agent's context
+ * hold what the owner's private threads were asked and answered, so it is never shared.
+ */
+export const holdsCaptainHistory = (
+  thread: Pick<OrchestrationV2AppThread, "captain" | "captainEndedAt">,
+): boolean => thread.captain != null || thread.captainEndedAt != null;
+
+/**
+ * Why this thread cannot run the owner's other threads, or nothing. The fence outlives the shares,
+ * since the agent's context still holds what collaborators wrote.
+ */
+export const captainRefusal = (collaboration: Collaboration): string | undefined =>
+  (collaboration?.shares.length ?? 0) > 0
+    ? "A thread shared with collaborators cannot be a captain."
+    : collaboration?.mcpFence !== undefined
+      ? "This thread was shared with collaborators. Start a fresh session in it before making it a captain."
+      : undefined;
+
 /** The share that grants `collaboratorId` on this thread, if it is its own. */
 export const directShare = (collaboration: Collaboration, collaboratorId: CollaboratorId) =>
   collaboration?.shares.find((share) => share.collaboratorId === collaboratorId);

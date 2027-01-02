@@ -16,7 +16,13 @@ import {
   type CollaboratorId,
 } from "@t3tools/contracts/collaborator";
 import { COLLABORATOR_WS_METHODS, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
@@ -44,10 +50,20 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
+import * as NodeSqlite from "node:sqlite";
+
+import { encodeThreadHistoryCursor } from "../src/orchestration-v2/threadHistoryPaging.ts";
 
 const SERVER_BIN = new URL("../src/bin.ts", import.meta.url);
 // Codex is a command that only fails and every other provider is off: nothing here reaches a model.
 const PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
+
+// Credentials need an encrypted route, so requests arrive as a TLS proxy on this machine sends them.
+const VIA_TLS_PROXY = { "x-forwarded-proto": "https" };
+const layerProxiedWebSocket = Layer.succeed(Socket.WebSocketConstructor, (url) => {
+  const socket = new NodeWS.WebSocket(url, { headers: VIA_TLS_PROXY });
+  return socket as unknown as globalThis.WebSocket;
+});
 
 interface Server {
   readonly origin: string;
@@ -150,6 +166,7 @@ const http = Effect.fn("collaboratorE2e.http")(function* <Body = unknown>(
       ORCHESTRATION_PROTOCOL_HEADER,
       String(ORCHESTRATION_PROTOCOL_VERSION),
     ),
+    HttpClientRequest.setHeaders(VIA_TLS_PROXY),
   );
   if (options.bearer !== undefined)
     request = HttpClientRequest.bearerToken(request, options.bearer);
@@ -216,7 +233,7 @@ const connect = Effect.fn("collaboratorE2e.connect")(function* (
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(Socket.layerWebSocket(socketUrl(origin, ticket, collaborator))),
       Layer.provide(RpcSerialization.layerJson),
-      Layer.provide(NodeWS.layerWebSocketConstructor),
+      Layer.provide(layerProxiedWebSocket),
     ),
   );
   return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
@@ -225,7 +242,7 @@ const connect = Effect.fn("collaboratorE2e.connect")(function* (
 /** Whether the server accepts this socket upgrade; it refuses with an HTTP error before upgrading. */
 const upgradeAccepted = (url: string) =>
   Effect.callback<boolean>((resume) => {
-    const socket = new globalThis.WebSocket(url);
+    const socket = new NodeWS.WebSocket(url, { headers: VIA_TLS_PROXY });
     socket.addEventListener("open", () => {
       socket.close();
       resume(Effect.succeed(true));
@@ -309,7 +326,7 @@ it.live(
       const { origin, ownerCode, home } = yield* startServer();
 
       const ownerToken = yield* redeem(origin, ownerCode);
-      assert.equal(ownerToken.status, 200);
+      assert.equal(ownerToken.status, 200, JSON.stringify(ownerToken.body));
       const owner = String(ownerToken.body.access_token);
       const ownerRpc = yield* connect(origin, owner, false);
 
@@ -509,6 +526,117 @@ it.live(
         via: "client",
       });
 
+      // A captain's marker names the owner's other threads. No shared thread can gain one, so this
+      // writes it under a real row, and every read still has to leave it out.
+      const [noticeRow, commandRow] = yield* Effect.sync(() => {
+        const database = new NodeSqlite.DatabaseSync(path.join(home, "userdata/statev2.sqlite"));
+        try {
+          const table = "orchestration_v2_projection_turn_items";
+          const source = database
+            .prepare(`SELECT * FROM ${table} WHERE thread_id = ? AND type = 'user_message'`)
+            .get(sharedThread) as Record<string, NodeSqlite.SQLInputValue>;
+          const base = JSON.parse(String(source.payload_json));
+          const common = Object.fromEntries(
+            [
+              "threadId",
+              "runId",
+              "nodeId",
+              "providerThreadId",
+              "providerTurnId",
+              "nativeItemRef",
+              "parentItemId",
+              "startedAt",
+              "completedAt",
+              "updatedAt",
+            ].map((field) => [field, base[field] ?? null]),
+          );
+          const rows = [
+            {
+              type: "system_notice",
+              level: "info",
+              message: "You wrote to Secret plan",
+              captainThread: {
+                threadId: privateThread,
+                title: "Secret plan",
+                taken: true,
+                told: false,
+                said: "secret words",
+              },
+            },
+            {
+              type: "command_execution",
+              input: "cat notes.md",
+              output: "Done",
+              savedOutputPath: "/home/owner/secret-output.txt",
+            },
+          ].map((fields, index) => {
+            const item = {
+              ...common,
+              ...fields,
+              id: `item-marker-${index}`,
+              title: null,
+              status: "completed",
+              ordinal: Number(source.ordinal) + 1 + index,
+            };
+            const row: Record<string, NodeSqlite.SQLInputValue> = {
+              ...source,
+              turn_item_id: item.id,
+              type: item.type,
+              status: item.status,
+              ordinal: item.ordinal,
+              payload_json: JSON.stringify(item),
+            };
+            const columns = Object.keys(row);
+            database
+              .prepare(
+                `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+              )
+              .run(...Object.values(row));
+            return item;
+          });
+          return rows;
+        } finally {
+          database.close();
+        }
+      });
+      const cursor = encodeThreadHistoryCursor({
+        snapshotSequence: 0,
+        sourceThreadId: sharedThread,
+        sourceItemId: commandRow!.id,
+        position: commandRow!.ordinal,
+        ordinal: commandRow!.ordinal,
+        inclusive: true,
+      });
+      const readMarkers = (rpc: typeof ownerRpc, bearer: string) =>
+        Effect.all({
+          history: http(
+            origin,
+            "GET",
+            `/api/orchestration/threads/${sharedThread}/history?cursor=${encodeURIComponent(cursor)}`,
+            { bearer },
+          ).pipe(Effect.map(({ body }) => JSON.stringify(body))),
+          transcript: http(origin, "GET", `/api/orchestration/threads/${sharedThread}/transcript`, {
+            bearer,
+          }).pipe(Effect.map(({ body }) => JSON.stringify(body))),
+          items: Effect.forEach([noticeRow!, commandRow!], ({ id }) =>
+            rpc[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+              threadId: sharedThread,
+              itemId: TurnItemId.make(id),
+            }),
+          ).pipe(Effect.map((items) => JSON.stringify(items))),
+        });
+      const secrets = /Secret plan|secret words|thread-private|secret-output/;
+      for (const [read, text] of Object.entries(yield* readMarkers(ownerRpc, owner))) {
+        assert.match(text, /secret words/, read);
+        // History pages leave command output out for everyone.
+        if (read !== "history") assert.match(text, /secret-output/, read);
+      }
+      for (const [read, text] of Object.entries(yield* readMarkers(writerRpc, writer.bearer))) {
+        assert.include(text, "You wrote to another thread", read);
+        if (read !== "history") assert.include(text, '"savedOutputPath":null', read);
+        assert.notMatch(text, secrets, read);
+      }
+
       // Unsharing ends the reader's thread view, drops the thread from its shell, and stops its
       // old cursor resuming.
       const readerThread = yield* collect(
@@ -522,10 +650,10 @@ it.live(
         Effect.scoped,
       );
       assert(held._tag === "Some" && held.value.kind === "snapshot");
-      const { snapshotSequence: cursor, collaboratorDirectoryVersion } = held.value.snapshot;
+      const { snapshotSequence: heldCursor, collaboratorDirectoryVersion } = held.value.snapshot;
       const resume = () =>
         readerRpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({
-          afterSequence: cursor,
+          afterSequence: heldCursor,
           httpSnapshotFallback: true,
           requestCompletionMarker: true,
           ...(collaboratorDirectoryVersion === undefined ? {} : { collaboratorDirectoryVersion }),

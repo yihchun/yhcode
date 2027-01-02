@@ -1197,11 +1197,17 @@ function hasTitleSetBeforeFirstMessage(
   );
 }
 
-function delegatedTasksStopEffect(command: {
-  readonly commandId: CommandId;
-  readonly threadId: ThreadId;
-  readonly reason?: string | undefined;
-}): PendingOrchestrationEffectV2 {
+const isRestrictedActor = (actor: ThreadAccessActor) =>
+  actor.kind === "collaborator" || actor.kind === "fenced_thread";
+
+function delegatedTasksStopEffect(
+  command: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly reason?: string | undefined;
+  },
+  actor: ThreadAccessActor,
+): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${command.commandId}:delegated-tasks.stop`,
     commandId: command.commandId,
@@ -1209,6 +1215,8 @@ function delegatedTasksStopEffect(command: {
     request: {
       type: "delegated-tasks.stop",
       ...(command.reason === undefined ? {} : { reason: command.reason }),
+      // The effect runs as the server, so it has to carry what this actor may not reach.
+      ...(isRestrictedActor(actor) ? { sparesTakenOver: true as const } : {}),
     },
   };
 }
@@ -6004,6 +6012,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       let next: ThreadCollaborationState | null;
       switch (command.type) {
         case "thread.share.set": {
+          if (ThreadCollaboration.holdsCaptainHistory(thread)) {
+            return yield* refuse(new ThreadShareError({ reason: "captain" }));
+          }
           const existing = ThreadCollaboration.directShare(current, command.collaboratorId);
           const refusal = Option.isNone(threadAccess)
             ? ("disabled" as const)
@@ -6570,6 +6581,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (command.captain && !canBeCaptain(thread)) {
         return yield* refuse("A subagent, side chat or workflow step cannot be a captain.");
       }
+      const shared = command.captain
+        ? ThreadCollaboration.captainRefusal(thread.collaboration)
+        : undefined;
+      if (shared !== undefined) return yield* refuse(shared);
       if (thread.archivedAt !== null) {
         return yield* refuse("Unarchive the thread first.");
       }
@@ -14384,11 +14399,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const added = change.type === "add" ? change.linked : undefined;
     if (added !== undefined) {
       yield* ensureCaptainsOn(command);
-      if (!isCaptainHere(captain) || captain.deletedAt !== null || captain.archivedAt !== null) {
+      const refused =
+        !isCaptainHere(captain) || captain.deletedAt !== null || captain.archivedAt !== null
+          ? "The other thread is not a captain."
+          : ThreadCollaboration.captainRefusal(captain.collaboration);
+      if (refused !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "The other thread is not a captain.",
+          cause: refused,
         });
       }
     }
@@ -14558,7 +14577,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (captain.handoff?.state === "departing" || captain.handoff?.state === "departed") {
         return yield* refuse("The captain is moving, or has moved, to another machine.");
       }
-      const refused = refuseTakeover(thread);
+      const refused =
+        ThreadCollaboration.captainRefusal(captain.collaboration) ?? refuseTakeover(thread);
       if (refused !== undefined) return yield* refuse(refused);
       const child: OrchestrationV2AppThread = {
         ...thread,
@@ -20033,6 +20053,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const projection = { ...records, turnItems };
     if (projection.thread.deletedAt !== null) return undefined;
     yield* checkExpectedParent(command, projection.thread);
+    const actor = yield* CommandAccessActor;
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -20044,7 +20065,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (task.childThreadId !== null || task.remoteChild !== undefined),
         ))
         ? Effect.void
-        : Ref.update(effects, (existing) => [...existing, delegatedTasksStopEffect(command)]);
+        : Ref.update(effects, (existing) => [
+            ...existing,
+            delegatedTasksStopEffect(command, actor),
+          ]);
     const latestRun = projection.runs.findLast((run) => run.status !== "queued");
     const target =
       projection.runs.findLast(
@@ -22738,9 +22762,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               threadId: command.threadId,
               cause: repaired.cause,
             });
+          const actor = yield* CommandAccessActor;
           yield* Ref.update(effects, (existing) => [
             ...existing,
-            delegatedTasksStopEffect(command),
+            delegatedTasksStopEffect(command, actor),
           ]);
         }
         break;
@@ -22968,9 +22993,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatch(...args).pipe(Effect.provideService(CommandAccessActor, { kind: "system" }));
 
   /** Collaborators and fenced agents; the owner and the server act on every thread. */
-  const isRestrictedActor = (actor: ThreadAccessActor) =>
-    actor.kind === "collaborator" || actor.kind === "fenced_thread";
-
   const authorizeActor = (
     actor: ThreadAccessActor,
     command: OrchestrationV2ServerCommand,

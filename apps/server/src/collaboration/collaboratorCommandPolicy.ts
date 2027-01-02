@@ -157,6 +157,7 @@ export function collaboratorCommandRequirement(
   if (rule === "ignore" || rule === "deny") return { kind: rule };
   switch (command.type) {
     case "thread.create":
+      if (command.captain === true) return { kind: "deny" };
       return { kind: "launch", projectId: command.projectId };
     case "thread.fork":
       return {

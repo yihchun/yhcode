@@ -716,6 +716,8 @@ export interface ThreadManagementServiceShape {
     readonly requestedAt?: string | undefined;
     readonly reason?: string | undefined;
     readonly stoppedBy?: OrchestrationV2ThreadReference | undefined;
+    /** Leaves threads a captain took over running, here and in linked environments. */
+    readonly sparesTakenOver?: boolean | undefined;
   }) => Effect.Effect<
     void,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -2949,6 +2951,7 @@ const make = Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
         const takenOverAt = thread.takenOver?.at;
+        if (takenOverAt !== undefined && input.sparesTakenOver) return;
         if (takenOverAt !== undefined && Date.parse(takenOverAt) > Date.parse(requestedAt)) return;
         let shouldStop = activeChildThreadIds.has(threadId);
         if (!shouldStop) {
@@ -2990,6 +2993,7 @@ const make = Effect.gen(function* () {
             requestedAt,
             reason: input.reason,
             stoppedBy: input.stoppedBy,
+            sparesTakenOver: input.sparesTakenOver,
           },
           walk,
         );
@@ -3021,7 +3025,9 @@ const make = Effect.gen(function* () {
       // One with its result keeps it, but its thread there may run follow-up work.
       if (task.remoteChild === undefined) continue;
       const { claimId } = task.remoteChild;
-      if (claimId !== undefined && !holdsClaim(thread, claimId)) continue;
+      if (claimId !== undefined && (input.sparesTakenOver || !holdsClaim(thread, claimId))) {
+        continue;
+      }
       if (task.result !== null) {
         walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
         continue;

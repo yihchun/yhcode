@@ -1966,6 +1966,72 @@ const delegatedTaskEvent = (
   },
 });
 
+it.effect.each([true, false])(
+  "stopDelegatedTasks reaches what a captain took over unless told to spare it (%s)",
+  (sparesTakenOver) =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const ownId = ThreadId.make(`${stopHistoryId}:own`);
+      const takenId = ThreadId.make(`${stopHistoryId}:taken`);
+      const claimed = {
+        environmentId: EnvironmentId.make("environment-box"),
+        threadId: ThreadId.make("thread:box"),
+        label: "Box",
+        title: "Private there",
+        claimId: "claim:box",
+      };
+      const running = { status: "running", result: null, completedAt: null } as const;
+      yield* sink.write({
+        events: [
+          threadCreatedEvent(
+            "captain",
+            makeThread(stopHistoryId, now, {
+              captain: { promotedAt: DateTime.formatIso(now) },
+              linkedThreads: [
+                {
+                  environmentId: claimed.environmentId,
+                  threadId: claimed.threadId,
+                  claimId: claimed.claimId,
+                  label: claimed.label,
+                  title: claimed.title,
+                  modelSelection: { instanceId: codexInstanceId, model: "gpt-5.5" },
+                },
+              ],
+            }),
+          ),
+          threadCreatedEvent("own", makeChildThread(stopHistoryId, ownId, now)),
+          threadCreatedEvent("taken", {
+            ...makeChildThread(stopHistoryId, takenId, now),
+            takenOver: {
+              at: DateTime.formatIso(now),
+              lineage: {
+                rootThreadId: takenId,
+                parentThreadId: null,
+                relationshipToParent: null,
+              },
+            },
+          }),
+          delegatedTaskEvent("own", now, { childThreadId: ownId, ...running }),
+          delegatedTaskEvent("taken", now, { childThreadId: takenId, ...running }),
+          delegatedTaskEvent("claimed", now, { remoteChild: claimed, ...running }),
+        ],
+      });
+      yield* threads.stopDelegatedTasks({
+        threadId: stopHistoryId,
+        commandId: CommandId.make("stop"),
+        sparesTakenOver,
+      });
+      const stopped = (id: string) =>
+        receipts.getByCommandId(CommandId.make(`stop:stop:${id}`)).pipe(Effect.map(Option.isSome));
+      expect(yield* stopped(ownId)).toBe(true);
+      expect(yield* stopped(takenId)).toBe(!sparesTakenOver);
+      expect(yield* stopped("claimed")).toBe(!sparesTakenOver);
+    }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("stopDelegatedTasks stops running work before finished remote tasks at any depth", () =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;

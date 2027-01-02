@@ -4782,11 +4782,9 @@ const layerWsRpc = (
           [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
             threadManagement.getTurnItem(input).pipe(
               Effect.map((result) =>
-                viewerCollaboratorId !== undefined &&
-                result.item?.type === "command_execution" &&
-                result.item.savedOutputPath
-                  ? { item: { ...result.item, savedOutputPath: null } }
-                  : result,
+                viewerCollaboratorId === undefined || result.item === null
+                  ? result
+                  : { item: ThreadAccessService.turnItemForCollaborator(result.item) },
               ),
               Effect.mapError(
                 (cause) =>

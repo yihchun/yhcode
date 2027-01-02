@@ -551,8 +551,15 @@ it.effect("keeps a fenced agent to its thread and that thread's subagents", () =
   }).pipe(Effect.provide(layerAccess())),
 );
 
-it.effect("keeps a private thread private, and out of the fence, under a shared captain", () => {
-  const captain = thread("thread:captain", { shares: [[bob, "write_full"]] });
+// Only an older version could have shared a captain, so its shares stay stored and grant nothing.
+it.effect.each([
+  ["a captain", { captain: { promotedAt: iso } }],
+  ["a former captain, or a fork of one", { captain: null, captainEndedAt: iso }],
+] as const)("gives nobody access through %s", ([, role]) => {
+  const captain = { ...thread("thread:captain", { shares: [[bob, "write_full"]] }), ...role };
+  const worker = thread("thread:worker", {
+    parent: { id: "thread:captain", relationship: "subagent" },
+  });
   const moved = thread("thread:moved", {
     parent: { id: "thread:captain", relationship: "subagent" },
   });
@@ -562,11 +569,16 @@ it.effect("keeps a private thread private, and out of the fence, under a shared 
   } satisfies OrchestrationV2AppThread;
   return Effect.gen(function* () {
     const access = yield* ThreadAccessService.ThreadAccessService;
-    expect(yield* access.resolve(asBob, taken.id)).toBe("none");
-    expect([...(yield* access.visibleThreads(bob)).keys()]).toEqual([captain.id]);
+    for (const { id } of [captain, worker, taken]) {
+      expect(yield* access.resolve(asBob, id)).toBe("none");
+    }
+    expect([...(yield* access.visibleThreads(bob)).keys()]).toEqual([]);
+    expect(yield* access.canLaunchInProject(bob, shared)).toBe(false);
+    const stop = { type: "thread.stop", commandId: CommandId.make("stop"), threadId: captain.id };
+    expect(yield* access.authorizeCommand(asBob, stop as never)).toBe("deny");
     const fenced = { kind: "fenced_thread", rootThreadId: captain.id } as const;
     expect(yield* access.resolve(fenced, taken.id)).toBe("none");
-  }).pipe(Effect.provide(layerAccess({ threads: [captain, taken] })));
+  }).pipe(Effect.provide(layerAccess({ threads: [captain, worker, taken] })));
 });
 
 it("keeps a captain's other threads, and what the owner wrote in them, from collaborators", () => {
@@ -652,6 +664,16 @@ it("resolves what each command needs from a collaborator", () => {
   expect(
     collaboratorCommandRequirement({ type: "thread.settle", commandId, threadId } as never),
   ).toEqual({ kind: "threads", grants: [{ threadId, minimum: "write_full" }] });
+  // A captain runs the owner's other threads, so a collaborator cannot start one either.
+  expect(
+    collaboratorCommandRequirement({
+      type: "thread.create",
+      commandId,
+      threadId,
+      projectId: shared,
+      captain: true,
+    } as never),
+  ).toEqual({ kind: "deny" });
   // Groups organize the owner's sidebar, so even full access cannot regroup a thread.
   expect(
     collaboratorCommandRequirement({

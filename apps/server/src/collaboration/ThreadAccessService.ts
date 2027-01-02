@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { holdsCaptainHistory } from "../orchestration-v2/ThreadCollaboration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -105,7 +106,15 @@ export const MAX_INHERITANCE_DEPTH = 8;
 
 type ThreadFacts = Pick<
   OrchestrationV2AppThread,
-  "id" | "projectId" | "worktreePath" | "lineage" | "takenOver" | "archivedAt" | "deletedAt"
+  | "id"
+  | "projectId"
+  | "worktreePath"
+  | "lineage"
+  | "takenOver"
+  | "captain"
+  | "captainEndedAt"
+  | "archivedAt"
+  | "deletedAt"
 > & { readonly collaboration?: ThreadCollaborationState | undefined };
 
 /**
@@ -125,6 +134,7 @@ export const accessLineage = <
 /**
  * A collaborator's own level on a thread: its direct share, or else the share of the nearest
  * ancestor it is a subagent of. A fork never inherits; it gets its own share when made.
+ * A captain's share, which only an older version could have made, grants nothing.
  */
 export const resolveCollaboratorAccess = Effect.fnUntraced(function* <E, R>(
   collaboratorId: CollaboratorId,
@@ -133,7 +143,7 @@ export const resolveCollaboratorAccess = Effect.fnUntraced(function* <E, R>(
 ): Effect.fn.Return<CollaboratorAccessLevel | undefined, E, R> {
   let current: ThreadFacts | null = thread;
   for (let depth = 0; current !== null && depth <= MAX_INHERITANCE_DEPTH; depth++) {
-    if (current.deletedAt !== null) return undefined;
+    if (current.deletedAt !== null || holdsCaptainHistory(current)) return undefined;
     const share = current.collaboration?.shares.find(
       (entry) => entry.collaboratorId === collaboratorId,
     );
@@ -192,8 +202,14 @@ const threadForCollaborator = <
   return { ...rest, ...(thread.group == null ? {} : { group: null }) } as Thread;
 };
 
-/** A captain's marker names another thread, and can hold what the owner wrote there. */
+/**
+ * A captain's marker names another thread, and can hold what the owner wrote there. A command's
+ * saved output is a path on the owner's machine.
+ */
 export const turnItemForCollaborator = <Item extends OrchestrationV2TurnItem>(item: Item): Item => {
+  if (item.type === "command_execution" && item.savedOutputPath) {
+    return { ...item, savedOutputPath: null };
+  }
   if (item.type !== "system_notice" || item.captainThread === undefined) return item;
   const { captainThread, ...rest } = item;
   return {
@@ -206,6 +222,15 @@ export const turnItemForCollaborator = <Item extends OrchestrationV2TurnItem>(it
           : "Gave back another thread",
   } as unknown as Item;
 };
+
+/** Timeline rows as a collaborator sees them. */
+export const turnItemRowsForCollaborator = (
+  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): ReadonlyArray<OrchestrationV2ProjectedTurnItem> =>
+  rows.map((row) => {
+    const item = turnItemForCollaborator(row.item);
+    return item === row.item ? row : { ...row, item };
+  });
 
 /** A projection as a collaborator sees it. */
 export const projectionForCollaborator = <
@@ -224,12 +249,7 @@ export const projectionForCollaborator = <
     : { turnItems: projection.turnItems.map(turnItemForCollaborator) }),
   ...(projection.visibleTurnItems === undefined
     ? {}
-    : {
-        visibleTurnItems: projection.visibleTurnItems.map((row) => {
-          const item = turnItemForCollaborator(row.item);
-          return item === row.item ? row : { ...row, item };
-        }),
-      }),
+    : { visibleTurnItems: turnItemRowsForCollaborator(projection.visibleTurnItems) }),
 });
 
 /** A thread stream item as a collaborator sees it, its thread records and markers alike. */
@@ -512,7 +532,10 @@ const make = Effect.gen(function* () {
       const share = thread?.collaboration?.shares.find(
         (entry) => entry.collaboratorId === collaboratorId,
       );
-      return thread === null || thread.deletedAt !== null || share === undefined
+      return thread === null ||
+        thread.deletedAt !== null ||
+        holdsCaptainHistory(thread) ||
+        share === undefined
         ? []
         : [{ thread, access: share.access }];
     });

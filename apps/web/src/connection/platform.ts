@@ -833,6 +833,10 @@ const loadPrimaryConnectionRegistration = Effect.fn(
   });
 });
 
+/** Signing in again as someone else rebuilds the registration, and with it the cache view. */
+const primaryRegistrationSignature = ({ target }: PrimaryEnvironmentTarget): string =>
+  `primary|${target.httpBaseUrl}|${target.wsBaseUrl}|${peekPrimarySessionCollaboratorId() ?? ""}`;
+
 /**
  * The desktop's own server while it still starts, so its saved threads can show before it
  * answers. The ID comes from the file the server reads it from, and every connect checks it.
@@ -869,7 +873,7 @@ const loadStartingPrimaryRegistration = Effect.fn(
     if (saved === undefined || saved.environment.serverVersion !== APP_VERSION) return undefined;
     earlyStart.environmentId = environmentId;
     return {
-      signature: `primary|${resolved.target.httpBaseUrl}|${resolved.target.wsBaseUrl}`,
+      signature: primaryRegistrationSignature(resolved),
       registration: new PrimaryConnectionRegistration({
         target: new PrimaryConnectionTarget({
           environmentId,
@@ -1067,7 +1071,7 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
   );
 }
 
-const layerPlatformConnectionSource = Layer.effect(
+export const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
     if (isHostedStaticApp() || isLocalEnvironmentDisabled()) {
@@ -1107,8 +1111,7 @@ const layerPlatformConnectionSource = Layer.effect(
         });
       } else if (primaryTopologyRead.target !== null) {
         const primaryTarget = primaryTopologyRead.target;
-        // Signing in again as someone else rebuilds the registration, and with it the cache view.
-        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}|${peekPrimarySessionCollaboratorId() ?? ""}`;
+        const signature = primaryRegistrationSignature(primaryTarget);
         const cached = previous.get(PRIMARY_LOCAL_ENVIRONMENT_ID);
         if (
           cached !== undefined &&

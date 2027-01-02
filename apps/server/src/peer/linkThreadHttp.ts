@@ -27,6 +27,11 @@ import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { rawRouteThreadAccess } from "../collaboration/collaboratorHttp.ts";
+import {
+  threadStreamItemForCollaborator,
+  turnItemForCollaborator,
+  turnItemRowsForCollaborator,
+} from "../collaboration/ThreadAccessService.ts";
 import { ThreadViewers } from "../orchestration-v2/ThreadViewers.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -83,6 +88,7 @@ const admitLink = Effect.gen(function* () {
   });
   return {
     threadId: shell.value.id,
+    forCollaborator: client.value.collaboratorId !== undefined,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
     /** Completes once the link's session or a collaborator's share no longer admits it. */
@@ -131,7 +137,12 @@ const streamRoute = HttpRouter.add(
       ...(admitted.params.get("compactItemBodies") === "1"
         ? { acceptCompactItemBodies: true }
         : {}),
-    }).pipe(Effect.option);
+    }).pipe(
+      Effect.map((stream) =>
+        admitted.forCollaborator ? Stream.map(stream, threadStreamItemForCollaborator) : stream,
+      ),
+      Effect.option,
+    );
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       eventStreamResponse(
@@ -167,6 +178,11 @@ const historyRoute = HttpRouter.add(
     const threads = yield* ThreadManagement.ThreadManagementService;
     const compactIds = admitted.params.get("compactIds") === "1";
     const body = yield* threads.getThreadHistoryPage(admitted.threadId, cursor).pipe(
+      Effect.map((page) =>
+        admitted.forCollaborator
+          ? { ...page, items: turnItemRowsForCollaborator(page.items) }
+          : page,
+      ),
       Effect.map((page) => (compactIds ? { ...page, idTable: true as const } : page)),
       Effect.flatMap(encodeHistoryPage),
       Effect.option,
@@ -190,7 +206,15 @@ const itemRoute = HttpRouter.add(
     const threads = yield* ThreadManagement.ThreadManagementService;
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
-      .pipe(Effect.flatMap(encodeItem), Effect.option);
+      .pipe(
+        Effect.map((result) =>
+          admitted.forCollaborator && result.item !== null
+            ? { item: turnItemForCollaborator(result.item) }
+            : result,
+        ),
+        Effect.flatMap(encodeItem),
+        Effect.option,
+      );
     if (body._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),

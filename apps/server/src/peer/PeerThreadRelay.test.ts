@@ -8,6 +8,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import {
   type OrchestrationV2DomainEvent,
   OrchestrationV2ThreadStreamItem,
@@ -41,6 +42,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SessionStore from "../auth/SessionStore.ts";
+import { CollaboratorService } from "../collaboration/CollaboratorService.ts";
+import { ThreadAccessService } from "../collaboration/ThreadAccessService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   makeTurnItem,
@@ -92,6 +95,8 @@ const createdEvent = threadCreatedEvent("event:created", boxProjection.thread);
 const serveBox = <E = never, R = never>(options?: {
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly routes?: Layer.Layer<never, E, R>;
+  /** What decides a collaborator's access; without it none can read. */
+  readonly collaboration?: Layer.Layer<ThreadAccessService | CollaboratorService>;
 }) =>
   Effect.gen(function* () {
     const closed = yield* Deferred.make<void>();
@@ -159,6 +164,7 @@ const serveBox = <E = never, R = never>(options?: {
         Layer.mergeAll(
           Layer.succeedContext(coreContext),
           ThreadViewers.layer,
+          options?.collaboration ?? Layer.empty,
           Layer.succeed(ThreadManagement.ThreadManagementService, wrappedThreads),
         ),
       ),
@@ -270,7 +276,7 @@ it.effect("serves a thread only to a link's own session", () =>
           .execute(
             HttpClientRequest.get(
               `${b.url}${PEER_LINK_THREAD_STREAM_ROUTE}?thread=${encodeURIComponent(boxThread)}`,
-            ).pipe(HttpClientRequest.setHeaders(headers)),
+            ).pipe(HttpClientRequest.setHeaders({ "x-forwarded-proto": "https", ...headers })),
           )
           .pipe(Effect.map((response) => response.status));
 
@@ -283,6 +289,76 @@ it.effect("serves a thread only to a link's own session", () =>
       );
     }),
   ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
+);
+
+it.effect("leaves the owner's other threads out of what a collaborator's link reads", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const now = DateTime.makeUnsafe(0);
+      const notice = makeTurnItem(boxThread, TurnItemId.make("item:notice"), now, {
+        type: "system_notice",
+        level: "info",
+        message: "You wrote to Secret plan",
+        captainThread: {
+          threadId: ThreadId.make("thread:secret"),
+          title: "Secret plan",
+          taken: true,
+          told: false,
+          said: "secret words",
+        },
+      });
+      const b = yield* serveBox({
+        turnItems: [notice],
+        collaboration: Layer.merge(
+          Layer.succeed(ThreadAccessService, {
+            allows: () => Effect.succeed(true),
+          } as unknown as ThreadAccessService["Service"]),
+          Layer.succeed(CollaboratorService, {
+            subscribeChanges: Effect.succeed(Stream.never),
+          } as unknown as CollaboratorService["Service"]),
+        ),
+      });
+      const bob = CollaboratorId.make("collab:bob");
+      yield* b.collaborators.create({
+        id: bob,
+        name: "Bob",
+        initials: "B",
+        defaultAccess: "read",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      });
+      const a = yield* makeLaptop;
+      const readAll = Effect.gen(function* () {
+        const snapshot = yield* a.relay.subscribe(input).pipe(Stream.runHead);
+        const history = yield* a.relay.historyPage({
+          ...input,
+          cursor: encodeThreadHistoryCursor({
+            snapshotSequence: b.snapshotSequence,
+            sourceThreadId: boxThread,
+            sourceItemId: notice.id,
+            position: notice.ordinal,
+            ordinal: notice.ordinal,
+            inclusive: true,
+          }),
+        });
+        const item = yield* a.relay.item({ ...input, itemId: notice.id });
+        return [snapshot, history, item].map((read) => JSON.stringify(read));
+      });
+
+      yield* linkTo(a.links, b, "read-only");
+      for (const read of yield* readAll) expect(read).toContain("secret words");
+
+      const code = yield* b.auth.issuePairingCredential({
+        collaboratorId: bob,
+        access: "read-only",
+        purpose: "peer-link",
+      });
+      yield* a.links.link({ url: b.url, pairingCode: code.credential, access: "read-only" });
+      for (const read of yield* readAll) {
+        expect(read).toContain("You wrote to another thread");
+        expect(read).not.toMatch(/Secret plan|secret words|thread:secret/);
+      }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("tells a client why a linked environment's thread cannot be read", () =>
