@@ -17,9 +17,11 @@ import {
 import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadStreamItem,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -103,8 +105,22 @@ export const MAX_INHERITANCE_DEPTH = 8;
 
 type ThreadFacts = Pick<
   OrchestrationV2AppThread,
-  "id" | "projectId" | "worktreePath" | "lineage" | "archivedAt" | "deletedAt"
+  "id" | "projectId" | "worktreePath" | "lineage" | "takenOver" | "archivedAt" | "deletedAt"
 > & { readonly collaboration?: ThreadCollaborationState | undefined };
+
+/**
+ * The lineage access follows. A thread a captain took over keeps the one it had, so handing a
+ * private thread to a shared captain shares nothing and puts it inside no fence.
+ */
+export const accessLineage = <
+  Lineage extends Pick<
+    OrchestrationV2AppThread["lineage"],
+    "relationshipToParent" | "parentThreadId"
+  >,
+>(thread: {
+  readonly lineage: Lineage;
+  readonly takenOver?: OrchestrationV2AppThread["takenOver"];
+}) => thread.takenOver?.lineage ?? thread.lineage;
 
 /**
  * A collaborator's own level on a thread: its direct share, or else the share of the nearest
@@ -122,7 +138,7 @@ export const resolveCollaboratorAccess = Effect.fnUntraced(function* <E, R>(
       (entry) => entry.collaboratorId === collaboratorId,
     );
     if (share !== undefined) return share.access;
-    const lineage: ThreadFacts["lineage"] = current.lineage;
+    const lineage: ThreadFacts["lineage"] = accessLineage(current);
     if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) {
       return undefined;
     }
@@ -145,7 +161,13 @@ export class ThreadAccessError extends Schema.TaggedError<ThreadAccessError>()(
 /** Whether a command runs for an actor, is a silent no-op (a collaborator's read marks), or is refused. */
 export type CommandAuthorization = "allow" | "ignore" | "deny";
 
-const COMMAND_THREAD_FIELDS = ["threadId", "sourceThreadId", "targetThreadId", "parentThreadId"];
+const COMMAND_THREAD_FIELDS = [
+  "threadId",
+  "sourceThreadId",
+  "targetThreadId",
+  "parentThreadId",
+  "captainThreadId",
+];
 
 /** Every thread a command names, for the fence check. */
 const commandThreadIds = (command: OrchestrationV2ServerCommand): ReadonlyArray<ThreadId> =>
@@ -155,19 +177,62 @@ const commandThreadIds = (command: OrchestrationV2ServerCommand): ReadonlyArray<
   });
 
 /**
- * A projection as a collaborator sees it. Groups are the owner's and are named after their
- * threads, which may not be shared.
+ * A thread record without what names the owner's other threads, which may not be shared: its
+ * group, and what a captain runs on linked machines.
  */
+const threadForCollaborator = <
+  Thread extends Pick<OrchestrationV2AppThread, "group" | "takenOver" | "linkedThreads">,
+>(
+  thread: Thread,
+): Thread => {
+  if (thread.group == null && thread.takenOver == null && thread.linkedThreads === undefined) {
+    return thread;
+  }
+  const { takenOver: _takenOver, linkedThreads: _linkedThreads, ...rest } = thread;
+  return { ...rest, ...(thread.group == null ? {} : { group: null }) } as Thread;
+};
+
+/** A captain's marker names another thread, and can hold what the owner wrote there. */
+export const turnItemForCollaborator = <Item extends OrchestrationV2TurnItem>(item: Item): Item => {
+  if (item.type !== "system_notice" || item.captainThread === undefined) return item;
+  const { captainThread, ...rest } = item;
+  return {
+    ...rest,
+    message:
+      captainThread.said !== undefined
+        ? "You wrote to another thread"
+        : captainThread.taken
+          ? "Took over another thread"
+          : "Gave back another thread",
+  } as unknown as Item;
+};
+
+/** A projection as a collaborator sees it. */
 export const projectionForCollaborator = <
-  Projection extends { readonly thread: OrchestrationV2AppThread },
+  Projection extends {
+    readonly thread: OrchestrationV2AppThread;
+    readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly visibleTurnItems?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  },
 >(
   projection: Projection,
-): Projection =>
-  projection.thread.group == null
-    ? projection
-    : { ...projection, thread: { ...projection.thread, group: null } };
+): Projection => ({
+  ...projection,
+  thread: threadForCollaborator(projection.thread),
+  ...(projection.turnItems === undefined
+    ? {}
+    : { turnItems: projection.turnItems.map(turnItemForCollaborator) }),
+  ...(projection.visibleTurnItems === undefined
+    ? {}
+    : {
+        visibleTurnItems: projection.visibleTurnItems.map((row) => {
+          const item = turnItemForCollaborator(row.item);
+          return item === row.item ? row : { ...row, item };
+        }),
+      }),
+});
 
-/** A thread stream item as a collaborator sees it: no thread record in it carries a group. */
+/** A thread stream item as a collaborator sees it, its thread records and markers alike. */
 export const threadStreamItemForCollaborator = (
   item: OrchestrationV2ThreadStreamItem,
 ): OrchestrationV2ThreadStreamItem => {
@@ -175,9 +240,21 @@ export const threadStreamItemForCollaborator = (
     return { ...item, projection: projectionForCollaborator(item.projection) };
   }
   if (item.kind !== "event") return item;
+  if (item.event.type === "turn-item.updated") {
+    const payload = turnItemForCollaborator(item.event.payload);
+    return payload === item.event.payload ? item : { ...item, event: { ...item.event, payload } };
+  }
   const payload: object = item.event.payload;
-  if (!("group" in payload) || payload.group == null) return item;
-  return { ...item, event: { ...item.event, payload: { ...payload, group: null } } } as typeof item;
+  if (!("group" in payload || "takenOver" in payload || "linkedThreads" in payload)) return item;
+  return {
+    ...item,
+    event: {
+      ...item.event,
+      payload: threadForCollaborator(
+        payload as Pick<OrchestrationV2AppThread, "group" | "takenOver" | "linkedThreads">,
+      ),
+    },
+  } as typeof item;
 };
 
 /** The viewer-specific collaboration fields of a thread shell; all absent on private threads. */
@@ -400,13 +477,11 @@ const make = Effect.gen(function* () {
     for (let depth = 0; current !== null && depth <= MAX_INHERITANCE_DEPTH; depth++) {
       if (current.deletedAt !== null) return false;
       if (current.id === rootThreadId) return true;
-      if (
-        current.lineage.relationshipToParent !== "subagent" ||
-        current.lineage.parentThreadId === null
-      ) {
+      const lineage = accessLineage(current);
+      if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) {
         return false;
       }
-      current = yield* findThread(current.lineage.parentThreadId);
+      current = yield* findThread(lineage.parentThreadId);
     }
     return false;
   });

@@ -70,6 +70,8 @@ const RESTRICTED_MCP_TOOLS: Readonly<Record<string, "caller" | "threads" | "laun
   t3_background_wait: "caller",
   t3_submit_output: "caller",
   send_to_user: "caller",
+  message_user: "caller",
+  user_status_update: "caller",
   request_secret: "caller",
   tool_search: "caller",
   html_preview: "caller",

@@ -402,6 +402,8 @@ export const COLLABORATOR_RPC_POLICY = {
   [WS_METHODS.threadHandoffStart]: "owner_only",
   [WS_METHODS.threadHandoffAdopt]: "owner_only",
   [WS_METHODS.threadHandoffCancel]: "owner_only",
+  // Drives a linked environment through the owner's peer link.
+  [WS_METHODS.captainsMoveLinkedThread]: "owner_only",
   [WS_METHODS.secretsAnswerRequest]: "owner_only",
   [WS_METHODS.secretsStorePasted]: "owner_only",
   [WS_METHODS.agentFeedbackAnswerRequest]: "owner_only",

@@ -91,7 +91,7 @@ import {
 import { ProjectAccountSection } from "./SourceControlAccounts.tsx";
 import { VersionControlSection } from "./VersionControlSection.tsx";
 import { DatabaseStorageNotice } from "./DatabaseStorageNotice.tsx";
-import { saveSettingsWrites } from "./settingsWrites.ts";
+import { saveEnvironmentSetting, saveSettingsWrites } from "./settingsWrites.ts";
 import { SettingSwitch } from "./SettingSwitch.tsx";
 import { SourceControlWritingSections } from "./SourceControlWriting.tsx";
 import { useScopedSettingsTargets } from "./useScopedSettingsTargets.ts";
@@ -1340,10 +1340,10 @@ function AgentFeedbackSection(props: {
         selected={mode}
         disabled={managed || !writable}
         onSelect={(chosen) =>
-          void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
-            environmentId: environment.environmentId,
-            input: { patch: { agentFeedback: { mode: chosen } } },
-          })
+          void saveEnvironmentSetting(
+            { ...environment, settings: environment.serverConfig.settings },
+            { agentFeedback: { mode: chosen } },
+          )
         }
       />
     </GroupedSection>

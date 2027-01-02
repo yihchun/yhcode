@@ -94,6 +94,9 @@ const COLLABORATOR_COMMAND_POLICY = {
   "thread.share.remove": "deny",
   // Groups organize the owner's sidebar across their threads and machines.
   "thread.group.set": "deny",
+  // Captains run the owner's other threads, here and on linked machines.
+  "thread.captain.set": "deny",
+  "thread.captain.assign": "deny",
 } as const satisfies Record<OrchestrationV2Command["type"], CollaboratorCommandRule>;
 
 /** Server-internal commands have no rule: a collaborator may never send one. */

@@ -111,6 +111,7 @@ export const prepareClientCommand = Effect.fn("CollaboratorIngress.prepareClient
           initialMessage: _initialMessage,
           reviewPullRequest: _reviewPullRequest,
           toolOverrides: _toolOverrides,
+          captain: _captain,
           ...rest
         } = command;
         return dispatch({ ...rest, ...CLIENT_PROVENANCE });
@@ -207,6 +208,6 @@ export const prepareClientLaunch = Effect.fn("CollaboratorIngress.prepareClientL
     });
     if (refusal !== undefined) return deny(refusal);
   }
-  const { creationSource: _creationSource, ...rest } = input;
+  const { creationSource: _creationSource, captain: _captain, ...rest } = input;
   return dispatch(rest);
 });

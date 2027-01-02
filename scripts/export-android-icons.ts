@@ -23,7 +23,6 @@ const ARTBOARD_FRACTION = 0.65;
 const NOTIFICATION_TEXT_FRACTION = 0.8;
 const SVG_DENSITY = 300;
 const MOBILE_ASSETS = "apps/mobile/assets";
-const NITRO_DRAWABLES = "apps/mobile-nitro/android/app/src/main/res/drawable-nodpi";
 
 export class AndroidIconRenderError extends Schema.TaggedError<AndroidIconRenderError>()(
   "AndroidIconRenderError",
@@ -121,9 +120,11 @@ const exportAndroidIcons = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repositoryRoot = path.resolve(import.meta.dirname, "..");
-  const prodForeground = yield* renderForeground(repositoryRoot, "prod");
   const outputs = [
-    [`${MOBILE_ASSETS}/android-icon-foreground.png`, prodForeground],
+    [
+      `${MOBILE_ASSETS}/android-icon-foreground.png`,
+      yield* renderForeground(repositoryRoot, "prod"),
+    ],
     [
       `${MOBILE_ASSETS}/android-icon-foreground-dev.png`,
       yield* renderForeground(repositoryRoot, "dev"),
@@ -148,7 +149,6 @@ const exportAndroidIcons = Effect.gen(function* () {
       `${MOBILE_ASSETS}/android-notification-icon.png`,
       yield* renderNotificationIcon(repositoryRoot),
     ],
-    [`${NITRO_DRAWABLES}/ic_launcher_foreground.png`, prodForeground],
   ] as const;
   for (const [output, contents] of outputs) {
     yield* fs.writeFile(path.join(repositoryRoot, output), contents);

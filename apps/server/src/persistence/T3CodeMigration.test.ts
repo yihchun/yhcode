@@ -1177,7 +1177,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
                 Layer.mock(EventSink.EventSinkV2)({
                   commitCommand: (input) => {
                     bootEffects = (input.effects ?? []).map((effect) => effect.request.type);
-                    return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
+                    return Effect.succeed({ committed: true, cancelledEffectIds: [] } as never);
                   },
                 }),
                 IdAllocator.layer,
@@ -2522,7 +2522,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3CodeMigration"
                           );
                           return Effect.succeed({
                             committed: true,
-                            cancelledEffectCount: 0,
+                            cancelledEffectIds: [],
                           } as never);
                         },
                         writeWithEffects: (input) => {

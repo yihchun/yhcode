@@ -156,7 +156,8 @@ describe("Spec: Collaborator shell rows", () => {
       Shell.acceptSub(box),
       Shell.push(box, Shell.snapshot(1, COLLABORATOR_ROWS), Shell.synced()),
       Shell.expectLive(box, { sequence: 1 }),
-      Story.advance("1 second"),
+      // The first save waits out the launch.
+      Story.advance("5 seconds"),
       Shell.expectDiskCache(box, { sequence: 1 }),
 
       Story.do("host ends the collaborator's access", (state) =>

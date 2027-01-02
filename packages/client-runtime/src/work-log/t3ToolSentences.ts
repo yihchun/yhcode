@@ -1516,6 +1516,57 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Take over\nTaking over\nTook over\na thread",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Taking over a thread",
+            completed: "Took over a thread",
+            failed: "Failed to take over a thread",
+            declined: "Declined to take over a thread",
+            stopped: "Stopped taking over a thread",
+            other: "Taking over a thread",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Give back\nGiving back\nGave back\na thread",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Giving back a thread",
+            completed: "Gave back a thread",
+            failed: "Failed to give back a thread",
+            declined: "Declined to give back a thread",
+            stopped: "Stopped giving back a thread",
+            other: "Giving back a thread",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\nits status",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Updating its status",
+            completed: "Updated its status",
+            failed: "Failed to update its status",
+            declined: "Declined to update its status",
+            stopped: "Stopped updating its status",
+            other: "Updating its status",
+          },
+        )}`,
+    },
+  ],
+  [
     "Organize\nOrganizing\nOrganized\na thread",
     {
       detail: ({ status }: { status: string }) =>

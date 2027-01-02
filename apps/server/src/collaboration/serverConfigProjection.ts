@@ -69,7 +69,7 @@ const projectProvider = (provider: ServerProvider): ServerProvider => ({
 });
 
 /**
- * Peer links, issues, Wrapped and guest links are the owner's, so a collaborator's client must
+ * Peer links, captains that reach through them, issues, Wrapped and guest links are the owner's, so a collaborator's client must
  * not offer them.
  */
 const projectEnvironment = (
@@ -82,6 +82,7 @@ const projectEnvironment = (
         capabilities: {
           ...environment.capabilities,
           peerLinks: false,
+          captainClaims: false,
           issues: false,
           gitHubIssueSummaries: false,
           gitLabIssueSummaries: false,

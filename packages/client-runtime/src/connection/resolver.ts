@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 
 import {
-  appendClientAnalyticsParams,
+  clientAnalyticsParams,
   currentClientAnalyticsParams,
   rpcSocketUrl,
 } from "../authorization/remote.ts";
@@ -130,13 +130,12 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
     const bearerToken = yield* auth.bearerToken;
     yield* assertNotRemoving(target.environmentId);
     if (Option.isNone(bearerToken)) {
-      const url = rpcSocketUrl(target.wsBaseUrl);
-      yield* appendClientAnalyticsParams(url, presentation.metadata, "direct");
+      const params = yield* clientAnalyticsParams(presentation.metadata, "direct");
       return {
         environmentId: target.environmentId,
         label: target.label,
         httpBaseUrl: target.httpBaseUrl,
-        socketUrl: url.toString(),
+        socketUrl: rpcSocketUrl(target.wsBaseUrl, params),
         httpAuthorization: null,
         target,
       } satisfies PreparedConnection;

@@ -6,7 +6,10 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import {
+  managedRelayCredentialWakeups,
+  managedRelaySessionAtom,
+} from "@t3tools/client-runtime/relay";
 import { T3PinnedTls } from "app-t3pinnedtls";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -129,13 +132,7 @@ const applicationActiveChanges = Stream.callback<
 const layerWakeups = Wakeups.layer({
   appState: { current: currentAppState, onChange: onAppStateChange },
   changes: Stream.mergeAll(
-    [
-      applicationActiveChanges,
-      networkPathChanges,
-      managedRelayAccountChanges(appAtomRegistry).pipe(
-        Stream.map(() => "credentials-changed" as const),
-      ),
-    ],
+    [applicationActiveChanges, networkPathChanges, managedRelayCredentialWakeups(appAtomRegistry)],
     { concurrency: "unbounded" },
   ),
 });
@@ -188,7 +185,12 @@ const layerCapabilities = Layer.succeedContext(
         }
         const token = yield* session.readClerkToken().pipe(
           Effect.mapError(
-            (error) => new ConnectionTransientError({ reason: "network", detail: error.message }),
+            (error) =>
+              new ConnectionTransientError({
+                reason: "network",
+                detail: error.message,
+                hop: "relay",
+              }),
           ),
           Effect.timeoutOrElse({
             duration: CLERK_TOKEN_TIMEOUT,
@@ -197,6 +199,7 @@ const layerCapabilities = Layer.succeedContext(
                 new ConnectionTransientError({
                   reason: "timeout",
                   detail: mNow(msg`The ${{ product: "T3 Connect" }} session is unavailable.`),
+                  hop: "relay",
                 }),
               ),
           }),

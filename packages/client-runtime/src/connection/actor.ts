@@ -56,6 +56,12 @@ export function partitionEnvironmentCache(
     removeThread: (id, threadId) => store.removeThread(map(id), threadId),
     loadServerConfig: (id) => store.loadServerConfig(map(id)),
     saveServerConfig: (id, config) => store.saveServerConfig(map(id), config),
+    ...(store.knownServerConfig === undefined
+      ? {}
+      : { knownServerConfig: (id) => store.knownServerConfig!(map(id)) }),
+    ...(store.keepServerConfigs === undefined
+      ? {}
+      : { keepServerConfigs: (id) => store.keepServerConfigs!(map(id)) }),
     loadVcsRefs: (id, cwd) => store.loadVcsRefs(map(id), cwd),
     saveVcsRefs: (id, cwd, refs) => store.saveVcsRefs(map(id), cwd, refs),
     removeVcsRefs: (id, cwd) => store.removeVcsRefs(map(id), cwd),

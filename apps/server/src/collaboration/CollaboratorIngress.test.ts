@@ -188,9 +188,11 @@ const launch = (fields: Partial<OrchestrationV2ThreadLaunchInput> = {}) =>
 
 it.effect("launches only where the collaborator may, into shared folders, as a web client", () =>
   Effect.gen(function* () {
-    const fresh = yield* prepareClientLaunch(asBob, launch());
+    const fresh = yield* prepareClientLaunch(asBob, launch({ captain: true }));
     expect(fresh._tag).toBe("dispatch");
     if (fresh._tag === "dispatch") expect(fresh.command.creationSource).toBeUndefined();
+    // Captains are the owner's.
+    if (fresh._tag === "dispatch") expect(fresh.command.captain).toBeUndefined();
     expect(
       (yield* prepareClientLaunch(asBob, launch({ projectId: ProjectId.make("project:secret") })))
         ._tag,

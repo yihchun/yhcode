@@ -1,4 +1,5 @@
 import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   EnvironmentHttpApi,
   EnvironmentAuthenticatedPrincipal,
@@ -10,13 +11,14 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import type { CollaboratorId } from "@t3tools/contracts/collaborator";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as RcMap from "effect/RcMap";
+import * as Semaphore from "effect/Semaphore";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -122,6 +124,7 @@ export const layer = HttpApiBuilder.group(
       function* (options: {
         readonly omitIdleSubagents: boolean;
         readonly omitOlderSettled: boolean;
+        readonly omitOlderDelegatedTasks: boolean;
         readonly compactShell: boolean;
         readonly compactIds: boolean;
       }) {
@@ -159,6 +162,7 @@ export const layer = HttpApiBuilder.group(
       (query: {
         readonly omitIdleSubagents?: string;
         readonly omitOlderSettled?: string;
+        readonly omitOlderDelegatedTasks?: string;
         readonly resumeFrom?: string;
         readonly eventLogId?: string;
         readonly compactShell?: string;
@@ -172,6 +176,7 @@ export const layer = HttpApiBuilder.group(
           loadSnapshot: loadShellSnapshot({
             omitIdleSubagents: query.omitIdleSubagents === "1",
             omitOlderSettled: query.omitOlderSettled === "1",
+            omitOlderDelegatedTasks: query.omitOlderDelegatedTasks === "1",
             compactShell: query.compactShell === "1",
             compactIds: query.compactIds === "1",
           }).pipe(
@@ -265,16 +270,12 @@ export const layer = HttpApiBuilder.group(
       );
 
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
-      threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
-      failureReason:
-        | "orchestration_thread_snapshot_failed"
-        | "orchestration_thread_bounded_snapshot_failed"
-        | "orchestration_thread_history_failed",
+      threadId: ThreadId,
     ) {
-      return yield* threadManagement.getThreadSnapshot(threadId).pipe(
-        Effect.map((snapshot) => ({
-          ...snapshot,
-          projection: projectThreadProjectionForWire(snapshot.projection),
+      const snapshot = yield* threadManagement.getThreadSnapshot(threadId).pipe(
+        Effect.map((loaded) => ({
+          ...loaded,
+          projection: projectThreadProjectionForWire(loaded.projection),
         })),
         Effect.flatMap(forViewer),
         Effect.catch(
@@ -282,11 +283,44 @@ export const layer = HttpApiBuilder.group(
             if (isThreadNotFound(error)) {
               return yield* failEnvironmentNotFound("thread_not_found");
             }
-            return yield* failEnvironmentInternal(failureReason, error);
+            return yield* failEnvironmentInternal("orchestration_thread_snapshot_failed", error);
           }),
         ),
       );
+      return yield* encodeThreadSnapshotBody({
+        snapshotSequence: snapshot.snapshotSequence,
+        projection: snapshot.projection,
+      }).pipe(
+        // The same defect, and the same empty 500, as a failed response encoding.
+        Effect.catch((cause) =>
+          Effect.die(new HttpApiError.HttpApiSchemaError({ kind: "Body", cause })),
+        ),
+      );
     });
+
+    type SnapshotBatch = { body?: Effect.Success<ReturnType<typeof loadThreadSnapshot>> };
+    const snapshotReads = yield* RcMap.make({
+      lookup: (_threadId: ThreadId) =>
+        Effect.sync(() => ({ lock: Semaphore.makeUnsafe(1), next: {} as SnapshotBatch })),
+    });
+    const sharedThreadSnapshotBody = Effect.fn("http.orchestration.sharedThreadSnapshotBody")(
+      function* (threadId: ThreadId) {
+        const reads = yield* RcMap.get(snapshotReads, threadId);
+        const batch = reads.next;
+        return yield* reads.lock.withPermit(
+          Effect.gen(function* () {
+            if (batch.body !== undefined) return batch.body;
+            // Requests waiting together can share the encoded rows. A later request must see
+            // writes made since this read began, so it joins the next batch.
+            yield* Effect.yieldNow;
+            if (reads.next === batch) reads.next = {};
+            batch.body = yield* loadThreadSnapshot(threadId);
+            return batch.body;
+          }),
+        );
+      },
+      Effect.scoped,
+    );
 
     const loadThreadSnapshotWindow = Effect.fn("http.orchestration.loadThreadSnapshotWindow")(
       function* (
@@ -367,23 +401,13 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           const principal = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* requireThreadReadable(args.params.threadId);
-          const body = yield* loadThreadSnapshot(
-            args.params.threadId,
-            "orchestration_thread_snapshot_failed",
-          ).pipe(
-            Effect.flatMap((snapshot) =>
-              encodeThreadSnapshotBody({
-                snapshotSequence: snapshot.snapshotSequence,
-                projection: snapshot.projection,
-              }).pipe(
-                // The same defect, and the same empty 500, as a failed response encoding.
-                Effect.catch((cause) =>
-                  Effect.die(new HttpApiError.HttpApiSchemaError({ kind: "Body", cause })),
-                ),
-              ),
-            ),
-            traceLocalHandlerWork,
-          );
+          // Batches key on the thread alone, so only the owner's requests may share a body: a
+          // collaborator's leaves rows out.
+          const body = yield* (
+            principal.collaboratorId === undefined
+              ? sharedThreadSnapshotBody(args.params.threadId)
+              : loadThreadSnapshot(args.params.threadId)
+          ).pipe(traceLocalHandlerWork);
           const collaboratorId = principal.collaboratorId;
           if (collaboratorId === undefined) {
             return HttpServerResponse.stream(body, { contentType: "application/json" });

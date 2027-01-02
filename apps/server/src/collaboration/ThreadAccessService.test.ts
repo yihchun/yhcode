@@ -23,6 +23,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadStreamItem,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "@effect/vitest";
@@ -233,9 +234,12 @@ const layerAccess = (
     readonly bobRevoked?: boolean;
     /** Null leaves the owner's name blank. */
     readonly ownerDisplayName?: string | null;
+    readonly threads?: ReadonlyArray<OrchestrationV2AppThread>;
   } = {},
-) =>
-  ThreadAccessService.layer.pipe(
+) => {
+  const rows = input.threads ?? threads;
+  const rowsById = new Map(rows.map((entry) => [entry.id, entry]));
+  return ThreadAccessService.layer.pipe(
     Layer.provide(
       Layer.mock(CollaboratorService.CollaboratorService)({
         admitsCollaborators: Effect.succeed((input.enabled ?? true) && !input.signOutPending),
@@ -248,12 +252,12 @@ const layerAccess = (
                 : Option.none(),
           ),
         sharedThreadIds: Effect.succeed(
-          new Set(threads.filter((entry) => entry.collaboration !== undefined).map((e) => e.id)),
+          new Set(rows.filter((entry) => entry.collaboration !== undefined).map((e) => e.id)),
         ),
         directShares: (id) =>
           Effect.succeed(
             new Map(
-              threads.flatMap((entry) => {
+              rows.flatMap((entry) => {
                 const share = entry.collaboration?.shares.find((s) => s.collaboratorId === id);
                 return share === undefined ? [] : [[entry.id, share.access] as const];
               }),
@@ -263,19 +267,26 @@ const layerAccess = (
     ),
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
-        findThread: (id) => Effect.succeed(byId.get(id) ?? null),
+        findThread: (id) => Effect.succeed(rowsById.get(id) ?? null),
         getThreadShownAttachmentIds: (id) => Effect.succeed(shownFiles.get(id) ?? []),
         listLiveNestedThreads: () =>
           Effect.succeed(
-            threads.flatMap((entry) =>
+            rows.flatMap((entry) =>
               entry.deletedAt === null && entry.lineage.relationshipToParent === "subagent"
-                ? [{ threadId: entry.id, parentThreadId: entry.lineage.parentThreadId! }]
+                ? [
+                    {
+                      threadId: entry.id,
+                      parentThreadId: entry.lineage.parentThreadId!,
+                      projectId: entry.projectId,
+                      sideChat: false,
+                    },
+                  ]
                 : [],
             ),
           ),
         getThreadWorktreePaths: () =>
           Effect.succeed(
-            threads.flatMap((entry) =>
+            rows.flatMap((entry) =>
               entry.worktreePath === null || entry.deletedAt !== null
                 ? []
                 : [{ threadId: entry.id, worktreePath: entry.worktreePath }],
@@ -345,6 +356,7 @@ const layerAccess = (
     ),
     Layer.provide(NodeServices.layer),
   );
+};
 
 it.effect("resolves direct shares, subagent inheritance and nothing through a fork", () =>
   Effect.gen(function* () {
@@ -538,6 +550,56 @@ it.effect("keeps a fenced agent to its thread and that thread's subagents", () =
     expect(yield* access.resolve(fenced, ThreadId.make("thread:read"))).toBe("none");
   }).pipe(Effect.provide(layerAccess())),
 );
+
+it.effect("keeps a private thread private, and out of the fence, under a shared captain", () => {
+  const captain = thread("thread:captain", { shares: [[bob, "write_full"]] });
+  const moved = thread("thread:moved", {
+    parent: { id: "thread:captain", relationship: "subagent" },
+  });
+  const taken = {
+    ...moved,
+    takenOver: { at: iso, lineage: thread("thread:moved").lineage },
+  } satisfies OrchestrationV2AppThread;
+  return Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    expect(yield* access.resolve(asBob, taken.id)).toBe("none");
+    expect([...(yield* access.visibleThreads(bob)).keys()]).toEqual([captain.id]);
+    const fenced = { kind: "fenced_thread", rootThreadId: captain.id } as const;
+    expect(yield* access.resolve(fenced, taken.id)).toBe("none");
+  }).pipe(Effect.provide(layerAccess({ threads: [captain, taken] })));
+});
+
+it("keeps a captain's other threads, and what the owner wrote in them, from collaborators", () => {
+  const record = {
+    id: ThreadId.make("thread:read"),
+    captain: { promotedAt: iso },
+    takenOver: { at: iso, lineage: thread("thread:read").lineage },
+    linkedThreads: [{ title: "Private plan" }],
+  } as unknown as OrchestrationV2AppThread;
+  const item = {
+    id: "turn-item:captain-said:1",
+    type: "system_notice",
+    message: "You wrote to Private plan",
+    captainThread: { title: "Private plan", taken: true, told: false, said: "secret words" },
+  } as unknown as OrchestrationV2TurnItem;
+  const snapshot = ThreadAccessService.projectionForCollaborator({
+    thread: record,
+    turnItems: [item],
+    visibleTurnItems: [{ item }] as never,
+  });
+  const events = [
+    { type: "turn-item.updated", payload: item },
+    { type: "thread.metadata-updated", payload: record },
+  ].map((event) =>
+    ThreadAccessService.threadStreamItemForCollaborator({
+      kind: "event",
+      sequence: 1,
+      event,
+    } as unknown as OrchestrationV2ThreadStreamItem),
+  );
+  expect(snapshot.thread.captain).toEqual({ promotedAt: iso });
+  expect(JSON.stringify([snapshot, events])).not.toMatch(/Private plan|secret words|takenOver/);
+});
 
 it.effect("decorates shared shells per viewer and leaves private ones bare", () =>
   Effect.gen(function* () {

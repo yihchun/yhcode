@@ -93,6 +93,7 @@ it("tells a collaborator nothing about the host's folders, routes, editors or se
   expect(projected.settings.ownerDisplayName).toBe("Alice");
   expect(projected.environment.capabilities).toEqual({
     peerLinks: false,
+    captainClaims: false,
     issues: false,
     gitHubIssueSummaries: false,
     gitLabIssueSummaries: false,

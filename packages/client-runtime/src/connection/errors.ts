@@ -73,6 +73,7 @@ export function environmentMismatchError(input: {
     ...translatableDetail(
       msg`This address now runs a different YHcode install (${{ actual: input.actual }}, not ${{ expected: input.expected }}). Remove this connection and add it again.`,
     ),
+    failureCause: "different_install",
   });
 }
 
