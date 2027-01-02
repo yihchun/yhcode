@@ -35,7 +35,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { holdsCaptainHistory } from "../orchestration-v2/ThreadCollaboration.ts";
+import { directShare, holdsCaptainHistory } from "../orchestration-v2/ThreadCollaboration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -132,9 +132,31 @@ export const accessLineage = <
 }) => thread.takenOver?.lineage ?? thread.lineage;
 
 /**
+ * Whether a captain runs this thread, here or over a link, directly or through a thread it works
+ * for. What the captain asks of it can quote the owner's other threads.
+ */
+export const isRunByCaptain = Effect.fnUntraced(function* <E, R>(
+  thread: ThreadFacts,
+  parentOf: (threadId: ThreadId) => Effect.Effect<ThreadFacts | null, E, R>,
+): Effect.fn.Return<boolean, E, R> {
+  const seen = new Set<ThreadId>();
+  let current: ThreadFacts | null = thread;
+  while (current !== null && current.deletedAt === null && !seen.has(current.id)) {
+    if (current.captain != null || current.takenOver != null) return true;
+    seen.add(current.id);
+    const lineage: ThreadFacts["lineage"] = current.lineage;
+    if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null)
+      return false;
+    current = yield* parentOf(lineage.parentThreadId);
+  }
+  return false;
+});
+
+/**
  * A collaborator's own level on a thread: its direct share, or else the share of the nearest
  * ancestor it is a subagent of. A fork never inherits; it gets its own share when made.
- * A captain's share, which only an older version could have made, grants nothing.
+ * A share on a captain or a thread one runs, which only an older version could have made, grants
+ * nothing.
  */
 export const resolveCollaboratorAccess = Effect.fnUntraced(function* <E, R>(
   collaboratorId: CollaboratorId,
@@ -147,7 +169,9 @@ export const resolveCollaboratorAccess = Effect.fnUntraced(function* <E, R>(
     const share = current.collaboration?.shares.find(
       (entry) => entry.collaboratorId === collaboratorId,
     );
-    if (share !== undefined) return share.access;
+    if (share !== undefined) {
+      return (yield* isRunByCaptain(current, parentOf)) ? undefined : share.access;
+    }
     const lineage: ThreadFacts["lineage"] = accessLineage(current);
     if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) {
       return undefined;
@@ -528,17 +552,14 @@ const make = Effect.gen(function* () {
     if (!(yield* isActive(collaboratorId))) return [];
     const candidates = yield* collaborators.directShares(collaboratorId);
     const threads = yield* Effect.forEach([...candidates.keys()], findThread, { concurrency: 4 });
-    return threads.flatMap((thread) => {
-      const share = thread?.collaboration?.shares.find(
-        (entry) => entry.collaboratorId === collaboratorId,
-      );
-      return thread === null ||
-        thread.deletedAt !== null ||
-        holdsCaptainHistory(thread) ||
-        share === undefined
-        ? []
-        : [{ thread, access: share.access }];
-    });
+    const shared = yield* Effect.forEach(threads, (thread) =>
+      thread === null || directShare(thread.collaboration, collaboratorId) === undefined
+        ? Effect.succeed([])
+        : resolveCollaboratorAccess(collaboratorId, thread, findThread).pipe(
+            Effect.map((access) => (access === undefined ? [] : [{ thread, access }])),
+          ),
+    );
+    return shared.flat();
   });
 
   const visibleThreads = Effect.fnUntraced(function* (collaboratorId: CollaboratorId) {

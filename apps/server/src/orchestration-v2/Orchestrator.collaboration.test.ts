@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/collaborator";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -237,6 +238,86 @@ const setCaptain = (threadId: ThreadId, captain: boolean) =>
       captain,
     }),
   );
+
+const assignTo = (captainThreadId: ThreadId, threadId: ThreadId) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.captain.assign",
+      commandId: nextCommandId("assign"),
+      threadId,
+      captainThreadId,
+    }),
+  );
+
+const claimRemotely = (threadId: ThreadId) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.captain-claim.set",
+      commandId: nextCommandId("claim"),
+      threadId,
+      claimId: `claim:${threadId}`,
+      captain: {
+        environmentId: EnvironmentId.make("environment:elsewhere"),
+        threadId: ThreadId.make("thread:remote-captain"),
+        title: "Remote captain",
+      },
+    }),
+  );
+
+const causeOf = (exit: Exit.Exit<unknown, unknown>) =>
+  (failureOf(exit) as { readonly cause?: unknown } | undefined)?.cause;
+
+/** Gives Bob a share no command would, as an older version could have stored it. */
+const storeShare = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`event:legacy-share:${threadId}`),
+          type: "thread.collaboration-updated",
+          threadId,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            collaboration: {
+              kind: "collaboration",
+              shares: [
+                { collaboratorId: bob, access: "write_full", grantedAt: iso, updatedAt: iso },
+              ],
+            },
+          },
+        },
+      ],
+    });
+  });
+
+/** Stores a thread as one that works for `parent`. */
+const makeSubagentOf = (parent: ThreadId, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* createThread(threadId, "full-access");
+    const thread = yield* threadOf(threadId);
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`event:subagent-of:${threadId}`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            lineage: {
+              parentThreadId: parent,
+              relationshipToParent: "subagent",
+              rootThreadId: (yield* threadOf(parent)).lineage.rootThreadId,
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+    });
+  });
 
 const threadOf = (threadId: ThreadId) =>
   Effect.flatMap(ProjectionStore.ProjectionStoreV2, (projections) =>
@@ -691,10 +772,8 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
       const threadId = ThreadId.make("thread:shared-not-captain");
       yield* createThread(threadId, "full-access");
       yield* share(threadId, bob, "write_content");
-      const causeOf = (exit: Exit.Exit<unknown, unknown>) =>
-        String((failureOf(exit) as { readonly cause?: unknown } | undefined)?.cause);
       assert.match(
-        causeOf(yield* Effect.exit(setCaptain(threadId, true))),
+        String(causeOf(yield* Effect.exit(setCaptain(threadId, true)))),
         /shared with collaborators cannot be a captain/,
       );
       yield* orchestrator.dispatch({
@@ -704,7 +783,7 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
         collaboratorId: bob,
       });
       assert.match(
-        causeOf(yield* Effect.exit(setCaptain(threadId, true))),
+        String(causeOf(yield* Effect.exit(setCaptain(threadId, true)))),
         /Start a fresh session/,
       );
       yield* as({ kind: "owner" })(send(threadId, "message:promote-fresh", { freshContext: true }));
@@ -718,48 +797,133 @@ it.layer(layerTest)("collaborator access in the orchestrator", (it) => {
     }),
   );
 
+  it.effect("gives no captain a thread that is shared, still fenced or has a shared subagent", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const captain = ThreadId.make("thread:takeover-captain");
+      const target = ThreadId.make("thread:takeover-target");
+      const parent = ThreadId.make("thread:takeover-parent");
+      const nested = ThreadId.make("thread:takeover-nested");
+      yield* createThread(captain, "full-access");
+      yield* setCaptain(captain, true);
+      yield* createThread(target, "full-access");
+      yield* createThread(parent, "full-access");
+      yield* makeSubagentOf(parent, nested);
+      const refused = (threadId: ThreadId, reason: RegExp) =>
+        Effect.gen(function* () {
+          for (const take of [assignTo(captain, threadId), claimRemotely(threadId)]) {
+            assert.match(String(causeOf(yield* Effect.exit(take))), reason);
+          }
+          assert.isNull((yield* threadOf(threadId)).takenOver ?? null);
+        });
+
+      yield* share(target, bob, "write_content");
+      yield* refused(target, /cannot run a thread shared with collaborators/);
+      yield* orchestrator.dispatch({
+        type: "thread.share.remove",
+        commandId: nextCommandId("unshare"),
+        threadId: target,
+        collaboratorId: bob,
+      });
+      yield* refused(target, /Start a fresh session/);
+      yield* send(target, "message:takeover-fresh", { freshContext: true });
+      yield* assignTo(captain, target);
+      assert.equal((yield* threadOf(target)).lineage.parentThreadId, captain);
+
+      yield* share(nested, bob, "read");
+      yield* refused(parent, /subagent thread .* is shared/);
+      assert.match(
+        String(causeOf(yield* Effect.exit(setCaptain(parent, true)))),
+        /subagent thread .* is shared/,
+      );
+    }),
+  );
+
+  it.effect("never shares a thread a captain runs, here or over a link", () =>
+    Effect.gen(function* () {
+      const captain = ThreadId.make("thread:running-captain");
+      const taken = ThreadId.make("thread:run-taken");
+      const worker = ThreadId.make("thread:run-worker");
+      const claimed = ThreadId.make("thread:run-claimed");
+      const claimedWorker = ThreadId.make("thread:run-claimed-worker");
+      for (const threadId of [captain, taken, claimed]) {
+        yield* createThread(threadId, "full-access");
+      }
+      yield* setCaptain(captain, true);
+      yield* assignTo(captain, taken);
+      yield* makeSubagentOf(captain, worker);
+      yield* claimRemotely(claimed);
+      yield* makeSubagentOf(claimed, claimedWorker);
+      for (const threadId of [taken, worker, claimed, claimedWorker]) {
+        const exit = yield* Effect.exit(share(threadId, bob, "read"));
+        assert.propertyVal(causeOf(exit), "reason", "captain");
+        assert.isUndefined((yield* threadOf(threadId)).collaboration);
+      }
+
+      // Given back, it is the owner's to share again.
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.captain.assign",
+        commandId: nextCommandId("give-back"),
+        threadId: taken,
+        captainThreadId: null,
+      });
+      yield* share(taken, bob, "read");
+    }),
+  );
+
+  it.effect("never tells a captain that the owner wrote what a collaborator did", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const captain = ThreadId.make("thread:said-captain");
+      const taken = ThreadId.make("thread:said-taken");
+      yield* createThread(captain, "full-access");
+      yield* setCaptain(captain, true);
+      yield* createThread(taken, "full-access");
+      yield* assignTo(captain, taken);
+      yield* storeShare(taken);
+      const said = Effect.map(
+        projections.getThreadRecords(captain, ["turnItems"], { turnItemTypes: ["system_notice"] }),
+        ({ turnItems }) =>
+          turnItems.flatMap((item) =>
+            item.type === "system_notice" && item.captainThread?.said !== undefined
+              ? [item.captainThread.said]
+              : [],
+          ),
+      );
+
+      const denied = yield* Effect.exit(
+        as(asBob)(send(taken, "message:said-bob", { text: "from Bob" })),
+      );
+      assert.equal(failureOf(denied)?._tag, "OrchestratorThreadAccessDeniedError");
+      // Past the access check, the notice itself still tells whose words they are.
+      yield* as({ kind: "fenced_thread", rootThreadId: taken })(
+        send(taken, "message:said-fenced", { text: "from a fenced agent" }),
+      );
+      yield* as({ kind: "system" })(
+        send(taken, "message:said-author", {
+          text: "from Bob, sent by the server",
+          author: { ...asBob, name: "Bob", initials: "B" },
+        } as never),
+      );
+      assert.deepEqual(yield* said, []);
+      yield* as({ kind: "owner" })(send(taken, "message:said-owner", { text: "from the owner" }));
+      assert.deepEqual(yield* said, ["from the owner"]);
+    }),
+  );
+
   it.effect("keeps private threads from a captain an older version shared", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
       const captain = ThreadId.make("thread:legacy-captain");
       const taken = ThreadId.make("thread:legacy-taken");
       const secret = ThreadId.make("thread:legacy-private");
       for (const threadId of [captain, taken, secret]) yield* createThread(threadId, "full-access");
       yield* setCaptain(captain, true);
-      const assign = (threadId: ThreadId) =>
-        orchestrator.dispatch({
-          type: "thread.captain.assign",
-          commandId: nextCommandId("assign"),
-          threadId,
-          captainThreadId: captain,
-        });
-      yield* assign(taken);
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make("event:legacy-share"),
-            type: "thread.collaboration-updated",
-            threadId: captain,
-            occurredAt: yield* DateTime.now,
-            payload: {
-              collaboration: {
-                kind: "collaboration",
-                shares: [
-                  {
-                    collaboratorId: bob,
-                    access: "write_full",
-                    grantedAt: iso,
-                    updatedAt: iso,
-                  },
-                ],
-              },
-            },
-          },
-        ],
-      });
+      yield* assignTo(captain, taken);
+      yield* storeShare(captain);
 
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(assign(secret))));
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(assignTo(captain, secret))));
       assert.isNull((yield* threadOf(secret)).lineage.parentThreadId);
       for (const threadId of [captain, taken]) {
         const stopped = yield* Effect.exit(

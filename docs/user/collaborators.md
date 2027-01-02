@@ -23,7 +23,7 @@ On a CLI host: `yhcode auth collaborator create "<name>" --access read`, then `y
 
 Open the thread's menu and choose **Share with…**, pick the person and a level, then **Share**. Change a level or **Remove** someone from the same dialog. The thread shows the initials of everyone on it, and each prompt shows who sent it. From the CLI: `yhcode thread share <thread> <collaborator> --access <level>`.
 
-A thread that is or was a captain, or a fork of one, can't be shared, because it holds work from your other threads. A thread you have shared can become a captain only after you remove everyone and start a fresh session in it.
+A thread that is or was a captain, or a fork of one, can't be shared, because it holds work from your other threads. Neither can a thread a captain runs. A thread you have shared can become a captain, or move to one, only after you remove everyone and start a fresh session in it.
 
 Threads a collaborator starts or forks on your machine are **Borrowed**. Use **Show borrowed** / **Hide borrowed** to keep them out of your list, or **Move to Collaboration** to list one with your own threads.
 

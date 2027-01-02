@@ -369,6 +369,7 @@ import { CommandAccessActor, type ThreadAccessActor } from "../collaboration/Com
 import {
   type CommandAuthorization,
   MAX_INHERITANCE_DEPTH,
+  isRunByCaptain,
   resolveCollaboratorAccess,
   ThreadAccessService,
 } from "../collaboration/ThreadAccessService.ts";
@@ -2782,6 +2783,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     return queue.slice(1);
+  });
+
+  /** Why a captain cannot run what works for this thread: it would run the shared subagents too. */
+  const sharedSubagentRefusal = Effect.fnUntraced(function* (threadId: ThreadId) {
+    for (const id of yield* liveFamilyIds(threadId)) {
+      const nested = yield* findThread(id);
+      if (
+        nested?.lineage.relationshipToParent === "subagent" &&
+        (nested.collaboration?.shares.length ?? 0) > 0
+      ) {
+        return `Its subagent thread "${nested.title}" is shared with collaborators. Stop sharing it first.`;
+      }
+    }
+    return undefined;
   });
 
   /** What a move to another project cascades to. The threads a captain runs are on their own. */
@@ -6012,7 +6027,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       let next: ThreadCollaborationState | null;
       switch (command.type) {
         case "thread.share.set": {
-          if (ThreadCollaboration.holdsCaptainHistory(thread)) {
+          if (
+            ThreadCollaboration.holdsCaptainHistory(thread) ||
+            (yield* isRunByCaptain(thread, findThread))
+          ) {
             return yield* refuse(new ThreadShareError({ reason: "captain" }));
           }
           const existing = ThreadCollaboration.directShare(current, command.collaboratorId);
@@ -6582,7 +6600,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* refuse("A subagent, side chat or workflow step cannot be a captain.");
       }
       const shared = command.captain
-        ? ThreadCollaboration.captainRefusal(thread.collaboration)
+        ? (ThreadCollaboration.captainRefusal(thread.collaboration) ??
+          (yield* sharedSubagentRefusal(thread.id)))
         : undefined;
       if (shared !== undefined) return yield* refuse(shared);
       if (thread.archivedAt !== null) {
@@ -14335,8 +14354,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /** Whether a captain, here or in a linked environment, can take this thread over. */
-  const refuseTakeover = (thread: OrchestrationV2AppThread): string | undefined =>
-    thread.archivedAt !== null
+  const refuseTakeover = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    return thread.archivedAt !== null
       ? "Unarchive the thread first."
       : thread.captain != null
         ? "A captain cannot run another captain."
@@ -14344,7 +14363,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? "A subagent, side chat or workflow step cannot move to a captain."
           : thread.handoff != null
             ? "This thread is moving, or has moved, to another machine."
-            : undefined;
+            : (ThreadCollaboration.takeoverRefusal(thread.collaboration) ??
+              (yield* sharedSubagentRefusal(thread.id)));
+  });
 
   const dispatchCaptainClaim = Effect.fn("orchestrationV2.dispatch.captainClaim")(function* (
     command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.captain-claim.set" }>,
@@ -14359,7 +14380,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       thread.deletedAt !== null
         ? "The thread is deleted."
         : captain !== null
-          ? refuseTakeover(thread)
+          ? yield* refuseTakeover(thread)
           : thread.delegatedFrom?.claimId !== claimId
             ? "Another captain runs this thread now."
             : undefined;
@@ -14578,7 +14599,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* refuse("The captain is moving, or has moved, to another machine.");
       }
       const refused =
-        ThreadCollaboration.captainRefusal(captain.collaboration) ?? refuseTakeover(thread);
+        ThreadCollaboration.captainRefusal(captain.collaboration) ??
+        (yield* refuseTakeover(thread));
       if (refused !== undefined) return yield* refuse(refused);
       const child: OrchestrationV2AppThread = {
         ...thread,
@@ -22692,7 +22714,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
-        const runningCaptain = written ? yield* captainRunning(thread) : null;
+        // The captain reads these as the owner's words, so a collaborator's never become one.
+        const byOwner =
+          written &&
+          !isRestrictedActor(yield* CommandAccessActor) &&
+          !ThreadCollaboration.collaboratorTouched(command);
+        const runningCaptain = byOwner ? yield* captainRunning(thread) : null;
         if (runningCaptain !== null) {
           const now = yield* DateTime.now;
           yield* emit(

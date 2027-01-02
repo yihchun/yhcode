@@ -110,6 +110,7 @@ a message to the thread (or new thread's project) they named claims them.
   drives, and stopping it stops them. `holdsCaptainHistory` therefore covers former captains and
   forks of captains too: they are never shared, and a share stored on one by an older version
   grants nothing. In the other direction, a shared or still fenced thread cannot become a captain.
+  The same holds for every thread a captain runs, here or over a link (`isRunByCaptain`).
 
 ## Collaborators and guest links
 

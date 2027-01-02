@@ -118,6 +118,17 @@ export const captainRefusal = (collaboration: Collaboration): string | undefined
       ? "This thread was shared with collaborators. Start a fresh session in it before making it a captain."
       : undefined;
 
+/**
+ * Why a captain cannot run this thread, or nothing. Its agent holds what collaborators wrote, and
+ * what the captain sends it would reach them.
+ */
+export const takeoverRefusal = (collaboration: Collaboration): string | undefined =>
+  (collaboration?.shares.length ?? 0) > 0
+    ? "A captain cannot run a thread shared with collaborators."
+    : collaboration?.mcpFence !== undefined
+      ? "This thread was shared with collaborators. Start a fresh session in it before moving it to a captain."
+      : undefined;
+
 /** The share that grants `collaboratorId` on this thread, if it is its own. */
 export const directShare = (collaboration: Collaboration, collaboratorId: CollaboratorId) =>
   collaboration?.shares.find((share) => share.collaboratorId === collaboratorId);

@@ -581,6 +581,31 @@ it.effect.each([
   }).pipe(Effect.provide(layerAccess({ threads: [captain, worker, taken] })));
 });
 
+// Only an older version could have shared these, so their own shares grant nothing either.
+it.effect("gives nobody access to a thread a captain runs, here or over a link", () => {
+  const shares = [[bob, "write_full"]] as const;
+  const captain = { ...thread("thread:captain"), captain: { promotedAt: iso } };
+  const worker = thread("thread:worker", {
+    parent: { id: "thread:captain", relationship: "subagent" },
+    shares,
+  });
+  const claimed = {
+    ...thread("thread:claimed", { shares }),
+    takenOver: { at: iso, lineage: thread("thread:claimed").lineage },
+  } satisfies OrchestrationV2AppThread;
+  const nested = thread("thread:claimed-worker", {
+    parent: { id: "thread:claimed", relationship: "subagent" },
+    shares,
+  });
+  return Effect.gen(function* () {
+    const access = yield* ThreadAccessService.ThreadAccessService;
+    for (const { id } of [worker, claimed, nested]) {
+      expect(yield* access.resolve(asBob, id)).toBe("none");
+    }
+    expect([...(yield* access.visibleThreads(bob)).keys()]).toEqual([]);
+  }).pipe(Effect.provide(layerAccess({ threads: [captain, worker, claimed, nested] })));
+});
+
 it("keeps a captain's other threads, and what the owner wrote in them, from collaborators", () => {
   const record = {
     id: ThreadId.make("thread:read"),

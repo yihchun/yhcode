@@ -292,7 +292,8 @@ const THREAD_SHARE_ERROR_MESSAGES = {
   inherited_share:
     "This thread is shared through its parent thread. Leave the parent thread instead.",
   not_shared: "This thread is not shared with you.",
-  captain: "A thread that is or was a captain cannot be shared. It holds work from other threads.",
+  captain:
+    "A captain, a former one, or a thread a captain runs cannot be shared. It holds work from other threads.",
 } as const;
 
 export class ThreadShareError extends Schema.TaggedError<ThreadShareError>()("ThreadShareError", {

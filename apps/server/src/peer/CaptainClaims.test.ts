@@ -11,6 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { CollaboratorId } from "@t3tools/contracts/collaborator";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -542,6 +543,41 @@ live(
     const { runs } = yield* here.threads.getThreadRecords(captainId, ["runs"]);
     const owner = runs.find((run) => run.id === captainRun);
     assert.isNull(owner?.delegatedCompletion?.delivery ?? null);
+  }),
+);
+
+live(
+  "a captain elsewhere cannot claim a thread shared with collaborators",
+  Effect.gen(function* () {
+    const { here, there } = yield* setup();
+    const at = "2027-01-01T00:00:00.000Z";
+    yield* Context.get(there.context, EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("event:share-login"),
+          type: "thread.collaboration-updated",
+          threadId: loginId,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            collaboration: {
+              kind: "collaboration",
+              shares: [
+                {
+                  collaboratorId: CollaboratorId.make("collab:bob"),
+                  access: "read",
+                  grantedAt: at,
+                  updatedAt: at,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    const refused = yield* Effect.flip(move(here, "take"));
+    assert.include(refused.message, "shared with collaborators");
+    assert.isUndefined((yield* there.read(loginId)).delegatedFrom);
+    assert.isUndefined((yield* here.read(captainId)).linkedThreads);
   }),
 );
 
