@@ -652,6 +652,22 @@ export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
   );
 }
 
+/**
+ * Whether pins reported over this route may create or replace the direct-route pin on their own.
+ * Only a CA-validated `https://` address the user chose ends at the environment itself. Any other
+ * address was supplied by something else: a relay, a report over another route, or T3 Connect's
+ * direct pairing. Their reports stay hints that `pinKey` must authenticate.
+ */
+export function reportsTrustedTlsPins(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    profile?._tag === "BearerConnectionProfile" &&
+    profile.httpBaseUrl.startsWith("https:") &&
+    !isLearned(route) &&
+    !isPairedOverConnect(route)
+  );
+}
+
 /** A route that signs in through T3 Connect, so a code minted over it belongs to that account. */
 export function signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
   return (

@@ -51,6 +51,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -415,11 +416,14 @@ function canConnectTcp(urlString: string): Promise<boolean> {
 describe("SSH environment IPC", () => {
   it.effect("rejects non-loopback HTTP endpoints before issuing a request", () => {
     let requestCount = 0;
-    const layer = layerHttpClient((request) =>
-      Effect.sync(() => {
-        requestCount += 1;
-        return jsonResponse(request, {});
-      }),
+    const layer = Layer.merge(
+      layerHttpClient((request) =>
+        Effect.sync(() => {
+          requestCount += 1;
+          return jsonResponse(request, {});
+        }),
+      ),
+      Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {}),
     );
 
     return Effect.gen(function* () {
@@ -591,6 +595,7 @@ describe("SSH environment IPC", () => {
                 resolveHost: () => Effect.succeed(target),
                 ensureEnvironment: (t, opts) =>
                   manager.ensureEnvironment(t, opts).pipe(Effect.provide(sshRuntimeLayer)),
+                withPinnedHttpBaseUrl: manager.withPinnedHttpBaseUrl,
                 finishTunnelClaim: manager.finishTunnelClaim,
                 disconnectEnvironment: (t) =>
                   manager.disconnectEnvironment(t).pipe(Effect.provide(sshRuntimeLayer)),
@@ -876,14 +881,44 @@ describe("SSH environment IPC", () => {
             assert(Option.isSome(victimAfterAddRoute));
             expect(victimAfterAddRoute.value).toEqual(victimStoredEntry);
 
-            // 5. Disconnect closes the ephemeral forwarder listener cleanly.
-            expect(yield* Effect.promise(() => canConnectTcp(firstPrepared.httpBaseUrl))).toBe(
-              true,
+            // 5. Credentials go only to an address this app's own pinned tunnel holds right now.
+            const expectBearerRefused = (httpBaseUrl: string) =>
+              fetchSshSessionState.handler({ httpBaseUrl, bearerToken: "secret" }).pipe(
+                Effect.exit,
+                Effect.map((exit) => {
+                  assert(Exit.isFailure(exit));
+                  const error = Option.getOrThrow(Cause.findErrorOption(exit.cause));
+                  assert.instanceOf(error, DesktopSshEnvironmentRequestError);
+                  assert.instanceOf(error.cause, SshHttpBridgeError);
+                }),
+              );
+            const squatter = yield* startPlainHttpSquatter();
+            yield* expectBearerRefused(squatter.httpBaseUrl);
+            expect(squatter.requests).toEqual([]);
+
+            // 6. Disconnect stops a request in flight while it still holds the port, so the request
+            // cannot dial whoever binds it next, and then closes the forwarder listener cleanly.
+            const requestStarted = yield* Deferred.make<void>();
+            let heldPortWhenStopped: boolean | undefined;
+            const inFlight = yield* Deferred.succeed(requestStarted, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Effect.promise(async () => {
+                  heldPortWhenStopped = await canConnectTcp(firstPrepared.httpBaseUrl);
+                }),
+              ),
+              (request) => sshEnv.withPinnedHttpBaseUrl(firstPrepared.httpBaseUrl, request),
+              Effect.flip,
+              Effect.forkChild,
             );
+            yield* Deferred.await(requestStarted);
             yield* sshEnv.disconnectEnvironment(target);
+            expect(heldPortWhenStopped).toBe(true);
+            assert.instanceOf(yield* Fiber.join(inFlight), SshHttpBridgeError);
             expect(yield* Effect.promise(() => canConnectTcp(firstPrepared.httpBaseUrl))).toBe(
               false,
             );
+            yield* expectBearerRefused(firstPrepared.httpBaseUrl);
             yield* sshEnv.disconnectEnvironment(hostileTarget);
           }).pipe(Effect.provide(fullLayer));
         }),
@@ -959,6 +994,7 @@ describe("SSH environment IPC", () => {
             discoverHosts: () => Effect.succeed([]),
             resolveHost: () => Effect.succeed(target),
             ensureEnvironment: (_t, opts) => Effect.sync(() => currentBootstrap(opts)),
+            withPinnedHttpBaseUrl: () => Effect.die("unused"),
             finishTunnelClaim: (claim, retain) =>
               Effect.sync(() => {
                 if (!retain) releasedClaims.push(claim);

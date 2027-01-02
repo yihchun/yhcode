@@ -22,6 +22,7 @@
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/obj_mac.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #endif
@@ -216,6 +217,10 @@ bool configureTls13PqContext(SSL_CTX* ctx, bool allowSessionCache, std::string& 
     return false;
   }
   ::SSL_CTX_set_max_early_data(ctx, 0);
+#ifdef SSL_OP_ALLOW_NO_DHE_KEX
+  // Resume with `psk_dhe_ke` only, whatever a system OpenSSL config says.
+  ::SSL_CTX_clear_options(ctx, SSL_OP_ALLOW_NO_DHE_KEX);
+#endif
   ::SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
   // Self-signed server certs are authenticated by exact DER pin matching (plus key-pin MAC).
   ::SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, nullptr);
@@ -227,6 +232,37 @@ bool configureTls13PqContext(SSL_CTX* ctx, bool allowSessionCache, std::string& 
   if (!allowSessionCache) {
     ::SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
     ::SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+  }
+  return true;
+}
+
+// Offers only the pinned leaf's signature scheme, as `pinnedTlsClient.ts` does, so a dual-cert
+// server presents the certificate we pinned and a broken P-256 key cannot answer for ML-DSA-65.
+bool restrictToPinnedSigalg(
+    SSL_CTX* ctx, const std::vector<uint8_t>& pinnedDer, std::string& errOut) {
+  const unsigned char* cursor = pinnedDer.data();
+  X509* cert = ::d2i_X509(nullptr, &cursor, static_cast<long>(pinnedDer.size()));
+  const char* sigalg = nullptr;
+  if (cert != nullptr) {
+    EVP_PKEY* key = ::X509_get0_pubkey(cert);
+    char group[64] = {};
+    if (key != nullptr && ::EVP_PKEY_is_a(key, "ML-DSA-65") == 1) {
+      sigalg = "mldsa65";
+    } else if (
+        key != nullptr && ::EVP_PKEY_is_a(key, "EC") == 1 &&
+        ::EVP_PKEY_get_group_name(key, group, sizeof(group), nullptr) == 1 &&
+        ::OBJ_txt2nid(group) == NID_X9_62_prime256v1) {
+      sigalg = "ecdsa_secp256r1_sha256";
+    }
+    ::X509_free(cert);
+  }
+  if (sigalg == nullptr) {
+    errOut = "Pinned certificate has an unsupported key algorithm.";
+    return false;
+  }
+  if (::SSL_CTX_set1_sigalgs_list(ctx, sigalg) != 1) {
+    errOut = "OpenSSL runtime lacks the pinned signature algorithm: " + lastOpensslError();
+    return false;
   }
   return true;
 }
@@ -599,6 +635,11 @@ void relaySingleConnection(std::shared_ptr<ForwarderInstance> fwd, int localFd) 
 
   ::ERR_clear_error();
   if (::SSL_connect(ssl) != 1) {
+    // A server without the pinned algorithm refuses our one signature scheme instead of presenting
+    // another certificate; report both the same way so `ensureForward` re-authenticates or blocks.
+    if (ERR_GET_REASON(::ERR_peek_error()) == SSL_R_SSLV3_ALERT_HANDSHAKE_FAILURE) {
+      fwd->certRejected.store(true);
+    }
     cleanup();
     return;
   }
@@ -951,6 +992,10 @@ Promise<KeyPinProbeResponse> HybridT3PinnedTls::probeKeyPin(
       ::SSL_CTX_free(ctx);
       return KeyPinProbeResponse(0, "", "", "", "pq_kem_required", ctxErr);
     }
+    if (!expectedDer.empty() && !restrictToPinnedSigalg(ctx, expectedDer, ctxErr)) {
+      ::SSL_CTX_free(ctx);
+      return KeyPinProbeResponse(0, "", "", "", "certificate_rejected", ctxErr);
+    }
 
     const auto deadline = SteadyClock::now() + std::chrono::milliseconds(timeoutInt);
     std::string tcpErr;
@@ -1148,6 +1193,9 @@ Promise<StartForwarderResult> HybridT3PinnedTls::startForwarder(
         std::string ctxErr;
         if (!configureTls13PqContext(fwd->sslCtx, true, ctxErr)) {
           return StartForwarderResult(0, "pq_kem_required", ctxErr);
+        }
+        if (!restrictToPinnedSigalg(fwd->sslCtx, fwd->pinnedDer, ctxErr)) {
+          return StartForwarderResult(0, "certificate_rejected", ctxErr);
         }
         ::SSL_CTX_set_session_cache_mode(fwd->sslCtx, SSL_SESS_CACHE_CLIENT);
         ::SSL_CTX_set_ex_data(fwd->sslCtx, sslCtxForwarderExIndex(), fwd.get());

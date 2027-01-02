@@ -25,8 +25,10 @@ enforcement map.
   `/oauth/mcp/revoke`, `/mcp`, `/mcp/up/*`, `/api/peer-link/*`, and peer thread
   relay on every interface including loopback, and for all `DPoP`, `wsTicket`,
   browser cookie, `/api/auth/browser-session`, `McpOAuth.approve`,
-  `/api/assets/*`, `/api/attachments/*`, and `/api/speech/audio` requests that
-  are not from a direct loopback client (`isDirectLoopbackClientRequest`:
+  `/api/assets/*`, `/api/attachments/*`, `/api/speech/audio`, and every
+  `/api/guest/*` share route
+  ([`guest/http.ts`](../../apps/server/src/guest/http.ts)) requests that are not
+  from a direct loopback client (`isDirectLoopbackClientRequest`:
   loopback TCP peer with no `X-Forwarded-For`, `Forwarded`, or `CF-Ray` headers,
   denying remote clients arriving through a local plain-HTTP proxy or tunnel).
 - **Dual-certificate server identity.**
@@ -93,7 +95,7 @@ environment.
   requires `psk_dhe_ke` (never PSK-only `psk_ke`), session tickets are cached
   only after full hybrid-PQ validation, and each pin owns an isolated TLS
   context, connection pool, and session cache that is closed and discarded on
-  pin replacement.
+  pin replacement. Pi's extension dials with its own agent and never resumes.
 - **Shared-host loopback protection.** Desktop direct routes, Desktop-managed
   local and WSL2 backends, Desktop SSH tunnels, and peer links pin loopback
   `http://` targets just like non-loopback routes (`ssh -L`, local backends, and
@@ -125,6 +127,15 @@ environment.
   never writes to `DesktopPinnedTlsStore`, fails closed when SSH reports TLS or
   when a stored pin already exists for that environment, and heals same-port
   certificate rotation on reuse via a single SSH `tls-pins` refresh on mismatch.
+  The Desktop main process sends a credentialed SSH request only to the loopback
+  URL of a tunnel that is open now, and runs it in that tunnel's scope
+  (`withPinnedHttpBaseUrl`): closing the tunnel stops the request before the port
+  is free for another process. The renderer's own traffic to that URL, once
+  connected, does not go through this check, so a request it sends before it
+  notices a closed tunnel can still reach whoever took the port. The pin is only as
+  trustworthy as the SSH channel that reported it, and OpenSSH host keys are
+  classical: whoever steals or breaks the host key can report their own pin. The
+  `mldsa` ratchet of a tunnel ends with that tunnel, since nothing is stored.
   Local CLI clients
   ([`runningServer.ts`](../../apps/server/src/cli/runningServer.ts), including
   `yhcode thread`, `feedback`, `workflow`, `usage`, `browser open`, and
@@ -144,6 +155,8 @@ environment.
   [`deviceHubTlsPreload.raw.mjs`](../../apps/server/src/device/deviceHubTlsPreload.raw.mjs)
   and announce their pin over the child's stdout / SSH channel before any probe
   or bearer token crosses the socket, eliminating the port-reservation TOCTOU.
+  The device proxy answers `503` for a hub that has no pinned TLS context
+  ([`DeviceHubProxy.ts`](../../apps/server/src/device/DeviceHubProxy.ts)).
   Desktop's loopback forwarders
   ([`PinnedLoopbackForward.ts`](../../apps/desktop/src/tls/PinnedLoopbackForward.ts),
   [`LoopbackTunnel.ts`](../../apps/desktop/src/preview/LoopbackTunnel.ts))
@@ -162,10 +175,42 @@ environment.
   aborts any in-flight re-pin so a previously leaked `pinKey` cannot move the
   client back to an attacker key after recovery.
 - **Learned pins over `https://` vs. pinned routes.** Over a CA-validated
-  `https://` route, reported `pins` may install or replace the direct-route pin
-  (discarding any old `pinKey`). Over a pinned connection, a differing pin for
-  the current algorithm is ignored, and a stronger advertised algorithm acts
-  only as a hint to run a `pinKey`-authenticated `key-pin` upgrade.
+  `https://` route whose URL the user chose, reported `pins` may install or
+  replace the direct-route pin (discarding any old `pinKey`). A T3 Connect relay,
+  a route paired over T3 Connect, and a route learned from any other route are not
+  trusted to report pins
+  (`reportsTrustedTlsPins` in
+  [`routes.ts`](../../packages/client-runtime/src/connection/routes.ts)),
+  because a relay could otherwise swap the pin for its own key. An environment
+  reached only through a relay therefore gets a pinned direct route by pairing.
+  Over a pinned connection, a differing pin for the current algorithm is
+  ignored, and a stronger advertised algorithm acts only as a hint to run a
+  `pinKey`-authenticated `key-pin` upgrade.
+- **Mobile forwarder.** `apps/mobile-nitro` terminates pinned TLS in an
+  in-process OpenSSL 3.5 loopback forwarder
+  ([`HybridT3PinnedTls.cpp`](../../apps/mobile-nitro/Modules/T3PinnedTls/cpp/HybridT3PinnedTls.cpp)).
+  Once it has a pin it offers only that certificate's signature algorithm, so a
+  client pinned to `p256` stays connected to a dual-cert server until its
+  `pinKey` upgrade runs. Nothing stops forwarders when iOS suspends the app: they
+  live until iOS reclaims their sockets, and the next `ensureForward` respawns a
+  dead one.
+- **Mobile loopback boundary.** Neither Android nor iOS lets an app find out
+  which app is at the other end of a loopback TCP connection: `SO_PEERCRED` and
+  `LOCAL_PEERPID` cover UNIX sockets only, `/proc/net/tcp` and `sock_diag` are
+  closed to Android apps, and `getConnectionOwnerUid` is for VPN apps. Another
+  app on the device can therefore connect to a live forwarder. It gets a pipe to
+  the server without any credentials, and the server still requires a token. The
+  residual risk is the reverse: once a forwarder has died, another app could
+  bind its old port and receive a request sent before `ensureForward` respawns
+  it.
+- **A code is redeemed over a resumable connection.** On Desktop and mobile the
+  temporary bootstrap forwarder reads the environment descriptor before it
+  redeems the code, and caches a TLS ticket from that read. The redeem therefore
+  usually resumes, and a resumption shows no certificate. Whoever steals that
+  ticket (or the server's ticket key) in between can answer the redeem and read
+  the code, the tokens, and the `pinKey` without the pinned private key, even for
+  an `ml-dsa-65` pin. Caching stays on: a stolen ticket means one end's memory was
+  already read, and the exposure lasts from the descriptor read to the redeem.
 - **Downgrade-safe peer-link storage.** Pinned peer links keep their `http://`
   addresses in `pinned_urls_json` and store `[]` in `urls_json`
   ([`ForkMigrations.ts`](../../apps/server/src/persistence/ForkMigrations.ts),
@@ -218,11 +263,14 @@ and reconnections never add offline guessing surface.
   defended on plain-HTTP routes (browsers, mobile pending native pinning,
   unpinned WireGuard/Tailscale), pre-9.0 OpenSSH forwards, or classical-only
   proxies/relays.
-- **Active CRQC authentication:** Defended on Node peer links and CLI talking
-  to standalone Node servers (`ML-DSA-65` + MAC over `algorithms`). Not
-  defended while either endpoint authenticates with `P-256` (Electron/BoringSSL
-  today), or if a pairing code is reused across a `P-256`-only device and an
-  `ML-DSA-65`-capable device while a CRQC breaks `P-256`.
+- **Active CRQC authentication:** Defended on Node peer links and CLI talking to
+  standalone Node servers (`ML-DSA-65` + MAC over `algorithms`). Not defended
+  while either endpoint authenticates with `P-256` (Electron/BoringSSL today),
+  on Desktop SSH routes once the SSH host key is broken, while redeeming a code
+  on a `P-256`-only server (the attacker reads the session's `pinKey` and can
+  move that client to its own key later), or if a pairing code is reused across
+  a `P-256`-only device and an `ML-DSA-65`-capable device while a CRQC breaks
+  `P-256`.
 - **Grover symmetric security:** 256-bit `signingSecret`, 256-bit `pinKey`,
   `HKDF-SHA256`, `HMAC-SHA256`, and `"sha256:…"` pins provide 128-bit
   post-quantum security (NIST IR 8547). CNSA 2.0 (Category 5) and PQ DPoP are
@@ -259,47 +307,38 @@ surfaces in [`docs/internals/_-01_pinned-tls/`](./_-01_pinned-tls/):
   per-pin ticket isolation, forward secrecy against later TLS key or STEK
   leaks, and classical-KEX HNDL / `psk_ke` negative controls.
 - [`as_implemented.spthy`](./_-01_pinned-tls/as_implemented.spthy)
-  (`T3AsImplemented`): code-extracted state-machine model across
-  credential-emitting transport paths—direct-client per-request PQ forward
-  secrecy split cleanly between full and `psk_dhe_ke` resumed handshakes, linear
-  SSH tunnel key replacement, `p256` retirement on upgrade, and coupled `mldsa`
-  ratchet forward secrecy under CRQC breaking `p256`, per-generation Desktop
-  local disarm and WSL2 HMAC-v2 readiness pin authentication with launch-scoped
-  `rsec` binding, spawned provider `/mcp` & `/mcp/up/*` pinned-TLS bridge & Pi
-  extension with independent server-registry revocation and client-bridge exit
-  lifecycles, local `expo-device-hub` (1:1 process & scope) and SSH
-  `expo-device-hub` (persistent remote hub reused across local connection
-  scopes), structural server-side transport-gate policy (`isEncryptedTransport`
-  and `isDirectLoopbackClientRequest`), store-free key provenance, and
-  protocol-sensitivity plus structural-gate negative controls.
+  (`T3AsImplemented`): code-extracted state machines for the
+  credential-emitting transport paths: direct client, local CLI, Desktop SSH
+  tunnels, Desktop local (`fd5`) and WSL2 backends, provider `/mcp` and
+  `/mcp/up/*` bridges and Pi's extension, and local and SSH `expo-device-hub`.
+  Every surface on `createPinnedTlsContext` models full and `psk_dhe_ke` resumed
+  handshakes and ticket theft; Pi is ticketless. It also covers SSH host-key
+  compromise, several processes holding one MCP bearer, and the server-side
+  transport gate.
 - [`as_implemented_nitro.spthy`](./_-01_pinned-tls/as_implemented_nitro.spthy)
-  (`T3MobileNitroAsImplemented`): code-extracted state-machine model for
-  `apps/mobile-nitro` (`HybridT3PinnedTls.cpp`, `pinnedTls.ts`,
-  `pinnedTlsStore.ts`, `storage.ts`, `T3StartupPrefetch.swift`)—2-step
-  `bootstrapPairing` HMAC authenticity and server-bound dual-cert
-  `highestMutualTlsAlgorithm` policy (assuming an ML-DSA-capable client),
-  catalog-before-pin persistence ordering (including catalog-success /
-  `savePin`-failure and catalog-failure paths), derived Keychain/forwarder key
-  provenance modulo `LeakCode`/`LeakPinKey`, in-process OpenSSL 3.5 loopback
-  forwarder full & `psk_dhe_ke` resumed PQ forward secrecy, separate cert
-  mismatch vs. completed teardown, session-bound `pinKey` auto-repin
-  authenticity & coupled `mldsa` ratchet secrecy, `syncReportedPins`
-  (distinct-pin replacement retiring `pinKey`, initial creation with no prior
-  pin, and in-flight forget-epoch protection), cold-start bearer preconnect
-  scheme gate, and 7 negative controls.
+  (`T3MobileNitroAsImplemented`): code-extracted state machines for
+  `apps/mobile-nitro`: bootstrap, redeem (full or resumed, including a man in the
+  middle holding the pinned key or the bootstrap ticket), catalog-before-pin
+  commit, the loopback forwarder, `pinKey` re-pin and server upgrade from
+  P-256-only to dual-cert, `syncReportedPins` with a compromised trusted route,
+  the per-environment forget epoch, and the cold-start preconnect gate.
 
 ### Running the proofs
 
 Each theory proved in full with Tamarin 1.12.0 and Maude 3.5.1 with zero
-well-formedness warnings (`pairing` ~9 s, `repin` ~84 s, `tickets` ~2 s,
-`as_implemented` ~14 s, `as_implemented_nitro` ~25–155 s depending on host CPU
-load; pass `--derivcheck-timeout=240` under heavy load):
+well-formedness warnings: `pairing` ~9 s, `repin` ~84 s, `tickets` ~2 s,
+`as_implemented` ~920 s (5 GB peak) and `as_implemented_nitro` ~700 s (14 GB
+peak). The last two were timed with `-N8` on a 32-core host that was also running
+other heavy jobs. When the CPU is oversubscribed, adding `-A128m -qn4` to the `+RTS`
+flags speeds up garbage collection (one lemma went from 78 s to 31 s). Keep
+`--derivcheck-timeout=240`, since the default times out under load and is reported
+as a well-formedness warning:
 
 ```bash
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/pairing.spthy
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/repin.spthy
 tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/tickets.spthy
-tamarin-prover --prove +RTS -N2 -RTS docs/internals/_-01_pinned-tls/as_implemented.spthy
+tamarin-prover --prove --derivcheck-timeout=240 +RTS -N8 -RTS docs/internals/_-01_pinned-tls/as_implemented.spthy
 tamarin-prover --prove --derivcheck-timeout=240 +RTS -N8 -RTS docs/internals/_-01_pinned-tls/as_implemented_nitro.spthy
 ```
 
@@ -308,7 +347,15 @@ to the directory containing `prelude.maude`.
 
 ### Verified properties & negative controls
 
-Twenty-five lemmas are **intentionally falsified** to confirm the model catches
+| Theory                 | Security lemmas verified | Honest witnesses | Attack witnesses | Controls falsified |
+| ---------------------- | ------------------------ | ---------------- | ---------------- | ------------------ |
+| `as_implemented`       | 42                       | 8                | 18               | 9                  |
+| `as_implemented_nitro` | 31                       | 7                | 7                | 8                  |
+
+Attack witnesses (`attack_*`) show that each exemption in a secrecy lemma can
+fire on its own, so no lemma holds merely because its exemption is unreachable.
+
+Twenty-seven lemmas are **intentionally falsified** to confirm the model catches
 attacks the design blocks (or explicitly documents as a boundary):
 
 - `pairing.spthy`: `pair_pin_auth_ignoring_guesses`,
@@ -326,37 +373,49 @@ attacks the design blocks (or explicitly documents as a boundary):
   `mcp_bridge_secrecy_without_pin_check`,
   `local_hub_secrecy_without_pin_check`,
   `server_gate_strict_without_loopback_peer_check`,
-  `server_gate_loopback_without_forwarded_check`
+  `server_gate_loopback_without_forwarded_check`,
+  `ssh_request_secrecy_without_live_tunnel_check`
 - `as_implemented_nitro.spthy`: `nc0_bootstrap_without_cap_policy`,
   `nc1_no_orphan_pin_on_unsafe_redeem`, `nc2_sync_without_epoch_check`,
   `nc3_repin_without_ratchet`, `nc4_forward_without_pq_kem`,
-  `nc5_forward_without_der_pin_check`, `nc6_prefetch_without_wss_guard`
+  `nc5_forward_without_der_pin_check`, `nc6_prefetch_without_wss_guard`,
+  `nc7_sync_trusting_any_route`
 
-| Property                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Theory                 | Result                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------- |
-| Client pins server’s own cert and active `algorithms` endorsed for its nonce, unless the code leaked first (guess, ML-DSA leak, or broken P-256 redemption)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `pairing`              | Verified                  |
-| Same without the code-leak condition (`pair_pin_auth_ignoring_guesses`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `pairing`              | Falsified (expected)      |
-| ML-DSA-capable client on a dual-cert server never pins `p256`, even under CRQC breaking P-256, unless the code leaked first                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `pairing`              | Verified                  |
-| Same omitting `algorithms` from the MAC (`no_pqc_downgrade_without_algs`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `pairing`              | Falsified (expected)      |
-| Same when a second P-256-only device reuses the code under CRQC breaking P-256 (`no_pqc_downgrade_if_p256_device_reuses_code`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `pairing`              | Falsified (expected)      |
-| `pinKey` received over `ML-DSA-65` + PQ-KEM pairing is the server’s and stays secret under CRQC breaking P-256 unless the code leaked first or the pinned ML-DSA key leaks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `pairing`              | Verified                  |
-| Disjoint unsafe classical-ECDHE redemption under HNDL (`pin_key_secrecy_classical_hndl`), zero leaks/guesses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `pairing`              | Falsified (expected)      |
-| Every re-pin or `p256 → ml-dsa-65` upgrade installs a cert and `algorithms` endorsed for that session and nonce unless `pinKey` leaked first (stolen tokens, TLS keys, and CRQC-broken P-256 do not help)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `repin`                | Verified                  |
-| Same without the `pinKey`-leak condition (`repin_auth_ignoring_leaks`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `repin`                | Falsified (expected)      |
-| Once pinned to `ml-dsa-65`, client never silently re-pins to `p256` via `pinKey` (even if `pinKey` leaked or P-256 broke)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `repin`                | Verified                  |
-| On a dual-cert server (or after upgrade to dual-cert), client never re-pins to `p256` under CRQC breaking P-256 unless `pinKey` leaked first or server endorsed `p256` before upgrading                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `repin`                | Verified                  |
-| Same without `algorithms` in the MAC and the `ml-dsa-65 → p256` ratchet (`no_downgrade_without_algs_and_ratchet`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `repin`                | Falsified (expected)      |
-| After a pin learned over trusted `https://`, client never re-pins with its old `pinKey` (even mid-re-pin or mid-upgrade)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `repin`                | Verified                  |
-| Keeping `pinKey` after recovery (`kept_pin_key_after_recovery`): leaked `pinKey` moves client to attacker key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `repin`                | Falsified (expected)      |
-| Every request (full or `psk_dhe_ke` resumed) keeps PQ forward secrecy against later TLS/STEK leaks, CRQC P-256 breaks, and HNDL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `tickets`              | Verified                  |
-| Resuming under an `ml-dsa-65` pin with an earlier pin’s ticket (`requests_secret_with_stale_tickets`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `tickets`              | Falsified (expected)      |
-| Allowing classical ECDHE fallback under HNDL (`requests_secret_with_classical_fallback`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `tickets`              | Falsified (expected)      |
-| Resuming with PSK-only `psk_ke` against a later STEK leak (`requests_secret_with_psk_only_resume`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `tickets`              | Falsified (expected)      |
-| Direct full/resumed per-request PQ forward secrecy, linear SSH key replacement + `p256` retirement + coupled `mldsa` ratchet secrecy, per-generation Desktop local disarm, WSL2 HMAC-v2 pin auth & launch-scoped secrecy, independent MCP server revocation vs. bridge process exit + bridge per-request forward secrecy & pre-exit bearer secrecy, local device-hub close & bearer secrecy, SSH device-hub connection-scope close vs. persistent remote hub stop & bearer secrecy, structural server transport-gate policy (`isEncryptedTransport` / `isDirectLoopbackClientRequest`), and store-free key provenance (see abstractions below)                                                                                                                                          | `as_implemented`       | Verified                  |
-| Protocol-sensitivity & structural-gate controls: WSL2 readiness HMAC omitting `($alg, pkS)` (`desktop_wsl_secrecy_without_pin_in_mac`), WSL2 pin auth ignoring `rsec` leak (`desktop_wsl_pin_auth_ignoring_rsec_leak`), SSH refresh omitting `isAlgorithmDowngrade` on an `mldsa` tunnel (`ssh_mldsa_tunnel_without_refresh_ratchet`), direct client omitting hybrid PQ KEM (`direct_secrecy_without_pq_kem_requirement`), MCP bridge omitting pinned-key matching (`mcp_bridge_secrecy_without_pin_check`), device hub omitting pinned-key matching (`local_hub_secrecy_without_pin_check`), server gate omitting loopback peer check (`server_gate_strict_without_loopback_peer_check`), and server gate omitting proxy-header check (`server_gate_loopback_without_forwarded_check`) | `as_implemented`       | Falsified (expected)      |
-| `apps/mobile-nitro` derived bootstrap & session-bound `pinKey` repin authenticity, dual-cert no-`p256`-downgrade on bootstrap, derived Keychain/forwarder key provenance (modulo `LeakCode`/`LeakPinKey`), catalog-before-pin ordering, completed-teardown send termination & full/resumed per-request PQ forward secrecy, coupled `mldsa` ratchet secrecy, in-flight `syncReportedPins` vs. `forgetEnvironment` protection & distinct-pin `pinKey` retirement, and cold-start bearer preconnect scheme gate (see derived vs. structural boundaries below)                                                                                                                                                                                                                              | `as_implemented_nitro` | Verified                  |
-| `apps/mobile-nitro` protocol-sensitivity & abstract policy controls: bootstrap omitting capability policy (`nc0_bootstrap_without_cap_policy`), early Keychain write before catalog commit (`nc1_no_orphan_pin_on_unsafe_redeem`), `syncReportedPins` omitting forget-epoch check (`nc2_sync_without_epoch_check`), `repinWithPinKey` omitting ratchet (`nc3_repin_without_ratchet`), classical KEX fallback (`nc4_forward_without_pq_kem`), omitted leaf DER pin check (`nc5_forward_without_der_pin_check`), and omitted `wss://` prefetch guard (`nc6_prefetch_without_wss_guard`)                                                                                                                                                                                                   | `as_implemented_nitro` | Falsified (expected)      |
-| Honest reachability: pairing across capability pairs, silent `p256 → ml-dsa-65` upgrade, two successive re-pins, PQ full + `psk_dhe_ke` resumed sends, CLI, ordered SSH send → refresh → send on new key + parallel hostile SSH, Desktop `fd5`/WSL2 send → disarm, MCP accept → server revoke → unexited bridge send → bridge exit, local hub send → close, SSH hub reuse across two connection scopes → remote stop, server transport gate, and `mobile-nitro` onboarding/resumption, cert-rotation repin (ordered mismatch → teardown → repin challenge → endorsement → repin → send), catalog & `savePin` failure paths, distinct-pin trusted-HTTPS sync → forget, and initial trusted-HTTPS sync + prefetch                                                                         | all                    | Verified (`exists-trace`) |
+| Property                                                                                                                                                                                                                                                                                                    | Theory                                   | Result                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------- |
+| Client pins server’s own cert and active `algorithms` endorsed for its nonce, unless the code leaked first (guess, ML-DSA leak, or broken P-256 redemption)                                                                                                                                                 | `pairing`                                | Verified                  |
+| Same without the code-leak condition (`pair_pin_auth_ignoring_guesses`)                                                                                                                                                                                                                                     | `pairing`                                | Falsified (expected)      |
+| ML-DSA-capable client on a dual-cert server never pins `p256`, even under CRQC breaking P-256, unless the code leaked first                                                                                                                                                                                 | `pairing`                                | Verified                  |
+| Same omitting `algorithms` from the MAC (`no_pqc_downgrade_without_algs`)                                                                                                                                                                                                                                   | `pairing`                                | Falsified (expected)      |
+| Same when a second P-256-only device reuses the code under CRQC breaking P-256 (`no_pqc_downgrade_if_p256_device_reuses_code`)                                                                                                                                                                              | `pairing`                                | Falsified (expected)      |
+| `pinKey` received over `ML-DSA-65` + PQ-KEM pairing is the server’s and stays secret under CRQC breaking P-256 unless the code leaked first or the pinned ML-DSA key leaks                                                                                                                                  | `pairing`                                | Verified                  |
+| Disjoint unsafe classical-ECDHE redemption under HNDL (`pin_key_secrecy_classical_hndl`), zero leaks/guesses                                                                                                                                                                                                | `pairing`                                | Falsified (expected)      |
+| Every re-pin or `p256 → ml-dsa-65` upgrade installs a cert and `algorithms` endorsed for that session and nonce unless `pinKey` leaked first (stolen tokens, TLS keys, and CRQC-broken P-256 do not help)                                                                                                   | `repin`                                  | Verified                  |
+| Same without the `pinKey`-leak condition (`repin_auth_ignoring_leaks`)                                                                                                                                                                                                                                      | `repin`                                  | Falsified (expected)      |
+| Once pinned to `ml-dsa-65`, client never silently re-pins to `p256` via `pinKey` (even if `pinKey` leaked or P-256 broke)                                                                                                                                                                                   | `repin`                                  | Verified                  |
+| On a dual-cert server (or after upgrade to dual-cert), client never re-pins to `p256` under CRQC breaking P-256 unless `pinKey` leaked first or server endorsed `p256` before upgrading                                                                                                                     | `repin`                                  | Verified                  |
+| Same without `algorithms` in the MAC and the `ml-dsa-65 → p256` ratchet (`no_downgrade_without_algs_and_ratchet`)                                                                                                                                                                                           | `repin`                                  | Falsified (expected)      |
+| After a pin learned over trusted `https://`, client never re-pins with its old `pinKey` (even mid-re-pin or mid-upgrade)                                                                                                                                                                                    | `repin`                                  | Verified                  |
+| Keeping `pinKey` after recovery (`kept_pin_key_after_recovery`): leaked `pinKey` moves client to attacker key                                                                                                                                                                                               | `repin`                                  | Falsified (expected)      |
+| Every request (full or `psk_dhe_ke` resumed) keeps PQ forward secrecy against later TLS/STEK leaks, CRQC P-256 breaks, and HNDL                                                                                                                                                                             | `tickets`                                | Verified                  |
+| Resuming under an `ml-dsa-65` pin with an earlier pin’s ticket (`requests_secret_with_stale_tickets`)                                                                                                                                                                                                       | `tickets`                                | Falsified (expected)      |
+| Allowing classical ECDHE fallback under HNDL (`requests_secret_with_classical_fallback`)                                                                                                                                                                                                                    | `tickets`                                | Falsified (expected)      |
+| Resuming with PSK-only `psk_ke` against a later STEK leak (`requests_secret_with_psk_only_resume`)                                                                                                                                                                                                          | `tickets`                                | Falsified (expected)      |
+| On every pinned surface a full-handshake request stays secret unless the pinned key leaked before it, and a resumed one unless that key or the exact ticket it resumed leaked before it (`*_full_pq_forward_secrecy`, `*_resumed_pq_forward_secrecy`); SSH and WSL2 add the exemptions in the next two rows | `as_implemented`                         | Verified                  |
+| SSH tunnels: refresh never moves `mldsa` to `p256`, an upgrade retires the `p256` key, closing stops sends, and a tunnel created on `mldsa` stays secret under a CRQC breaking every `p256` TLS key unless the SSH host key leaked and forged its pin                                                       | `as_implemented`                         | Verified                  |
+| Desktop local: disarm stops sends; a WSL2 readiness secret counts only if it leaked before that launch verified its pin                                                                                                                                                                                     | `as_implemented`                         | Verified                  |
+| MCP bearer stays secret unless a process holding it sends after a leak, so it survives once every holder has exited and none starts later; server revocation stops acceptance at once (`mcp_token_secrecy`, `mcp_token_secret_after_all_holders_exit`)                                                      | `as_implemented`                         | Verified                  |
+| Device hubs: closing a local hub or an SSH connection scope stops its sends, and the bearer stays secret unless a send follows a leak; the SSH hub lemmas assume an authentic SSH channel                                                                                                                   | `as_implemented`                         | Verified                  |
+| Server transport-gate decision table, and structural key provenance of the direct pin store                                                                                                                                                                                                                 | `as_implemented`                         | Verified                  |
+| Controls that each remove one guard: pins missing from the WSL2 MAC, WSL2 pin auth ignoring a secret leak, SSH refresh without the ratchet, no PQ KEM, no pin match on the MCP bridge or device hub, no live-tunnel check on an SSH loopback URL, and the two transport-gate conditions                     | `as_implemented`                         | Falsified (expected)      |
+| Mobile bootstrap and re-pin agree with the server on code or session, nonce, algorithm, key and `algorithms`; a server created dual-cert is never pinned on `p256` unless the code was exposed first                                                                                                        | `as_implemented_nitro`                   | Verified                  |
+| Every stored pin and forwarder key is the server’s own, unless that registration’s code leaked before its bootstrap, a redeem of that code was read by a man in the middle, its `pinKey` leaked before a re-pin, or a compromised trusted `https://` route reported the key                                 | `as_implemented_nitro`                   | Verified                  |
+| The Keychain is written strictly after the catalog, and a claim whose catalog write or `savePin` failed never stores a pin                                                                                                                                                                                  | `as_implemented_nitro`                   | Verified                  |
+| Mobile full/resumed per-request PQ forward secrecy, and `mldsa` ratchet secrecy under a CRQC breaking `p256`, with the same scoped exemptions                                                                                                                                                               | `as_implemented_nitro`                   | Verified                  |
+| A sync that started before `forgetEnvironment` commits nothing afterward, for an existing or an empty slot and even if `deletePin` failed; trusted replacement retires `pinKey`; the cold-start bearer preconnect is `wss://` only                                                                          | `as_implemented_nitro`                   | Verified                  |
+| Mobile controls: bootstrap without the capability policy, Keychain before catalog, sync without the forget epoch, re-pin without the ratchet, classical KEX, no DER pin match, prefetch without the `wss://` guard, and trusting a pin report from any route                                                | `as_implemented_nitro`                   | Falsified (expected)      |
+| Honest reachability, including an SSH tunnel created on `mldsa`, resumed sends, an SSH hub reopened after its first scope closed, a clean mobile `p256 → ml-dsa-65` upgrade, and an in-flight sync turned away after a forget                                                                               | all                                      | Verified (`exists-trace`) |
+| Attack reachability: key and ticket theft on each surface, SSH host-key forgery, a new SSH tunnel restarting the ratchet, a readiness secret leaked before launch, an MCP bearer stolen after one holder exited, and mobile code, `pinKey`, trusted-route, redeem and bootstrap-ticket compromise           | `as_implemented`, `as_implemented_nitro` | Verified (`exists-trace`) |
 
 ### Model abstractions & design consequences
 
@@ -365,126 +424,60 @@ attacks the design blocks (or explicitly documents as a boundary):
   leak counts against `pinKey` secrecy there); `tickets.spthy` models ephemeral
   hybrid-PQ KEM secrets (`~eph`) directly to prove PQ forward secrecy,
   `psk_dhe_ke` resumption, and per-pin ticket isolation.
-- **`as_implemented.spthy` derived vs. assumption-level boundaries:**
-  - _Derived properties:_ direct-client per-request PQ forward secrecy split
-    between full (`direct_full_pq_forward_secrecy`, no ticket-leak excuse) and
-    `psk_dhe_ke` resumed (`direct_resumed_pq_forward_secrecy`) handshakes;
-    linear SSH key replacement, old `p256` retirement after `p256 → mldsa`
-    upgrade (`ssh_refresh_retires_old_p256_key`), and coupled `mldsa` ratchet
-    forward secrecy under CRQC breaking `p256` (`ssh_mldsa_tunnel_stays_mldsa`,
-    `ssh_mldsa_tunnel_forward_secrecy`); per-generation Desktop local disarm
-    (`desktop_local_disarm_stops_sends`) and WSL2 HMAC-v2 readiness pin
-    authentication & launch-scoped secrecy (`desktop_wsl_pin_auth`,
-    `desktop_local_per_request_forward_secrecy`); separate MCP server
-    revocation (`mcp_server_revoke_stops_acceptance`) vs. client bridge exit
-    (`mcp_bridge_exit_stops_sends`), plus bridge per-request forward secrecy
-    and pre-exit bearer secrecy (`mcp_bridge_request_forward_secrecy`,
-    `mcp_bridge_token_secrecy`); local device-hub close & bearer secrecy
-    (`local_hub_close_stops_sends`, `local_hub_request_forward_secrecy`,
-    `local_hub_token_secrecy`) and SSH device-hub connection-scope close vs.
-    persistent remote hub stop (`ssh_hub_conn_close_stops_conn_sends`,
-    `ssh_hub_remote_no_open_after_stop`, `ssh_hub_request_forward_secrecy`,
-    `ssh_hub_token_secrecy`).
-  - _Assumption-level / structural abstractions:_ pinned TLS 1.3 transport on
-    CLI, SSH, Desktop local (`fd5`), MCP bridge, and device hubs is abstracted
-    as `senc(..., kdf(..., ~eph))` paired with matching pinned-key MITM rules
-    (`In(ltk)` / `In(hubSk)`) rather than wire-level handshake/signature
-    derivation (which live in `pairing.spthy`, `repin.spthy`, and
-    `tickets.spthy`). Each send models a fresh per-request payload (`Fr(~m)` /
-    `Fr(~req)`), so forward-secrecy lemmas establish per-request
-    confidentiality; reused bearer tokens (`mcpTok`, `hubTok`) have separate
-    bearer-secrecy lemmas, and Desktop's `desktopBootstrapSecret` is not
-    modeled as a separate reused secret. `!PqTicket` is persistent (allowing
-    reuse across multiple resumed sends, over-approximating the single mutable
-    ticket slot cleared on context destroy). `cli_pinned_forward_secrecy` takes
-    successful identity resolution from `0700` `ServerSecretStore` as a premise
-    (fail-closed rejection when absent is enforced in `runningServer.ts`).
-    `desktop_local_disarm_stops_sends` models one armed generation `lid` and
-    assumes `DesktopBackendManager.ts` triggers disarm on backend exit;
-    `mcp_bridge_exit_stops_sends` assumes bridge process exit (normal stop,
-    `PR_SET_PDEATHSIG`, or Windows Job object) independently of server registry
-    revocation. `direct_pin_store_key_provenance` encodes the structural
-    store-free boundary (SSH, Desktop local, MCP bridge, and device hubs have
-    no rule writing `!DirectPinStore`), `ssh_refresh_no_mldsa_downgrade`
-    encodes the monotonic refresh transition rules (`isAlgorithmDowngrade`;
-    same-algorithm rotation retires old keys in code via context destruction),
-    and `server_transport_gate_policy` encodes the server route decision table
-    (`isEncryptedTransport` / `isDirectLoopbackClientRequest`).
-  - _Explicitly omitted behaviors:_ the plaintext renderer → loopback forwarder
-    hop (guarded in code by loopback port ownership and `isOwnLocalSocket` on
-    Linux, macOS, and Windows), single `(alg, pk)` endorsement in the WSL2
-    model (the server MACs the full canonical pin list), and the optional
-    third-party `agent-device` loopback daemon (not wrapped by
-    `deviceHubTlsPreload.raw.mjs`).
-- **`as_implemented_nitro.spthy` derived vs. structural / assumption-level boundaries:**
-  - _Derived properties:_ 2-step bootstrap HMAC authenticity
-    (`nitro_bootstrap_authenticity`) and dual-cert no-`p256`-downgrade
-    (`bootstrap_dual_env_never_pins_p256`, assuming an ML-DSA-capable client
-    and fixed server capability); session-bound `pinKey` repin authenticity
-    (`nitro_repin_authenticity`); Keychain, registration, and forwarder
-    genuine-key provenance modulo `LeakCode` and `LeakPinKey`
-    (`keychain_pin_provenance`, `reg_pin_provenance`,
-    `forwarder_pin_provenance`); full and `psk_dhe_ke` resumed per-request PQ
-    forward secrecy explicitly accounting for `LeakKey`, `LeakCode`,
-    `LeakPinKey`, and resumed `LeakTicket`
-    (`nitro_full_handshake_forward_secrecy`,
-    `nitro_resumed_handshake_forward_secrecy`); and coupled `mldsa`
-    registration monotonicity & PQ forward secrecy under CRQC breaking `p256`
-    (`nitro_mldsa_reg_stays_mldsa`, `forwarder_alg_matches_reg`,
-    `nitro_mldsa_reg_forward_secrecy`).
-  - _Structural / linear-lifecycle properties:_ catalog-before-pin persistence
-    ordering (`onboarding_pin_requires_catalog_commit`,
-    `failed_catalog_never_commits_same_claim`; catalog success followed by
-    `savePin` failure discards the claim and stops the forwarder without
-    rolling back the catalog entry); completed-teardown send termination
-    (`forwarder_no_live_after_stop`, `forwarder_stop_prevents_sends`—where
-    `ForwarderStopped` corresponds to completed `joinAndDestroy` / eviction /
-    suspend teardown, not the intermediate window after `certRejected` before
-    `ensureForward` evicts the forwarder); single-step ratchet restriction
-    (`nitro_mldsa_ratchet_no_downgrade`); in-flight `syncReportedPins`
-    replacement rejection after `forgetEnvironment` for an existing
-    registration (`env_reg_no_live_after_forget`,
-    `sync_https_cannot_resurrect_forgotten_env`; initial trusted-HTTPS pin
-    creation on an empty slot via `Nitro_SyncHttps_InitialCreate` is atomic in
-    the model and does not participate in that race—empty-slot `envForgetSeq`
-    at `pinnedTls.ts:1186-1191` and in-flight claim `envForgetSeq` at `:840-841`
-    are code-enforced—and unchanged reported pins return early without retiring
-    `pinKey`); distinct-pin trusted-HTTPS `pinKey` retirement
-    (`pinkey_no_active_after_retire`, `sync_https_retires_pinkey`); and the
-    bearer-bearing WebSocket preconnect scheme gate
-    (`startup_prefetch_https_wss_only`; descriptor `GET` carries no bearer).
-  - _Assumption-level abstractions & negative-control scope:_ shares the same
-    per-request `senc(..., kdf(..., ~eph))` / pinned-key MITM abstraction and
-    persistent `!NitroPqTicket` over-approximation as `as_implemented.spthy`,
-    trusts CA-validated HTTPS in `syncReportedPins`, and models `pinKey`
-    compromise via the explicit `Leak_PinKey` oracle (no separate redeem-MITM
-    rule). Public-key identity (`pk(sk)`) represents the pinned leaf
-    certificate directly (`HybridT3PinnedTls.cpp:617-633` compares full leaf
-    DER, so same-key certificate reissuance is outside this theory).
-    `Nitro_Repin_Complete` omits `algorithms` / `highestMutualTlsAlgorithm`
-    from the repin MAC (a sound over-approximation for positive lemmas; in
-    code `executeRepinProbe` runs `verifyKeyPinProbe`, and
-    `pinnedTlsStore.ts:219-224` independently rejects downgrades), and
-    `LeakCode` / `LeakPinKey` exemptions in provenance and secrecy lemmas are
-    environment-wide. `Nitro_Repin_Begin` is decoupled from
-    `Nitro_Forward_CertMismatch`, `!RepinChallenge` and `!SyncHttpsFlight` are
-    persistent (over-approximating concurrent races), `RegPin` is modeled per
-    registration rather than one Keychain slot per environment (per-env re-pair
-    ratchet, `envPinChangeSeq`, and full `(pin, sessionId, pinKey)` store CAS
-    live in `pinnedTls.ts` / `pinnedTlsStore.ts`), old forwarders surviving
-    repin/sync/forget is a sound over-approximation (`stopEnvironmentForwards`
-    stops them in code), and `Nitro_EnsureForward_Start` is the single rule
-    spawning `ForwarderOpen` (onboarding in code promotes the bootstrap
-    forwarder rather than respawning it, so onboarding ticket-cache continuity
-    is omitted). Legacy 12-char code rejection (`classifyPairingCodePolicy`)
-    and single-flight `repinInFlight` deduplication are enforced in
-    `pinnedTls.ts`. Among the 7 negative controls, `nc4` is a
-    protocol-sensitivity control (bypassing both `SSL_CTX_set1_groups_list`
-    and `isHybridPqKemGroupName`), `nc0` and `nc3` are policy / combined-policy
-    controls (`nc3` omits `RatchetAllowed` alongside the repin rule's omitted
-    capability check and store downgrade guard), and `nc1`, `nc2`, `nc5`, and
-    `nc6` are abstract policy-violation controls (`nc6` abstracts away both
-    `wss://` checks in `T3StartupPrefetch.swift`).
+- **`as_implemented.spthy` boundaries:**
+  - Pinned TLS 1.3 is abstracted as `senc(..., kdf(..., ~eph))` with matching
+    pinned-key and ticket man-in-the-middle rules. Handshake and MAC derivation
+    live in `pairing.spthy`, `repin.spthy`, and `tickets.spthy`.
+  - Each send carries a fresh payload, so the forward-secrecy lemmas are per
+    request. Reused bearers (`mcpTok`, `hubTok`) have their own lemmas; Desktop's
+    `desktopBootstrapSecret` has none. `!PqTicket` is persistent, which
+    over-approximates the single ticket slot each context keeps.
+  - `direct_pin_store_key_provenance` is structural: no SSH, Desktop local, MCP or
+    device-hub rule writes a pin. It does not extract how
+    [`DesktopPinnedTlsForward.ts`](../../apps/desktop/src/tls/DesktopPinnedTlsForward.ts)
+    pairs, re-pins, syncs, or forgets. Those steps are modeled for the mobile port
+    and at the wire level; Desktop's own code for them is covered by its tests.
+  - The CLI lemmas, including
+    [`connect.ts`](../../apps/server/src/cli/connect.ts), assume the stored
+    identity was resolved (`runningServer.ts` fails closed otherwise).
+    Exit-triggered disarm and bridge death (`PR_SET_PDEATHSIG`, Windows Job
+    object) are also assumptions.
+  - SSH host-key compromise is modeled for tunnels only. The `ssh_hub_*` lemmas
+    assume an authentic SSH channel: whoever holds the host key can announce a
+    device hub of their own.
+  - `Ssh_Tunnel_Create` accepts any reported pin, while the code picks the
+    strongest algorithm both ends support (`selectTargetPin`), so the model covers
+    more tunnels than the code creates.
+  - The SSH sends are those made through an open tunnel. The renderer's direct
+    traffic to the loopback URL after that tunnel closes is not covered;
+    `ssh_request_secrecy_without_live_tunnel_check` shows what it risks.
+  - Omitted: the plaintext renderer → loopback forwarder hop (guarded in code by
+    port ownership and `isOwnLocalSocket`), the full pin list in the WSL2 MAC (the
+    model endorses one `(alg, pk)`), and the optional third-party `agent-device`
+    daemon.
+- **`as_implemented_nitro.spthy` boundaries:**
+  - Exemptions are scoped to one registration. A code counts only if it leaked
+    before that registration's own bootstrap verified, and a `pinKey` only if
+    exposed before a re-pin of it. A redeem read by a man in the middle exposes
+    that code and `pinKey`. `redeem_mitm_root_cause` traces every such redeem to
+    a leak of the code, of the pinned key (for a P-256-only server, any CRQC:
+    `attack_redeem_mitm_p256`), or of the ticket the redeem resumed
+    (`attack_redeem_stolen_ticket`).
+  - Modeled forwarders outlive a forget, re-pin, or sync. The code stops them
+    (`stopEnvironmentForwards`), so the model allows more sends than the code, but
+    no lemma proves that they stop.
+  - `bootstrap_dual_env_never_pins_p256` covers servers created dual-cert. An
+    upgraded server may still answer P-256-only in the model.
+  - `RegPin` is per registration rather than one Keychain slot per environment.
+    The per-environment re-pair ratchet, `envPinChangeSeq`, the forget check on
+    in-flight pairing claims, and the store's compare-and-swap are enforced in
+    `pinnedTls.ts` and `pinnedTlsStore.ts`, not proved.
+  - If `deletePin` fails, the epoch still advances, the error surfaces, and the old
+    validated pin stays in the Keychain.
+  - `pk(sk)` stands for the pinned leaf certificate, so same-key reissuance is
+    outside the theory. Onboarding promotes the bootstrap forwarder; its ticket is
+    modeled up to the redeem, not its carry-over into the registered forwarder.
+    The loopback boundary above is not modeled either.
 - **CRQC & certs:** `Leak_TLS_Key` on `alg = 'p256'` models either a leak or a
   CRQC recovering P-256 keys while `ML-DSA-65` and symmetric secrets hold;
   certificate DER hashes are `h(cert(alg, pk))`; `algorithms` is `'dual'` or

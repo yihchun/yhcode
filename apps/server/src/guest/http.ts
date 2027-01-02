@@ -36,6 +36,7 @@ import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
+import { isDirectLoopbackClientRequest, isEncryptedTransport } from "../requestUrl.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
@@ -81,6 +82,30 @@ const badRequest = HttpServerResponse.json(
   { status: 400, headers: NO_STORE },
 );
 
+const encryptedTransportRequired = HttpServerResponse.jsonUnsafe(
+  { reason: "unavailable", message: "Encrypted transport (TLS) is required." },
+  { status: 403, headers: NO_STORE },
+);
+
+/**
+ * Adds a guest route that refuses plain HTTP from anywhere but this machine before it reads the
+ * share secret, the session cookie or a body.
+ */
+const addGuestRoute = <E, R>(
+  method: "GET" | "POST",
+  path: HttpRouter.PathInput,
+  handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  HttpRouter.add(
+    method,
+    path,
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      isEncryptedTransport(request) || isDirectLoopbackClientRequest(request)
+        ? handler
+        : Effect.succeed(encryptedTransportRequired),
+    ),
+  );
+
 const sessionFor = (request: HttpServerRequest.HttpServerRequest, shareId: string | null) =>
   shareId === null ? "" : (request.cookies[guestSessionCookieName(shareId)] ?? "");
 
@@ -110,7 +135,7 @@ const readJson = Effect.gen(function* () {
   );
 });
 
-const redeemRoute = HttpRouter.add(
+const redeemRoute = addGuestRoute(
   "POST",
   `${GUEST_ROUTE_PREFIX}/redeem`,
   Effect.gen(function* () {
@@ -183,7 +208,7 @@ const readSubmission = Effect.gen(function* () {
   return { fields: fields.value, uploads };
 });
 
-const submitRoute = HttpRouter.add(
+const submitRoute = addGuestRoute(
   "POST",
   `${GUEST_ROUTE_PREFIX}/messages`,
   Effect.gen(function* () {
@@ -205,7 +230,7 @@ const submitRoute = HttpRouter.add(
   ),
 );
 
-const streamRoute = HttpRouter.add(
+const streamRoute = addGuestRoute(
   "GET",
   `${GUEST_ROUTE_PREFIX}/stream`,
   Effect.gen(function* () {
@@ -235,7 +260,7 @@ const streamRoute = HttpRouter.add(
 );
 
 // Lets a returning guest skip the name form when this browser already joined the share.
-const sessionRoute = HttpRouter.add(
+const sessionRoute = addGuestRoute(
   "GET",
   `${GUEST_ROUTE_PREFIX}/session`,
   Effect.gen(function* () {
@@ -251,7 +276,7 @@ const sessionRoute = HttpRouter.add(
 
 // The response carries the asset route's sandbox CSP: the page gets an opaque origin, so its
 // scripts cannot send the guest cookie or call these routes as the guest.
-const renderRoute = HttpRouter.add(
+const renderRoute = addGuestRoute(
   "GET",
   GUEST_RENDER_ROUTE,
   Effect.gen(function* () {
@@ -269,7 +294,7 @@ const renderRoute = HttpRouter.add(
   }),
 );
 
-const itemRoute = HttpRouter.add(
+const itemRoute = addGuestRoute(
   "GET",
   GUEST_ITEM_ROUTE,
   Effect.gen(function* () {
@@ -288,7 +313,7 @@ const itemRoute = HttpRouter.add(
   }),
 );
 
-const historyRoute = HttpRouter.add(
+const historyRoute = addGuestRoute(
   "GET",
   GUEST_HISTORY_ROUTE,
   Effect.gen(function* () {
@@ -313,7 +338,7 @@ const historyRoute = HttpRouter.add(
 
 // Ends when the command settles; the page closes its EventSource on that last frame, so the
 // browser does not reconnect.
-const commandOutputRoute = HttpRouter.add(
+const commandOutputRoute = addGuestRoute(
   "GET",
   GUEST_COMMAND_OUTPUT_ROUTE,
   Effect.gen(function* () {
@@ -329,7 +354,7 @@ const commandOutputRoute = HttpRouter.add(
 
 // Images of the four checked types load inline; anything else downloads as bytes, so a guest's
 // HTML or SVG never renders as a page on this origin.
-const attachmentRoute = HttpRouter.add(
+const attachmentRoute = addGuestRoute(
   "GET",
   GUEST_ATTACHMENT_ROUTE,
   Effect.gen(function* () {
@@ -359,7 +384,7 @@ const attachmentRoute = HttpRouter.add(
 );
 
 // Only an image an agent reply shows loads; anything else on the host is refused.
-const mediaRoute = HttpRouter.add(
+const mediaRoute = addGuestRoute(
   "GET",
   GUEST_MEDIA_ROUTE,
   Effect.gen(function* () {

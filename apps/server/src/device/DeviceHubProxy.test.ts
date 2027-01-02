@@ -7,6 +7,9 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import { DeviceHostId, DeviceId, LOCAL_DEVICE_HOST_ID } from "@t3tools/contracts/device";
+import type { PinnedTlsContext } from "@t3tools/shared/pinnedTlsClient";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A pinned TLS context carries a Node agent.
+import * as NodeHttp from "node:http";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -66,12 +69,17 @@ const makeAuthLayer = (prefix: string) => {
 const makeTestDeviceHost = (input: {
   readonly id: DeviceHostId;
   readonly upstream?: DeviceHost.DeviceHostReady["upstream"];
+  readonly tlsContext: PinnedTlsContext | undefined;
   readonly screenshots: Array<{ readonly hostId: DeviceHostId; readonly deviceId: DeviceId }>;
 }): DeviceHost.DeviceHost["Service"] => {
   const unexpected = Effect.die("Unexpected device operation");
   const ready: DeviceHost.DeviceHostReady = {
     nodePath: "node",
-    hub: { origin: "http://hub.test", token: "hub-token" },
+    hub: {
+      origin: "http://hub.test",
+      token: "hub-token",
+      ...(input.tlsContext === undefined ? {} : { tlsContext: input.tlsContext }),
+    },
     devices: {
       list: Effect.succeed({
         devices: [
@@ -125,6 +133,7 @@ const makeTestDeviceHost = (input: {
 const makeProxyFixture = Effect.fn("makeProxyFixture")(function* (options?: {
   readonly upstream?: DeviceHost.DeviceHostReady["upstream"];
   readonly stream?: ReadableStream<Uint8Array>;
+  readonly unpinnedHub?: boolean;
 }) {
   const clock = yield* Clock.Clock;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -155,13 +164,31 @@ const makeProxyFixture = Effect.fn("makeProxyFixture")(function* (options?: {
     }),
   );
 
+  const unusedTls = () => {
+    throw new Error("Unexpected direct use of the hub's TLS context");
+  };
+  const tlsContext: PinnedTlsContext | undefined =
+    options?.unpinnedHub === true
+      ? undefined
+      : {
+          pin: { certDerBase64: "", alg: "p256", pin: "sha256:test" },
+          agent: new NodeHttp.Agent(),
+          httpClient: client,
+          fetch: unusedTls,
+          openSocket: unusedTls,
+          destroy: () => undefined,
+        };
+
   const hostIds: ReadonlyArray<DeviceHostId> = [
     LOCAL_DEVICE_HOST_ID,
     DeviceHostId.make("eas"),
     DeviceHostId.make("pool"),
   ];
   const hosts = new Map(
-    hostIds.map((id) => [id, makeTestDeviceHost({ id, upstream: options?.upstream, screenshots })]),
+    hostIds.map((id) => [
+      id,
+      makeTestDeviceHost({ id, upstream: options?.upstream, tlsContext, screenshots }),
+    ]),
   );
   const layerDevices = Layer.effect(
     DeviceService.DeviceService,
@@ -224,6 +251,30 @@ it.layer(makeAuthLayer("t3-device-hub-proxy-"))("device hub proxy", (it) => {
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       expect(requests).toEqual(["http://hub.test/api/devices"]);
       expect(finalized()).toBe(1);
+    }),
+  );
+
+  it.effect("refuses to send the hub token when the hub has no pinned TLS context", () =>
+    Effect.gen(function* () {
+      const { handler, issueBearer, requests } = yield* makeProxyFixture({ unpinnedHub: true });
+      const session = yield* issueBearer([
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+      ]);
+      for (const [path, headers] of [
+        ["/api/devices", {}],
+        ["/vendor/serve-sim/helper/ws", { upgrade: "websocket" }],
+      ] as const) {
+        const response = yield* Effect.promise(() =>
+          handler(
+            new Request(`https://t3.test/api/device-hub${path}`, {
+              headers: { ...headers, authorization: `Bearer ${session.token}` },
+            }),
+          ),
+        );
+        expect(response.status).toBe(503);
+      }
+      expect(requests).toEqual([]);
     }),
   );
 

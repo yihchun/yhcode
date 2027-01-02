@@ -67,6 +67,7 @@ import {
   hasSavedBearerRoute,
   isRelayLearnedRoute,
   mergeLearnedRoutes,
+  reportsTrustedTlsPins,
   routesAfterRemoving,
   routesAfterSignOut,
   routesWithLabel,
@@ -1269,11 +1270,8 @@ export const make = Effect.gen(function* () {
       input.reportedPins !== undefined &&
       input.reportedPins.length > 0
     ) {
-      const activeProfile = Option.getOrNull(input.activeRoute.profile);
-      const viaTrustedHttps =
-        input.activeRoute.target._tag === "RelayConnectionTarget" ||
-        (activeProfile?._tag === "BearerConnectionProfile" &&
-          activeProfile.httpBaseUrl.startsWith("https:"));
+      // These addresses come from the same report as the pins. That is safe over trusted HTTPS
+      // because the environment names itself, and elsewhere because `pinKey` authenticates the probe.
       const remoteHttpBaseUrls = input.reported
         .map((endpoint) => endpoint.httpBaseUrl)
         .filter((url) => {
@@ -1288,7 +1286,7 @@ export const make = Effect.gen(function* () {
         environmentId: input.environmentId,
         remoteHttpBaseUrls,
         reportedPins: input.reportedPins,
-        viaTrustedHttps,
+        viaTrustedHttps: reportsTrustedTlsPins(input.activeRoute),
       });
       if (posture !== null) {
         hasVerifiedPin = true;

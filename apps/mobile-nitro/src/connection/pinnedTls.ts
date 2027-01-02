@@ -557,24 +557,37 @@ export function createMobilePinnedTlsGateway(
     );
   });
 
-  const runRegisteredRepin = Effect.fn("mobile.pinnedTls.runRegisteredRepin")(function* (
+  /**
+   * Runs `locked`, which may register a re-pin flight, and then `next` outside the lock. Only the
+   * wait for the lock and what `next` restores can be interrupted, so a registered flight always
+   * settles. The wait must be: `commitForwardClaim` holds the lock across a catalog write that can
+   * stop the very fiber waiting here.
+   */
+  const withLockThen = <A, E, B>(
+    locked: Effect.Effect<A, E>,
+    next: (value: A, restore: <C>(wait: Effect.Effect<C>) => Effect.Effect<C>) => Effect.Effect<B>,
+  ) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.scoped(Effect.andThen(restore(lock.takeScoped(1)), locked)).pipe(
+        Effect.flatMap((value) => next(value, restore)),
+      ),
+    );
+
+  const settleRepin = (
     flightKey: string,
     deferred: Deferred.Deferred<StoredTlsPin | null>,
-    environmentId: EnvironmentId,
-    remote: ParsedHttpOrigin,
-    stored: StoredMobileTlsPinEntry,
-  ): Effect.fn.Return<StoredTlsPin | null> {
-    return yield* executeRepinProbe(environmentId, remote, stored).pipe(
+    probe: Effect.Effect<StoredTlsPin | null>,
+  ): Effect.Effect<StoredTlsPin | null> =>
+    probe.pipe(
       Effect.onExit((exit) =>
-        Effect.gen(function* () {
+        Effect.suspend(() => {
           if (repinInFlight.get(flightKey) === deferred) {
             repinInFlight.delete(flightKey);
           }
-          yield* Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : null);
+          return Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : null);
         }),
       ),
     );
-  });
 
   const repinWithPinKey = Effect.fn("mobile.pinnedTls.repinWithPinKey")(function* (
     environmentId: EnvironmentId,
@@ -585,14 +598,24 @@ export function createMobilePinnedTlsGateway(
     if (remote === null) return null;
 
     const flightKey = forwardMapKey(environmentId, remote.origin);
-    const existingFlight = repinInFlight.get(flightKey);
-    if (existingFlight !== undefined) {
-      return yield* Deferred.await(existingFlight);
-    }
-
-    const deferred = yield* Deferred.make<StoredTlsPin | null>();
-    repinInFlight.set(flightKey, deferred);
-    return yield* runRegisteredRepin(flightKey, deferred, environmentId, remote, stored);
+    // Under the same lock as `ensureForward`, so the two can never register separate flights.
+    return yield* withLockThen(
+      Effect.gen(function* () {
+        const existing = repinInFlight.get(flightKey);
+        if (existing !== undefined) return { joined: true, deferred: existing };
+        const deferred = yield* Deferred.make<StoredTlsPin | null>();
+        repinInFlight.set(flightKey, deferred);
+        return { joined: false, deferred };
+      }),
+      ({ joined, deferred }, restore) =>
+        joined
+          ? restore(Deferred.await(deferred))
+          : settleRepin(
+              flightKey,
+              deferred,
+              restore(executeRepinProbe(environmentId, remote, stored)),
+            ),
+    );
   });
 
   return {
@@ -946,7 +969,7 @@ export function createMobilePinnedTlsGateway(
       }
       const key = forwardMapKey(input.environmentId, remote.origin);
 
-      const initial = yield* withLock(
+      const initial = yield* withLockThen(
         Effect.gen(function* () {
           const storedOpt = yield* store
             .getPin(input.environmentId)
@@ -1017,24 +1040,25 @@ export function createMobilePinnedTlsGateway(
             },
           };
         }),
+        // Server cert mismatch: run or join single-flight pinKey-authenticated repin outside lock.
+        (value, restore) =>
+          Effect.gen(function* () {
+            if (value._tag === "Ready") return value;
+            const pin = yield* value._tag === "WaitRepin"
+              ? restore(Deferred.await(value.deferred))
+              : settleRepin(
+                  key,
+                  value.deferred,
+                  restore(executeRepinProbe(input.environmentId, remote, value.stored)),
+                );
+            return { _tag: "Repinned" as const, pin };
+          }),
       );
 
       if (initial._tag === "Ready") {
         return initial.result;
       }
-
-      // Server cert mismatch: run or join single-flight pinKey-authenticated repin outside lock.
-      const repinned =
-        initial._tag === "WaitRepin"
-          ? yield* Deferred.await(initial.deferred)
-          : yield* runRegisteredRepin(
-              key,
-              initial.deferred,
-              input.environmentId,
-              remote,
-              initial.stored,
-            );
-      if (repinned === null) {
+      if (initial.pin === null) {
         return yield* toConnectionError(
           "certificate_rejected",
           "Server certificate did not match the pinned identity and could not be re-authenticated.",

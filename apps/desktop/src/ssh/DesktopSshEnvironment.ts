@@ -74,6 +74,8 @@ export class DesktopSshEnvironment extends Context.Service<
       target: DesktopSshEnvironmentTarget,
       options?: DesktopSshEnvironmentEnsureOptions,
     ) => Effect.Effect<DesktopSshEnvironmentBootstrap, DesktopSshEnvironmentOperationError>;
+    /** Runs a request only while a pinned tunnel of this app holds this loopback address. */
+    readonly withPinnedHttpBaseUrl: SshTunnel.SshEnvironmentManagerShape["withPinnedHttpBaseUrl"];
     readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
@@ -212,6 +214,7 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
     ),
+    withPinnedHttpBaseUrl: manager.withPinnedHttpBaseUrl,
     finishTunnelClaim: manager.finishTunnelClaim,
     disconnectEnvironment: Effect.fn("desktop.ssh.disconnectEnvironment")(
       function* (target) {

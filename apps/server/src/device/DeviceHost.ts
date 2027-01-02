@@ -77,7 +77,10 @@ export interface DeviceHubEndpoint {
   readonly origin: string;
   /** The hub's session token, which the hub requires on every request. */
   readonly token?: string;
-  /** Pinned PQ TLS 1.3 client context for the hub's ephemeral self-signed certificate. */
+  /**
+   * Pinned PQ TLS 1.3 client context for the hub's ephemeral self-signed certificate. Absent only
+   * on hosts that route every request through `upstream`; the proxy refuses to dial without it.
+   */
   readonly tlsContext?: PinnedTlsContext;
 }
 

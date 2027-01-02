@@ -48,6 +48,7 @@ import {
   insertRoute,
   entryWithRoutes,
   mergeLearnedRoutes,
+  reportsTrustedTlsPins,
   isDirectUploadConnection,
   routeKeepsItsHost,
   routesAfterRemoving,
@@ -170,6 +171,62 @@ describe("connection routes", () => {
 });
 
 describe("learned routes", () => {
+  it("trusts reported TLS pins only from an https address the user chose", () => {
+    const learnOver = (activeRoute: ConnectionRoute) => {
+      const routes = mergeLearnedRoutes({
+        entry: { target: activeRoute.target, profile: activeRoute.profile, enabled: true },
+        activeRoute,
+        reported: [{ httpBaseUrl: "https://rogue.example.com/" }],
+        allowInsecure: true,
+      });
+      const found = routes?.find(
+        (route) =>
+          Option.getOrNull(route.profile)?.connectionId.startsWith("learned:") === true &&
+          route.target._tag === "BearerConnectionTarget",
+      );
+      expect(found).toBeDefined();
+      return found!;
+    };
+    const pinnedFields = {
+      environmentId: ENVIRONMENT_ID,
+      label: "Desk",
+      connectionId: "pinned",
+    };
+    const pinned: ConnectionRoute = {
+      target: new PinnedTlsConnectionTarget(pinnedFields),
+      profile: Option.some(
+        new PinnedTlsConnectionProfile({
+          ...pinnedFields,
+          httpBaseUrl: "http://192.168.1.10:3773/",
+          wsBaseUrl: "ws://192.168.1.10:3773/",
+        }),
+      ),
+    };
+    // Paired with a code minted over T3 Connect, at an address the relay supplied.
+    const pairedOverConnect: ConnectionRoute = {
+      target: PUBLIC.target,
+      profile: Option.some(
+        new BearerConnectionProfile({
+          ...(Option.getOrThrow(PUBLIC.profile) as BearerConnectionProfile),
+          pairedOver: "t3-connect",
+        }),
+      ),
+    };
+    for (const route of [
+      RELAY,
+      learnOver(RELAY),
+      learnOver(pinned),
+      learnOver(PUBLIC),
+      pairedOverConnect,
+      pinned,
+      LAN,
+    ]) {
+      expect(reportsTrustedTlsPins(route)).toBe(false);
+    }
+    expect(reportsTrustedTlsPins(TAILNET)).toBe(true);
+    expect(reportsTrustedTlsPins(PUBLIC)).toBe(true);
+  });
+
   const relayOnly: ConnectionCatalogEntry = {
     target: RELAY.target,
     profile: RELAY.profile,

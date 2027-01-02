@@ -10,7 +10,12 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  GUEST_ATTACHMENT_ROUTE,
+  GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_HISTORY_ROUTE,
+  GUEST_ITEM_ROUTE,
+  GUEST_MEDIA_ROUTE,
+  GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   guestSessionCookieName,
@@ -392,6 +397,79 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       assert.isArray(rawHistory.ids);
       const decodedHistory = decodeHistoryPage(rawHistory);
       assert.isTrue(decodedHistory.items.some((row) => row.item.id === olderItemId));
+    }),
+  ).pipe(Effect.provide(makeLayerGuest())),
+);
+
+it.live("refuses every guest route over plain HTTP from another machine or through a proxy", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const layerApp = GuestHttp.layer.pipe(
+        Layer.provideMerge(
+          Layer.succeed(
+            GuestShareService.GuestShareService,
+            yield* GuestShareService.GuestShareService,
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layerDigest),
+        ),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      const redeemBody = JSON.stringify({ credential: "share-secret", name: "Sam" });
+      const routes: ReadonlyArray<readonly [path: string, body?: string]> = [
+        [`${GUEST_ROUTE_PREFIX}/redeem`, redeemBody],
+        [`${GUEST_ROUTE_PREFIX}/messages`, "{}"],
+        [`${GUEST_ROUTE_PREFIX}/stream`],
+        [`${GUEST_ROUTE_PREFIX}/session`],
+        [`${GUEST_RENDER_ROUTE}?item=i`],
+        [`${GUEST_ITEM_ROUTE}?item=i`],
+        [`${GUEST_HISTORY_ROUTE}?cursor=c`],
+        [`${GUEST_COMMAND_OUTPUT_ROUTE}?item=i`],
+        [`${GUEST_ATTACHMENT_ROUTE}?id=a`],
+        [`${GUEST_MEDIA_ROUTE}?path=p`],
+      ];
+      // How many routes refused for lack of encryption; the rest reached the share check.
+      const refusals = (origin: string, headers: Record<string, string> = {}) =>
+        Effect.forEach(
+          routes,
+          ([path, body]) =>
+            Effect.promise(async () => {
+              const response = await handler(
+                new Request(`${origin}${path}`, {
+                  headers,
+                  ...(body === undefined ? {} : { method: "POST", body }),
+                }),
+              );
+              assert.strictEqual(response.status, 403, path);
+              const { message } = (await response.json()) as { readonly message: string };
+              return message === "Encrypted transport (TLS) is required.";
+            }),
+          { concurrency: routes.length },
+        ).pipe(Effect.map((refused) => refused.filter(Boolean).length));
+
+      assert.strictEqual(yield* refusals("http://192.168.1.5:3773"), routes.length);
+      // A non-loopback peer cannot vouch for its own encryption.
+      assert.strictEqual(
+        yield* refusals("http://192.168.1.5:3773", { "x-forwarded-proto": "https" }),
+        routes.length,
+      );
+      for (const header of ["x-forwarded-for", "forwarded", "cf-ray"]) {
+        assert.strictEqual(
+          yield* refusals("http://127.0.0.1:3773", { [header]: "x" }),
+          routes.length,
+        );
+      }
+
+      assert.strictEqual(yield* refusals("http://127.0.0.1:3773"), 0);
+      assert.strictEqual(yield* refusals("https://env.t3.test"), 0);
+      // T3 Connect's local connector terminates TLS and says so.
+      assert.strictEqual(
+        yield* refusals("http://127.0.0.1:3773", { "x-forwarded-proto": "https", "cf-ray": "x" }),
+        0,
+      );
     }),
   ).pipe(Effect.provide(makeLayerGuest())),
 );

@@ -824,6 +824,35 @@ describe("DesktopPinnedTlsForward", () => {
             expect(upgraded?.alg).toBe("ml-dsa-65");
             expect(upgraded?.pin).toBe(computeCertPin(mldsa1.certDer));
 
+            // A relay can report its own key and its own probe address. Without trusted HTTPS that
+            // neither replaces the pin, retires `pinKey`, nor fills an empty slot.
+            const rogue = yield* Effect.acquireRelease(
+              Effect.promise(() =>
+                startMockRemoteBox({
+                  environmentId: envId,
+                  identities: [mldsa2],
+                  pairingCode: code,
+                }),
+              ),
+              (srv) => Effect.promise(() => srv.close()),
+            );
+            const relayReport = {
+              reportedPins: [{ alg: "ml-dsa-65" as const, pin: computeCertPin(mldsa2.certDer) }],
+              remoteHttpBaseUrls: [rogue.origin],
+              viaTrustedHttps: false,
+            };
+            expect(
+              (yield* forward.syncReportedPins({ environmentId: envId, ...relayReport }))?.pin,
+            ).toBe(computeCertPin(mldsa1.certDer));
+            const afterRelay = Option.getOrThrow(yield* store.getPin(envId));
+            expect(afterRelay.pin.pin).toBe(computeCertPin(mldsa1.certDer));
+            expect(afterRelay.pinKey).toBeDefined();
+            const unpinnedEnvId = EnvironmentId.make("env-unpinned");
+            expect(
+              yield* forward.syncReportedPins({ environmentId: unpinnedEnvId, ...relayReport }),
+            ).toBeNull();
+            expect(Option.isNone(yield* store.getPin(unpinnedEnvId))).toBe(true);
+
             // Hold a pinKey re-pin mid-flight while trusted HTTPS replaces the pin and retires pinKey.
             const ensured = yield* forward.ensureForward({
               environmentId: envId,

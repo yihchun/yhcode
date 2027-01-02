@@ -3,12 +3,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A pinned TLS context carries a Node agent.
+import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Socket from "effect/socket/Socket";
@@ -31,7 +34,18 @@ const makeTestDeviceHost = (origin: string): DeviceHost.DeviceHost["Service"] =>
   const unexpected = Effect.die("Unexpected device operation");
   const ready: DeviceHost.DeviceHostReady = {
     nodePath: "node",
-    hub: { origin },
+    hub: {
+      origin,
+      // A plain agent: this test is about frames, and the pinned agent has its own tests.
+      tlsContext: {
+        pin: { certDerBase64: "", alg: "p256", pin: "sha256:test" },
+        agent: new NodeHttp.Agent(),
+        httpClient: HttpClient.make(() => Effect.die("Unexpected hub HTTP request")),
+        fetch: () => Promise.reject(new Error("Unexpected hub fetch")),
+        openSocket: () => Promise.reject(new Error("Unexpected hub socket")),
+        destroy: () => undefined,
+      },
+    },
     devices: {
       list: Effect.succeed({ devices: [], detail: undefined }),
       boot: () => unexpected,

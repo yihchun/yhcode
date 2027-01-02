@@ -12,6 +12,8 @@ import {
 } from "@t3tools/shared/keyPin";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Scheduler from "effect/Scheduler";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpClient from "effect/http/HttpClient";
@@ -482,6 +484,29 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
         });
         expect(upgraded).toEqual({ mode: "pinned", alg: "ml-dsa-65", pin: mldsaPin1 });
 
+        // 1b. A relay can report its own key and its own probe address. Without trusted HTTPS that
+        // neither replaces the pin, retires `pinKey`, nor fills an empty slot.
+        serverCertB64 = mldsaDer2B64;
+        const relayReport = {
+          remoteHttpBaseUrls: ["http://rogue.example.com:3773"],
+          reportedPins: [{ alg: "ml-dsa-65" as const, pin: mldsaPin2 }],
+          viaTrustedHttps: false,
+        };
+        expect(yield* gateway.syncReportedPins({ environmentId: ENV_ID, ...relayReport })).toEqual({
+          mode: "pinned",
+          alg: "ml-dsa-65",
+          pin: mldsaPin1,
+        });
+        const storedAfterRelay = Option.getOrThrow(yield* store.getPin(ENV_ID));
+        expect(storedAfterRelay.pin.pin).toBe(mldsaPin1);
+        expect(storedAfterRelay.pinKey).toBeDefined();
+        const unpinnedEnvId = EnvironmentId.make("env-unpinned");
+        expect(
+          yield* gateway.syncReportedPins({ environmentId: unpinnedEnvId, ...relayReport }),
+        ).toBeNull();
+        expect(Option.isNone(yield* store.getPin(unpinnedEnvId))).toBe(true);
+        serverCertB64 = mldsaDer1B64;
+
         // 2. Over trusted HTTPS, server offering only P-256 CANNOT downgrade ML-DSA-65.
         const refusedDowngrade = yield* gateway.syncReportedPins({
           environmentId: ENV_ID,
@@ -868,6 +893,126 @@ describe("mobile-nitro pinned PQ TLS gateway", () => {
         expect(err._tag).toBe("ConnectionBlockedError");
         expect(err.detail).toContain("did not match");
       }),
+  );
+
+  it.live("never strands a re-pin flight when its owner is interrupted", () =>
+    Effect.gen(function* () {
+      const certOf = (alg: "ml-dsa-65" | "p256", seedByte: number) => {
+        const der = makeFakeCertDer(alg, seedByte);
+        return { certDerBase64: Base64.encode(der), alg, pin: computeCertPin(der) };
+      };
+      const stored = certOf("p256", 61);
+      const next = certOf("ml-dsa-65", 62);
+      const pinKeyBytes = randomTestBytes(32);
+      const target = { environmentId: ENV_ID, remoteHttpBaseUrl: "http://new.cecehu.com:3773" };
+
+      // Interrupts the owner after `steps` scheduler turns, then repeats the call. Returns whether
+      // the owner got as far as its probe, which never answers.
+      const interruptAfter = Effect.fnUntraced(function* (
+        operation: "ensureForward" | "syncReportedPins",
+        steps: number,
+      ) {
+        const store = createMobilePinnedTlsStore(makeMemoryStorage().storage);
+        yield* store.savePin({
+          environmentId: ENV_ID,
+          entry: {
+            pin: stored,
+            sessionId: "sess-repin" as never,
+            pinKey: encodePinKey(pinKeyBytes),
+          },
+        });
+        let certRejected = false;
+        let ownerProbing = false;
+        let ownerDone = false;
+        const native: PinnedTlsNativeBridge = {
+          getCapabilities: () => ({
+            available: true,
+            supportedAlgorithms: ["ml-dsa-65", "p256"],
+            opensslVersion: "OpenSSL 3.5.0",
+          }),
+          probeKeyPin: (_host, _port, requestJson) => {
+            if (!ownerDone) {
+              ownerProbing = true;
+              return new Promise(() => {});
+            }
+            const nonce = decodeKeyPinNonce((JSON.parse(requestJson) as { nonce: string }).nonce)!;
+            const algorithms = ["ml-dsa-65", "p256"] as const;
+            const mac = computeKeyPinMac({
+              key: deriveKeyPinKey(pinKeyBytes, nonce),
+              environmentId: ENV_ID,
+              pin: next.pin,
+              algorithms,
+            })!;
+            return Promise.resolve({
+              status: 200,
+              body: JSON.stringify({ environmentId: ENV_ID, algorithms, mac }),
+              certDerBase64: next.certDerBase64,
+              kemGroup: "X25519MLKEM768",
+              errorReason: "",
+              errorMessage: "",
+            });
+          },
+          startForwarder: async () => ({ port: 48000, errorReason: "", errorMessage: "" }),
+          isForwarderAlive: () => true,
+          consumeCertRejected: () => certRejected,
+          stopForwarder: () => {},
+          stopAllForwarders: () => {},
+        };
+        const gateway = createMobilePinnedTlsGateway({
+          native,
+          store,
+          httpClient: HttpClient.make(() => Effect.die("unused")),
+          randomBytes: (n) => randomTestBytes(n),
+          randomId: () => "id-repin",
+        });
+        const run =
+          operation === "ensureForward"
+            ? gateway.ensureForward(target).pipe(Effect.asVoid, Effect.ignore)
+            : gateway
+                .syncReportedPins({
+                  environmentId: ENV_ID,
+                  remoteHttpBaseUrls: [target.remoteHttpBaseUrl],
+                  reportedPins: [{ alg: next.alg, pin: next.pin }],
+                  viaTrustedHttps: false,
+                })
+                .pipe(Effect.asVoid);
+
+        yield* gateway.ensureForward(target);
+        certRejected = operation === "ensureForward";
+        const owner = yield* run.pipe(
+          Effect.provideService(Scheduler.MaxOpsBeforeYield, 1),
+          Effect.forkChild,
+        );
+        for (let step = 0; step < steps; step++) yield* Effect.yieldNow;
+        yield* Fiber.interrupt(owner);
+        ownerDone = true;
+        const reached = ownerProbing;
+
+        const repeated = yield* run.pipe(Effect.timeoutOption("1 second"));
+        expect(Option.isSome(repeated), `${operation} interrupted after ${steps} turns`).toBe(true);
+        certRejected = false;
+        yield* gateway.syncReportedPins({
+          environmentId: ENV_ID,
+          remoteHttpBaseUrls: [target.remoteHttpBaseUrl],
+          reportedPins: [{ alg: next.alg, pin: next.pin }],
+          viaTrustedHttps: false,
+        });
+        expect(yield* gateway.getPosture(ENV_ID)).toEqual({
+          mode: "pinned",
+          alg: next.alg,
+          pin: next.pin,
+        });
+        return reached;
+      });
+
+      for (const operation of ["ensureForward", "syncReportedPins"] as const) {
+        let steps = 0;
+        while (!(yield* interruptAfter(operation, steps))) {
+          steps += 1;
+          expect(steps).toBeLessThan(1_000);
+        }
+      }
+    }),
   );
 
   it.effect(

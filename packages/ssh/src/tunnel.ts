@@ -20,6 +20,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -230,6 +231,16 @@ export interface SshEnvironmentManagerShape {
     SshEnvironmentEffectError,
     SshEnvironmentEffectContext
   >;
+  /**
+   * Runs a request only while an open pinned tunnel is listening at this address. Closing the
+   * tunnel stops the request before it lets go of the port, so a caller that kept a loopback URL
+   * past its tunnel never sends credentials to whoever binds that port next. `request` must not
+   * close the tunnel itself: the close would wait for it.
+   */
+  readonly withPinnedHttpBaseUrl: <A, E, R>(
+    httpBaseUrl: string,
+    request: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | SshHttpBridgeError, R>;
   readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
   readonly disconnectEnvironment: (
     target: DesktopSshEnvironmentTarget,
@@ -2529,6 +2540,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         })
         .pipe(Effect.onError(() => Scope.close(entryScope, Exit.void).pipe(Effect.ignore)));
       // Register after the SSH process finalizer so sequential LIFO closes the forwarder first.
+      // Requests fork into this scope later still, so they stop before the port is free.
       yield* Scope.addFinalizer(entryScope, tlsForward.close.pipe(Effect.ignore));
       tunnelEntry.tlsForward = tlsForward;
       tunnelEntry.httpBaseUrl = tlsForward.localHttpBaseUrl;
@@ -2844,8 +2856,37 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     );
   });
 
+  const withPinnedHttpBaseUrl = <A, E, R>(
+    httpBaseUrl: string,
+    request: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | SshHttpBridgeError, R> =>
+    Effect.suspend(() => {
+      const tunnelClosed = new SshHttpBridgeError({
+        message: "The SSH tunnel for this address is no longer open. Reconnect and try again.",
+      });
+      const origin = URL.parse(httpBaseUrl)?.origin;
+      const entry = [...tunnels.values()].find(
+        (candidate) => candidate.pinnedTls && URL.parse(candidate.httpBaseUrl)?.origin === origin,
+      );
+      if (entry === undefined) return Effect.fail(tunnelClosed);
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          // A scope that is already closing never starts the request.
+          const fiber = yield* Effect.forkIn(request, entry.scope);
+          const exit = yield* restore(Fiber.await(fiber)).pipe(
+            Effect.onInterrupt(() => Fiber.interrupt(fiber)),
+          );
+          if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+            return yield* tunnelClosed;
+          }
+          return yield* exit;
+        }),
+      );
+    });
+
   return SshEnvironmentManager.of({
     ensureEnvironment,
+    withPinnedHttpBaseUrl,
     finishTunnelClaim,
     disconnectEnvironment,
     closeAllTunnels,

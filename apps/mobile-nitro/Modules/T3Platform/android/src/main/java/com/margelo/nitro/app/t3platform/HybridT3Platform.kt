@@ -884,6 +884,9 @@ private object AndroidStartupPrefetch {
   private val client = OkHttpClient.Builder()
     .connectTimeout(3, TimeUnit.SECONDS)
     .readTimeout(3, TimeUnit.SECONDS)
+    // An `https://` descriptor must not be answered from wherever a redirect leads.
+    .followRedirects(false)
+    .followSslRedirects(false)
     .build()
 
   private val executor = Executors.newCachedThreadPool { r ->
@@ -937,6 +940,8 @@ private object AndroidStartupPrefetch {
           .header("Cache-Control", "no-cache")
           .build()
         client.newCall(req).execute().use { resp ->
+          // No prefetched answer makes the app's own request run, and that one handles redirects.
+          if (resp.isRedirect) return@use null
           val body = resp.body?.string().orEmpty()
           val contentType = resp.header("Content-Type") ?: "application/json"
           PrefetchedHttpResponse(
@@ -977,8 +982,10 @@ private object AndroidStartupPrefetch {
         val connId = t.optString("connectionId")
         val base = profileById[connId] ?: continue
         val resolved = runCatching {
-          val baseWithSlash = if (base.endsWith("/")) base else "$base/"
-          URI(baseWithSlash).resolve(".well-known/t3/environment").toString()
+          val baseUri = URI(if (base.endsWith("/")) base else "$base/")
+          // Same gate as iOS `T3StartupPrefetch.directTargets`: never prefetch in clear.
+          if (baseUri.scheme?.equals("https", ignoreCase = true) != true) null
+          else baseUri.resolve(".well-known/t3/environment").toString()
         }.getOrNull() ?: continue
         val norm = normalizeUrl(resolved)
         if (seen.add(norm)) urls.add(resolved)

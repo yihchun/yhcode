@@ -102,9 +102,19 @@ const withLoopbackSshApi =
     operation: DesktopSshEnvironmentRequestOperation,
     use: (httpBaseUrl: string) => Effect.Effect<A, RemoteEnvironmentAuthError, R>,
   ) =>
-  (httpBaseUrl: string): Effect.Effect<A, DesktopSshEnvironmentRequestError, R> =>
+  (
+    httpBaseUrl: string,
+  ): Effect.Effect<
+    A,
+    DesktopSshEnvironmentRequestError,
+    R | DesktopSshEnvironment.DesktopSshEnvironment
+  > =>
     resolveLoopbackSshHttpBaseUrl(httpBaseUrl).pipe(
-      Effect.flatMap(use),
+      Effect.flatMap((resolvedHttpBaseUrl) =>
+        Effect.flatMap(DesktopSshEnvironment.DesktopSshEnvironment, (sshEnvironment) =>
+          sshEnvironment.withPinnedHttpBaseUrl(resolvedHttpBaseUrl, use(resolvedHttpBaseUrl)),
+        ),
+      ),
       Effect.mapError(
         (cause) =>
           new DesktopSshEnvironmentRequestError({

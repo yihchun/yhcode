@@ -285,6 +285,10 @@ const handler = Effect.gen(function* () {
     if (ready.devices.endsDevices) yield* devices.retryHost(ready.hostId).pipe(Effect.ignore);
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
+  // The hub's token only ever crosses its pinned TLS; there is no plaintext fallback.
+  if (routed === undefined && ready.hub.tlsContext === undefined) {
+    return HttpServerResponse.text("Device hub has no encrypted connection", { status: 503 });
+  }
   const upstreamUrl = routed?.url ?? `${ready.hub.origin}${hubPath}${search}`;
   const upstreamHeaders =
     routed?.headers ??
